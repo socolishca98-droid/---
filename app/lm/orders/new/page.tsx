@@ -112,11 +112,15 @@ export default function NewOrderPage() {
 
         const routeLine = lines.slice(0, 8).find((l) => /\s+[-–—>→]+\s+/.test(l) && !/руб|НДС|км|^\d/.test(l.split(/\s+[-–—>→]+\s+/)[0]))
         const routeParts = routeLine ? routeLine.split(/\s+[-–—>→]+\s+/) : []
-        const routeFromAlt = routeParts[0]?.trim() || lines.find((l) => /\([А-ЯЁа-яёA-Za-z.\s]+\)/.test(l) && !/км|руб|НДС|Код/i.test(l))
+        const cleanCity = (s?: string) =>
+          (s ?? "")
+            .replace(/^[^А-ЯЁA-Z]+/i, "")
+            .replace(/^(?:Q\d+|O\d+|\d+)\s*[-–—]?\s*/i, "")
+            .replace(/\s+\d[\d\s.,]*(?:тыс\.?\s*руб|руб|₽|км).*$/i, "")
+            .trim()
+        const routeFromAlt = cleanCity(routeParts[0]) || cleanCity(lines.find((l) => /\([А-ЯЁа-яёA-Za-z.\s]+\)/.test(l) && !/км|руб|НДС|Код/i.test(l)))
         const arrowLine = lines.find((l) => /^→\s*[А-ЯЁ]/.test(l))
-        const routeToAlt =
-          routeParts[1]?.replace(/\s+\d[\d\s.,]*(?:тыс\.?\s*руб|руб|₽).*$/i, "").trim() ||
-          arrowLine?.replace(/^→\s*/, "").trim()
+        const routeToAlt = cleanCity(routeParts[1]) || cleanCity(arrowLine?.replace(/^→\s*/, ""))
         const tysMatch = text.match(/(\d+(?:[.,]\d+)?)\s*тыс\.?\s*руб/i)
         const rubMatch = text.match(/(\d[\d\s]{3,})\s*(?:₽|руб)/i)
         const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:т\b|тонн|кг)/i)
