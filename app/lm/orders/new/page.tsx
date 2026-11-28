@@ -168,7 +168,7 @@ export default function NewOrderPage() {
           weightKg = String(Math.round(parseFloat(slashMatch[1].replace(",", ".")) * 1000))
         }
 
-        const volVal = volMatch?.[1]?.replace(",", ".") ?? slashMatch?.[2]?.replace(",", ".") ?? ""
+        const volVal = volMatch?.[1]?.replace(",", ".") ?? (slashMatch?.[2] && /\d/.test(slashMatch[2]) ? slashMatch[2].replace(",", ".") : "")
         const baseCargo = slashMatch?.[3]?.trim() ?? ""
         const cargoVal = [baseCargo, refMatch?.[1]?.trim()].filter(Boolean).join(" · ")
 
