@@ -169,7 +169,7 @@ export default function NewOrderPage() {
         }
 
         const volVal = volMatch?.[1]?.replace(",", ".") ?? (slashMatch?.[2] && /\d/.test(slashMatch[2]) ? slashMatch[2].replace(",", ".") : "")
-        const baseCargo = slashMatch?.[3]?.trim() ?? ""
+        const baseCargo = slashMatch?.[3]?.trim() ?? dateCargoMatch?.[1]?.trim() ?? ""
         const cargoVal = [baseCargo, refMatch?.[1]?.trim()].filter(Boolean).join(" · ")
 
         setForm((prev) => ({
