@@ -170,7 +170,9 @@ export default function NewOrderPage() {
 
         const volVal = volMatch?.[1]?.replace(",", ".") ?? (slashMatch?.[2] && /\d/.test(slashMatch[2]) ? slashMatch[2].replace(",", ".") : "")
         const dateCargoMatch = text.match(/(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек)\.?\s*,?\s*([А-ЯЁа-яё][^\n]{2,40})/)
-        const baseCargo = slashMatch?.[3]?.trim() ?? dateCargoMatch?.[1]?.trim() ?? ""
+        const baseCargo = (slashMatch?.[3] ?? dateCargoMatch?.[1] ?? "")
+          .replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "")
+          .trim()
         const cargoVal = [baseCargo, refMatch?.[1]?.trim()].filter(Boolean).join(" · ")
 
         setForm((prev) => ({
