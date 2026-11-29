@@ -259,8 +259,8 @@ export default function LogistHomePage() {
         >
           + Новый заказ
         </Link>
-        <Link
-          href="/lm/routes/assistant"
+                <Link
+                  href="/lm/routes/manual"
           className="flex items-center justify-center gap-2 rounded-2xl border border-stone-500/30 bg-gradient-to-br from-stone-800/80 to-stone-950/90 px-3 py-3 text-[13px] font-semibold text-stone-100 shadow-lg shadow-black/40 transition-all duration-200 active:scale-[0.98]"
         >
           Собрать маршрут

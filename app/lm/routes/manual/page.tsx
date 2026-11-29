@@ -37,6 +37,7 @@ export default function ManualRouteBuilderPage() {
   const [vehicles, setVehicles] = useState<VehicleItem[]>([])
   const [drivers, setDrivers] = useState<DriverItem[]>([])
   const [selectedOrders, setSelectedOrders] = useState<string[]>([])
+  const [orderQuery, setOrderQuery] = useState("")
   const [vehicleId, setVehicleId] = useState("")
   const [driverId, setDriverId] = useState("")
   const [loading, setLoading] = useState(true)
@@ -208,7 +209,19 @@ export default function ManualRouteBuilderPage() {
             <p className="mt-3 text-xs text-muted-foreground">Активных заказов пока нет.</p>
           ) : (
             <div className="mt-3 space-y-2">
-              {orders.map((order) => {
+              <input
+                value={orderQuery}
+                onChange={(e) => setOrderQuery(e.target.value)}
+                placeholder="Поиск по городу или грузу..."
+                className="min-h-[38px] w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:border-amber-400"
+              />
+              {orders
+                .filter((o) => {
+                  const q = orderQuery.trim().toLowerCase()
+                  if (!q) return true
+                  return `${o.routeFrom} ${o.routeTo} ${o.cargoType ?? ""}`.toLowerCase().includes(q)
+                })
+                .map((order) => {
                 const active = selectedOrders.includes(order.id)
                 return (
                   <button
