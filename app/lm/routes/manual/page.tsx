@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Check, Plus, Sparkles, Truck, Wrench } from "lucide-react"
+import { Check, Plus, Sparkles, Truck, Wand2, Wrench } from "lucide-react"
 
 interface OrderItem {
   id: string
@@ -29,6 +29,7 @@ interface DriverItem {
 
 export default function ManualRouteBuilderPage() {
   const router = useRouter()
+  const [mode, setMode] = useState<"manual" | "semi">("manual")
   const [orders, setOrders] = useState<OrderItem[]>([])
   const [vehicles, setVehicles] = useState<VehicleItem[]>([])
   const [drivers, setDrivers] = useState<DriverItem[]>([])
@@ -69,6 +70,28 @@ export default function ManualRouteBuilderPage() {
     setSelectedOrders((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
+  const pickedOrders = useMemo(
+    () => orders.filter((o) => selectedOrders.includes(o.id)),
+    [orders, selectedOrders],
+  )
+
+  const smartSuggestions = useMemo(() => {
+    if (!pickedOrders.length) return []
+    const lastDest = pickedOrders[pickedOrders.length - 1].routeTo.toLowerCase()
+    const firstOrig = pickedOrders[0].routeFrom.toLowerCase()
+    return orders
+      .filter((o) => !selectedOrders.includes(o.id))
+      .map((o) => {
+        const from = o.routeFrom.toLowerCase()
+        const to = o.routeTo.toLowerCase()
+        const isReturn = from.includes(lastDest.slice(0, 4)) || to.includes(firstOrig.slice(0, 4))
+        const score = (isReturn ? 100 : 0) + (o.price ?? 0) / 1000
+        return { order: o, isReturn, score }
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2)
+  }, [orders, pickedOrders, selectedOrders])
+
   async function createRoute() {
     if (!selectedOrders.length) {
       setError("Выберите хотя бы один заказ")
@@ -81,9 +104,8 @@ export default function ManualRouteBuilderPage() {
     setSaving(true)
     setError("")
     try {
-      const picked = orders.filter((o) => selectedOrders.includes(o.id))
-      const origin = picked[0]?.routeFrom || "База"
-      const destination = picked[picked.length - 1]?.routeTo || origin
+      const origin = pickedOrders[0]?.routeFrom || "База"
+      const destination = pickedOrders[pickedOrders.length - 1]?.routeTo || origin
       const res = await fetch("/api/routes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -109,7 +131,6 @@ export default function ManualRouteBuilderPage() {
     }
   }
 
-  const pickedOrders = orders.filter((o) => selectedOrders.includes(o.id))
   const totalSum = pickedOrders.reduce((s, o) => s + (o.price ?? 0), 0)
 
   return (
@@ -118,7 +139,7 @@ export default function ManualRouteBuilderPage() {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">Сборка маршрута</h1>
-            <p className="text-xs text-muted-foreground">Выберите заказы и машину вручную</p>
+            <p className="text-xs text-muted-foreground">Ручной, полуавто и авто-режим</p>
           </div>
           <Link
             href="/lm/orders/new"
@@ -129,24 +150,40 @@ export default function ManualRouteBuilderPage() {
           </Link>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-1">
-          <div className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 py-2 text-xs font-semibold text-zinc-950">
+        <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-card p-1">
+          <button
+            type="button"
+            onClick={() => setMode("manual")}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+              mode === "manual" ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
             <Wrench className="h-3.5 w-3.5" />
-            Ручной (Песочница)
-          </div>
+            Ручной
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("semi")}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+              mode === "semi" ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Wand2 className="h-3.5 w-3.5" />
+            Полуавто
+          </button>
           <Link
             href="/lm/routes/assistant"
             className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Автоподбор
+            Авто
           </Link>
         </div>
 
         <div className="mt-4 rounded-2xl border border-border bg-card p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              1. Заказы компании ({orders.length})
+              {mode === "semi" ? "1. Опорный заказ" : `1. Заказы компании (${orders.length})`}
             </span>
             {selectedOrders.length > 0 && (
               <span className="text-xs font-semibold text-amber-400">
@@ -197,6 +234,39 @@ export default function ManualRouteBuilderPage() {
             </div>
           )}
         </div>
+
+        {smartSuggestions.length > 0 && (
+          <div className="mt-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+              Помощник · Выгодный догруз / обратка
+            </p>
+            <div className="mt-2.5 space-y-2">
+              {smartSuggestions.map(({ order, isReturn }) => (
+                <div
+                  key={order.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-foreground">
+                      {order.routeFrom} → {order.routeTo}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {isReturn ? "Обратка / по пути" : "Догруз"}
+                      {order.price ? ` · +${order.price.toLocaleString("ru-RU")} ₽` : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleOrder(order.id)}
+                    className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950"
+                  >
+                    + Добавить
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="mt-3 rounded-2xl border border-border bg-card p-4">
           <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
