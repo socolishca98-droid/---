@@ -170,6 +170,25 @@ type LoadsResponse = {
 export default function RouteAssistantPage() {
   const router = useRouter()
   const { user } = useStaffSession()
+  const [focusOrder, setFocusOrder] = useState<{
+    id: string
+    routeFrom: string
+    routeTo: string
+    cargoType: string | null
+    price: number | null
+  } | null>(null)
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("orderId")
+    if (!id) return
+    fetch(`/api/orders/${id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const o = d?.order ?? d
+        if (o?.id) setFocusOrder(o)
+      })
+      .catch(() => {})
+  }, [])
 
   /**
    * База СВОЕЙ организации (FleetSettings.baseAddress) — от неё собирается
