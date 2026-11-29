@@ -48,6 +48,51 @@ export default function LogistOrdersPage() {
   const orders = useMemo(() => data?.orders ?? [], [data])
   const total = data?.total ?? orders.length
 
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [vehicles, setVehicles] = useState<{ id: string; plate: string; model?: string | null }[]>([])
+  const [vehicleId, setVehicleId] = useState("")
+  const [creatingRoute, setCreatingRoute] = useState(false)
+
+  function toggleSelectMode() {
+    const next = !selectMode
+    setSelectMode(next)
+    setSelectedIds([])
+    if (next && vehicles.length === 0) {
+      fetch("/api/vehicles")
+        .then((r) => (r.ok ? r.json() : { vehicles: [] }))
+        .then((d) => {
+          const list = d?.vehicles ?? []
+          setVehicles(list)
+          if (list[0]?.id) setVehicleId(list[0].id)
+        })
+        .catch(() => {})
+    }
+  }
+
+  async function createManualRoute() {
+    if (!selectedIds.length || !vehicleId) return
+    setCreatingRoute(true)
+    try {
+      const picked = orders.filter((o) => selectedIds.includes(o.id))
+      const res = await fetch("/api/routes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: picked[0]?.routeFrom || "База",
+          destination: picked[picked.length - 1]?.routeTo || picked[0]?.routeFrom || "База",
+          vehicleId,
+          orderIds: selectedIds,
+        }),
+      })
+      const d = await res.json().catch(() => ({}))
+      const rid = d?.route?.id ?? d?.id
+      window.location.assign(rid ? `/lm/routes/${rid}` : "/lm/routes")
+    } finally {
+      setCreatingRoute(false)
+    }
+  }
+
   // Счётчики этапов считаем по текущему представлению: цифра на чипе честно
   // показывает, сколько заказов откроется, если по нему нажать.
   const byView = useMemo(() => filterOrders(orders, { view }), [orders, view])
