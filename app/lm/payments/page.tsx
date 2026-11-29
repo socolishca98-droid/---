@@ -26,6 +26,7 @@ export default function PaymentsPage() {
   const { data, loading, reload } = useJsonApi<{ orders: PaymentOrder[] }>("/api/orders")
   const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
   const [query, setQuery] = useState("")
+  const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const orders = useMemo(() => (data?.orders ?? []).filter((o) => (o.price ?? 0) > 0), [data])
@@ -152,7 +153,11 @@ export default function PaymentsPage() {
               const isPaid = o.paymentStatus === "PAID"
               return (
                 <div key={o.id} className="rounded-2xl border border-border bg-card p-3.5">
-                  <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(expandedId === o.id ? null : o.id)}
+                    className="flex w-full items-start justify-between gap-2 text-left"
+                  >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-foreground">
                         {o.routeFrom} → {o.routeTo}
@@ -164,7 +169,23 @@ export default function PaymentsPage() {
                     <span className="shrink-0 text-sm font-bold text-foreground">
                       {(o.price ?? 0).toLocaleString("ru-RU")} ₽
                     </span>
-                  </div>
+                  </button>
+
+                  {expandedId === o.id && (
+                    <div className="mt-2.5 rounded-xl border border-border/60 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+                      <p>
+                        <span className="text-foreground/80">Груз:</span> {o.cargoType || "Не указан"}
+                        {o.weight ? ` · ${o.weight} кг` : ""}
+                      </p>
+                      <p className="mt-0.5">
+                        <span className="text-foreground/80">Дата:</span>{" "}
+                        {new Date(o.createdAt).toLocaleDateString("ru-RU")} ·{" "}
+                        <Link href={`/lm/orders/${o.id}`} className="text-amber-400 underline">
+                          Открыть заказ →
+                        </Link>
+                      </p>
+                    </div>
+                  )}
 
                   <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
                     <span
