@@ -224,9 +224,67 @@ export default function LogistOrdersPage() {
                   {filtered.length === 1 ? "1 заказ" : `${filtered.length} заказов`}
                   {stage !== "all" ? " в этом этапе" : ""}
                 </p>
-                {filtered.map((order) => (
-                  <OrderCard key={order.id} order={order} />
-                ))}
+                <div className="mb-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={toggleSelectMode}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      selectMode
+                        ? "border-amber-500 bg-amber-500 text-zinc-950"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {selectMode ? "Отмена выбора" : "Выбрать для рейса"}
+                  </button>
+                </div>
+                {filtered.map((order) => {
+                  const picked = selectedIds.includes(order.id)
+                  return selectMode ? (
+                    <div
+                      key={order.id}
+                      onClick={() =>
+                        setSelectedIds((prev) =>
+                          prev.includes(order.id) ? prev.filter((x) => x !== order.id) : [...prev, order.id],
+                        )
+                      }
+                      className={`cursor-pointer rounded-2xl border-2 transition-all ${
+                        picked ? "border-amber-500" : "border-transparent opacity-80"
+                      }`}
+                    >
+                      <OrderCard order={order} />
+                    </div>
+                  ) : (
+                    <OrderCard key={order.id} order={order} />
+                  )
+                })}
+                {selectMode && selectedIds.length > 0 && (
+                  <div className="fixed inset-x-0 bottom-20 z-40 mx-auto max-w-md px-4">
+                    <div className="rounded-2xl border border-amber-500/40 bg-card p-3 shadow-2xl">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-amber-400">Выбрано: {selectedIds.length}</span>
+                        <select
+                          value={vehicleId}
+                          onChange={(e) => setVehicleId(e.target.value)}
+                          className="max-w-[180px] rounded-lg border border-border bg-background px-2 py-1 text-xs text-foreground"
+                        >
+                          {vehicles.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.plate}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={creatingRoute}
+                        onClick={createManualRoute}
+                        className="mt-2 w-full rounded-xl bg-amber-500 py-2.5 text-xs font-semibold text-zinc-950 disabled:opacity-50"
+                      >
+                        {creatingRoute ? "Создаём рейс..." : "Создать рейс из выбранных"}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {total > orders.length ? (
                   <p className="pt-1 text-center text-[12px] text-muted-foreground/80">
                     Показаны последние {orders.length} из {total} — остальные в полной версии
