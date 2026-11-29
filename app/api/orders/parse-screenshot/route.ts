@@ -20,6 +20,18 @@ export async function POST(request: NextRequest) {
   const auth = await requireStaffAuth(request)
   if (auth.error) return auth.error
 
+  let body: { imageDataUrl?: string }
+  try {
+    body = await request.json()
+  } catch {
+    return NextResponse.json({ success: false, error: "Некорректный JSON" }, { status: 400 })
+  }
+
+  const imageDataUrl = typeof body?.imageDataUrl === "string" ? body.imageDataUrl.trim() : ""
+  if (!imageDataUrl.startsWith("data:image/")) {
+    return NextResponse.json({ success: false, error: "Передайте изображение (data:image/...)" }, { status: 400 })
+  }
+
   const apiKey = process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY
   if (!apiKey) {
     const ocrKey = process.env.OCR_SPACE_API_KEY || "K8134147846790888957"
