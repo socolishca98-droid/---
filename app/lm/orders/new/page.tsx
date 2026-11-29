@@ -123,7 +123,7 @@ export default function NewOrderPage() {
         const routeToAlt = cleanCity(routeParts[1]) || cleanCity(arrowLine?.replace(/^→\s*/, ""))
         const tysMatch = text.match(/(\d+(?:[.,]\d+)?)\s*тыс\.?\s*руб/i)
         const rubMatch = text.match(/(\d[\d\s]{3,})\s*(?:₽|руб)/i)
-        const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:т\b|тонн|кг)/i)
+        const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:т(?![а-яё])|тонн|кг)/i)
         const slashMatch = text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s+([^\n]+)/)
         const volMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:м3|м³|куб)/i)
 
