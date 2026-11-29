@@ -12,6 +12,8 @@ interface PaymentOrder {
   orderNumber: string
   routeFrom: string
   routeTo: string
+  cargoType?: string | null
+  weight?: number | null
   clientName: string | null
   price: number | null
   paymentStatus?: string | null
@@ -23,6 +25,7 @@ export default function PaymentsPage() {
   const { user } = useAuth()
   const { data, loading, reload } = useJsonApi<{ orders: PaymentOrder[] }>("/api/orders")
   const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
+  const [query, setQuery] = useState("")
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const orders = useMemo(() => (data?.orders ?? []).filter((o) => (o.price ?? 0) > 0), [data])
@@ -39,10 +42,18 @@ export default function PaymentsPage() {
   }, [orders])
 
   const filtered = useMemo(() => {
-    if (tab === "paid") return orders.filter((o) => o.paymentStatus === "PAID")
-    if (tab === "pending") return orders.filter((o) => o.paymentStatus !== "PAID")
-    return orders
-  }, [orders, tab])
+    const base =
+      tab === "paid"
+        ? orders.filter((o) => o.paymentStatus === "PAID")
+        : tab === "pending"
+          ? orders.filter((o) => o.paymentStatus !== "PAID")
+          : orders
+    const q = query.trim().toLowerCase()
+    if (!q) return base
+    return base.filter((o) =>
+      `${o.clientName ?? ""} ${o.routeFrom} ${o.routeTo} ${o.cargoType ?? ""} ${o.orderNumber}`.toLowerCase().includes(q),
+    )
+  }, [orders, tab, query])
 
   async function markPaid(id: string) {
     setBusyId(id)
@@ -65,10 +76,21 @@ export default function PaymentsPage() {
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
         {/* Главная карточка как в Отчётах */}
         <div className="rounded-2xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
+            <span className="text-xs font-semibold text-amber-400">
+              {stats.total > 0 ? `${Math.round((stats.paid / stats.total) * 100)}% собрано` : "0%"}
+            </span>
+          </div>
           <p className="mt-1 text-3xl font-bold tracking-tight text-amber-400">
             {stats.pending.toLocaleString("ru-RU")} ₽
           </p>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-background">
+            <div
+              className="h-full rounded-full bg-amber-500 transition-all duration-500"
+              style={{ width: `${stats.total > 0 ? Math.round((stats.paid / stats.total) * 100) : 0}%` }}
+            />
+          </div>
           <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
             <div>
               <p className="text-[11.5px] text-muted-foreground">Уже оплачено</p>
@@ -106,6 +128,14 @@ export default function PaymentsPage() {
             </button>
           ))}
         </div>
+
+        {/* Поиск */}
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Поиск по клиенту, городу, грузу или № заказа..."
+          className="min-h-[40px] w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-amber-400"
+        />
 
         {/* Список */}
         {loading ? (
