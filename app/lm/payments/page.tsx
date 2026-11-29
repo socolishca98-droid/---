@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, Clock, FileText } from "lucide-react"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
-import { ListSkeleton } from "@/components/logist-mobile/skeletons"
+import { ListSkeleton } from "@/components/logist-mobile/skeleton"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 
