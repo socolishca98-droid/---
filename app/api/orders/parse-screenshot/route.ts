@@ -64,18 +64,6 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  let body: { imageDataUrl?: string }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ success: false, error: "Некорректный запрос" }, { status: 400 })
-  }
-
-  const imageDataUrl = String(body?.imageDataUrl ?? "").trim()
-  if (!imageDataUrl.startsWith("data:image/")) {
-    return NextResponse.json({ success: false, error: "Прикрепите изображение (скриншот)" }, { status: 400 })
-  }
-
   const isOpenRouter = !process.env.OPENAI_API_KEY && Boolean(process.env.OPENROUTER_API_KEY)
   const endpoint = isOpenRouter
     ? "https://openrouter.ai/api/v1/chat/completions"
