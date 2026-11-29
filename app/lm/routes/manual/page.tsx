@@ -160,7 +160,7 @@ export default function ManualRouteBuilderPage() {
 
   return (
     <div className="min-h-screen bg-background pb-28 text-foreground">
-      <LogistHeader title="Сборка маршрута" subtitle="Ручной режим" backHref="/lm/routes" />
+      <LogistHeader title="Сборка маршрута" subtitle="Ручной режим" back />
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
         <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-1">
