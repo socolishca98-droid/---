@@ -43,6 +43,7 @@ export default function ManualRouteBuilderPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const [realKm, setRealKm] = useState<number | null>(null)
 
   useEffect(() => {
     Promise.all([
@@ -81,10 +82,51 @@ export default function ManualRouteBuilderPage() {
 
   const selectedVehicle = vehicles.find((v) => v.id === vehicleId)
   const revenue = pickedOrders.reduce((s, o) => s + (o.price ?? 0), 0)
-  const estKm = pickedOrders.reduce((s, o) => s + (o.distance ?? 500), 0)
+  const estKm = realKm ?? pickedOrders.reduce((s, o) => s + (o.distance ?? 500), 0)
   const fuelCost = Math.round(estKm * 30.4) // ~37л/100км * 81₽
   const truckCost = Math.round(estKm * 24) // 24 ₽/км: водитель, износ, ТО
   const profit = revenue - fuelCost - truckCost
+
+  useEffect(() => {
+    if (!pickedOrders.length) {
+      setRealKm(null)
+      return
+    }
+    let cancelled = false
+    async function calcKm() {
+      let sum = 0
+      for (const o of pickedOrders) {
+        if (o.distance && o.distance > 0) {
+          sum += o.distance
+          continue
+        }
+        try {
+          const [g1, g2] = await Promise.all([
+            fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(o.routeFrom)}`).then((r) => r.json()),
+            fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(o.routeTo)}`).then((r) => r.json()),
+          ])
+          if (g1?.[0] && g2?.[0]) {
+            const osrm = await fetch(
+              `https://router.project-osrm.org/route/v1/driving/${g1[0].lon},${g1[0].lat};${g2[0].lon},${g2[0].lat}?overview=false`,
+            ).then((r) => r.json())
+            const meters = osrm?.routes?.[0]?.distance
+            if (meters) {
+              sum += Math.round(meters / 1000)
+              continue
+            }
+          }
+        } catch {
+          // fallback
+        }
+        sum += 500
+      }
+      if (!cancelled) setRealKm(sum)
+    }
+    calcKm()
+    return () => {
+      cancelled = true
+    }
+  }, [pickedOrders])
 
   async function createRoute() {
     if (!selectedOrders.length) {
@@ -160,6 +202,10 @@ export default function ManualRouteBuilderPage() {
             <div>
               <p className="text-[11.5px] text-muted-foreground">Работа машины</p>
               <p className="mt-0.5 text-sm font-semibold text-foreground">≈ {truckCost.toLocaleString("ru-RU")} ₽</p>
+            </div>
+            <div>
+              <p className="text-[11.5px] text-muted-foreground">Расстояние</p>
+              <p className="mt-0.5 text-sm font-semibold text-foreground">≈ {estKm.toLocaleString("ru-RU")} км</p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Плеч (заказов)</p>
