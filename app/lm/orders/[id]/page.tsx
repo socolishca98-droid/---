@@ -477,7 +477,7 @@ export default function LogistOrderPage() {
                 </Link>
               </div>
               <Link
-                href={`/lm/routes/assistant?orderId=${order.id}`}
+                href={`/lm/routes/manual?orderId=${order.id}`}
                 className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13.5px] font-semibold text-amber-300 active:opacity-70"
               >
                 Собрать маршрут →
