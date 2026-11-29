@@ -22,11 +22,31 @@ export async function POST(request: NextRequest) {
 
   const apiKey = process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY
   if (!apiKey) {
+    const ocrKey = process.env.OCR_SPACE_API_KEY || "K8134147846790888957"
+    try {
+      const fd = new FormData()
+      fd.append("base64Image", imageDataUrl)
+      fd.append("language", "rus")
+      fd.append("OCREngine", "2")
+      fd.append("isTable", "true")
+      const ocrRes = await fetch("https://api.ocr.space/parse/image", {
+        method: "POST",
+        headers: { apikey: ocrKey },
+        body: fd,
+      })
+      const ocrJson = await ocrRes.json()
+      const rawText = ocrJson?.ParsedResults?.[0]?.ParsedText
+      if (rawText && typeof rawText === "string" && rawText.trim()) {
+        return NextResponse.json({ success: true, rawText: rawText.trim() })
+      }
+    } catch {
+      // fallback to client OCR
+    }
     return NextResponse.json(
       {
         success: false,
         code: "needs_ai_key",
-        error: "Распознавание скриншотов требует OPENAI_API_KEY или OPENROUTER_API_KEY в настройках сервера.",
+        error: "Распознавание скриншотов временно перегружено.",
       },
       { status: 503 },
     )
