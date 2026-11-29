@@ -463,7 +463,7 @@ export default function NewOrderPage() {
               <textarea
                 value={form.notes}
                 onChange={(event) => update("notes", event.target.value)}
-                rows={4}
+                rows={Math.max(4, form.notes.split("\n").length + 1)}
                 placeholder="Варианты ставок, предоплата 80%, погрузка..."
                 className={`${inputClass} py-2.5`}
               />
