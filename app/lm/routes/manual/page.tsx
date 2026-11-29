@@ -20,6 +20,9 @@ interface VehicleItem {
   id: string
   plate: string
   model?: string | null
+  status?: string | null
+  capacityKg?: number | null
+  volumeM3?: number | null
 }
 
 interface DriverItem {
@@ -280,11 +283,15 @@ export default function ManualRouteBuilderPage() {
               className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-amber-400"
             >
               <option value="">Выберите машину</option>
-              {vehicles.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.plate}{v.model ? ` · ${v.model}` : ""}
-                </option>
-              ))}
+              {vehicles.map((v) => {
+                const busy = v.status === "IN_ROUTE" || v.status === "BUSY"
+                const cap = v.capacityKg ? ` · ${Math.round(v.capacityKg / 1000)} т` : ""
+                return (
+                  <option key={v.id} value={v.id}>
+                    {v.plate}{v.model ? ` · ${v.model}` : ""}{cap} — {busy ? "В рейсе" : "Свободна"}
+                  </option>
+                )
+              })}
             </select>
             <select
               value={driverId}
