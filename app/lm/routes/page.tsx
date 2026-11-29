@@ -143,6 +143,14 @@ export default function LogistRoutesPage() {
   return (
     <>
       <LogistHeader title="Рейсы" subtitle={`${allRoutes.length} всего`} userName={user?.name} />
+      <div className="mx-auto max-w-2xl px-4 pt-3">
+        <a
+          href="/lm/routes/manual"
+          className="flex min-h-[42px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13px] font-semibold text-amber-300 active:opacity-80"
+        >
+          + Собрать рейс (Ручной / Полуавто / Авто)
+        </a>
+      </div>
 
       <div className="px-4 pt-3.5">
         <Link

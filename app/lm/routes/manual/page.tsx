@@ -70,7 +70,14 @@ export default function ManualRouteBuilderPage() {
   }, [])
 
   function toggleOrder(id: string) {
-    setSelectedOrders((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    setSelectedOrders((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      if (mode === "semi" && next.length > 0) {
+        const free = vehicles.find((v) => v.status !== "IN_ROUTE" && v.status !== "BUSY")
+        if (free) setVehicleId(free.id)
+      }
+      return next
+    })
   }
 
   const pickedOrders = useMemo(
