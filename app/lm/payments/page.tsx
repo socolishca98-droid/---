@@ -163,7 +163,8 @@ export default function PaymentsPage() {
                         {o.routeFrom} → {o.routeTo}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {o.clientName || "Клиент не указан"} · №{o.orderNumber}
+                        {o.clientName || "Клиент не указан"}
+                        {o.orderNumber ? ` · №${o.orderNumber}` : ` · ${new Date(o.createdAt).toLocaleDateString("ru-RU")}`}
                       </p>
                     </div>
                     <span className="shrink-0 text-sm font-bold text-foreground">
