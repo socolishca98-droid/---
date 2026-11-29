@@ -4,7 +4,6 @@ import { useMemo, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, Clock, FileText } from "lucide-react"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
-import { ListSkeleton } from "@/components/logist-mobile/skeleton"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 
@@ -110,7 +109,9 @@ export default function PaymentsPage() {
 
         {/* Список */}
         {loading ? (
-          <ListSkeleton rows={4} />
+          <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
+            Загружаем оплаты...
+          </div>
         ) : filtered.length === 0 ? (
           <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
             В этом разделе пока пусто
