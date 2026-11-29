@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Check, Plus, Sparkles, Truck, Wand2, Wrench } from "lucide-react"
+import { LogistHeader } from "@/components/logist-mobile/logist-header"
 
 interface OrderItem {
   id: string
@@ -146,18 +147,20 @@ export default function ManualRouteBuilderPage() {
 
   return (
     <div className="min-h-screen bg-background pb-28 text-foreground">
-      <div className="mx-auto max-w-xl px-4 pt-4">
+      <LogistHeader
+        title="Сборка маршрута"
+        subtitle="Ручной, полуавто и авто-режим"
+        backHref="/lm/routes"
+      />
+      <div className="mx-auto max-w-xl px-4 pt-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Сборка маршрута</h1>
-            <p className="text-xs text-muted-foreground">Ручной, полуавто и авто-режим</p>
-          </div>
+          <p className="text-xs text-muted-foreground">Выберите режим работы</p>
           <Link
             href="/lm/orders/new"
-            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-300 transition-transform active:scale-[0.98]"
+            className="inline-flex items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition-transform active:scale-[0.98]"
           >
             <Plus className="h-3.5 w-3.5" />
-            Заказ
+            Новый заказ
           </Link>
         </div>
 
