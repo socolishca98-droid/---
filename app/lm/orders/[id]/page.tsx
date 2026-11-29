@@ -476,6 +476,12 @@ export default function LogistOrderPage() {
                   Акт (PDF)
                 </Link>
               </div>
+              <Link
+                href={`/lm/routes/assistant?orderId=${order.id}`}
+                className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13.5px] font-semibold text-amber-300 active:opacity-70"
+              >
+                Подобрать машину (Сборщик маршрутов) →
+              </Link>
 
               <div className="mt-3 space-y-2 border-t border-border pt-3">
                 <AddressRow
