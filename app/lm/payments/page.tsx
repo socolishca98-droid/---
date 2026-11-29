@@ -25,11 +25,18 @@ export default function PaymentsPage() {
   const { user } = useAuth()
   const { data, loading, reload } = useJsonApi<{ orders: PaymentOrder[] }>("/api/orders")
   const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
+  const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "all">("all")
   const [query, setQuery] = useState("")
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
 
-  const orders = useMemo(() => (data?.orders ?? []).filter((o) => (o.price ?? 0) > 0), [data])
+  const orders = useMemo(() => {
+    const base = (data?.orders ?? []).filter((o) => (o.price ?? 0) > 0)
+    if (period === "all") return base
+    const days = period === "7d" ? 7 : period === "30d" ? 30 : 90
+    const cutoff = Date.now() - days * 86400000
+    return base.filter((o) => new Date(o.createdAt).getTime() >= cutoff)
+  }, [data, period])
 
   const stats = useMemo(() => {
     let paid = 0
@@ -75,6 +82,29 @@ export default function PaymentsPage() {
       <LogistHeader title="Оплаты" subtitle="Контроль расчётов с клиентами" userName={user?.name} back />
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
+        {/* Период как в Отчётах */}
+        <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-border bg-card p-1">
+          {(
+            [
+              ["7d", "7 дн"],
+              ["30d", "Месяц"],
+              ["90d", "90 дн"],
+              ["all", "Всё"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setPeriod(key)}
+              className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
+                period === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         {/* Главная карточка как в Отчётах */}
         <div className="rounded-2xl border border-border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
