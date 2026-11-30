@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
         email: item.email?.trim() || null,
+        notes: item.notes?.trim() || null,
       },
     })
     created++

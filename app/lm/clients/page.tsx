@@ -30,15 +30,20 @@ export default function LogistClientsPage() {
       .filter(Boolean)
       .map((line) => {
         const inn = line.match(/\b\d{10}(?:\d{2})?\b/)?.[0] ?? ""
-        const phone = line.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/)?.[0] ?? ""
+        const phones = Array.from(
+          new Set(line.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/g) ?? []),
+        )
+        const phone = phones.join(", ")
         const email = line.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? ""
-        const name = line
-          .replace(inn, "")
-          .replace(phone, "")
-          .replace(email, "")
-          .split(/[;\t,|]/)[0]
-          .trim()
-        return { name, inn, phone, email }
+        let rest = line.replace(inn, "").replace(email, "")
+        for (const p of phones) rest = rest.replace(p, "")
+        const parts = rest
+          .split(/[;\t|]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+        const name = parts[0] ?? ""
+        const notes = parts.slice(1).join(" · ")
+        return { name, inn, phone, email, notes }
       })
       .filter((c) => c.name.length >= 2)
   }
