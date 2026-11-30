@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     }
     await prisma.client.create({
       data: {
-        organizationId: orgId,
+        organization: { connect: { id: orgId } },
         name,
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
