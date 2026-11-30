@@ -50,8 +50,7 @@ export async function POST(request: NextRequest) {
         name,
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
-        email: item.email?.trim() || null,
-        notes: item.notes?.trim() || null,
+        notes: [item.email?.trim(), item.notes?.trim()].filter(Boolean).join(" · ") || null,
       },
     })
     created++
