@@ -40,9 +40,17 @@ export default function LogistClientsPage() {
         const parts = rest
           .split(/[;\t|]+/)
           .map((s) => s.trim())
-          .filter(Boolean)
-        const name = parts[0] ?? ""
-        const notes = parts.slice(1).join(" · ")
+          .filter((s) => s.length >= 2 && !/^\d+$/.test(s) && !/^\d{2}\.\d{2}\.\d{2,4}$/.test(s))
+        const firmIdx = parts.findIndex((p) => /\b(?:ООО|ИП|АО|ПАО|ЗАО|ТК|ГК)\b/i.test(p))
+        const name = firmIdx >= 0 ? parts[firmIdx] : (parts[0] ?? "")
+        const notes = parts.filter((_, idx) => idx !== (firmIdx >= 0 ? firmIdx : 0)).join(" · ")
+        const looksLikeHeader =
+          !inn &&
+          !phone &&
+          !email &&
+          firmIdx < 0 &&
+          /^(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек|итого|всего|клиент|название)/i.test(name)
+        if (looksLikeHeader) return { name: "", inn, phone, email, notes }
         return { name, inn, phone, email, notes }
       })
       .filter((c) => c.name.length >= 2)
