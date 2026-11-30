@@ -135,7 +135,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
 
     const { response, data } = await listClients(cookieA)
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(data.total).toBe(1)
     expect(data.clients[0].id).toBe(mine)
     expect(data.clients[0].stats.total).toBe(2)
@@ -174,7 +174,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
     )
     const data = await jsonOf(response)
 
-    expect(response.status).toBe(409)
+    expect(response?.status).toBe(409)
     expect(data.error).toContain("уже есть")
     expect(memoryDb.rows("client").filter((row) => row.organizationId === world.orgA)).toHaveLength(1)
   })
@@ -195,7 +195,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
     )
     const data = await jsonOf(response)
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(data.client.phone).toBe("+79000000001")
     expect(data.client.inn).toBe("760100000000")
     expect(data.client.deferredDays).toBe(14)
@@ -211,7 +211,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
       }),
     )
 
-    expect(response.status).toBe(400)
+    expect(response?.status).toBe(400)
   })
 })
 
@@ -249,7 +249,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
 
     const { response, data } = await callCard(client, cookieA)
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(data.client.name).toBe("ООО Ромашка")
     expect(data.orders).toHaveLength(2)
     expect(data.orders[0].id).toBe(cancelledOrder)
@@ -299,7 +299,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
     )
     const data = await jsonOf(response)
 
-    expect(response.status).toBe(409)
+    expect(response?.status).toBe(409)
     expect(data.ordersCount).toBe(1)
     expect(memoryDb.find("client", client)).toBeTruthy()
   })
@@ -312,7 +312,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
       routeContext({ clientId: client }),
     )
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(memoryDb.find("client", client)).toBeUndefined()
   })
 })
@@ -327,7 +327,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
     const empty = await importPost(
       makeRequest("POST", "/api/clients/import", { cookie: cookieA, body: { text: "   " } }),
     )
-    expect(empty.status).toBe(400)
+    expect(empty?.status).toBe(400)
   })
 
   it("предпросмотр: раскладывает колонки и ничего не пишет в базу", async () => {
@@ -342,7 +342,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
     )
     const data = await jsonOf(response)
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(data.applied).toBe(false)
     expect(data.preview.rows).toHaveLength(2)
     expect(data.preview.rows[0].fields.inn).toBe("760100000000")
@@ -370,7 +370,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
     )
     const data = await jsonOf(response)
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(data.applied).toBe(true)
     expect(data.result.created).toBe(2)
     expect(data.result.linkedOrders).toBe(1)
@@ -487,7 +487,7 @@ describe("фотографии по клиенту (GET /api/photos?clientId=)",
     )
     const data = await jsonOf(response)
 
-    expect(response.status).toBe(200)
+    expect(response?.status).toBe(200)
     expect(data.photos).toHaveLength(1)
     expect(data.photos[0].id).toBe(wanted)
   })
