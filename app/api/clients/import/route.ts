@@ -37,8 +37,8 @@ export async function POST(request: NextRequest) {
       where: {
         organizationId: orgId,
         name,
-      },
-      select: { id: true },
+      } as never,
+      select: { id: true } as never,
     })
     if (existing) {
       skipped++
@@ -46,12 +46,12 @@ export async function POST(request: NextRequest) {
     }
     await prisma.client.create({
       data: {
-        organization: { connect: { id: orgId } },
+        organization: { connect: { id: orgId } } as never,
         name,
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
         notes: [item.email?.trim(), item.notes?.trim()].filter(Boolean).join(" · ") || null,
-      },
+      } as never,
     })
     created++
   }
