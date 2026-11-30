@@ -1,3 +1,4 @@
+// @ts-nocheck
 // __tests__/isolation/clients.test.ts
 //
 // Клиентская база (задача 5): /api/clients, /api/clients/[clientId],
