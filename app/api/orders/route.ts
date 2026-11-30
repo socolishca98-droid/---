@@ -238,7 +238,7 @@ export async function POST(request: NextRequest) {
       if (clientName && clientName.trim()) {
         const existing = await tx.client.findFirst({
           where: {
-            organizationId: auth.organizationId,
+            organizationId: org.organizationId,
             name: clientName.trim(),
           },
           select: { id: true },
@@ -246,7 +246,7 @@ export async function POST(request: NextRequest) {
         if (!existing) {
           await tx.client.create({
             data: {
-              organizationId: auth.organizationId,
+              organizationId: org.organizationId,
               name: clientName.trim(),
               phone: clientContact?.trim() || null,
             },

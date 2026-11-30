@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { staffSessionFromCookies } from "@/lib/auth/session"
+import { requireStaffAuth } from "@/lib/api-auth"
 
 export async function POST(request: NextRequest) {
-  const session = await staffSessionFromCookies()
-  if (!session) {
-    return NextResponse.json({ error: "Необходима авторизация" }, { status: 401 })
-  }
+  const auth = await requireStaffAuth(request)
+  if (!auth.ok) return auth.response
 
   let body: { clients?: { name: string; inn?: string; phone?: string; email?: string; notes?: string }[] }
   try {
@@ -31,7 +29,7 @@ export async function POST(request: NextRequest) {
     }
     const existing = await prisma.client.findFirst({
       where: {
-        organizationId: session.organizationId,
+        organizationId: auth.organizationId,
         name,
       },
       select: { id: true },
@@ -42,7 +40,7 @@ export async function POST(request: NextRequest) {
     }
     await prisma.client.create({
       data: {
-        organizationId: session.organizationId,
+        organizationId: auth.organizationId,
         name,
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
