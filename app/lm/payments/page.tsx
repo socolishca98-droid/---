@@ -25,7 +25,7 @@ export default function PaymentsPage() {
   const { user } = useAuth()
   const { data, loading, reload } = useJsonApi<{ orders: PaymentOrder[] }>("/api/orders")
   const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
-  const [period, setPeriod] = useState<"7d" | "30d" | "90d" | "all">("all")
+  const [period, setPeriod] = useState<"7d" | "30d" | "all">("all")
   const [query, setQuery] = useState("")
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -33,7 +33,7 @@ export default function PaymentsPage() {
   const orders = useMemo(() => {
     const base = (data?.orders ?? []).filter((o) => (o.price ?? 0) > 0)
     if (period === "all") return base
-    const days = period === "7d" ? 7 : period === "30d" ? 30 : 90
+    const days = period === "7d" ? 7 : 30
     const cutoff = Date.now() - days * 86400000
     return base.filter((o) => new Date(o.createdAt).getTime() >= cutoff)
   }, [data, period])
@@ -83,12 +83,11 @@ export default function PaymentsPage() {
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
         {/* Период как в Отчётах */}
-        <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-border bg-card p-1">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-card p-1">
           {(
             [
               ["7d", "7 дн"],
               ["30d", "Месяц"],
-              ["90d", "90 дн"],
               ["all", "Всё"],
             ] as const
           ).map(([key, label]) => (
