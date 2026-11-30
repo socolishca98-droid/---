@@ -18,6 +18,53 @@ import { formatCount, formatMoney, formatRelative, shortCity, telHref } from "@/
 
 export default function LogistClientsPage() {
   const { user } = useStaffSession()
+  const [importOpen, setImportOpen] = useState(false)
+  const [importText, setImportText] = useState("")
+  const [importing, setImporting] = useState(false)
+  const [importResult, setImportResult] = useState<string | null>(null)
+
+  function parseClientLines(raw: string) {
+    return raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const inn = line.match(/\b\d{10}(?:\d{2})?\b/)?.[0] ?? ""
+        const phone = line.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/)?.[0] ?? ""
+        const email = line.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? ""
+        const name = line
+          .replace(inn, "")
+          .replace(phone, "")
+          .replace(email, "")
+          .split(/[;\t,|]/)[0]
+          .trim()
+        return { name, inn, phone, email }
+      })
+      .filter((c) => c.name.length >= 2)
+  }
+
+  async function runImport() {
+    const clients = parseClientLines(importText)
+    if (!clients.length) return
+    setImporting(true)
+    setImportResult(null)
+    try {
+      const res = await fetch("/api/clients/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clients }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (res.ok) {
+        setImportResult(`Добавлено: ${d.created ?? 0}, пропущено дублей: ${d.skipped ?? 0}`)
+        setImportText("")
+      } else {
+        setImportResult(d?.error || "Ошибка импорта")
+      }
+    } finally {
+      setImporting(false)
+    }
+  }
   const { data, error, loading, reload } = useJsonApi<{ clients: MobileClient[]; total: number }>(
     user ? "/api/clients" : null,
   )
