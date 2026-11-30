@@ -10,6 +10,7 @@ import { useParams } from "next/navigation"
 import { Building2, ChevronRight, Mail, MapPin, MessageCircle, Phone, User } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { ClientDetailsPanel } from "@/components/logist-mobile/client-details-panel"
 import { Card, ErrorState, ListSkeleton, SectionTitle } from "@/components/logist-mobile/ui"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
@@ -185,6 +186,8 @@ export default function LogistClientPage() {
                 <p className="mt-1 text-[13.5px] text-foreground/90">{client.notes}</p>
               </Card>
             ) : null}
+
+            <ClientDetailsPanel clientId={client.id} initialInn={client.inn} />
           </>
         )}
       </div>
