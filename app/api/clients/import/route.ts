@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { requireStaffAuth, resolveOrganization } from "@/lib/api-auth"
+import { requireStaffAuth } from "@/lib/api-auth"
 
 export async function POST(request: NextRequest) {
   const auth = await requireStaffAuth(request)
   if ("error" in auth) return auth.error
-  const org = await resolveOrganization(request, auth)
-  if ("error" in org) return org.error
+  const orgId =
+    (auth as { organizationId?: string; session?: { organizationId?: string } }).organizationId ??
+    (auth as { session?: { organizationId?: string } }).session?.organizationId
+  if (!orgId) {
+    return NextResponse.json({ error: "Организация не определена" }, { status: 403 })
+  }
 
   let body: { clients?: { name: string; inn?: string; phone?: string; email?: string; notes?: string }[] }
   try {
@@ -31,7 +35,7 @@ export async function POST(request: NextRequest) {
     }
     const existing = await prisma.client.findFirst({
       where: {
-        organizationId: org.organizationId,
+        organizationId: orgId,
         name,
       },
       select: { id: true },
@@ -42,7 +46,7 @@ export async function POST(request: NextRequest) {
     }
     await prisma.client.create({
       data: {
-        organizationId: org.organizationId,
+        organizationId: orgId,
         name,
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
