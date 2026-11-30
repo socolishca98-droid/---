@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { requireStaffAuth } from "@/lib/api-auth"
+import { requireStaffAuth, resolveOrganization } from "@/lib/api-auth"
 
 export async function POST(request: NextRequest) {
   const auth = await requireStaffAuth(request)
-  if (!auth.ok) return auth.response
+  if ("error" in auth) return auth.error
+  const org = await resolveOrganization(request, auth)
+  if ("error" in org) return org.error
 
   let body: { clients?: { name: string; inn?: string; phone?: string; email?: string; notes?: string }[] }
   try {
@@ -29,7 +31,7 @@ export async function POST(request: NextRequest) {
     }
     const existing = await prisma.client.findFirst({
       where: {
-        organizationId: auth.organizationId,
+        organizationId: org.organizationId,
         name,
       },
       select: { id: true },
@@ -40,7 +42,7 @@ export async function POST(request: NextRequest) {
     }
     await prisma.client.create({
       data: {
-        organizationId: auth.organizationId,
+        organizationId: org.organizationId,
         name,
         inn: item.inn?.trim() || null,
         phone: item.phone?.trim() || null,
