@@ -1,109 +1,55 @@
-// app/api/clients/import/route.ts
-//
-// Импорт клиентской базы (задача 5).
-//
-// POST /api/clients/import
-//   { text, mode?, delimiter?, headerRow?, mapping?, apply? }
-//
-// Без `apply` — только предпросмотр: что импорт распознал, какие колонки понял,
-// кого создаст, кого обновит и почему кого-то пропускает. Файл приходит текстом
-// (файл читает браузер), поэтому формат не важен: разделитель, строку заголовков
-// и сопоставление колонок импорт определяет сам, а человек может поправить.
-//
-// С `apply: true` — применяет план и дополнительно привязывает к карточкам уже
-// существующие заказы по совпадению названия клиента.
-
 import { NextRequest, NextResponse } from "next/server"
-
-import { requireStaffAuth } from "@/lib/api-auth"
-import { requireStaffOrganization } from "@/lib/org"
-import { IMPORT_FIELDS, type ImportField, type ImportMode } from "@/lib/clients/import"
-import { importClients, previewClientImport } from "@/lib/clients/service"
-
-export const dynamic = "force-dynamic"
-
-/** Текст файла ограничиваем: 2 МБ — это десятки тысяч строк клиентской базы. */
-const MAX_TEXT_LENGTH = 2_000_000
-
-function parseMapping(value: unknown): Partial<Record<ImportField, number>> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
-
-  const mapping: Partial<Record<ImportField, number>> = {}
-  for (const [field, index] of Object.entries(value as Record<string, unknown>)) {
-    if (!(IMPORT_FIELDS as readonly string[]).includes(field)) continue
-    const column = Number(index)
-    if (Number.isInteger(column) && column >= 0) mapping[field as ImportField] = column
-  }
-
-  return Object.keys(mapping).length > 0 ? mapping : undefined
-}
+import { prisma } from "@/lib/prisma"
+import { requireStaffAuth } from "@/lib/auth/require-staff"
 
 export async function POST(request: NextRequest) {
   const auth = await requireStaffAuth(request)
-  if (auth.error) return auth.error
+  if (!auth.ok) return auth.response
+  const { session } = auth
 
-  const org = requireStaffOrganization(auth.user)
-  if (!org.ok) return org.response
-
+  let body: { clients?: { name: string; inn?: string; phone?: string; email?: string }[] }
   try {
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
-    if (!body) {
-      return NextResponse.json({ success: false, error: "Некорректное тело запроса" }, { status: 400 })
+    body = await request.json()
+  } catch {
+    return NextResponse.json({ error: "Некорректный JSON" }, { status: 400 })
+  }
+
+  const list = Array.isArray(body?.clients) ? body.clients : []
+  if (!list.length) {
+    return NextResponse.json({ error: "Список клиентов пуст" }, { status: 400 })
+  }
+
+  let created = 0
+  let skipped = 0
+
+  for (const item of list.slice(0, 500)) {
+    const name = typeof item?.name === "string" ? item.name.trim() : ""
+    if (!name) {
+      skipped++
+      continue
     }
-
-    const text = typeof body.text === "string" ? body.text : ""
-    if (!text.trim()) {
-      return NextResponse.json(
-        { success: false, error: "Пустой файл: вставьте данные или выберите файл клиентской базы" },
-        { status: 400 },
-      )
+    const existing = await prisma.client.findFirst({
+      where: {
+        organizationId: session.organizationId,
+        name: { equals: name, mode: "insensitive" },
+      },
+      select: { id: true },
+    })
+    if (existing) {
+      skipped++
+      continue
     }
-    if (text.length > MAX_TEXT_LENGTH) {
-      return NextResponse.json(
-        { success: false, error: "Файл слишком большой: до 2 МБ за один импорт" },
-        { status: 413 },
-      )
-    }
-
-    const mode: ImportMode = body.mode === "add" ? "add" : "merge"
-    const delimiter = typeof body.delimiter === "string" && body.delimiter.length === 1 ? body.delimiter : undefined
-    const headerRow =
-      Number.isInteger(Number(body.headerRow)) && Number(body.headerRow) >= 0
-        ? Number(body.headerRow)
-        : undefined
-    const mapping = parseMapping(body.mapping)
-
-    const params = {
-      organizationId: org.organizationId,
-      text,
-      mode,
-      delimiter,
-      headerRow,
-      mapping,
-    }
-
-    if (body.apply !== true) {
-      const { preview, plan } = await previewClientImport(params)
-      return NextResponse.json({ success: true, applied: false, mode, preview, plan })
-    }
-
-    const { result, preview } = await importClients(params)
-
-    return NextResponse.json({
-      success: true,
-      applied: true,
-      mode,
-      preview,
-      result: {
-        created: result.created,
-        updated: result.updated,
-        skipped: result.skipped,
-        linkedOrders: result.linkedOrders,
+    await prisma.client.create({
+      data: {
+        organizationId: session.organizationId,
+        name,
+        inn: item.inn?.trim() || null,
+        phone: item.phone?.trim() || null,
+        email: item.email?.trim() || null,
       },
     })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Не удалось импортировать базу"
-    console.error("[Clients Import] POST error:", message)
-    return NextResponse.json({ success: false, error: message }, { status: 500 })
+    created++
   }
+
+  return NextResponse.json({ success: true, created, skipped })
 }
