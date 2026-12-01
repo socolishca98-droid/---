@@ -55,8 +55,8 @@ export type ClientRecord = {
 
 /**
  * Строка из prisma → запись клиента. Массив телефонов читается отдельным
- * запросом: поле Client.phones появилось в схеме после генерации клиента,
- * локальный PrismaClient его пока не типизирует (см. clientsWithPhones ниже).
+ * запросом (см. ниже) — он есть и в схеме, но точечный запрос дешевле
+ * тянуть вместе с CLIENT_SELECT в каждом списке.
  */
 function toRecord(raw: Record<string, unknown>, phonesRaw?: string | null): ClientRecord {
   const phone = (raw.phone as string | null) ?? null
@@ -64,13 +64,7 @@ function toRecord(raw: Record<string, unknown>, phonesRaw?: string | null): Clie
   return { ...(raw as unknown as Omit<ClientRecord, "phones">), phones }
 }
 
-/**
- * Доступ к карточкам с полем phones. Поле заведено в схеме позже генерации
- * локального клиента, поэтому точечно используем приведение типа. После
- * свежего `prisma generate` поле типизируется само — приведение можно убрать.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const clientsWithPhones = (): any => prisma.client
+/** Доступ к Client.phones — обычные типизированные запросы (поле в схеме). */
 
 /** Все телефоны клиентов организации одним запросом (id → JSON). */
 async function loadPhonesById(
@@ -79,7 +73,7 @@ async function loadPhonesById(
   // null — «без организации» в scopedWhere означало бы всех: сохраняем то же
   // поведение (список без фильтра), а не только organizationId IS NULL.
   const where = organizationId == null ? {} : { organizationId }
-  const rows: { id: string; phones: string | null }[] = await clientsWithPhones().findMany({
+  const rows = await prisma.client.findMany({
     where,
     select: { id: true, phones: true },
   })
@@ -88,7 +82,7 @@ async function loadPhonesById(
 
 /** Телефоны одной карточки (id → JSON). */
 async function loadPhonesFor(clientId: string): Promise<string | null> {
-  const row: { phones: string | null } | null = await clientsWithPhones().findUnique({
+  const row = await prisma.client.findUnique({
     where: { id: clientId },
     select: { phones: true },
   })
@@ -97,7 +91,7 @@ async function loadPhonesFor(clientId: string): Promise<string | null> {
 
 /** Записать список телефонов карточки (NULL — список очистить). */
 async function savePhones(clientId: string, phonesJson: string | null): Promise<void> {
-  await clientsWithPhones().update({
+  await prisma.client.update({
     where: { id: clientId },
     data: { phones: phonesJson },
   })

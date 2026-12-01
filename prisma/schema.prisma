@@ -1203,6 +1203,10 @@ model Client {
   address        String?
   contactName    String?
   phone          String?
+  /// Все телефоны клиента отдельными номерами (JSON-массив, см. lib/clients/phones.ts).
+  /// Первый совпадает с phone. На проде колонку добавила SQL-миграция
+  /// 2026-11-30-client-phones.postgres.sql — схема теперь синхронна с ней.
+  phones         String?
   email          String?
   /// Условия работы: форма оплаты, НДС, отсрочка в днях
   paymentType    String?
