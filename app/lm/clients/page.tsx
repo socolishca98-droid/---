@@ -388,7 +388,7 @@ export default function LogistClientsPage() {
           <EmptyState
             icon={<Users className="h-6 w-6" />}
             title="Клиентов пока нет"
-            description="Добавьте первого вручную — или импортируйте базу из Excel в полной версии (Клиенты → «Импорт базы»)"
+            description="Добавьте первого вручную — или импортируйте базу из Excel прямо здесь, кнопкой «Импорт базы»"
             action={
               <button
                 type="button"
