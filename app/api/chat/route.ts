@@ -87,7 +87,7 @@ const chatPostSchema = z.object({
   senderName: z.string().min(1).max(100).optional(),
   content: z.string().trim().min(1).max(2000),
   type: z.string().optional().default("text"),
-  attachmentUrl: z.string().url().optional().or(z.literal("")).or(z.null()),
+  attachmentUrl: z.url().optional().or(z.literal("")).or(z.null()),
   recipientId: z.string().optional().or(z.null()),
   driverId: z.string().optional().or(z.null()),
 })
