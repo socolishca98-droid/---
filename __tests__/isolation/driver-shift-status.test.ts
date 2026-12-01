@@ -173,7 +173,11 @@ describe("смена водителя: состояния и время", () => 
     expect(Number(shiftRow?.totalLoadingSeconds)).toBeGreaterThanOrEqual(1190)
     expect(Number(shiftRow?.totalDrivingSeconds)).toBeGreaterThanOrEqual(600)
 
-    // Порядок отрезков в журнале = порядок работы рейса
+    // Порядок отрезков в журнале = порядок работы рейса.
+    // Ждём пару миллисекунд: открытый отрезок (waiting_point) попадает в
+    // таймлайн только при until > cursor, в одном и том же миллисекундном
+    // тике он выпадает и тест становится флаким (в CI так и случилось).
+    await new Promise((resolve) => setTimeout(resolve, 5))
     const snapshot = await jsonOf(
       await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })),
     )
