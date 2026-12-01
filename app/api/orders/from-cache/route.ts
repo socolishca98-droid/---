@@ -21,7 +21,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import { linkOrderToClientByName } from "@/lib/clients/service"
+import { ensureOrderClient } from "@/lib/clients/service"
 import { logAudit } from "@/lib/audit"
 import { getClientIp } from "@/lib/rate-limiter"
 import { normalizeOrderStatus, orderStageOf, orderStatusLabel } from "@/lib/orders/stages"
@@ -224,14 +224,19 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    // Клиентская база (задача 5): груз из общей базы тоже попадает в историю
-    // клиента, если его карточка уже заведена. Нет карточки — не выдумываем.
+    // Клиентская база: заказ из общей базы тоже заводит недостающую карточку
+    // (владелец: «создаётся заказ — создаётся карточка клиента»). Сбой не роняет.
     if (created.clientName) {
-      await linkOrderToClientByName({
-        organizationId: org.organizationId,
-        orderId: created.id,
-        clientName: created.clientName,
-      })
+      try {
+        await ensureOrderClient({
+          organizationId: org.organizationId,
+          orderId: created.id,
+          clientName: created.clientName,
+          clientContact: created.clientContact,
+        })
+      } catch (clientError) {
+        console.error("[orders/from-cache] не удалось привязать клиента к заказу:", clientError)
+      }
     }
 
     await logAudit({

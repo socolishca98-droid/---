@@ -19,6 +19,7 @@
 import {
   cleanClientName,
   clientNameKey,
+  extractContactName,
   extractEmail,
   extractPhones,
   innChecksumValid,
@@ -594,6 +595,11 @@ function extractFromLooseLine(line: string): { fields: ImportRowFields; innInval
     fields.phone = phones[0]
   }
 
+  // «+7 ... (Гирева)» — контакт в скобках рядом с телефоном: в свою колонку,
+  // а не в название компании.
+  const contactName = extractContactName(line)
+  if (contactName) fields.contactName = contactName
+
   const email = extractEmail(line)
   if (email) fields.email = email
 
@@ -606,6 +612,7 @@ function extractFromLooseLine(line: string): { fields: ImportRowFields; innInval
   if (deferredDays !== null) fields.deferredDays = deferredDays
 
   const rest = line
+    .replace(/\([^()\d]*[A-Za-zА-Яа-яЁё][^()\d]{0,78}\)\s*$/, " ")
     .replace(CONSUME_TOKEN, " ")
     .replace(/отсрочк\w*/gi, " ")
     .replace(/[\wА-Яа-яЁё%-]*ндс[\wА-Яа-яЁё%-]*/gi, " ")
@@ -901,6 +908,18 @@ function previewFromRows(
 
     const contactName = cellAt(values, indexOf("contactName"))
     if (contactName) fields.contactName = contactName
+
+    // «Контакт не вынесен в свою колонку, а приклеен к телефону» —
+    // вытащим из телефонной ячейки (строго хвост в скобках, буквы внутри).
+    if (!fields.contactName) {
+      for (const index of phoneColumnIndexes) {
+        const inline = extractContactName(cellAt(values, index))
+        if (inline) {
+          fields.contactName = inline
+          break
+        }
+      }
+    }
 
     // Все номера из телефонных колонок: «двух номеров — два номера»
     const phones = dedupePhones(

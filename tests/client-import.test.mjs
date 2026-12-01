@@ -27,6 +27,7 @@ const {
 const {
   clientNameKey,
   cleanClientName,
+  extractContactName,
   extractPhones,
   innChecksumValid,
   normalizeDeferredDays,
@@ -540,4 +541,49 @@ test("Excel в одну колонку — тоже «блакнот»", () => {
   assert.equal(preview.summary.loose, true)
   assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
   assert.deepEqual(preview.rows[1].fields.phones, ["+74952223344"])
+})
+
+test("extractContactName вытаскивает контакт из скобок в телефоне", () => {
+  assert.equal(extractContactName("+7 922 209-23-57 (Гирева)"), "Гирева")
+  assert.equal(extractContactName("+7922209-23-57 (Смирнова Анна)"), "Смирнова Анна")
+  // пометка вида доб. — не контакта
+  assert.equal(extractContactName("+7 900 111-22-33 (доб. 123)"), null)
+  assert.equal(extractContactName("+7 900 111-22-33"), null)
+})
+
+test("контакт, приклеенный к телефону в табличной базе, ложится в contactName, а не теряется", () => {
+  const text = [
+    "Наименование;Телефон",
+    "ООО Уралтранслогистик;+7922209-23-57 (Гирева)",
+  ].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+  const row = preview.rows[0]
+  assert.deepEqual(row.fields.phones, ["+79222092357"])
+  assert.equal(row.fields.contactName, "Гирева")
+  assert.equal(row.fields.name, "ООО Уралтранслогистик")
+})
+
+test("«бланкнот» со строкой «телефон (контакт)» — имя в свою колонку, не в название", () => {
+  const text = ["ООО Ромашка +7 900 111-22-33 (Гирева)", "ИП Иванов 8 (495) 222-33-44"].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+  const [first, second] = preview.rows
+  assert.equal(first.fields.contactName, "Гирева")
+  assert.equal(first.fields.name, "ООО Ромашка")
+  assert.deepEqual(first.fields.phones, ["+79001112233"])
+  assert.equal(second.fields.contactName, undefined)
+  assert.equal(second.fields.name, "ИП Иванов")
+})
+
+test("contactName из своей колонки не перетирается скобками в телефоне", () => {
+  const text = [
+    "Наименование;Контактное лицо;Телефон",
+    "ООО Ромашка;Смирнов;+7 900 111-22-33 (Гирева)",
+  ].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+  assert.equal(preview.rows[0].fields.contactName, "Смирнов")
+})
+
+test("служебные пометки в скобках контактом не являются", () => {
+  assert.equal(extractContactName("+7 900 111-22-33 (факс)"), null)
+  assert.equal(extractContactName("+7 900 111-22-33 (основной)"), null)
 })
