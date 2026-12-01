@@ -50,19 +50,19 @@ export const loginSchema = z.object({
 export const registerSchema = z
   .object({
     name: z
-      .string({ required_error: "Укажите имя и фамилию" })
+      .string({ error: "Укажите имя и фамилию" })
       .trim()
       .min(2, "Укажите имя и фамилию (от 2 до 80 символов)")
       .max(80, "Укажите имя и фамилию (от 2 до 80 символов)"),
     email: z
-      .string({ required_error: "Укажите email" })
+      .string({ error: "Укажите email" })
       .trim()
       .toLowerCase()
       .min(1, "Укажите email")
       .max(254, "Email слишком длинный")
       .email("Некорректный email"),
     password: z
-      .string({ required_error: "Укажите пароль" })
+      .string({ error: "Укажите пароль" })
       .min(8, "Пароль: не короче 8 символов")
       .max(128, "Пароль: не длиннее 128 символов"),
     // Название приводим к каноническому виду (один пробел, без краёв) —
@@ -82,10 +82,8 @@ export const registerSchema = z
     // Согласие на обработку персональных данных (152-ФЗ). Без него регистрация
     // невозможна: согласие — правовое основание обработки, а не формальность.
     acceptedTerms: z.literal(true, {
-      errorMap: () => ({
-        message:
-          "Примите условия: согласие на обработку персональных данных и пользовательское соглашение",
-      }),
+      error:
+        "Примите условия: согласие на обработку персональных данных и пользовательское соглашение",
     }),
   })
   .superRefine((value, ctx) => {
@@ -116,12 +114,12 @@ export type RegisterInput = z.infer<typeof registerSchema>
  */
 export const driverLoginSchema = z.object({
   phone: z
-    .string({ required_error: "Укажите телефон" })
+    .string({ error: "Укажите телефон" })
     .trim()
     .min(5, "Укажите телефон")
     .max(30, "Телефон слишком длинный"),
   password: z
-    .string({ required_error: "Укажите пароль" })
+    .string({ error: "Укажите пароль" })
     .min(1, "Укажите пароль")
     .max(128, "Пароль слишком длинный"),
 })
@@ -162,7 +160,7 @@ const floatOrNull = z
     const n = typeof v === "string" ? parseFloat(v) : v
     return Number.isFinite(n) && n >= 0 ? (n as number) : null
   })
-  .pipe(z.number().nullish())
+  .pipe(z.number().nullable())
 
 export const createVehicleSchema = z.object({
   plate: z.string().trim().min(1, "Plate required").max(20),
@@ -220,12 +218,12 @@ export const createOrderSchema = z.object({
     if (v === undefined) return 0
     const n = typeof v === "string" ? parseInt(v, 10) : v
     return isNaN(n as number) ? 0 : (n as number)
-  }).pipe(z.number().int().min(0).max(100000).optional()),
+  }).pipe(z.number().int().min(0).max(100000)),
   weight: z.union([z.string(), z.number()]).optional().transform((v) => {
     if (v === undefined) return 0
     const n = typeof v === "string" ? parseInt(v, 10) : v
     return isNaN(n as number) ? 0 : (n as number)
-  }).pipe(z.number().int().min(0).max(1000000).optional()),
+  }).pipe(z.number().int().min(0).max(1000000)),
   volume: z.union([z.string(), z.number(), z.null()]).optional().transform((v) => {
     if (v === null || v === undefined || v === "") return undefined
     const n = typeof v === "string" ? parseFloat(v) : v
@@ -236,7 +234,7 @@ export const createOrderSchema = z.object({
     if (v === null || v === undefined || v === "") return 0
     const n = typeof v === "string" ? parseInt(v, 10) : v
     return isNaN(n as number) ? 0 : (n as number)
-  }).pipe(z.number().int().min(0).optional()),
+  }).pipe(z.number().int().min(0)),
   clientName: z.string().trim().max(100).optional().or(z.literal("")).or(z.null()),
   clientContact: z.string().trim().max(200).optional().default(""),
   deadline: z.string().or(z.date()).optional(),
@@ -256,7 +254,7 @@ export const createOrderSchema = z.object({
       const n = typeof v === "string" ? parseInt(v, 10) : v
       return isNaN(n as number) ? null : (n as number)
     })
-    .pipe(z.number().int().min(0).nullable().optional()),
+    .pipe(z.number().int().min(0).nullable()),
   negotiationStatus: z.enum(NEGOTIATION_STATUS_VALUES).optional(),
   nextFollowUpAt: z
     .string()
@@ -422,11 +420,11 @@ export async function parseBody<T>(req: Request, schema: z.ZodSchema<T>): Promis
  */
 export const createInviteSchema = z.object({
   role: z
-    .enum(["admin", "logist"], { errorMap: () => ({ message: "Роль: admin или logist" }) })
+    .enum(["admin", "logist"], { error: "Роль: admin или logist" })
     .default("logist"),
   /** null/не задано = бессрочный код */
   expiresInDays: z
-    .number({ invalid_type_error: "Срок действия — число дней" })
+    .number({ error: "Срок действия — число дней" })
     .int("Срок действия — целое число дней")
     .min(1, "Минимум 1 день")
     .max(365, "Максимум 365 дней")
@@ -434,7 +432,7 @@ export const createInviteSchema = z.object({
     .optional(),
   /** null/не задано = многоразовый без лимита */
   maxUses: z
-    .number({ invalid_type_error: "Лимит использований — число" })
+    .number({ error: "Лимит использований — число" })
     .int("Лимит использований — целое число")
     .min(1, "Минимум 1 использование")
     .max(1000, "Максимум 1000 использований")
@@ -448,7 +446,7 @@ export type CreateInviteInput = z.infer<typeof createInviteSchema>
 
 /** base64url без паддинга — в таком виде браузер отдаёт ключи подписки. */
 const base64url = z
-  .string({ invalid_type_error: "Ключ подписки — строка" })
+  .string({ error: "Ключ подписки — строка" })
   .regex(/^[A-Za-z0-9_-]+$/, "Ключ подписки должен быть в base64url")
   .min(20, "Ключ подписи слишком короткий")
   .max(200, "Ключ подписки слишком длинный")
@@ -460,7 +458,7 @@ const base64url = z
  */
 export const pushSubscribeSchema = z.object({
   endpoint: z
-    .string({ invalid_type_error: "Адрес подписки — строка" })
+    .string({ error: "Адрес подписки — строка" })
     .url("Некорректный адрес push-сервиса")
     .max(2000, "Слишком длинный адрес push-сервиса")
     .refine((value) => /^https?:\/\//.test(value), "Адрес push-сервиса должен быть http(s)"),
@@ -475,7 +473,7 @@ export const pushSubscribeSchema = z.object({
 /** Отписка: браузер знает только свой endpoint. */
 export const pushUnsubscribeSchema = z.object({
   endpoint: z
-    .string({ invalid_type_error: "Адрес подписки — строка" })
+    .string({ error: "Адрес подписки — строка" })
     .url("Некорректный адрес push-сервиса")
     .max(2000, "Слишком длинный адрес push-сервиса"),
 })
