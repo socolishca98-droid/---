@@ -5,7 +5,7 @@ import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
-import { linkOrderToClientByName } from "@/lib/clients/service"
+import { ensureOrderClient } from "@/lib/clients/service"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -235,36 +235,23 @@ export async function POST(request: NextRequest) {
         })
       }
 
-      if (clientName && clientName.trim()) {
-        const existing = await tx.client.findFirst({
-          where: {
-            organizationId: org.organizationId,
-            name: clientName.trim(),
-          },
-          select: { id: true },
-        })
-        if (!existing) {
-          await tx.client.create({
-            data: {
-              organizationId: org.organizationId,
-              name: clientName.trim(),
-              phone: clientContact?.trim() || null,
-            },
-          })
-        }
-      }
-
       return created
     })
 
-    // Клиентская база (задача 5): если карточка этого клиента уже есть,
-    // заказ сразу попадает в его историю. Нет карточки — не выдумываем её.
+    // Клиентская база: карточка есть — заказ сразу попадает в историю,
+    // карточки нет — заводим (владелец: «если у заказа в базе такого клиента
+    // нет, она создаётся вместе с заказом»). Сбой не роняет сам заказ.
     if (clientName) {
-      await linkOrderToClientByName({
-        organizationId: org.organizationId,
-        orderId: order.id,
-        clientName,
-      })
+      try {
+        await ensureOrderClient({
+          organizationId: org.organizationId,
+          orderId: order.id,
+          clientName,
+          clientContact,
+        })
+      } catch (clientError) {
+        console.error("[Orders API] не удалось привязать клиента к заказу:", clientError)
+      }
     }
 
     return NextResponse.json({ success: true, order })

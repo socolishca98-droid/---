@@ -25,6 +25,8 @@ import {
 import {
   cleanClientName,
   clientNameKey,
+  extractContactName,
+  extractPhones,
   normalizeDeferredDays,
   normalizeInn,
   normalizeKpp,
@@ -662,29 +664,63 @@ export async function importClients(params: {
 }
 
 /**
- * Привязать только что созданный заказ к карточке клиента по имени.
- * Вызывается из мест, где заказ появляется (POST /api/orders, сборка рейса),
- * поэтому дальше история клиента собирается сама.
+ * Карточка клиента для нового заказа: нет — создаём, есть — заказ сразу
+ * попадает в его историю. Имя и телефон разбираются той же логикой, что
+ * в импорте: «ООО Ромашка» и «ромашка» — одна карточка, клиентская строка
+ * «+7 922 209-23-57 (Гирева)» раскладывается на телефон и контакт.
+ *
+ * Гонки (два параллельных заказа на нового клиента) гасятся уникальным
+ * индексом (organizationId, nameKey): проигравший создаёт ничего и берёт
+ * существующую карточку.
  */
-export async function linkOrderToClientByName(params: {
+export async function ensureOrderClient(params: {
   organizationId: string
   orderId: string
   clientName: string | null | undefined
+  clientContact?: string | null
 }): Promise<string | null> {
-  const { organizationId, orderId, clientName } = params
-  const nameKey = clientNameKey(clientName ?? "")
+  const { organizationId, orderId, clientName, clientContact } = params
+  const name = cleanClientName(clientName)
+  const nameKey = clientNameKey(name)
   if (!nameKey) return null
 
-  const client = await prisma.client.findFirst({
+  const existing = await prisma.client.findFirst({
     where: scopedWhere(organizationId, { nameKey }),
     select: { id: true },
   })
-  if (!client) return null
+
+  let clientId = existing?.id ?? null
+  if (!clientId) {
+    const phones = extractPhones(clientContact)
+    const contactName = extractContactName(clientContact)
+    try {
+      const created = await prisma.client.create({
+        data: {
+          organizationId,
+          name,
+          nameKey,
+          phone: phones[0] ?? null,
+          phones: serializePhones(phones),
+          contactName,
+          source: "order",
+        },
+        select: { id: true },
+      })
+      clientId = created.id
+    } catch {
+      const raced = await prisma.client.findFirst({
+        where: scopedWhere(organizationId, { nameKey }),
+        select: { id: true },
+      })
+      clientId = raced?.id ?? null
+    }
+  }
+  if (!clientId) return null
 
   await prisma.order.updateMany({
     where: scopedWhere(organizationId, { id: orderId, clientId: null }),
-    data: { clientId: client.id },
+    data: { clientId },
   })
-
-  return client.id
+  return clientId
 }
+

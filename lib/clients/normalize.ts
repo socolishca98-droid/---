@@ -123,6 +123,25 @@ export function extractPhones(value: unknown): string[] {
   return phones
 }
 
+/**
+ * Имя контакта, приклеенное к телефону в скобках: «+7 922 209-23-57 (Гирева)».
+ * Только В КОНЦЕ строки, без цифр и без служебных слов («(доб. 123)», «(факс)»
+ * контактом не считаются). Чужая база почти везде хранит контакт так; импорт
+ * вытаскивает его в свою колонку, а не теряет и не вплетает в название компании.
+ */
+const NOT_CONTACT_WORDS = new Set([
+  "доб", "ext", "факс", "тел", "телефон", "моб", "мобильный",
+  "домашний", "рабочий", "основной", "aux",
+])
+export function extractContactName(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const match = value.match(/\(([^()\d]{0,78}[A-Za-zА-Яа-яЁё][^()\d]{0,78})\)\s*$/)
+  if (!match) return null
+  const inner = cleanClientName(match[1]).toLowerCase().replace(/ё/g, "е").replace(/[.]/g, "").trim()
+  if (NOT_CONTACT_WORDS.has(inner)) return null
+  return cleanClientName(match[1]) || null
+}
+
 /** Первый e-mail из строки или null. */
 export function extractEmail(value: unknown): string | null {
   if (typeof value !== "string") return null
