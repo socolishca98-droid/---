@@ -576,9 +576,12 @@ export function ClientImportDialog({ open, onOpenChange, onImported }: ClientImp
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[94vh] max-w-4xl gap-0 overflow-y-auto p-0 sm:max-w-4xl" showCloseButton={false}>
+      <DialogContent
+        className="h-[100dvh] max-h-[100dvh] w-full max-w-none gap-0 overflow-y-auto overscroll-contain rounded-none border-0 p-0 sm:h-auto sm:max-h-[94vh] sm:max-w-4xl sm:rounded-lg sm:border"
+        showCloseButton={false}
+      >
         {/* Шапка мастера */}
-        <div className="border-b bg-muted/30 px-5 py-4">
+        <div className="border-b bg-muted/30 px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary/90 to-primary/60 text-primary-foreground shadow-sm">
@@ -858,8 +861,8 @@ export function ClientImportDialog({ open, onOpenChange, onImported }: ClientImp
                 </div>
 
                 <div className="overflow-hidden rounded-xl border">
-                  <div className="max-h-64 overflow-y-auto">
-                    <table className="w-full text-xs">
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full min-w-[620px] text-xs">
                       <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur">
                         <tr className="text-left">
                           <th className="p-2 font-medium">В файле</th>
@@ -1155,8 +1158,8 @@ export function ClientImportDialog({ open, onOpenChange, onImported }: ClientImp
 
               {/* Таблица плана */}
               <div className="overflow-hidden rounded-xl border">
-                <div className="max-h-64 overflow-y-auto">
-                  <table className="w-full text-xs">
+                <div className="max-h-64 overflow-auto">
+                  <table className="w-full min-w-[560px] text-xs">
                     <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur">
                       <tr className="text-left">
                         <th className="p-2 font-medium">Строка</th>

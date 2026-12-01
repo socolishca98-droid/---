@@ -77,6 +77,17 @@ function orderForms(count: number): [string, string, string] {
   return ["заказ", "заказа", "заказов"]
 }
 
+/** Компактная сумма для узкой плитки: «1,98 млн ₽» вместо переноса строки */
+function compactMoney(value: number): string {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} млн ₽`
+  }
+  if (value >= 100_000) {
+    return `${Math.round(value / 1000).toLocaleString("ru-RU")} тыс. ₽`
+  }
+  return formatMoney(value)
+}
+
 export default function LogistClientsPage() {
   const { user } = useStaffSession()
   const { data, error, loading, reload } = useJsonApi<{ clients: MobileClient[]; total: number }>(
@@ -327,12 +338,12 @@ export default function LogistClientsPage() {
       {/* Сводка по базе: долги и просрочка — видно без открытия карточек */}
       {!loading && clients.length > 0 ? (
         <div className="grid grid-cols-3 gap-2 px-4 pt-3">
-          <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
-            <p className="text-[16px] font-semibold leading-tight text-warning">{formatMoney(summary.debt)}</p>
+          <div className="rounded-xl border border-border bg-card p-3 shadow-sm" title={formatMoney(summary.debt)}>
+            <p className="whitespace-nowrap text-[15px] font-semibold leading-tight text-warning">{compactMoney(summary.debt)}</p>
             <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">ждут оплаты · {summary.debtors} должников</p>
           </div>
-          <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
-            <p className="text-[16px] font-semibold leading-tight text-destructive">{formatMoney(summary.overdue)}</p>
+          <div className="rounded-xl border border-border bg-card p-3 shadow-sm" title={formatMoney(summary.overdue)}>
+            <p className="whitespace-nowrap text-[15px] font-semibold leading-tight text-destructive">{compactMoney(summary.overdue)}</p>
             <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">просрочено · {summary.overdueCount} клиентов</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-3 shadow-sm">
