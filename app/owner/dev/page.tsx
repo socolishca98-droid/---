@@ -11,7 +11,9 @@
 //      какие cookie приложены, жива ли сессия водителя, устройство, откуда
 //      пришёл) — то, по чему читались жалобы №7–№12.
 //   3. Живые сессии: кто в системе прямо сейчас (префикс id — не секрет).
-//   4. Рецепты: легенда датчиков, приёмочные сценарии mini46–59,
+//   4. Миграции БД: какие SQL из prisma/sql/ применены, кнопка
+//      «Применить недостающие» (только владелец, одна транзакция на файл).
+//   5. Рецепты: легенда датчиков, приёмочные сценарии mini46–59,
 //      прод-проверки, SQL-заготовки, OCR скриншотов.
 
 "use client"
@@ -21,6 +23,7 @@ import Link from "next/link"
 import { Activity, ArrowLeft, Cpu, Loader2, RefreshCw, Search, Terminal, Users } from "lucide-react"
 
 import { OwnerShell } from "@/components/owner/owner-shell"
+import { DevMigrationsPanel } from "@/components/owner/dev-migrations-panel"
 import { ACTION_LABELS, Forbidden, Panel, actionLabel, formatDateTime } from "@/components/owner/owner-ui"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
@@ -412,6 +415,11 @@ export default function OwnerDevPage() {
             </div>
           )}
         </Panel>
+      </div>
+
+      {/* ── Миграции БД ───────────────────────────────────────────── */}
+      <div className="mt-8">
+        <DevMigrationsPanel />
       </div>
 
       {/* ── Рецепты ────────────────────────────────────────────────── */}

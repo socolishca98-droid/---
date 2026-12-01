@@ -9,9 +9,9 @@ import Link from "next/link"
 import { AlertTriangle, ArrowRight, CircleDollarSign, Clock, CornerDownRight } from "lucide-react"
 import { orderStatusLabel } from "@/lib/orders/stages"
 import { listHint } from "@/lib/logist-mobile/order-flow"
+import { paymentTypeLabel } from "@/lib/payments/summary"
 import {
   ORDER_STATUS_STYLES,
-  PAYMENT_TYPE_LABELS,
   type MobileOrder,
 } from "@/lib/logist-mobile/types"
 import {
@@ -80,8 +80,8 @@ export function OrderCard({ order }: { order: MobileOrder }) {
         >
           {deadline.overdue ? <AlertTriangle className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
           {deadline.text}
-          {order.paymentType && PAYMENT_TYPE_LABELS[order.paymentType] ? (
-            <span className="text-muted-foreground/80">· {PAYMENT_TYPE_LABELS[order.paymentType]}</span>
+          {order.paymentType ? (
+            <span className="text-muted-foreground/80">· {paymentTypeLabel(order.paymentType)}</span>
           ) : null}
           {hint && hint.tone === "info" ? (
             <span className="inline-flex items-center gap-1 text-muted-foreground">

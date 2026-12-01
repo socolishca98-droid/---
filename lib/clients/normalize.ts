@@ -78,6 +78,86 @@ export function normalizePhone(value: unknown): string | null {
   return trimmed.startsWith("+") ? `+${digits}` : digits
 }
 
+/**
+ * Все телефоны из свободной строки. В базах бывает перечисление:
+ * «+7 900 111-22-33, 8 (495) 222-33-44; 9003334455» — клиенту нужны ВСЕ номера,
+ * а не один угаданный. Ищем телефонную форму (группа 3-3-2-2 с опциональным
+ * кодом страны), а не «любую цепочку цифр»: иначе 12-значный ИНН склеился бы
+ * с соседним номером в один «телефон». Совпадение, которому непосредственно
+ * предшествует цифра, — это хвост чужого числа, а не номер.
+ */
+const PHONE_PATTERN = /(?:\+?7|8)?[\s\-().]*\d{3}[\s\-().]*\d{3}[\s\-().]*\d{2}[\s\-().]*\d{2}(?!\d)/g
+
+export function extractPhones(value: unknown): string[] {
+  if (typeof value !== "string") return []
+
+  const phones: string[] = []
+  const seen = new Set<string>()
+
+  for (const match of value.matchAll(PHONE_PATTERN)) {
+    const index = match.index ?? 0
+    const previous = index > 0 ? value[index - 1] : ""
+    // совпадение начинается внутри более длинного числа — это не телефон
+    if (previous && /\d/.test(previous)) continue
+
+    const raw = match[0]
+    const digits = raw.replace(/\D/g, "")
+
+    let normalized: string | null = null
+    if (digits.length === 10) {
+      // голые 10 цифр без восьмерки — похоже на мобильный; городские номера
+      // без кода страны почти всегда пишут с 8/+7, а «906…» почти никогда не ИНН
+      normalized = digits.startsWith("9") ? `+7${digits}` : null
+    } else if (digits.length === 11 && (digits.startsWith("7") || digits.startsWith("8"))) {
+      normalized = `+7${digits.slice(1)}`
+    } else if (raw.trim().startsWith("+") && digits.length >= 10 && digits.length <= 15) {
+      // зарубежный номер с явным плюсом
+      normalized = `+${digits}`
+    }
+    if (!normalized || seen.has(normalized)) continue
+
+    seen.add(normalized)
+    phones.push(normalized)
+  }
+
+  return phones
+}
+
+/** Первый e-mail из строки или null. */
+export function extractEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const match = value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)
+  return match ? match[0] : null
+}
+
+/**
+ * Контрольная сумма ИНН (10 или 12 цифр). Формат проверяет normalizeInn,
+ * здесь — то, что цифры согласованы: для проданных клиенту баз это отличает
+ * настоящий реквизит от «760100000000» в бланке.
+ */
+export function innChecksumValid(inn: string): boolean {
+  const digits = inn.replace(/\D/g, "")
+  if (!/^\d{10}$|^\d{12}$/.test(digits)) return false
+
+  const nums = digits.split("").map(Number)
+
+  if (nums.length === 10) {
+    const weights = [2, 4, 10, 3, 5, 9, 4, 6, 8]
+    const check = (weights.reduce((sum, weight, i) => sum + weight * nums[i], 0) % 11) % 10
+    return check === nums[9]
+  }
+
+  const weights1 = [7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+  let check1 = weights1.reduce((sum, weight, i) => sum + weight * nums[i], 0) % 11
+  if (check1 === 10) check1 = 0
+  if (check1 !== nums[10]) return false
+
+  const weights2 = [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]
+  let check2 = weights2.reduce((sum, weight, i) => sum + weight * nums[i], 0) % 11
+  if (check2 === 10) check2 = 0
+  return check2 === nums[11]
+}
+
 /** ИНН — только цифры; иначе null (чтобы «б/н» и прочее не попали в реквизиты). */
 export function normalizeInn(value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null

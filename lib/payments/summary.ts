@@ -98,6 +98,10 @@ export const PAYMENT_TYPE_LABELS: Record<string, string> = {
   cash: "Наличные",
   bank: "Безнал",
   card: "Карта",
+  // значения из старых заказов и импорта: держим подписи здесь, а не по местам
+  prepay: "Предоплата",
+  cash_on_delivery: "Оплата при получении",
+  cashless: "Безналичный расчёт",
 }
 
 const VAT_LABELS: Record<string, string> = {
@@ -110,6 +114,7 @@ const VAT_LABELS: Record<string, string> = {
   "0": "Без НДС",
   "10": "НДС 10%",
   "20": "НДС 20%",
+  no_vat: "Без НДС",
 }
 
 /** Сумма заказа: согласованная цена важнее первоначальной. */
@@ -157,7 +162,10 @@ export function normalizeVatType(raw: string | null | undefined): string | null 
 export function paymentTypeLabel(raw: string | null | undefined): string {
   const canonical = normalizePaymentType(raw)
   if (canonical) return PAYMENT_TYPE_LABELS[canonical]
-  return raw?.trim() ? raw.trim() : "Не указана"
+  const value = raw?.trim() ?? ""
+  if (!value) return "Не указана"
+  // старое/импортное значение не из канона — но подпись к нему есть
+  return PAYMENT_TYPE_LABELS[value.toLowerCase()] ?? value
 }
 
 export function vatLabel(raw: string | null | undefined): string | null {

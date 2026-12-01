@@ -63,8 +63,8 @@ import {
   progressLabel,
   type CheckFix,
 } from "@/lib/logist-mobile/order-flow"
+import { paymentTypeLabel } from "@/lib/payments/summary"
 import {
-  PAYMENT_TYPE_LABELS,
   type MobileDriver,
   type MobileOrder,
   type MobileVehicle,
@@ -527,8 +527,8 @@ export default function LogistOrderPage() {
                     ? formatMoney(order.agreedPrice ?? order.price)
                     : "не задана"}
                 </p>
-                {order.paymentType && PAYMENT_TYPE_LABELS[order.paymentType] ? (
-                  <p className="mt-0.5 text-[12px] text-muted-foreground">{PAYMENT_TYPE_LABELS[order.paymentType]}</p>
+                {order.paymentType ? (
+                  <p className="mt-0.5 text-[12px] text-muted-foreground">{paymentTypeLabel(order.paymentType)}</p>
                 ) : null}
                 {closed ? null : (
                   <button

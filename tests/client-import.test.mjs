@@ -16,6 +16,7 @@ const require = createRequire(import.meta.url)
 const {
   IMPORT_FIELDS,
   buildImportPreview,
+  buildRowsPreview,
   detectDelimiter,
   detectHeaderRow,
   fieldForHeader,
@@ -26,6 +27,8 @@ const {
 const {
   clientNameKey,
   cleanClientName,
+  extractPhones,
+  innChecksumValid,
   normalizeDeferredDays,
   normalizeInn,
   normalizeKpp,
@@ -140,8 +143,8 @@ test("строка заголовков находится, даже если н
 test("импорт раскладывает колонки в любом порядке и приводит значения", () => {
   const text = [
     "Что-то;Телефон;Наименование;ИНН/КПП;Отсрочка;Примечание",
-    "x;8 900 000 00 01;ООО Ромашка;760100000000/760101001;14 дней;постоянный клиент",
-    "y;+7 900 000 00 02;ИП Иванов;760100000012;без отсрочки;",
+    "x;8 900 000 00 01;ООО Ромашка;7601001234/760101001;14 дней;постоянный клиент",
+    "y;+7 900 000 00 02;ИП Иванов;500111222355;без отсрочки;",
   ].join("\n")
 
   const preview = buildImportPreview({ text, existing: [] })
@@ -152,13 +155,13 @@ test("импорт раскладывает колонки в любом пор�
   const [first, second] = preview.rows
   assert.equal(first.fields.name, "ООО Ромашка")
   assert.equal(first.fields.phone, "+79000000001")
-  assert.equal(first.fields.inn, "760100000000")
+  assert.equal(first.fields.inn, "7601001234")
   assert.equal(first.fields.kpp, "760101001")
   assert.equal(first.fields.deferredDays, 14)
   assert.equal(first.fields.notes, "постоянный клиент")
   assert.equal(first.issues.length, 0)
 
-  assert.equal(second.fields.inn, "760100000012")
+  assert.equal(second.fields.inn, "500111222355")
   assert.equal(second.fields.kpp, undefined)
 
   // колонку «Что-то» показали человеку, но не выдумали для неё поле
@@ -212,7 +215,7 @@ test("мусорный ИНН не попадает в карточку, но с
 })
 
 test("человек может поправить сопоставление колонок вручную", () => {
-  const text = ["Столбец 1;Столбец 2", "ООО Ромашка;+79000000001"].join("\n")
+  const text = ["Столбец 1;Столбец 2", "111;222"].join("\n")
 
   const auto = buildImportPreview({ text, existing: [] })
   assert.equal(auto.rows[0].fields.name, undefined)
@@ -223,9 +226,17 @@ test("человек может поправить сопоставление к
     existing: [],
     mapping: { name: 0, phone: 1 },
   })
-  assert.equal(manual.rows[0].fields.name, "ООО Ромашка")
-  assert.equal(manual.rows[0].fields.phone, "+79000000001")
+  assert.equal(manual.rows[0].fields.name, "111")
   assert.equal(manual.summary.create, 1)
+
+  // а вот если содержимое осмысленное — колонки определятся сами, без заголовков
+  const inferred = buildImportPreview({
+    text: ["Столбец 1;Столбец 2", "ООО Ромашка;+79000000001"].join("\n"),
+    existing: [],
+  })
+  assert.equal(inferred.rows[0].fields.name, "ООО Ромашка")
+  assert.equal(inferred.rows[0].fields.phone, "+79000000001")
+  assert.equal(inferred.columns.find((c) => c.field === "name")?.source, "content")
 })
 
 // ---------------------------------------------------------------------------
@@ -349,4 +360,184 @@ test("оплата в срок без просрочки не даёт долг�
   assert.equal(stats.unpaidRub, 10000)
   assert.equal(stats.overdueRub, 0)
   assert.equal(stats.overdueCount, 0)
+})
+
+// ---------------------------------------------------------------------------
+// Телефоны, ИНН и «блакнот» (допил 2026-11-30)
+// ---------------------------------------------------------------------------
+
+test("extractPhones вытаскивает все номера и не подбирает INN", () => {
+  assert.deepEqual(
+    extractPhones("+7 (900) 111-22-33, 8 495 222-33-44"),
+    ["+79001112233", "+74952223344"],
+  )
+  assert.deepEqual(extractPhones("инн 7601001234"), [])
+  assert.deepEqual(extractPhones("7601001234;+79003334455"), ["+79003334455"])
+})
+
+test("контрольная сумма ИНН проверяется по цифрам", () => {
+  assert.equal(innChecksumValid("7601001234"), true)
+  assert.equal(innChecksumValid("500111222355"), true)
+  assert.equal(innChecksumValid("760100000000"), false)
+  assert.equal(innChecksumValid("123"), false)
+})
+
+test("ИНН с неверной контрольной суммой помечается, но не блокирует", () => {
+  const text = ["Наименование;ИНН", "ООО Ромашка;760100000000"].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+
+  assert.equal(preview.rows[0].fields.inn, "760100000000")
+  assert.equal(preview.rows[0].issues.includes("invalid_inn"), true)
+  assert.equal(preview.summary.invalidInn, 1)
+  assert.equal(preview.summary.create, 1)
+})
+
+test("несколько телефонов в ячейке и в соседней колонке — все попадают в карточку", () => {
+  const text = [
+    "Наименование;Телефон;Телефон 2",
+    "ООО Ромашка;+7 900 111-22-33, 8 (495) 222-33-44;+79003334455",
+    "ИП Иванов;9001112223;",
+  ].join("\n")
+
+  const preview = buildImportPreview({ text, existing: [] })
+  const [first, second] = preview.rows
+
+  assert.equal(first.fields.phone, "+79001112233")
+  assert.deepEqual(first.fields.phones, ["+79001112233", "+74952223344", "+79003334455"])
+  // «Телефон 2» не признаётся телефоном по заголовку (поле занято), но номера из него не теряются
+  assert.equal(preview.columns[2].field, null)
+  assert.equal(second.fields.phones.length, 1)
+  assert.equal(preview.summary.totalPhones, 4)
+})
+
+test("колонки без заголовков определяются по содержимому", () => {
+  const text = [
+    "ООО Ромашка;7601001234;+7 900 111-22-33",
+    "ИП Иванов;500111222355;8 495 222-33-44",
+  ].join("\n")
+
+  const preview = buildImportPreview({ text, existing: [], headerRow: -1 })
+  assert.equal(preview.columns.find((c) => c.field === "inn")?.source, "content")
+  assert.equal(preview.columns.find((c) => c.field === "phone")?.source, "content")
+  assert.equal(preview.columns.find((c) => c.field === "name")?.source, "content")
+  assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
+  assert.equal(preview.rows[0].fields.inn, "7601001234")
+  assert.deepEqual(preview.rows[0].fields.phones, ["+79001112233"])
+  assert.equal(preview.summary.invalidInn, 0)
+  assert.equal(preview.summary.create, 2)
+})
+
+test("«блакнот» без колонок разбирается построчно", () => {
+  const text = [
+    "ООО Ромашка +7 900 111-22-33 инн 7601001234",
+    "ИП Иванов, 8 (495) 222-33-44, 500111222355",
+    "500111222355",
+  ].join("\n")
+
+  const preview = buildImportPreview({ text, existing: [] })
+  assert.equal(preview.summary.loose, true)
+  assert.equal(preview.delimiterLabel, "построчно (без колонок)")
+  assert.equal(preview.rows.length, 3)
+
+  assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
+  assert.equal(preview.rows[0].fields.inn, "7601001234")
+  assert.deepEqual(preview.rows[0].fields.phones, ["+79001112233"])
+
+  assert.equal(preview.rows[1].fields.name, "ИП Иванов")
+  assert.equal(preview.rows[1].fields.inn, "500111222355")
+  assert.deepEqual(preview.rows[1].fields.phones, ["+74952223344"])
+
+  // строка без названия — пропускается, а не роняет импорт
+  assert.equal(preview.rows[2].issues.includes("no_name"), true)
+  assert.equal(preview.summary.create, 2)
+  assert.equal(preview.summary.totalPhones, 2)
+})
+
+test("пустые строки в «блакноте» не считаются клиентами", () => {
+  const text = ["", "ООО Ромашка +7 900 111-22-33", "   "].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+  assert.equal(preview.summary.loose, true)
+  assert.equal(preview.rows.length, 1)
+  assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
+})
+
+test("Excel-строки разбираются напрямую, ячейка с «;» не разъезжается", () => {
+  // Именно такой путь идёт через buildRowsPreview: таблица не превращается
+  // в CSV, иначе «+7 900 111-22-33; +7 495 000-00-00» распалось бы на две колонки
+  const rows = [
+    ["Наименование", "Телефон", "ИНН/КПП"],
+    ["ООО Ромашка", "+7 900 111-22-33; +7 495 000-00-01 (второй)", "7601001234/760101001"],
+    ["ИП Иванов", "9001112223", "500111222355/500101001"],
+  ]
+
+  const preview = buildRowsPreview({ rows, existing: [] })
+  assert.equal(preview.delimiterLabel, "таблица из файла")
+  assert.equal(preview.summary.total, 2)
+  assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
+  assert.deepEqual(preview.rows[0].fields.phones, ["+79001112233", "+74950000001"])
+  assert.equal(preview.rows[0].fields.inn, "7601001234")
+  assert.equal(preview.rows[0].fields.kpp, "760101001")
+  assert.equal(preview.summary.invalidInn, 0)
+  assert.equal(preview.summary.totalPhones, 3)
+})
+
+test("Excel без заголовков: колонки определяются по содержимому", () => {
+  const rows = [
+    ["ООО Ромашка", "7601001234", "+7 900 111-22-33"],
+    ["ИП Иванов", "500111222355", "8 495 222-33-44"],
+  ]
+
+  const preview = buildRowsPreview({ rows, existing: [], headerRow: -1 })
+  assert.equal(preview.headerRow, -1)
+  assert.equal(preview.columns.find((c) => c.field === "inn")?.source, "content")
+  assert.equal(preview.columns.find((c) => c.field === "name")?.source, "content")
+  assert.deepEqual(preview.rows[0].fields.phones, ["+79001112233"])
+  assert.equal(preview.summary.create, 2)
+})
+
+test("Excel с «рваными» строками и пустыми клетками не роняет разбор", () => {
+  const rows = [
+    ["Наименование", "Телефон", "Адрес"],
+    ["ООО Ромашка", "+7 900 111-22-33"],           // короткий ряд
+    ["ИП Иванов", "", "Ярославль, ул. Свободы, 10"], // нет телефона
+    ["", "", ""],                                     // пустая строка — пропущена
+  ]
+
+  const preview = buildRowsPreview({ rows, existing: [] })
+  assert.equal(preview.summary.total, 2)
+  assert.equal(preview.rows[0].fields.address, undefined)
+  assert.deepEqual(preview.rows[1].fields.phones, undefined)
+  assert.equal(preview.rows[1].fields.address, "Ярославль, ул. Свободы, 10")
+})
+
+test("«блакнот» с запятыми внутри фраз тоже разбирается построчно", () => {
+  const text = [
+    "ООО Ромашка +7 900 111-22-33 инн 7601001234",
+    "ИП Иванов, 8 495 222-33-44, 500111222355",
+  ].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+  assert.equal(preview.summary.loose, true)
+  assert.equal(preview.rows.length, 2)
+  assert.equal(preview.rows[0].fields.inn, "7601001234")
+  assert.equal(preview.rows[1].fields.name, "ИП Иванов")
+})
+
+test("таблица-заглушка «Столбец 1; Столбец 2 / 111; 222» не превращается в карточки", () => {
+  const text = ["Столбец 1;Столбец 2", "111;222"].join("\n")
+  const preview = buildImportPreview({ text, existing: [] })
+  // остаётся структурным разбором: ни одного названия, импорт не выбран
+  assert.equal(preview.summary.loose, false)
+  assert.equal(preview.summary.noName, 1)
+  assert.equal(preview.summary.create, 0)
+})
+
+test("Excel в одну колонку — тоже «блакнот»", () => {
+  const rows = [
+    ["ООО Ромашка +7 900 111-22-33 инн 7601001234"],
+    ["ИП Иванов, 8 495 222-33-44, 500111222355"],
+  ]
+  const preview = buildRowsPreview({ rows, existing: [] })
+  assert.equal(preview.summary.loose, true)
+  assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
+  assert.deepEqual(preview.rows[1].fields.phones, ["+74952223344"])
 })

@@ -10,9 +10,11 @@ import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
 
 import { buildClientStats, type ClientStats, type ClientOrderLike } from "./stats"
+import { dedupePhones, parsePhonesJson, serializePhones } from "./phones"
 import {
   IMPORT_FIELDS,
   buildImportPreview,
+  buildRowsPreview,
   matchOrdersToClients,
   planImport,
   type ImportField,
@@ -40,6 +42,8 @@ export type ClientRecord = {
   address: string | null
   contactName: string | null
   phone: string | null
+  /** Все телефоны карточки: первый совпадает с phone. Разобранный массив, не JSON. */
+  phones: string[]
   email: string | null
   paymentType: string | null
   vatType: string | null
@@ -47,6 +51,56 @@ export type ClientRecord = {
   notes: string | null
   source: string
   createdAt: Date
+}
+
+/**
+ * Строка из prisma → запись клиента. Массив телефонов читается отдельным
+ * запросом: поле Client.phones появилось в схеме после генерации клиента,
+ * локальный PrismaClient его пока не типизирует (см. clientsWithPhones ниже).
+ */
+function toRecord(raw: Record<string, unknown>, phonesRaw?: string | null): ClientRecord {
+  const phone = (raw.phone as string | null) ?? null
+  const phones = parsePhonesJson(phonesRaw, phone)
+  return { ...(raw as unknown as Omit<ClientRecord, "phones">), phones }
+}
+
+/**
+ * Доступ к карточкам с полем phones. Поле заведено в схеме позже генерации
+ * локального клиента, поэтому точечно используем приведение типа. После
+ * свежего `prisma generate` поле типизируется само — приведение можно убрать.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const clientsWithPhones = (): any => prisma.client
+
+/** Все телефоны клиентов организации одним запросом (id → JSON). */
+async function loadPhonesById(
+  organizationId: string | null | undefined,
+): Promise<Map<string, string | null>> {
+  // null — «без организации» в scopedWhere означало бы всех: сохраняем то же
+  // поведение (список без фильтра), а не только organizationId IS NULL.
+  const where = organizationId == null ? {} : { organizationId }
+  const rows: { id: string; phones: string | null }[] = await clientsWithPhones().findMany({
+    where,
+    select: { id: true, phones: true },
+  })
+  return new Map(rows.map((row) => [row.id, row.phones]))
+}
+
+/** Телефоны одной карточки (id → JSON). */
+async function loadPhonesFor(clientId: string): Promise<string | null> {
+  const row: { phones: string | null } | null = await clientsWithPhones().findUnique({
+    where: { id: clientId },
+    select: { phones: true },
+  })
+  return row?.phones ?? null
+}
+
+/** Записать список телефонов карточки (NULL — список очистить). */
+async function savePhones(clientId: string, phonesJson: string | null): Promise<void> {
+  await clientsWithPhones().update({
+    where: { id: clientId },
+    data: { phones: phonesJson },
+  })
 }
 
 const CLIENT_SELECT = {
@@ -104,11 +158,14 @@ export async function listClients(params: {
 
   const where = scopedWhere(organizationId, {})
 
-  const clients = (await prisma.client.findMany({
+  const phonesById = await loadPhonesById(organizationId)
+
+  const rawClients = (await prisma.client.findMany({
     where,
     orderBy: [{ name: "asc" }],
     select: CLIENT_SELECT,
-  })) as ClientRecord[]
+  })) as Record<string, unknown>[]
+  const clients = rawClients.map((raw) => toRecord(raw, phonesById.get(raw.id as string)))
 
   const orders = (await prisma.order.findMany({
     where: scopedWhere(organizationId, {}),
@@ -173,10 +230,11 @@ export async function loadClientCard(params: {
 }): Promise<ClientCard | null> {
   const { organizationId, clientId } = params
 
-  const client = (await prisma.client.findFirst({
+  const rawClient = (await prisma.client.findFirst({
     where: scopedWhere(organizationId, { id: clientId }),
     select: CLIENT_SELECT,
-  })) as ClientRecord | null
+  })) as Record<string, unknown> | null
+  const client = rawClient ? toRecord(rawClient, await loadPhonesFor(clientId)) : null
 
   if (!client) return null
 
@@ -316,10 +374,19 @@ export async function createClient(params: {
     }
   }
 
-  const client = (await prisma.client.create({
+  const created = await prisma.client.create({
     data: { ...data, name, organizationId, nameKey, source: "manual" },
+    select: { id: true },
+  })
+  if (typeof data.phone === "string") {
+    await savePhones(created.id, serializePhones([data.phone]))
+  }
+
+  const rawCreated = (await prisma.client.findUnique({
+    where: { id: created.id },
     select: CLIENT_SELECT,
-  })) as ClientRecord
+  })) as Record<string, unknown>
+  const client = toRecord(rawCreated, await loadPhonesFor(created.id))
 
   return { ok: true, client }
 }
@@ -337,7 +404,7 @@ export async function updateClient(params: {
 
   const current = await prisma.client.findFirst({
     where: scopedWhere(organizationId, { id: clientId }),
-    select: { id: true, name: true, nameKey: true },
+    select: { id: true, name: true, nameKey: true, phone: true },
   })
   if (!current) return { ok: false, code: "not_found", error: "Клиент не найден" }
 
@@ -361,12 +428,24 @@ export async function updateClient(params: {
     data.nameKey = nameKey
   }
 
+  // телефоны: если phone меняется — переезжаем первым номером, остальные
+  // из импорта сохраняем (ручная правка не должна стирать импортированное)
+  if ("phone" in data) {
+    const currentPhones = parsePhonesJson(await loadPhonesFor(clientId), current.phone)
+    const newPhone = typeof data.phone === "string" ? data.phone : null
+    const newList = newPhone
+      ? dedupePhones([newPhone, ...currentPhones.filter((phone) => phone !== newPhone)])
+      : currentPhones.slice(1)
+    await savePhones(clientId, serializePhones(newList))
+  }
+
   // org-audit: ok — карточка найдена выше через scopedWhere(organizationId)
-  const client = (await prisma.client.update({
+  const rawUpdated = (await prisma.client.update({
     where: { id: clientId },
     data,
     select: CLIENT_SELECT,
-  })) as ClientRecord
+  })) as Record<string, unknown>
+  const client = toRecord(rawUpdated, await loadPhonesFor(clientId))
 
   return { ok: true, client }
 }
@@ -420,7 +499,7 @@ async function loadImportContext(organizationId: string) {
       deferredDays: true,
       notes: true,
     },
-  })) as (ClientRecord & { nameKey: string })[]
+  })) as (Omit<ClientRecord, "phones"> & { nameKey: string; phones: string | null })[]
 
   const values: Record<string, Partial<Record<ImportField, string | number | null>>> = {}
   for (const client of clients) {
@@ -438,22 +517,31 @@ async function loadImportContext(organizationId: string) {
 /** Предпросмотр импорта: что распознано и что будет сделано. */
 export async function previewClientImport(params: {
   organizationId: string
-  text: string
+  text?: string
+  rows?: string[][]
   delimiter?: string
   headerRow?: number
   mapping?: Partial<Record<ImportField, number>>
   mode?: ImportMode
 }): Promise<{ preview: ImportPreview; plan: ImportPlan }> {
-  const { organizationId, text, mode = "merge" } = params
+  const { organizationId, text, rows, mode = "merge" } = params
   const { clients, values } = await loadImportContext(organizationId)
 
-  const preview = buildImportPreview({
-    text,
-    existing: clients.map((client) => ({ id: client.id, name: client.name, nameKey: client.nameKey })),
-    delimiter: params.delimiter,
-    headerRow: params.headerRow,
-    mapping: params.mapping,
-  })
+  const existing = clients.map((client) => ({ id: client.id, name: client.name, nameKey: client.nameKey }))
+  const preview = rows
+    ? buildRowsPreview({
+        rows,
+        existing,
+        headerRow: params.headerRow,
+        mapping: params.mapping,
+      })
+    : buildImportPreview({
+        text: text ?? "",
+        existing,
+        delimiter: params.delimiter,
+        headerRow: params.headerRow,
+        mapping: params.mapping,
+      })
 
   return { preview, plan: planImport(preview, mode, values) }
 }
@@ -477,15 +565,16 @@ export type ImportResult = {
  */
 export async function importClients(params: {
   organizationId: string
-  text: string
+  text?: string
+  rows?: string[][]
   mode?: ImportMode
   delimiter?: string
   headerRow?: number
   mapping?: Partial<Record<ImportField, number>>
 }): Promise<{ result: ImportResult; preview: ImportPreview }> {
-  const { organizationId, text, mode = "merge" } = params
+  const { organizationId, text, rows, mode = "merge" } = params
 
-  const { preview, plan } = await previewClientImport({ ...params, organizationId, text, mode })
+  const { preview, plan } = await previewClientImport({ ...params, organizationId, text, rows, mode })
 
   let created = 0
   let updated = 0
@@ -507,9 +596,18 @@ export async function importClients(params: {
       const nameKey = clientNameKey(name)
       if (!nameKey) continue
 
-      await prisma.client.create({
+      const phones = row.fields.phones?.length
+        ? row.fields.phones
+        : typeof row.fields.phone === "string"
+          ? [row.fields.phone]
+          : []
+      const phonesJson = serializePhones(phones)
+
+      const createdClient = await prisma.client.create({
         data: { ...data, name, nameKey, organizationId },
+        select: { id: true },
       })
+      if (phonesJson) await savePhones(createdClient.id, phonesJson)
       created += 1
       continue
     }
@@ -521,6 +619,15 @@ export async function importClients(params: {
         const value = row.fields[field]
         if (value === null || value === undefined || value === "") continue
         patch[field] = value
+      }
+
+      // телефоны: дополняем списком из файла, только если у клиента не было ни одного
+      if (row.fields.phones?.length && row.changedFields.includes("phone")) {
+        const existingPhones = parsePhonesJson(await loadPhonesFor(row.existingClientId), null)
+        if (existingPhones.length === 0) {
+          const phonesJson = serializePhones(row.fields.phones)
+          if (phonesJson) await savePhones(row.existingClientId, phonesJson)
+        }
       }
 
       // org-audit: ok — clientId получен из своих карточек (loadImportContext через scopedWhere)

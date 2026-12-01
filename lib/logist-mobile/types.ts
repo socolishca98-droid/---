@@ -224,13 +224,6 @@ export const ROUTE_STATUS_META: Record<string, { label: string; style: string }>
   cancelled: { label: "Отменён", style: "bg-destructive/15 text-destructive border-destructive/30" },
 }
 
-export const PAYMENT_TYPE_LABELS: Record<string, string> = {
-  cash: "Наличные",
-  bank: "На счёт",
-  card: "Карта",
-  cashless: "Безнал",
-}
-
 export const LOADING_TYPE_LABELS: Record<string, string> = {
   pallets: "Паллеты",
   boxes: "Коробки",
@@ -249,6 +242,8 @@ export interface MobileClient {
   address: string | null
   contactName: string | null
   phone: string | null
+  /** Все телефоны карточки (импорт может положить несколько). Первый совпадает с phone. */
+  phones?: string[] | null
   email: string | null
   paymentType: string | null
   vatType: string | null

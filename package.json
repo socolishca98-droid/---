@@ -35,7 +35,7 @@
     "audit:orgs": "node scripts/audit-org-isolation.mjs",
     "build:safe": "node scripts/prisma-schema.mjs generate || echo \"prisma generate skipped (offline)\"; next build",
     "postinstall": "node scripts/prisma-schema.mjs generate || echo \"prisma generate failed - will retry on build\"",
-    "test:unit": "npm run test:build && node --test tests/",
+    "test:unit": "npm run test:build && node --test tests/*.test.mjs",
     "routing:check": "ts-node --project scripts/tsconfig.seed.json -r ./scripts/register-path-alias.cjs -r dotenv/config scripts/check-routing.ts",
     "routing:compare": "ts-node --project scripts/tsconfig.seed.json -r ./scripts/register-path-alias.cjs -r dotenv/config scripts/compare-builders.ts",
     "routing:audit": "npm run test:build && node audit/routing-quality.mjs",
@@ -81,6 +81,7 @@
     "@sentry/nextjs": "^10.75.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "framer-motion": "^14.14.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.454.0",
     "next": "^16.3.8",
@@ -92,6 +93,7 @@
     "sonner": "^1.7.4",
     "tailwind-merge": "^3.3.1",
     "tesseract.js": "^7.0.0",
+    "xlsx": "^0.18.5",
     "zod": "3.25.76"
   },
   "devDependencies": {
