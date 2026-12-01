@@ -1,7 +1,16 @@
 "use client"
 
+// components/logist-mobile/client-details-panel.tsx
+//
+// Реквизиты клиента на телефоне.
+//
+// Главные поля (ИНН, КПП, юридический адрес) читаются из карточки в базе и
+// сохраняются туда же кнопкой «Сохранить» — на всех устройствах видно одно
+// и то же. Расчётный счёт и контакты по ролям в базе не хранятся, поэтому
+// живут только на этом телефоне (localStorage) — об этом сказано под полями.
+
 import { useEffect, useState } from "react"
-import { Phone, Plus, Trash2 } from "lucide-react"
+import { Loader2, Phone, Plus, Trash2 } from "lucide-react"
 
 interface ContactRole {
   id: string
@@ -15,14 +24,21 @@ const ROLES = ["Логист", "Бухгалтерия", "Директор", "М
 export function ClientDetailsPanel({
   clientId,
   initialInn,
+  initialKpp,
+  initialAddress,
+  onSaved,
 }: {
   clientId: string
   initialInn?: string | null
+  initialKpp?: string | null
+  initialAddress?: string | null
+  /** Карточка сохранена в базе — родителю стоит перечитать её */
+  onSaved?: () => void
 }) {
   const storageKey = `client_extra_${clientId}`
   const [inn, setInn] = useState(initialInn ?? "")
-  const [kpp, setKpp] = useState("")
-  const [address, setAddress] = useState("")
+  const [kpp, setKpp] = useState(initialKpp ?? "")
+  const [address, setAddress] = useState(initialAddress ?? "")
   const [account, setAccount] = useState("")
   const [contacts, setContacts] = useState<ContactRole[]>([])
   const [adding, setAdding] = useState(false)
@@ -30,15 +46,23 @@ export function ClientDetailsPanel({
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
+  // Реквизиты приходят из базы — если на другом устройстве их уже заполнили,
+  // именно они здесь и окажутся.
+  useEffect(() => {
+    setInn(initialInn ?? "")
+    setKpp(initialKpp ?? "")
+    setAddress(initialAddress ?? "")
+  }, [initialInn, initialKpp, initialAddress])
+
+  // Локальная часть (счёт, контакты по ролям) — отдельно от базы.
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey)
       if (raw) {
         const d = JSON.parse(raw)
-        if (d.inn) setInn(d.inn)
-        if (d.kpp) setKpp(d.kpp)
-        if (d.address) setAddress(d.address)
         if (d.account) setAccount(d.account)
         if (Array.isArray(d.contacts)) setContacts(d.contacts)
       }
@@ -47,13 +71,42 @@ export function ClientDetailsPanel({
     }
   }, [storageKey])
 
-  function persist(nextContacts = contacts) {
+  function persistLocal(nextContacts = contacts, nextAccount = account) {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ inn, kpp, address, account, contacts: nextContacts }))
-      setSaved(true)
-      setTimeout(() => setSaved(false), 1500)
+      localStorage.setItem(storageKey, JSON.stringify({ account: nextAccount, contacts: nextContacts }))
     } catch {
       // ignore
+    }
+  }
+
+  /** ИНН/КПП/адрес — в карточку клиента (PATCH), счёт/контакты — локально */
+  async function save() {
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/clients/${clientId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          inn: inn.trim(),
+          kpp: kpp.trim(),
+          address: address.trim(),
+        }),
+      })
+      const payload = (await response.json().catch(() => null)) as { success?: boolean; error?: string } | null
+      if (!response.ok || !payload?.success) {
+        setError(payload?.error ?? "Не удалось сохранить реквизиты")
+        return
+      }
+      persistLocal()
+      setSaved(true)
+      setTimeout(() => setSaved(false), 1500)
+      onSaved?.()
+    } catch {
+      setError("Сеть недоступна — реквизиты не сохранены")
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -61,7 +114,7 @@ export function ClientDetailsPanel({
     if (!phone.trim() && !name.trim()) return
     const next = [...contacts, { id: `${Date.now()}`, role, name: name.trim(), phone: phone.trim() }]
     setContacts(next)
-    persist(next)
+    persistLocal(next)
     setName("")
     setPhone("")
     setAdding(false)
@@ -74,9 +127,11 @@ export function ClientDetailsPanel({
           <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Реквизиты</p>
           <button
             type="button"
-            onClick={() => persist()}
-            className="rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11.5px] font-semibold text-amber-300"
+            onClick={() => void save()}
+            disabled={saving}
+            className="inline-flex min-w-[96px] items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11.5px] font-semibold text-amber-300 disabled:opacity-60"
           >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
             {saved ? "Сохранено" : "Сохранить"}
           </button>
         </div>
@@ -84,13 +139,15 @@ export function ClientDetailsPanel({
           <input
             value={inn}
             onChange={(e) => setInn(e.target.value)}
-            placeholder="ИНН"
+            inputMode="numeric"
+            placeholder="ИНН (10 или 12 цифр)"
             className="min-h-[38px] rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:border-amber-400"
           />
           <input
             value={kpp}
             onChange={(e) => setKpp(e.target.value)}
-            placeholder="КПП"
+            inputMode="numeric"
+            placeholder="КПП (9 цифр)"
             className="min-h-[38px] rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:border-amber-400"
           />
         </div>
@@ -106,17 +163,25 @@ export function ClientDetailsPanel({
           placeholder="Расчётный счёт / Банк"
           className="mt-2 min-h-[38px] w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:border-amber-400"
         />
+        {error ? <p className="mt-2 text-[11.5px] font-medium text-red-400">{error}</p> : null}
+        <p className="mt-2 text-[10.5px] leading-snug text-muted-foreground">
+          ИНН, КПП и адрес сохраняются в карточке клиента — видны на всех устройствах.
+          Расчётный счёт хранится только на этом телефоне.
+        </p>
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-4">
-        <div className="flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Контакты по ролям ({contacts.length})
-          </p>
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Контакты по ролям ({contacts.length})
+            </p>
+            <p className="mt-0.5 text-[10.5px] text-muted-foreground/80">Хранятся только на этом телефоне</p>
+          </div>
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11.5px] font-semibold text-amber-300"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11.5px] font-semibold text-amber-300"
           >
             <Plus className="h-3 w-3" />
             Добавить
@@ -184,7 +249,7 @@ export function ClientDetailsPanel({
                     onClick={() => {
                       const next = contacts.filter((x) => x.id !== c.id)
                       setContacts(next)
-                      persist(next)
+                      persistLocal(next)
                     }}
                     className="rounded-lg p-1 text-muted-foreground hover:text-red-400"
                   >

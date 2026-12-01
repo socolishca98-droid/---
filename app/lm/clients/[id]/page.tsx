@@ -190,7 +190,13 @@ export default function LogistClientPage() {
               </Card>
             ) : null}
 
-            <ClientDetailsPanel clientId={client.id} initialInn={client.inn} />
+            <ClientDetailsPanel
+              clientId={client.id}
+              initialInn={client.inn}
+              initialKpp={client.kpp}
+              initialAddress={client.address}
+              onSaved={reload}
+            />
           </>
         )}
       </div>
