@@ -239,6 +239,7 @@ export interface MobileClient {
   id: string
   name: string
   inn: string | null
+  kpp?: string | null
   address: string | null
   contactName: string | null
   phone: string | null
