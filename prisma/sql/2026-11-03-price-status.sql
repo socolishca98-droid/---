@@ -4,9 +4,12 @@
 -- Существующие строки не переписываются, значения по умолчанию не меняются,
 -- поэтому откат — это DROP новых объектов, данные заказов не затрагиваются.
 
+-- SQLite не умеет ADD COLUMN IF NOT EXISTS, идемпотентность обеспечивает
+-- применяющий скрипт (duplicate column → пропуск). Postgres-вариант — в .postgres.sql.
+
 -- 1. Заявки ATI: статус цены и исходное значение, как пришло.
-ALTER TABLE "AtiCache" ADD COLUMN IF NOT EXISTS "priceStatus" TEXT;
-ALTER TABLE "AtiCache" ADD COLUMN IF NOT EXISTS "priceRaw" TEXT;
+ALTER TABLE "AtiCache" ADD COLUMN "priceStatus" TEXT;
+ALTER TABLE "AtiCache" ADD COLUMN "priceRaw" TEXT;
 
 -- Что уже лежит в базе: ноль и пусто — это «не указана», а не «бесплатно».
 -- Заполняем только там, где статус ещё не проставлен (идемпотентно).
@@ -18,7 +21,7 @@ UPDATE "AtiCache"
  WHERE "priceStatus" IS NULL;
 
 -- 2. Заказы: статус цены.
-ALTER TABLE "Order" ADD COLUMN IF NOT EXISTS "priceStatus" TEXT;
+ALTER TABLE "Order" ADD COLUMN "priceStatus" TEXT;
 
 UPDATE "Order"
    SET "priceStatus" = CASE
