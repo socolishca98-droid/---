@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { orderStatusLabel } from "@/lib/orders/stages"
+import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
 
 import { ClientFormDialog, clientToForm } from "./client-form-dialog"
 
@@ -59,18 +60,7 @@ type Card = {
   photos: Array<{ id: string; url: string; type: string; createdAt: string }>
 }
 
-const PAYMENT_LABELS: Record<string, string> = {
-  cash: "наличные",
-  bank: "безнал",
-  card: "карта",
-}
 
-const VAT_LABELS: Record<string, string> = {
-  none: "без НДС",
-  vat20: "НДС 20%",
-  vat10: "НДС 10%",
-  included: "НДС включён",
-}
 
 function money(value: number) {
   return `${Math.round(value).toLocaleString("ru-RU")} ₽`
@@ -85,7 +75,7 @@ function date(value: string | null | undefined) {
 
 function reliabilityTone(percent: number | null) {
   if (percent === null) return "secondary" as const
-  if (percent >= 90) return "default" as const
+  if (percent >= 90) return "success" as const
   if (percent >= 70) return "secondary" as const
   return "destructive" as const
 }
@@ -132,17 +122,24 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
 
   const client = card?.client
   const stats = card?.stats
+  // Все телефоны карточки: импорт может положить несколько, показать надо все
+  const phones: string[] =
+    client && Array.isArray(client.phones) && client.phones.length > 0
+      ? (client.phones as string[])
+      : client?.phone
+        ? [client.phone as string]
+        : []
 
   const contactRows: Array<[string, string | null]> = client
     ? [
         ["Контактное лицо", client.contactName],
-        ["Телефон", client.phone],
+        [phones.length > 1 ? "Телефоны" : "Телефон", phones.length ? phones.join(", ") : null],
         ["E-mail", client.email],
         ["Адрес", client.address],
         ["ИНН", client.inn],
         ["КПП", client.kpp],
-        ["Оплата", client.paymentType ? PAYMENT_LABELS[client.paymentType] ?? client.paymentType : null],
-        ["НДС", client.vatType ? VAT_LABELS[client.vatType] ?? client.vatType : null],
+        ["Оплата", client.paymentType ? paymentTypeLabel(client.paymentType) : null],
+        ["НДС", client.vatType ? vatLabel(client.vatType) : null],
         ["Отсрочка", client.deferredDays !== null ? `${client.deferredDays} дн.` : null],
         ["Примечание", client.notes],
       ]
@@ -153,7 +150,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-3xl sm:max-w-3xl max-h-[92vh] overflow-y-auto">
           <DialogHeader>
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 pr-6">
               <div>
                 <DialogTitle>{client?.name ?? "Карточка клиента"}</DialogTitle>
                 <DialogDescription>
@@ -240,15 +237,20 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                     ? "Надёжность: нет данных"
                     : `Надёжность: ${stats.reliabilityPercent}%`}
                 </Badge>
-                {client?.phone && (
+                {phones.map((phone, index) => (
                   <a
-                    href={`tel:${client.phone}`}
+                    key={phone}
+                    href={`tel:${phone.replace(/[^\d+]/g, "")}`}
                     className="inline-flex items-center gap-1 rounded-md border px-2 py-1 hover:bg-muted"
+                    title={index === 0 && phones.length > 1 ? "Основной номер" : undefined}
                   >
                     <Phone className="h-3 w-3" />
-                    {client.phone}
+                    {phone}
+                    {phones.length > 1 && (
+                      <span className="text-[10px] text-muted-foreground">{index === 0 ? "осн." : `№${index + 1}`}</span>
+                    )}
                   </a>
-                )}
+                ))}
                 {client?.source === "import" && <Badge variant="outline">из импорта</Badge>}
               </div>
 

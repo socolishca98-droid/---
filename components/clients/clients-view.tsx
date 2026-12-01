@@ -8,7 +8,7 @@
 // есть ли просроченный долг, насколько клиент надёжен, когда был последний заказ.
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Download, Loader2, Plus, RefreshCw, Search, Upload, Users } from "lucide-react"
+import { MousePointerClick, Plus, RefreshCw, Search, Upload, Users } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,6 +28,8 @@ type Client = {
   name: string
   inn: string | null
   phone: string | null
+  /** Все телефоны карточки; первый совпадает с phone. */
+  phones?: string[] | null
   contactName: string | null
   email: string | null
   deferredDays: number | null
@@ -92,13 +94,31 @@ const CLIENT_COLUMNS: DataTableColumn<Client>[] = [
     key: "contacts",
     label: "Контакты",
     cellClassName: "text-xs text-muted-foreground",
-    cell: (client) => (
-      <>
-        {client.contactName && <div>{client.contactName}</div>}
-        {client.phone && <div>{client.phone}</div>}
-        {!client.contactName && !client.phone && "—"}
-      </>
-    ),
+    cell: (client) => {
+      const phones =
+        Array.isArray(client.phones) && client.phones.length > 0
+          ? client.phones
+          : client.phone
+            ? [client.phone]
+            : []
+      return (
+        <>
+          {client.contactName && <div>{client.contactName}</div>}
+          {phones.slice(0, 3).map((phone) => (
+            <a
+              key={phone}
+              href={`tel:${phone.replace(/[^\d+]/g, "")}`}
+              className="block hover:text-foreground hover:underline"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {phone}
+            </a>
+          ))}
+          {phones.length > 3 && <div className="text-[11px]">+{phones.length - 3} ещё</div>}
+          {!client.contactName && phones.length === 0 && "—"}
+        </>
+      )
+    },
   },
   {
     key: "orders",
@@ -149,7 +169,7 @@ const CLIENT_COLUMNS: DataTableColumn<Client>[] = [
         <Badge
           variant={
             client.stats.reliabilityPercent >= 90
-              ? "default"
+              ? "success"
               : client.stats.reliabilityPercent >= 70
                 ? "secondary"
                 : "destructive"
@@ -217,7 +237,7 @@ export function ClientsView() {
       if (onlyDebtors && client.stats.unpaidRub <= 0) return false
       if (!query) return true
 
-      return [client.name, client.inn, client.phone, client.contactName, client.email]
+      return [client.name, client.inn, client.phone, ...(client.phones ?? []), client.contactName, client.email]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
@@ -289,17 +309,18 @@ export function ClientsView() {
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <div className="relative min-w-[240px] flex-1">
+        <div className="relative w-full sm:min-w-[280px] sm:flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Поиск по названию, ИНН, телефону или контакту"
+            placeholder="Поиск: название, ИНН, телефон"
+            aria-label="Поиск клиентов по названию, ИНН, телефону, контактному лицу или e-mail"
             className="pl-9"
           />
         </div>
 
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1 rounded-lg bg-muted/30 p-1">
           {SORTS.map((option) => (
             <Button
               key={option.id}
@@ -370,7 +391,7 @@ export function ClientsView() {
       )}
 
       <p className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Download className="h-3 w-3" />
+        <MousePointerClick className="h-3 w-3" />
         Нажмите на строку, чтобы открыть карточку: история заказов, оплаты и фото.
       </p>
 

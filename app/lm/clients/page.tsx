@@ -18,66 +18,6 @@ import { formatCount, formatMoney, formatRelative, shortCity, telHref } from "@/
 
 export default function LogistClientsPage() {
   const { user } = useStaffSession()
-  const [importOpen, setImportOpen] = useState(false)
-  const [importText, setImportText] = useState("")
-  const [importing, setImporting] = useState(false)
-  const [importResult, setImportResult] = useState<string | null>(null)
-
-  function parseClientLines(raw: string) {
-    return raw
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const inn = line.match(/\b\d{10}(?:\d{2})?\b/)?.[0] ?? ""
-        const phones = Array.from(
-          new Set(line.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/g) ?? []),
-        )
-        const phone = phones.join(", ")
-        const email = line.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? ""
-        let rest = line.replace(inn, "").replace(email, "")
-        for (const p of phones) rest = rest.replace(p, "")
-        const parts = rest
-          .split(/[;\t|]+/)
-          .map((s) => s.trim())
-          .filter((s) => s.length >= 2 && !/^\d+$/.test(s) && !/^\d{2}\.\d{2}\.\d{2,4}$/.test(s))
-        const firmIdx = parts.findIndex((p) => /\b(?:ООО|ИП|АО|ПАО|ЗАО|ТК|ГК)\b/i.test(p))
-        const name = firmIdx >= 0 ? parts[firmIdx] : (parts[0] ?? "")
-        const notes = parts.filter((_, idx) => idx !== (firmIdx >= 0 ? firmIdx : 0)).join(" · ")
-        const looksLikeHeader =
-          !inn &&
-          !phone &&
-          !email &&
-          firmIdx < 0 &&
-          /^(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек|итого|всего|клиент|название)/i.test(name)
-        if (looksLikeHeader) return { name: "", inn, phone, email, notes }
-        return { name, inn, phone, email, notes }
-      })
-      .filter((c) => c.name.length >= 2)
-  }
-
-  async function runImport() {
-    const clients = parseClientLines(importText)
-    if (!clients.length) return
-    setImporting(true)
-    setImportResult(null)
-    try {
-      const res = await fetch("/api/clients/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clients }),
-      })
-      const d = await res.json().catch(() => ({}))
-      if (res.ok) {
-        setImportResult(`Добавлено: ${d.created ?? 0}, пропущено дублей: ${d.skipped ?? 0}`)
-        setImportText("")
-      } else {
-        setImportResult(d?.error || "Ошибка импорта")
-      }
-    } finally {
-      setImporting(false)
-    }
-  }
   const { data, error, loading, reload } = useJsonApi<{ clients: MobileClient[]; total: number }>(
     user ? "/api/clients" : null,
   )
@@ -88,7 +28,7 @@ export default function LogistClientsPage() {
     const needle = query.trim().toLowerCase()
     const filtered = needle
       ? list.filter((client) =>
-          [client.name, client.inn, client.contactName, client.phone, client.address]
+          [client.name, client.inn, client.contactName, client.phone, ...(client.phones ?? []), client.address]
             .filter(Boolean)
             .join(" ")
             .toLowerCase()
@@ -140,7 +80,13 @@ export default function LogistClientsPage() {
           <EmptyState icon={<Users className="h-6 w-6" />} title="Клиентов не найдено" />
         ) : (
           clients.map((client) => {
-            const tel = telHref(client.phone)
+            const phones =
+              Array.isArray(client.phones) && client.phones.length > 0
+                ? client.phones
+                : client.phone
+                  ? [client.phone]
+                  : []
+            const tel = telHref(phones[0] ?? null)
             const unpaid = client.stats?.unpaidRub ?? 0
             const overdue = client.stats?.overdueRub ?? 0
 
@@ -178,13 +124,34 @@ export default function LogistClientsPage() {
                 )}
 
                 {tel ? (
-                  <a
-                    href={tel}
-                    className="mt-3 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-success/15 text-[13.5px] font-medium text-success active:opacity-70"
-                  >
-                    <Phone className="h-4 w-4" />
-                    {client.phone}
-                  </a>
+                  <>
+                    <a
+                      href={tel}
+                      className="mt-3 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-success/15 text-[13.5px] font-medium text-success active:opacity-70"
+                    >
+                      <Phone className="h-4 w-4" />
+                      {phones[0]}
+                    </a>
+                    {phones.length > 1 ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {phones.slice(1, 4).map((phone) => (
+                          <a
+                            key={phone}
+                            href={telHref(phone) ?? undefined}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-success/30 bg-success/5 px-2.5 py-1.5 text-[12px] font-medium text-success active:opacity-70"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            {phone}
+                          </a>
+                        ))}
+                        {phones.length > 4 ? (
+                          <span className="inline-flex items-center rounded-lg border border-border px-2 py-1.5 text-[11.5px] text-muted-foreground">
+                            +{phones.length - 4} ещё
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
                 ) : null}
               </div>
             )

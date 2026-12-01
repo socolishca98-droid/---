@@ -22,6 +22,14 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
 
 export type ClientFormValues = {
   name: string
@@ -35,6 +43,36 @@ export type ClientFormValues = {
   vatType: string
   deferredDays: string
   notes: string
+}
+
+/** «Не указано» для Select: пустая строка там не работает, поэтому отдельный маркер. */
+const UNSET = "__unset__"
+
+const PAYMENT_OPTIONS = [
+  { value: "cash", label: "Наличные" },
+  { value: "bank", label: "Безнал" },
+  { value: "card", label: "Карта" },
+  { value: "prepay", label: "Предоплата" },
+  { value: "cash_on_delivery", label: "Оплата при получении" },
+  { value: "cashless", label: "Безналичный расчёт" },
+]
+
+const VAT_OPTIONS = [
+  { value: "none", label: "Без НДС" },
+  { value: "vat20", label: "НДС 20%" },
+  { value: "vat10", label: "НДС 10%" },
+  { value: "included", label: "НДС включён" },
+]
+
+/** Значение из базы, которого нет в каноническом списке, остаётся выбираемым — молча не затираем его. */
+function withLegacyOption(
+  options: Array<{ value: string; label: string }>,
+  current: string,
+  labelFor: (value: string) => string,
+) {
+  const value = current.trim()
+  if (!value || options.some((option) => option.value === value)) return options
+  return [...options, { value, label: `${labelFor(value)} (как в базе)` }]
 }
 
 export const EMPTY_CLIENT: ClientFormValues = {
@@ -217,19 +255,45 @@ export function ClientFormDialog({
           <div className="grid grid-cols-3 gap-3">
             <div className="space-y-2">
               <Label>Оплата</Label>
-              <Input
-                value={values.paymentType}
-                onChange={(e) => update("paymentType", e.target.value)}
-                placeholder="безнал"
-              />
+              <Select
+                value={values.paymentType === "" ? UNSET : values.paymentType}
+                onValueChange={(next) => update("paymentType", next === UNSET ? "" : next)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Не указано" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={UNSET}>Не указано</SelectItem>
+                  {withLegacyOption(PAYMENT_OPTIONS, values.paymentType, paymentTypeLabel).map(
+                    (option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ),
+                  )}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label>НДС</Label>
-              <Input
-                value={values.vatType}
-                onChange={(e) => update("vatType", e.target.value)}
-                placeholder="без НДС"
-              />
+              <Select
+                value={values.vatType === "" ? UNSET : values.vatType}
+                onValueChange={(next) => update("vatType", next === UNSET ? "" : next)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Не указано" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={UNSET}>Не указано</SelectItem>
+                  {withLegacyOption(VAT_OPTIONS, values.vatType, (v) => vatLabel(v) ?? v).map(
+                    (option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ),
+                  )}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label>Отсрочка, дней</Label>

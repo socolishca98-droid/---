@@ -16,7 +16,8 @@ import { useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import type { MobileClient, MobileClientStats, MobileOrder } from "@/lib/logist-mobile/types"
 import { ORDER_STATUS_STYLES } from "@/lib/logist-mobile/types"
-import { ORDER_STATUS_LABELS } from "@/lib/orders/stages"
+import { orderStatusLabel } from "@/lib/orders/stages"
+import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
 import {
   formatCount,
   formatDateShort,
@@ -27,18 +28,6 @@ import {
   telHref,
   whatsappHref,
 } from "@/lib/logist-mobile/format"
-
-const PAYMENT_TYPE_LABELS: Record<string, string> = {
-  cash: "Наличные",
-  bank: "На расчётный счёт",
-  card: "Карта",
-  cashless: "Безналичный расчёт",
-}
-
-const VAT_LABELS: Record<string, string> = {
-  with_vat: "С НДС",
-  no_vat: "Без НДС",
-}
 
 interface ClientDetail {
   success: boolean
@@ -55,8 +44,14 @@ export default function LogistClientPage() {
 
   const client = data?.client
   const stats = data?.stats
-  const tel = telHref(client?.phone)
-  const wa = whatsappHref(client?.phone)
+  const phones =
+    Array.isArray(client?.phones) && client.phones.length > 0
+      ? client.phones
+      : client?.phone
+        ? [client.phone]
+        : []
+  const tel = telHref(phones[0] ?? null)
+  const wa = whatsappHref(phones[0] ?? null)
 
   return (
     <>
@@ -103,7 +98,15 @@ export default function LogistClientPage() {
               {client.contactName ? (
                 <Line icon={<User className="h-4 w-4" />} label="Контакт" value={client.contactName} />
               ) : null}
-              {client.phone ? <Line icon={<Phone className="h-4 w-4" />} label="Телефон" value={client.phone} /> : null}
+              {phones.map((phone, index) => (
+                <a key={phone} href={telHref(phone) ?? undefined} className="block">
+                  <Line
+                    icon={<Phone className="h-4 w-4" />}
+                    label={phones.length > 1 ? `Телефон${index === 0 ? " (основной)" : ` ${index + 1}`}` : "Телефон"}
+                    value={phone}
+                  />
+                </a>
+              ))}
               {client.email ? <Line icon={<Mail className="h-4 w-4" />} label="Почта" value={client.email} /> : null}
               {client.address ? (
                 <Line icon={<MapPin className="h-4 w-4" />} label="Адрес" value={client.address} />
@@ -112,8 +115,8 @@ export default function LogistClientPage() {
                 icon={<Building2 className="h-4 w-4" />}
                 label="Оплата"
                 value={[
-                  client.paymentType ? PAYMENT_TYPE_LABELS[client.paymentType] ?? client.paymentType : null,
-                  client.vatType ? VAT_LABELS[client.vatType] ?? client.vatType : null,
+                  client.paymentType ? paymentTypeLabel(client.paymentType) : null,
+                  client.vatType ? vatLabel(client.vatType) : null,
                   client.deferredDays ? `отсрочка ${client.deferredDays} дн.` : null,
                 ]
                   .filter(Boolean)
@@ -173,7 +176,7 @@ export default function LogistClientPage() {
                       ORDER_STATUS_STYLES[order.status] ?? "border-border bg-secondary text-foreground/90"
                     }`}
                   >
-                    {ORDER_STATUS_LABELS[order.status as keyof typeof ORDER_STATUS_LABELS] ?? order.status}
+                    {orderStatusLabel(order.status)}
                   </span>
                   <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground/80" />
                 </Link>
