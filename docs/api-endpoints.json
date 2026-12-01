@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T09:32:10.647Z",
+  "generatedAt": "2026-12-01T20:06:12.771Z",
   "endpoints": [
     {
       "method": "GET",
@@ -297,8 +297,18 @@
       "group": "clients"
     },
     {
+      "method": "GET",
+      "route": "/api/clients/export",
+      "group": "clients"
+    },
+    {
       "method": "POST",
       "route": "/api/clients/import",
+      "group": "clients"
+    },
+    {
+      "method": "GET",
+      "route": "/api/clients/import/template",
       "group": "clients"
     },
     {
