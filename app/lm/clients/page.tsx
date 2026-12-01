@@ -13,6 +13,8 @@ import {
   Building2,
   CheckCircle2,
   ChevronRight,
+  Download,
+  FileSpreadsheet,
   Loader2,
   MapPin,
   MessageCircle,
@@ -21,6 +23,7 @@ import {
   Search,
   ShieldAlert,
   SlidersHorizontal,
+  Upload,
   Users,
   X,
 } from "lucide-react"
@@ -31,6 +34,7 @@ import { Sheet } from "@/components/logist-mobile/sheet"
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
+import { ClientImportDialog } from "@/components/clients/client-import-dialog"
 import type { MobileClient } from "@/lib/logist-mobile/types"
 import {
   formatCount,
@@ -82,6 +86,7 @@ export default function LogistClientsPage() {
   const [filter, setFilter] = useState<ClientFilter>("all")
   const [sort, setSort] = useState<SortKey>("debt")
   const [flash, setFlash] = useState<string | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
 
   // Шторка «Добавить клиента»
   const [formOpen, setFormOpen] = useState(false)
@@ -209,19 +214,30 @@ export default function LogistClientsPage() {
     }
   }
 
-  const addButton = (
-    <button
-      type="button"
-      onClick={() => {
-        setFormError(null)
-        setFormOpen(true)
-      }}
-      aria-label="Добавить клиента"
-      title="Добавить клиента"
-      className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-zinc-950 active:opacity-70"
-    >
-      <Plus className="h-5 w-5" strokeWidth={2.5} />
-    </button>
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => setImportOpen(true)}
+        aria-label="Импорт базы из Excel или CSV"
+        title="Импорт базы из Excel или CSV"
+        className="flex h-10 w-10 items-center justify-center rounded-full border border-primary/40 bg-primary/10 text-primary active:opacity-70"
+      >
+        <Upload className="h-5 w-5" />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setFormError(null)
+          setFormOpen(true)
+        }}
+        aria-label="Добавить клиента"
+        title="Добавить клиента"
+        className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-zinc-950 active:opacity-70"
+      >
+        <Plus className="h-5 w-5" strokeWidth={2.5} />
+      </button>
+    </div>
   )
 
   return (
@@ -236,7 +252,7 @@ export default function LogistClientsPage() {
             : undefined
         }
         userName={user?.name}
-        action={addButton}
+        action={headerActions}
       />
 
       <div className="sticky top-[calc(57px+env(safe-area-inset-top))] z-20 border-b border-border surface-glass px-4 pb-2.5 pt-3 backdrop-blur">
@@ -323,6 +339,36 @@ export default function LogistClientsPage() {
             <p className="text-[16px] font-semibold leading-tight text-foreground">{clients.length}</p>
             <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">клиентов в базе</p>
           </div>
+        </div>
+      ) : null}
+
+      {/* Инструменты базы: импорт, шаблон, выгрузка — главное действие экрана */}
+      {!loading ? (
+        <div className="grid grid-cols-3 gap-2 px-4 pt-2.5">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-2 text-[13px] font-semibold text-primary active:opacity-70"
+          >
+            <Upload className="h-4 w-4 shrink-0" />
+            Импорт базы
+          </button>
+          <a
+            href="/api/clients/import/template"
+            download
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-border bg-secondary px-2 text-[13px] font-medium text-foreground active:opacity-70"
+          >
+            <FileSpreadsheet className="h-4 w-4 shrink-0" />
+            Шаблон
+          </a>
+          <a
+            href="/api/clients/export"
+            download
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-border bg-secondary px-2 text-[13px] font-medium text-foreground active:opacity-70"
+          >
+            <Download className="h-4 w-4 shrink-0" />
+            Выгрузить
+          </a>
         </div>
       ) : null}
 
@@ -596,6 +642,15 @@ export default function LogistClientsPage() {
           </div>
         </form>
       </Sheet>
+
+      <ClientImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImported={() => {
+          reload()
+          setFlash("База импортирована — проверьте долги в списке")
+        }}
+      />
     </>
   )
 }
