@@ -36,7 +36,7 @@ export function zodErrorResponse(error: z.ZodError) {
 
 // -------------------- Auth --------------------
 export const loginSchema = z.object({
-  email: z.string().min(1, "Email required").email("Invalid email").max(254).trim().toLowerCase(),
+  email: z.string().trim().toLowerCase().min(1, "Email required").max(254).pipe(z.email("Invalid email")),
   password: z.string().min(1, "Password required").max(128),
 })
 
@@ -60,7 +60,7 @@ export const registerSchema = z
       .toLowerCase()
       .min(1, "Укажите email")
       .max(254, "Email слишком длинный")
-      .email("Некорректный email"),
+      .pipe(z.email("Некорректный email")),
     password: z
       .string({ error: "Укажите пароль" })
       .min(8, "Пароль: не короче 8 символов")
@@ -92,14 +92,14 @@ export const registerSchema = z
 
     if (hasOrganization && hasInvite) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["organizationName"],
         message: "Выберите один сценарий: создать свою организацию или присоединиться по коду",
       })
     }
     if (!hasOrganization && !hasInvite) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["inviteCode"],
         message: "Укажите название своей организации или код приглашения от администратора",
       })
@@ -128,7 +128,7 @@ export const driverLoginSchema = z.object({
 export const createDriverSchema = z.object({
   name: z.string().trim().min(1, "Name required").max(100),
   phone: z.string().trim().min(10, "Phone min 10").max(30),
-  vehicleId: z.string().cuid().optional().or(z.literal("")).or(z.null()),
+  vehicleId: z.cuid().optional().or(z.literal("")).or(z.null()),
   vehicleType: z.string().trim().max(50).optional().or(z.literal("")),
   vehiclePlate: z.string().trim().max(20).optional().or(z.literal("")),
   licenseNumber: z.string().trim().max(50).optional().or(z.literal("")).or(z.null()),
@@ -238,8 +238,8 @@ export const createOrderSchema = z.object({
   clientName: z.string().trim().max(100).optional().or(z.literal("")).or(z.null()),
   clientContact: z.string().trim().max(200).optional().default(""),
   deadline: z.string().or(z.date()).optional(),
-  assignedDriverId: z.string().cuid().optional().or(z.literal("")).or(z.null()),
-  assignedVehicleId: z.string().cuid().optional().or(z.literal("")).or(z.null()),
+  assignedDriverId: z.cuid().optional().or(z.literal("")).or(z.null()),
+  assignedVehicleId: z.cuid().optional().or(z.literal("")).or(z.null()),
   routeId: z.string().max(100).optional().or(z.literal("")).or(z.null()),
   /** Особые требования к грузу/погрузке (текст из заявки). */
   requirements: z.string().trim().max(2000).optional().or(z.literal("")).or(z.null()),
@@ -300,8 +300,8 @@ export const fleetSettingsSchema = z.object({
 // -------------------- Routes --------------------
 export const createRouteSchema = z.object({
   name: z.string().trim().max(200).optional(),
-  driverId: z.string().cuid().optional().or(z.null()),
-  vehicleId: z.string().cuid().optional().or(z.null()),
+  driverId: z.cuid().optional().or(z.null()),
+  vehicleId: z.cuid().optional().or(z.null()),
   totalDistance: z.number().int().min(0).optional(),
   totalCost: z.number().int().min(0).optional(),
   cargoWeight: z.number().int().min(0).optional(),
@@ -394,7 +394,7 @@ export const maintenanceSchema = z.object({
 })
 
 // -------------------- Generic helper --------------------
-export async function parseBody<T>(req: Request, schema: z.ZodSchema<T>): Promise<{ success: true; data: T } | { success: false; error: ReturnType<typeof formatZodError> }> {
+export async function parseBody<T>(req: Request, schema: z.ZodType<T>): Promise<{ success: true; data: T } | { success: false; error: ReturnType<typeof formatZodError> }> {
   try {
     const body = await req.json()
     const parsed = schema.safeParse(body)
@@ -458,7 +458,6 @@ const base64url = z
  */
 export const pushSubscribeSchema = z.object({
   endpoint: z
-    .string({ error: "Адрес подписки — строка" })
     .url("Некорректный адрес push-сервиса")
     .max(2000, "Слишком длинный адрес push-сервиса")
     .refine((value) => /^https?:\/\//.test(value), "Адрес push-сервиса должен быть http(s)"),
@@ -473,7 +472,6 @@ export const pushSubscribeSchema = z.object({
 /** Отписка: браузер знает только свой endpoint. */
 export const pushUnsubscribeSchema = z.object({
   endpoint: z
-    .string({ error: "Адрес подписки — строка" })
     .url("Некорректный адрес push-сервиса")
     .max(2000, "Слишком длинный адрес push-сервиса"),
 })

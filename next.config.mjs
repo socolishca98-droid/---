@@ -1,5 +1,5 @@
 // next.config.mjs - P0 hardened + P2-2 Sentry
-import { withSentryConfig } from "@sentry/nextjs"
+import { withSentryConfig } from "@sentry/nextjs/config"
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
