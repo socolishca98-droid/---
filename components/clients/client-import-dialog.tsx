@@ -311,7 +311,7 @@ function SuccessCheck() {
   )
 }
 
-const ACCEPT = ".xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt"
+const ACCEPT = ".xlsx,.xlsm,.csv,.tsv,.txt"
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} Б`
@@ -466,23 +466,30 @@ export function ClientImportDialog({ open, onOpenChange, onImported }: ClientImp
   )
 
   const handleSpreadsheet = useCallback(async (file: File) => {
-    // xlsx читаем на клиенте: на сервер этой библиотеке делать нечего
-    const buffer = await file.arrayBuffer()
-    const XLSX = await import("xlsx")
-    const workbook = XLSX.read(buffer, { type: "array" })
-    const firstSheet = workbook.SheetNames[0]
-    const sheet = firstSheet ? workbook.Sheets[firstSheet] : undefined
-    if (!sheet) throw new Error("В файле не нашлось ни одного листа")
+    // Excel читаем на клиенте: на сервер этой библиотеке делать нечего.
+    // read-excel-file читает только .xlsx/.xlsm; .xls и .ods не тянет —
+    // об этом честно говорим в ошибке (см. handleFile).
+    const readExcelFile = (await import("read-excel-file/browser")).default
+    const sheets = await readExcelFile(file)
+    const first = sheets[0]
+    if (!first) throw new Error("В файле не нашлось ни одного листа")
+    const firstSheet = first.sheet
 
-    const aoa = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-      header: 1,
-      raw: false, // «как видит человек» — WYSIWYG для клиентских баз
-      defval: "",
-      blankrows: false,
-    })
-    const parsed = aoa
-      .map((row) => (Array.isArray(row) ? row : []).map((cell) => String(cell ?? "").trim()))
+    const cellText = (cell: string | number | boolean | Date | null | undefined) => {
+      if (cell === null || cell === undefined) return ""
+      if (cell instanceof Date) {
+        const pad = (n: number) => String(n).padStart(2, "0")
+        return `${pad(cell.getDate())}.${pad(cell.getMonth() + 1)}.${cell.getFullYear()}`
+      }
+      if (typeof cell === "boolean") return cell ? "TRUE" : "FALSE"
+      return String(cell).trim()
+    }
+    const aoa = first.data
+      .map((row) => (Array.isArray(row) ? row.map(cellText) : []))
+      // пропускаем полностью пустые строки (как blankrows: false раньше)
+      .filter((row) => row.some((cell) => cell !== ""))
       .slice(0, 5000)
+    const parsed = aoa
     const columns = parsed.reduce((max, row) => Math.max(max, row.length), 0)
 
     setRows(parsed)
@@ -523,8 +530,14 @@ export function ClientImportDialog({ open, onOpenChange, onImported }: ClientImp
     async (file: File) => {
       setError(null)
       try {
-        if (/\.(xlsx|xls|xlsm|ods)$/i.test(file.name)) {
+        if (/\.(xlsx|xlsm)$/i.test(file.name)) {
           await handleSpreadsheet(file)
+        } else if (/\.(xls|ods)$/i.test(file.name)) {
+          // старые форматы больше не читаем (уязвимый парсер убран) —
+          // честно подсказываем, что делать
+          throw new Error(
+            "Формат .xls/.ods больше не поддерживается. Откройте файл в Excel и сохраните как .xlsx или выгрузите в CSV",
+          )
         } else {
           await handleTextFile(file)
         }
@@ -658,7 +671,7 @@ export function ClientImportDialog({ open, onOpenChange, onImported }: ClientImp
                     {dragOver ? "Отпустите — и поехали" : "Перетащите файл сюда или выберите"}
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    Excel (.xlsx, .xls, .ods), CSV, TSV, TXT, выгрузка из 1С — до 5 000 строк
+                    Excel (.xlsx, .xlsm), CSV, TSV, TXT, выгрузка из 1С — до 5 000 строк
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-[11px] font-medium text-muted-foreground shadow-sm">

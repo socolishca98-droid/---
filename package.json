@@ -88,13 +88,13 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-leaflet": "^5.0.0",
+    "read-excel-file": "^9.3.20",
     "recharts": "2.15.4",
     "server-only": "^0.0.1",
     "sonner": "^1.7.4",
     "tailwind-merge": "^3.3.1",
     "tesseract.js": "^7.0.0",
-    "xlsx": "^0.18.5",
-    "zod": "3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.10",
