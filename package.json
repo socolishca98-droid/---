@@ -7,8 +7,8 @@
     "dev:webpack": "NODE_OPTIONS='--no-turbopack' next dev -p 3000 -H 0.0.0.0",
     "dev:db": "node scripts/prisma-schema.mjs db push && next dev -p 3000 -H 0.0.0.0",
     "build": "npm run docs:api && node scripts/prisma-schema.mjs generate && next build",
-    "start": "next start -p 3000 -H 0.0.0.0",
-    "lint": "npm run typecheck",
+    "start": "node scripts/start.mjs",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:unit && npm run test:vitest && npm run test:isolation",
     "test:build": "tsc -p tests/tsconfig.json",
@@ -56,7 +56,10 @@
     "db:sql:eta": "node scripts/db-sql.mjs 2026-10-14-eta-forecast",
     "seed:ati": "ts-node --project scripts/tsconfig.seed.json -r ./scripts/register-path-alias.cjs -r dotenv/config scripts/seed-ati-loads.ts",
     "seed:active-orders": "ts-node --project scripts/tsconfig.seed.json -r ./scripts/register-path-alias.cjs -r dotenv/config scripts/seed-active-orders.ts",
-    "seed:ati-cities": "ts-node --project scripts/tsconfig.seed.json -r ./scripts/register-path-alias.cjs -r dotenv/config scripts/seed-ati-cities.ts"
+    "seed:ati-cities": "ts-node --project scripts/tsconfig.seed.json -r ./scripts/register-path-alias.cjs -r dotenv/config scripts/seed-ati-cities.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "format:pr": "node scripts/check-format.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -99,6 +102,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.10",
+    "@eslint/eslintrc": "^3.3.7",
     "@tailwindcss/postcss": "^4.1.9",
     "@types/leaflet": "^1.9.21",
     "@types/node": "^22",
@@ -106,8 +110,11 @@
     "@types/react-dom": "^19",
     "baseline-browser-mapping": "^2.9.14",
     "dotenv": "^17.2.3",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.4.6",
     "playwright": "^1.64.1",
     "postcss": "^8.5",
+    "prettier": "^3.10.1",
     "prisma": "^5.10.0",
     "tailwindcss": "^4.1.9",
     "ts-node": "^10.9.2",

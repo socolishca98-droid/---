@@ -35,11 +35,7 @@ test("в vercel.json нет расписания чаще одного раза 
   for (const cron of crons) {
     assert.equal(typeof cron.schedule, "string", `у cron «${cron.path}» нет расписания`)
     const [minutes] = cron.schedule.trim().split(/\s+/)
-    const tooOften =
-      minutes === "*" ||
-      minutes.startsWith("*/") ||
-      minutes.includes(",") ||
-      minutes.includes("-")
+    const tooOften = minutes === "*" || minutes.startsWith("*/") || minutes.includes(",") || minutes.includes("-")
     assert.ok(!tooOften, `расписание «${cron.schedule}» для ${cron.path} чаще раза в день — Hobby отклонит деплой`)
   }
 })
@@ -59,10 +55,10 @@ test("next.config: на Vercel standalone выключен, иначе вклю�
     if (vercel) process.env.VERCEL = vercel
     else delete process.env.VERCEL
     try {
-      const module = await import(
+      const configModule = await import(
         pathToFileURL(path.join(root, "next.config.mjs")).href + `?case=${vercel ? "on" : "off"}`
       )
-      return module.default
+      return configModule.default
     } finally {
       if (previous === undefined) delete process.env.VERCEL
       else process.env.VERCEL = previous
@@ -79,9 +75,6 @@ test("next.config: на Vercel standalone выключен, иначе вклю�
 test("роут планировщика объявляет предельное время выполнения", () => {
   // Проверяем всегда, даже когда планировщик выключен: если его включат
   // обратно, роут должен быть готов к длинному скану.
-  const source = readFileSync(
-    path.join(root, "app", "api", "ati", "cron", "route.ts"),
-    "utf8",
-  )
+  const source = readFileSync(path.join(root, "app", "api", "ati", "cron", "route.ts"), "utf8")
   assert.match(source, /export const maxDuration = \d+/, "нужен export const maxDuration")
 })
