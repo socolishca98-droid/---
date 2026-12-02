@@ -10,14 +10,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as paymentsGet, PATCH as paymentsPatch, POST as paymentsPost } from "@/app/api/payments/route"
 import { GET as exportGet } from "@/app/api/payments/export/route"
@@ -59,7 +52,10 @@ function seedClient(slug: string, organizationId: string, name: string, extra: R
     id,
     organizationId,
     name,
-    nameKey: name.toLowerCase().replace(/^ооо\s+/, "").trim(),
+    nameKey: name
+      .toLowerCase()
+      .replace(/^ооо\s+/, "")
+      .trim(),
     source: "manual",
     ...extra,
   })

@@ -70,9 +70,7 @@ function toRecord(raw: Record<string, unknown>, phonesRaw?: string | null): Clie
 /** Доступ к Client.phones — обычные типизированные запросы (поле в схеме). */
 
 /** Все телефоны клиентов организации одним запросом (id → JSON). */
-async function loadPhonesById(
-  organizationId: string | null | undefined,
-): Promise<Map<string, string | null>> {
+async function loadPhonesById(organizationId: string | null | undefined): Promise<Map<string, string | null>> {
   // Fail closed: без организации — пустой список, а не телефоны всей платформы.
   // Раньше здесь был фильтр organizationId IS NULL / {} (вся база).
   if (!organizationId) return new Map()
@@ -223,10 +221,7 @@ export type ClientCard = {
 }
 
 /** Карточка клиента: контакты, статистика, история заказов и свежие фото. */
-export async function loadClientCard(params: {
-  organizationId: string
-  clientId: string
-}): Promise<ClientCard | null> {
+export async function loadClientCard(params: { organizationId: string; clientId: string }): Promise<ClientCard | null> {
   const { organizationId, clientId } = params
 
   const rawClient = (await prisma.client.findFirst({
@@ -317,12 +312,12 @@ export function pickClientFields(input: Record<string, unknown>): {
 
   if ("paymentType" in input) {
     const raw = text(input.paymentType)
-    data.paymentType = raw ? normalizePaymentType(raw) ?? raw : null
+    data.paymentType = raw ? (normalizePaymentType(raw) ?? raw) : null
   }
 
   if ("vatType" in input) {
     const raw = text(input.vatType)
-    data.vatType = raw ? normalizeVatType(raw) ?? raw : null
+    data.vatType = raw ? (normalizeVatType(raw) ?? raw) : null
   }
 
   if ("deferredDays" in input) {
@@ -343,8 +338,7 @@ export async function createClient(params: {
   organizationId: string
   input: Record<string, unknown>
 }): Promise<
-  | { ok: true; client: ClientRecord }
-  | { ok: false; code: "invalid" | "duplicate"; error: string; errors?: string[] }
+  { ok: true; client: ClientRecord } | { ok: false; code: "invalid" | "duplicate"; error: string; errors?: string[] }
 > {
   const { organizationId, input } = params
   const { data, errors } = pickClientFields(input)
@@ -397,8 +391,7 @@ export async function updateClient(params: {
   clientId: string
   input: Record<string, unknown>
 }): Promise<
-  | { ok: true; client: ClientRecord }
-  | { ok: false; code: "not_found" | "invalid" | "duplicate"; error: string }
+  { ok: true; client: ClientRecord } | { ok: false; code: "not_found" | "invalid" | "duplicate"; error: string }
 > {
   const { organizationId, clientId, input } = params
 
@@ -838,4 +831,3 @@ export async function ensureOrderClient(params: {
   await linkOrderClient(organizationId, orderId, existing.id)
   return existing.id
 }
-

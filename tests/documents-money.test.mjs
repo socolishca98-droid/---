@@ -182,7 +182,7 @@ test("счёт на оплату: сумма цифрами совпадает �
   assert.equal(total.fields.find((f) => f.label === "В том числе НДС").value, "НДС 22% — 9 900 ₽")
   assert.equal(
     total.fields.find((f) => f.label === "Сумма прописью").value,
-    "пятьдесят четыре тысячи девятьсот рублей 00 копеек",
+    "пятьдесят четыре тысячи девятьсот рублей 00 копеек"
   )
 
   // плательщик — клиент заказа
@@ -221,16 +221,16 @@ test("сборка комплекта: счёт и акт печатаются �
   assert.equal(docs.length, 4)
   assert.deepEqual(
     docs.map((doc) => doc.kind),
-    ["invoice", "invoice", "act", "act"],
+    ["invoice", "invoice", "act", "act"]
   )
   // номер счёта — по заказу: один и тот же бланк из любого места носит один номер
   assert.deepEqual(
     docs.filter((doc) => doc.kind === "invoice").map((doc) => doc.number),
-    [orderDocumentNumber(orders[0], "invoice"), orderDocumentNumber(orders[1], "invoice")],
+    [orderDocumentNumber(orders[0], "invoice"), orderDocumentNumber(orders[1], "invoice")]
   )
   assert.deepEqual(
     docs.filter((doc) => doc.kind === "act").map((doc) => doc.number),
-    [orderDocumentNumber(orders[0], "act"), orderDocumentNumber(orders[1], "act")],
+    [orderDocumentNumber(orders[0], "act"), orderDocumentNumber(orders[1], "act")]
   )
 
   // рейс без заказов: счёт и акт не печатаются (пустой бланк бессмыслен)
@@ -254,10 +254,7 @@ test("номер счёта и акта — по заказу: стабилен 
   assert.equal(orderDocumentNumber(o, "invoice"), "С-2026-11-05-B12CD3")
   assert.equal(orderDocumentNumber(o, "act"), "А-2026-11-05-B12CD3")
   // мусорные входные не роняют печать
-  assert.equal(
-    orderDocumentNumber({ id: "___", createdAt: new Date("invalid") }, "invoice"),
-    "С-без-даты-000000",
-  )
+  assert.equal(orderDocumentNumber({ id: "___", createdAt: new Date("invalid") }, "invoice"), "С-без-даты-000000")
 })
 
 test("бланки честно помечены произвольной формой (не унифицированные 1-Т)", () => {

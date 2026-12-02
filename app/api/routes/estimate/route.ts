@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   if (unknown.length > 0) {
     return NextResponse.json(
       { success: false, error: `Неизвестные поля расчёта: ${unknown.join(", ")}` },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -64,9 +64,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, ...result }, { status: 200 })
   } catch (error) {
     captureRouteError("routes/estimate", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось рассчитать маршрут" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось рассчитать маршрут" }, { status: 500 })
   }
 }

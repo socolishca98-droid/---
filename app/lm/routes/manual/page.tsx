@@ -156,14 +156,11 @@ export default function ManualRouteBuilderPage() {
 
   const pickedOrders = useMemo(
     () => selectedOrders.map((id) => orders.find((order) => order.id === id)).filter(Boolean) as OrderItem[],
-    [orders, selectedOrders],
+    [orders, selectedOrders]
   )
 
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId)
-  const localRevenue = pickedOrders.reduce(
-    (sum, order) => sum + (order.agreedPrice ?? order.price ?? 0),
-    0,
-  )
+  const localRevenue = pickedOrders.reduce((sum, order) => sum + (order.agreedPrice ?? order.price ?? 0), 0)
   const netRub = estimate?.plan.economics.netCommittedRub ?? null
   const knownCostRub = estimate?.plan.economics.knownCostRub ?? null
   const machineCostRub = estimate
@@ -211,7 +208,7 @@ export default function ManualRouteBuilderPage() {
               failure.notReady?.[0]?.problem ??
               failure.blockers?.[0] ??
               failure.unresolved?.[0]?.raw ??
-              "Не удалось рассчитать маршрут",
+              "Не удалось рассчитать маршрут"
           )
         })
         .catch(() => {
@@ -299,7 +296,9 @@ export default function ManualRouteBuilderPage() {
                   : "—"}
             </p>
             {estimateStatus && (
-              <span className={`pb-1 text-[11px] font-semibold ${estimate?.plan.economics.status === "complete" ? "text-emerald-500" : "text-amber-400"}`}>
+              <span
+                className={`pb-1 text-[11px] font-semibold ${estimate?.plan.economics.status === "complete" ? "text-emerald-500" : "text-amber-400"}`}
+              >
                 {estimateStatus}
               </span>
             )}
@@ -337,29 +336,45 @@ export default function ManualRouteBuilderPage() {
           <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
             <div>
               <p className="text-[11.5px] text-muted-foreground">Выручка</p>
-              <p className="mt-0.5 text-sm font-semibold">{(estimate?.plan.economics.revenue ?? localRevenue).toLocaleString("ru-RU")} ₽</p>
+              <p className="mt-0.5 text-sm font-semibold">
+                {(estimate?.plan.economics.revenue ?? localRevenue).toLocaleString("ru-RU")} ₽
+              </p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Известные расходы</p>
-              <p className="mt-0.5 text-sm font-semibold">{knownCostRub !== null ? `≈ ${knownCostRub.toLocaleString("ru-RU")} ₽` : "—"}</p>
+              <p className="mt-0.5 text-sm font-semibold">
+                {knownCostRub !== null ? `≈ ${knownCostRub.toLocaleString("ru-RU")} ₽` : "—"}
+              </p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Топливо</p>
-              <p className="mt-0.5 text-sm font-semibold">{estimate ? `≈ ${estimate.plan.economics.fuelRub.toLocaleString("ru-RU")} ₽` : "—"}</p>
+              <p className="mt-0.5 text-sm font-semibold">
+                {estimate ? `≈ ${estimate.plan.economics.fuelRub.toLocaleString("ru-RU")} ₽` : "—"}
+              </p>
               {estimate && <p className="text-[9.5px] text-muted-foreground">{estimate.vehicle.fuelPriceNote}</p>}
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Машина (₽/км)</p>
-              <p className="mt-0.5 text-sm font-semibold">{machineCostRub !== null ? `≈ ${machineCostRub.toLocaleString("ru-RU")} ₽` : "—"}</p>
+              <p className="mt-0.5 text-sm font-semibold">
+                {machineCostRub !== null ? `≈ ${machineCostRub.toLocaleString("ru-RU")} ₽` : "—"}
+              </p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Водитель</p>
-              <p className="mt-0.5 text-sm font-semibold">{estimate ? `≈ ${estimate.plan.economics.driverRub.toLocaleString("ru-RU")} ₽` : "—"}</p>
+              <p className="mt-0.5 text-sm font-semibold">
+                {estimate ? `≈ ${estimate.plan.economics.driverRub.toLocaleString("ru-RU")} ₽` : "—"}
+              </p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Пробег</p>
-              <p className="mt-0.5 text-sm font-semibold">{totalKm !== null ? `${Math.round(totalKm).toLocaleString("ru-RU")} км` : "—"}</p>
-              {estimate?.router && <p className="text-[9.5px] text-muted-foreground">измерено: {estimate.router.measuredSegments}, оценка: {estimate.router.estimatedSegments}</p>}
+              <p className="mt-0.5 text-sm font-semibold">
+                {totalKm !== null ? `${Math.round(totalKm).toLocaleString("ru-RU")} км` : "—"}
+              </p>
+              {estimate?.router && (
+                <p className="text-[9.5px] text-muted-foreground">
+                  измерено: {estimate.router.measuredSegments}, оценка: {estimate.router.estimatedSegments}
+                </p>
+              )}
             </div>
           </div>
 
@@ -376,7 +391,9 @@ export default function ManualRouteBuilderPage() {
                   </p>
                   <p className="truncate text-[11px] text-muted-foreground">
                     {order.cargoType || "Груз"}
-                    {order.agreedPrice ?? order.price ? ` · ${(order.agreedPrice ?? order.price ?? 0).toLocaleString("ru-RU")} ₽` : ""}
+                    {(order.agreedPrice ?? order.price)
+                      ? ` · ${(order.agreedPrice ?? order.price ?? 0).toLocaleString("ru-RU")} ₽`
+                      : ""}
                   </p>
                 </div>
                 <button
@@ -425,7 +442,9 @@ export default function ManualRouteBuilderPage() {
                 const label = [vehicle.brand, vehicle.model].filter(Boolean).join(" ")
                 return (
                   <option key={vehicle.id} value={vehicle.id}>
-                    {vehicle.plate}{label ? ` · ${label}` : ""}{cap} — {busy ? "В рейсе" : "Свободна"}
+                    {vehicle.plate}
+                    {label ? ` · ${label}` : ""}
+                    {cap} — {busy ? "В рейсе" : "Свободна"}
                   </option>
                 )
               })}
@@ -438,10 +457,13 @@ export default function ManualRouteBuilderPage() {
               <option value="">Водитель (назначу позже)</option>
               {drivers.map((driver) => {
                 const linked = driver.vehicleId && driver.vehicleId === vehicleId
-                const status = driver.status === "available" ? "свободен" : driver.status === "busy" ? "занят" : driver.status
+                const status =
+                  driver.status === "available" ? "свободен" : driver.status === "busy" ? "занят" : driver.status
                 return (
                   <option key={driver.id} value={driver.id}>
-                    {driver.name}{linked ? " · закреплён" : ""}{status ? ` · ${status}` : ""}
+                    {driver.name}
+                    {linked ? " · закреплён" : ""}
+                    {status ? ` · ${status}` : ""}
                   </option>
                 )
               })}
@@ -450,9 +472,7 @@ export default function ManualRouteBuilderPage() {
         </div>
 
         {error && (
-          <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-            {error}
-          </p>
+          <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>
         )}
 
         <button
@@ -471,7 +491,12 @@ export default function ManualRouteBuilderPage() {
           <div className="max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border-t border-border bg-card p-4 pb-8">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">Добавить согласованный заказ</p>
-              <button type="button" onClick={() => setSheetOpen(false)} className="rounded-lg p-1 text-muted-foreground" aria-label="Закрыть">
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
+                className="rounded-lg p-1 text-muted-foreground"
+                aria-label="Закрыть"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
@@ -502,13 +527,18 @@ export default function ManualRouteBuilderPage() {
                     className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-background/60 p-3 text-left active:scale-[0.99]"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{order.routeFrom} → {order.routeTo}</p>
+                      <p className="truncate text-sm font-semibold">
+                        {order.routeFrom} → {order.routeTo}
+                      </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {order.cargoType || "Груз"}{order.weight ? ` · ${order.weight} кг` : ""}
+                        {order.cargoType || "Груз"}
+                        {order.weight ? ` · ${order.weight} кг` : ""}
                       </p>
                     </div>
                     <span className="shrink-0 text-xs font-semibold text-amber-400">
-                      {order.agreedPrice ?? order.price ? `${(order.agreedPrice ?? order.price ?? 0).toLocaleString("ru-RU")} ₽` : "без цены"}
+                      {(order.agreedPrice ?? order.price)
+                        ? `${(order.agreedPrice ?? order.price ?? 0).toLocaleString("ru-RU")} ₽`
+                        : "без цены"}
                     </span>
                   </button>
                 ))}

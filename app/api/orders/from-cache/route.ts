@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
   if (!cacheId || cacheId.length > 100) {
     return NextResponse.json(
       { success: false, error: "Нужен cacheId — идентификатор груза в накопленной базе" },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -120,16 +120,13 @@ export async function POST(request: NextRequest) {
           message: "Это уже заказ вашей организации — рейс собирается из него",
         })
       }
-      return NextResponse.json(
-        { success: false, error: "Груз в накопленной базе не найден" },
-        { status: 404 },
-      )
+      return NextResponse.json({ success: false, error: "Груз в накопленной базе не найден" }, { status: 404 })
     }
 
     if (UNAVAILABLE_CACHE_STATUSES.includes(cache.status as never)) {
       return NextResponse.json(
         { success: false, error: "Груз снят или неактуален — взять в работу нельзя" },
-        { status: 410 },
+        { status: 410 }
       )
     }
 
@@ -162,7 +159,7 @@ export async function POST(request: NextRequest) {
           code: "already_taken",
           order: publicOrder(existing),
         },
-        { status: 409 },
+        { status: 409 }
       )
     }
 
@@ -281,13 +278,10 @@ export async function POST(request: NextRequest) {
           error: "Этот груз уже взят в работу вашей организацией",
           code: "already_taken",
         },
-        { status: 409 },
+        { status: 409 }
       )
     }
     console.error("[orders/from-cache] error:", message)
-    return NextResponse.json(
-      { success: false, error: "Не удалось взять груз в работу" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось взять груз в работу" }, { status: 500 })
   }
 }

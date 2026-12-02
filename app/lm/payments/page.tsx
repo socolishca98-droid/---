@@ -80,7 +80,7 @@ export default function PaymentsPage() {
     const q = query.trim().toLowerCase()
     if (!q) return base
     return base.filter((order) =>
-      `${order.clientName} ${order.routeFrom} ${order.routeTo} ${order.cargoType} ${order.id}`.toLowerCase().includes(q),
+      `${order.clientName} ${order.routeFrom} ${order.routeTo} ${order.cargoType} ${order.id}`.toLowerCase().includes(q)
     )
   }, [orders, tab, query])
 
@@ -151,15 +151,11 @@ export default function PaymentsPage() {
           <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
             <div>
               <p className="text-[11.5px] text-muted-foreground">Уже оплачено</p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">
-                {stats.paid.toLocaleString("ru-RU")} ₽
-              </p>
+              <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.paid.toLocaleString("ru-RU")} ₽</p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Всего по заказам</p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">
-                {stats.total.toLocaleString("ru-RU")} ₽
-              </p>
+              <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.total.toLocaleString("ru-RU")} ₽</p>
             </div>
           </div>
         </div>

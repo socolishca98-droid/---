@@ -15,16 +15,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  routeContext,
-  rowOf,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, rowOf, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { PATCH as paymentsPatch } from "@/app/api/payments/route"
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
@@ -55,7 +46,10 @@ function seedClient(slug: string, organizationId: string, extra: Record<string, 
     id,
     organizationId,
     name,
-    nameKey: name.toLowerCase().replace(/^ооо\s+/, "").trim(),
+    nameKey: name
+      .toLowerCase()
+      .replace(/^ооо\s+/, "")
+      .trim(),
     source: "manual",
     phone: null,
     paymentType: null,
@@ -100,7 +94,7 @@ async function patchPayment(cookie: string, body: Record<string, unknown>) {
 async function patchOrder(cookie: string, orderId: string, body: Record<string, unknown>) {
   const response = await orderPatch(
     makeRequest("PATCH", `/api/orders/${orderId}`, { cookie, body }),
-    routeContext({ id: orderId }),
+    routeContext({ id: orderId })
   )
   return { response, data: await jsonOf(response) }
 }

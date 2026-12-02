@@ -69,9 +69,7 @@ type OrderRow = Parameters<typeof buildPaymentRow>[0]
  * Читаются из уведомлений (тип payment_overdue), поэтому «напомнили 2 раза,
  * последний — 24.09» видно в списке, а не только в момент отправки.
  */
-async function loadReminders(
-  organizationId: string | null,
-): Promise<Map<string, ReminderInfo>> {
+async function loadReminders(organizationId: string | null): Promise<Map<string, ReminderInfo>> {
   const notifications = (await prisma.notification.findMany({
     where: scopedWhere(organizationId, { type: REMINDER_TYPE }),
     select: { orderId: true, createdAt: true },
@@ -159,10 +157,7 @@ export async function GET(request: NextRequest) {
 
     if (query) {
       filtered = filtered.filter((row) =>
-        [row.clientName, row.routeFrom, row.routeTo, row.id, row.inn ?? ""]
-          .join(" ")
-          .toLowerCase()
-          .includes(query),
+        [row.clientName, row.routeFrom, row.routeTo, row.id, row.inn ?? ""].join(" ").toLowerCase().includes(query)
       )
     }
 
@@ -183,15 +178,7 @@ export async function GET(request: NextRequest) {
 }
 
 /** Поля заказа, которые можно править из оплат. */
-const EDITABLE_FIELDS = [
-  "isPaid",
-  "paymentType",
-  "vatType",
-  "deferredDays",
-  "dueDate",
-  "price",
-  "agreedPrice",
-] as const
+const EDITABLE_FIELDS = ["isPaid", "paymentType", "vatType", "deferredDays", "dueDate", "price", "agreedPrice"] as const
 
 export async function PATCH(request: NextRequest) {
   try {
@@ -211,12 +198,12 @@ export async function PATCH(request: NextRequest) {
     }
 
     const unknown = Object.keys(body).filter(
-      (key) => key !== "orderId" && !(EDITABLE_FIELDS as readonly string[]).includes(key),
+      (key) => key !== "orderId" && !(EDITABLE_FIELDS as readonly string[]).includes(key)
     )
     if (unknown.length > 0) {
       return NextResponse.json(
         { success: false, error: `Неизвестные поля оплаты: ${unknown.join(", ")}` },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -270,10 +257,7 @@ export async function PATCH(request: NextRequest) {
       else {
         const agreed = Number(body.agreedPrice)
         if (!Number.isFinite(agreed) || agreed < 0) {
-          return NextResponse.json(
-            { success: false, error: "Согласованная сумма указана неверно" },
-            { status: 400 },
-          )
+          return NextResponse.json({ success: false, error: "Согласованная сумма указана неверно" }, { status: 400 })
         }
         data.agreedPrice = Math.round(agreed)
       }
@@ -288,7 +272,7 @@ export async function PATCH(request: NextRequest) {
         if (!Number.isInteger(days) || days < 0 || days > 365) {
           return NextResponse.json(
             { success: false, error: "Отсрочка — целое число дней от 0 до 365" },
-            { status: 400 },
+            { status: 400 }
           )
         }
         data.deferredDays = days
@@ -296,13 +280,16 @@ export async function PATCH(request: NextRequest) {
         // сначала дата доставки, затем срок по заказу, затем дата оформления.
         // Иначе список и сохранённый срок показывали бы разные даты.
         if (!("dueDate" in body)) {
-          data.dueDate = days > 0 ? paymentDueDate({
-            id: existing.id,
-            deliveredAt: existing.deliveredAt,
-            deadline: existing.deadline,
-            createdAt: existing.createdAt,
-            deferredDays: days,
-          }) : null
+          data.dueDate =
+            days > 0
+              ? paymentDueDate({
+                  id: existing.id,
+                  deliveredAt: existing.deliveredAt,
+                  deadline: existing.deadline,
+                  createdAt: existing.createdAt,
+                  deferredDays: days,
+                })
+              : null
         }
       }
     }
@@ -385,10 +372,7 @@ export async function POST(request: NextRequest) {
     const allOverdue = body?.allOverdue === true
 
     if (!orderId && !allOverdue) {
-      return NextResponse.json(
-        { success: false, error: "Укажите orderId или allOverdue: true" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Укажите orderId или allOverdue: true" }, { status: 400 })
     }
 
     const now = new Date()
@@ -422,8 +406,7 @@ export async function POST(request: NextRequest) {
     for (const row of overdueRows) {
       // Повтор в тот же день не нужен: логист уже видел это напоминание.
       const lastAt = row.remindedAt
-      const remindedToday =
-        lastAt !== null && lastAt.toDateString() === now.toDateString()
+      const remindedToday = lastAt !== null && lastAt.toDateString() === now.toDateString()
 
       if (remindedToday) {
         result.skipped += 1

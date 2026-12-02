@@ -73,15 +73,12 @@ function PrintRouteDocumentsContent() {
       <div className="no-print mx-auto mb-6 flex max-w-[210mm] flex-wrap items-center gap-3 px-4">
         <Button variant="outline" size="sm" asChild>
           <Link href="/routes">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            К рейсам
+            <ArrowLeft className="mr-2 h-4 w-4" />К рейсам
           </Link>
         </Button>
 
         <span className="text-sm text-neutral-700">
-          {isLoading
-            ? "Готовлю документы…"
-            : `Документов к печати: ${documents.length}`}
+          {isLoading ? "Готовлю документы…" : `Документов к печати: ${documents.length}`}
         </span>
 
         <Button size="sm" onClick={() => window.print()} disabled={isLoading || documents.length === 0}>

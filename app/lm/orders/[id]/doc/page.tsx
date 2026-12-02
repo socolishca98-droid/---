@@ -113,7 +113,10 @@ export default function OrderDocumentPage() {
   if (!order) {
     return (
       <div className="p-6 text-sm">
-        Заказ не найден. <Link href="/lm/orders" className="underline">К заказам</Link>
+        Заказ не найден.{" "}
+        <Link href="/lm/orders" className="underline">
+          К заказам
+        </Link>
       </div>
     )
   }
@@ -121,8 +124,7 @@ export default function OrderDocumentPage() {
   const dateSource = order.deadline ?? order.createdAt
   const dateStr = new Date(dateSource).toLocaleDateString("ru-RU")
   const number = orderDocumentNumber(order, docType)
-  const title =
-    docType === "act" ? `Акт выполненных работ № ${number}` : `Счёт на оплату № ${number}`
+  const title = docType === "act" ? `Акт выполненных работ № ${number}` : `Счёт на оплату № ${number}`
 
   const carrierName = carrier?.legalName || carrier?.parkName || "Перевозчик не указан"
   const documentOrder = {
@@ -134,6 +136,7 @@ export default function OrderDocumentPage() {
     volumeM3: null,
     priceRub: order.price,
     agreedPriceRub: order.agreedPrice,
+    createdAt: new Date(order.createdAt),
     clientName: order.clientName,
     clientContact: order.clientContact,
     clientInn: client?.inn ?? null,
@@ -191,7 +194,8 @@ export default function OrderDocumentPage() {
       </div>
 
       <div className="mx-auto mb-2 max-w-3xl text-xs text-zinc-500 print:hidden">
-        Предпросмотр: нажмите на любой текст в бланке (услуга, сумма, заказчик, реквизиты), чтобы поправить перед печатью.
+        Предпросмотр: нажмите на любой текст в бланке (услуга, сумма, заказчик, реквизиты), чтобы поправить перед
+        печатью.
       </div>
 
       <div className="mx-auto max-w-3xl rounded-xl border border-zinc-300 bg-white p-6 shadow-sm sm:p-10 print:border-0 print:p-0 print:shadow-none">
@@ -251,10 +255,18 @@ export default function OrderDocumentPage() {
               <td className="py-3 pl-2 outline-none focus:bg-amber-50" contentEditable suppressContentEditableWarning>
                 Грузоперевозка по маршруту {order.routeFrom} — {order.routeTo} ({order.cargoType || "груз"})
               </td>
-              <td className="py-3 text-right outline-none focus:bg-amber-50" contentEditable suppressContentEditableWarning>
+              <td
+                className="py-3 text-right outline-none focus:bg-amber-50"
+                contentEditable
+                suppressContentEditableWarning
+              >
                 {order.weight ? `${order.weight} кг` : "—"}
               </td>
-              <td className="py-3 pr-2 text-right font-semibold outline-none focus:bg-amber-50" contentEditable suppressContentEditableWarning>
+              <td
+                className="py-3 pr-2 text-right font-semibold outline-none focus:bg-amber-50"
+                contentEditable
+                suppressContentEditableWarning
+              >
                 {price !== null ? `${price.toLocaleString("ru-RU")} ₽` : "цена не задана"}
               </td>
             </tr>
@@ -262,13 +274,17 @@ export default function OrderDocumentPage() {
         </table>
 
         <div className="mt-4 space-y-1 text-right">
-          <div className="text-base font-bold outline-none focus:bg-amber-50" contentEditable suppressContentEditableWarning>
+          <div
+            className="text-base font-bold outline-none focus:bg-amber-50"
+            contentEditable
+            suppressContentEditableWarning
+          >
             Итого к оплате: {payable !== null ? `${payable.toLocaleString("ru-RU")} ₽` : "—"}
           </div>
-          <p className="text-xs text-zinc-600">{price !== null ? vat.label : "НДС не считается: цена по заказу не задана"}</p>
-          {payable !== null && (
-            <p className="text-xs text-zinc-600">Сумма прописью: {amountInWords(payable)}</p>
-          )}
+          <p className="text-xs text-zinc-600">
+            {price !== null ? vat.label : "НДС не считается: цена по заказу не задана"}
+          </p>
+          {payable !== null && <p className="text-xs text-zinc-600">Сумма прописью: {amountInWords(payable)}</p>}
           {terms && <p className="text-xs text-zinc-600">Условия оплаты: {terms}</p>}
         </div>
 

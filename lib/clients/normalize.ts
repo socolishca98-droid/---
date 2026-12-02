@@ -130,8 +130,17 @@ export function extractPhones(value: unknown): string[] {
  * вытаскивает его в свою колонку, а не теряет и не вплетает в название компании.
  */
 const NOT_CONTACT_WORDS = new Set([
-  "доб", "ext", "факс", "тел", "телефон", "моб", "мобильный",
-  "домашний", "рабочий", "основной", "aux",
+  "доб",
+  "ext",
+  "факс",
+  "тел",
+  "телефон",
+  "моб",
+  "мобильный",
+  "домашний",
+  "рабочий",
+  "основной",
+  "aux",
 ])
 export function extractContactName(value: unknown): string | null {
   if (typeof value !== "string") return null

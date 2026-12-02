@@ -176,7 +176,7 @@ async function historyCandidates(organizationId: string, now: Date): Promise<Can
     return (rows as HistoryRow[]).map((row) => ({
       id: `order:${row.id}`,
       origin: "history" as const,
-      amountRub: row.agreedPrice && row.agreedPrice > 0 ? row.agreedPrice : row.price ?? 0,
+      amountRub: row.agreedPrice && row.agreedPrice > 0 ? row.agreedPrice : (row.price ?? 0),
       fromCity: row.routeFrom,
       toCity: row.routeTo,
       km: row.distance && row.distance > 0 ? row.distance : null,
@@ -228,7 +228,7 @@ export async function quotePrice(request: QuoteRequest): Promise<QuoteResult> {
 export async function quoteMany(
   organizationId: string,
   requests: Array<Omit<QuoteRequest, "organizationId">>,
-  options: { persist?: boolean } = {},
+  options: { persist?: boolean } = {}
 ): Promise<Map<string, QuoteResult>> {
   const now = new Date()
   const result = new Map<string, QuoteResult>()
@@ -260,7 +260,7 @@ function quoteWith(
   candidates: CandidateSample[],
   floor: number | null,
   now: Date,
-  persist = true,
+  persist = true
 ): QuoteResult {
   const outcome: EstimateOutcome = estimateFromCandidates({
     organizationId: request.organizationId,
@@ -308,7 +308,7 @@ function quoteWith(
 /** Сохранить пачку расчётов одним запросом. Ошибка записи не ломает показ. */
 async function saveManyEstimate(
   outcomes: Array<{ request: QuoteRequest; result: QuoteResult }>,
-  now: Date,
+  now: Date
 ): Promise<void> {
   const rows = outcomes
     .filter((item) => item.result.ok)
@@ -483,19 +483,21 @@ export async function priceView(input: {
 }) {
   const parsed: ParsedPrice = parseRawPrice(input.rawPrice, input.refKind === "order" ? "order" : "ati")
   const quote =
-    parsed.status === "CONFIRMED" ? null : await quotePrice({
-      organizationId: input.organizationId,
-      refKind: input.refKind,
-      refId: input.refId,
-      fromCity: input.fromCity,
-      toCity: input.toCity,
-      km: input.km,
-      weightKg: input.weightKg,
-      volumeM3: input.volumeM3,
-      bodyType: input.bodyType,
-      temperature: input.bodyType ? isTemperatureType(input.bodyType) : null,
-      date: input.date,
-    })
+    parsed.status === "CONFIRMED"
+      ? null
+      : await quotePrice({
+          organizationId: input.organizationId,
+          refKind: input.refKind,
+          refId: input.refId,
+          fromCity: input.fromCity,
+          toCity: input.toCity,
+          km: input.km,
+          weightKg: input.weightKg,
+          volumeM3: input.volumeM3,
+          bodyType: input.bodyType,
+          temperature: input.bodyType ? isTemperatureType(input.bodyType) : null,
+          date: input.date,
+        })
   const calls = await callHistory(input.organizationId, input.refKind, input.refId)
   const lastCall = calls[0] ?? null
 

@@ -15,14 +15,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { POST as estimatePost } from "@/app/api/routes/estimate/route"
 
@@ -105,9 +98,7 @@ function seedOrder(slug: string, overrides: Record<string, unknown> = {}) {
 }
 
 async function callEstimate(body: unknown, cookie?: string) {
-  const response = await estimatePost(
-    makeRequest("POST", "/api/routes/estimate", { cookie, body }),
-  )
+  const response = await estimatePost(makeRequest("POST", "/api/routes/estimate", { cookie, body }))
   return { response, data: await jsonOf(response) }
 }
 
@@ -135,7 +126,7 @@ beforeEach(async () => {
 describe("расчёт ручного маршрута (POST /api/routes/estimate)", () => {
   it("без сессии — 401, водительская сессия штабной роут не открывает", async () => {
     const anonymous = await estimatePost(
-      makeRequest("POST", "/api/routes/estimate", { body: { orderIds: ["x"], vehicleId: "v" } }),
+      makeRequest("POST", "/api/routes/estimate", { body: { orderIds: ["x"], vehicleId: "v" } })
     )
     expect(anonymous.status).toBe(401)
 
@@ -147,10 +138,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     const own = seedOrder("estOwn")
     const foreign = world.orderB // организация Б
 
-    const result = await callEstimate(
-      { orderIds: [own, foreign], vehicleId: world.vehicleA },
-      cookieA,
-    )
+    const result = await callEstimate({ orderIds: [own, foreign], vehicleId: world.vehicleA }, cookieA)
     expect(result.response.status).toBe(404)
     expect(result.data.success).toBe(false)
     expect(result.data.code).toBe("orders_not_found")
@@ -160,10 +148,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
   it("согласованный заказ без рейса считается: километры, топливо, остаток", async () => {
     const orderId = seedOrder("estOk")
 
-    const result = await callEstimate(
-      { orderIds: [orderId], vehicleId: world.vehicleA },
-      cookieA,
-    )
+    const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA }, cookieA)
     expect(result.response.status).toBe(200)
     expect(result.data.success).toBe(true)
     expect(result.data.plan.orderIds).toEqual([orderId])
@@ -178,10 +163,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
   it("легас-статус «confirmed» читается как «согласован»", async () => {
     const legacy = seedOrder("estLegacy", { status: "confirmed" })
 
-    const result = await callEstimate(
-      { orderIds: [legacy], vehicleId: world.vehicleA },
-      cookieA,
-    )
+    const result = await callEstimate({ orderIds: [legacy], vehicleId: world.vehicleA }, cookieA)
     expect(result.response.status).toBe(200)
     expect(result.data.success).toBe(true)
   })
@@ -189,10 +171,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
   it("заказ не в согласованном статусе — 409 orders_not_routeable", async () => {
     const draft = seedOrder("estDraft", { status: "search" })
 
-    const result = await callEstimate(
-      { orderIds: [draft], vehicleId: world.vehicleA },
-      cookieA,
-    )
+    const result = await callEstimate({ orderIds: [draft], vehicleId: world.vehicleA }, cookieA)
     expect(result.response.status).toBe(409)
     expect(result.data.code).toBe("orders_not_routeable")
     expect(result.data.notReady?.[0]?.id).toBe(draft)
@@ -201,10 +180,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
   it("заказ уже включён в рейс — 409, а не тихий второй рейс", async () => {
     const linked = seedOrder("estLinked", { routeId: world.routeA })
 
-    const result = await callEstimate(
-      { orderIds: [linked], vehicleId: world.vehicleA },
-      cookieA,
-    )
+    const result = await callEstimate({ orderIds: [linked], vehicleId: world.vehicleA }, cookieA)
     expect(result.response.status).toBe(409)
     expect(result.data.code).toBe("orders_not_routeable")
   })
@@ -220,10 +196,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
   it("чужой vehicleId — 404 vehicle_not_found", async () => {
     const orderId = seedOrder("estForeignVehicle")
 
-    const result = await callEstimate(
-      { orderIds: [orderId], vehicleId: world.vehicleB },
-      cookieA,
-    )
+    const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleB }, cookieA)
     expect(result.response.status).toBe(404)
     expect(result.data.code).toBe("vehicle_not_found")
   })
@@ -233,7 +206,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
 
     const withExtra = await callEstimate(
       { orderIds: [orderId], vehicleId: world.vehicleA, organizationId: world.orgB },
-      cookieA,
+      cookieA
     )
     expect(withExtra.response.status).toBe(400)
   })

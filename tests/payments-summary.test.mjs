@@ -67,23 +67,18 @@ test("НДС: и канонические значения, и старые, и 
 
 test("срок оплаты: явная дата важнее расчёта от отсрочки", () => {
   const explicit = new Date("2026-10-01T00:00:00")
-  assert.deepEqual(
-    paymentDueDate(order({ dueDate: explicit, deferredDays: 5 })),
-    explicit,
-  )
+  assert.deepEqual(paymentDueDate(order({ dueDate: explicit, deferredDays: 5 })), explicit)
 })
 
 test("срок оплаты считается от даты доставки, иначе от срока по заказу, иначе от создания", () => {
-  const completed = paymentDueDate(
-    order({ deferredDays: 10, deliveredAt: new Date("2026-09-10T00:00:00") }),
-  )
+  const completed = paymentDueDate(order({ deferredDays: 10, deliveredAt: new Date("2026-09-10T00:00:00") }))
   assert.equal(completed.toISOString().slice(0, 10), "2026-09-20")
 
   const byDeadline = paymentDueDate(order({ deferredDays: 3 }))
   assert.equal(byDeadline.toISOString().slice(0, 10), "2026-09-08")
 
   const byCreated = paymentDueDate(
-    order({ deferredDays: 7, deadline: null, createdAt: new Date("2026-09-02T00:00:00") }),
+    order({ deferredDays: 7, deadline: null, createdAt: new Date("2026-09-02T00:00:00") })
   )
   assert.equal(byCreated.toISOString().slice(0, 10), "2026-09-09")
 
@@ -97,17 +92,8 @@ test("отсрочка определяется и по дням, и по зад
 })
 
 test("просрочка считается целыми днями и не считается по оплаченным", () => {
-  assert.equal(
-    overdueDaysFor(order({ dueDate: new Date("2026-09-14T00:00:00") }), NOW),
-    10,
-  )
-  assert.equal(
-    overdueDaysFor(
-      order({ dueDate: new Date("2026-09-14T00:00:00"), isPaid: true, paidAt: NOW }),
-      NOW,
-    ),
-    0,
-  )
+  assert.equal(overdueDaysFor(order({ dueDate: new Date("2026-09-14T00:00:00") }), NOW), 10)
+  assert.equal(overdueDaysFor(order({ dueDate: new Date("2026-09-14T00:00:00"), isPaid: true, paidAt: NOW }), NOW), 0)
   // срок ещё не наступил
   assert.equal(overdueDaysFor(order({ dueDate: new Date("2026-09-30T00:00:00") }), NOW), 0)
   // срок сегодня — просрочка ещё не началась
@@ -129,7 +115,7 @@ test("строка оплаты собирает клиента, маршрут,
       client: { id: "c1", name: "Ромашка", inn: "760100000000" },
     }),
     NOW,
-    { lastAt: new Date("2026-09-23T09:00:00"), count: 2 },
+    { lastAt: new Date("2026-09-23T09:00:00"), count: 2 }
   )
 
   assert.equal(row.amount, 45000)
@@ -145,16 +131,22 @@ test("строка оплаты собирает клиента, маршрут,
 test("сводка: суммы по состояниям, отменённые не оплачиваются дважды", () => {
   const rows = [
     buildPaymentRow(
-      order({ id: "paid", price: 50000, isPaid: true, paidAt: new Date("2026-09-20T00:00:00"), dueDate: new Date("2026-09-18T00:00:00") }),
-      NOW,
+      order({
+        id: "paid",
+        price: 50000,
+        isPaid: true,
+        paidAt: new Date("2026-09-20T00:00:00"),
+        dueDate: new Date("2026-09-18T00:00:00"),
+      }),
+      NOW
     ),
     buildPaymentRow(
       order({ id: "pending", price: 30000, deferredDays: 7, dueDate: new Date("2026-10-01T00:00:00") }),
-      NOW,
+      NOW
     ),
     buildPaymentRow(
       order({ id: "overdue", price: 20000, deferredDays: 7, dueDate: new Date("2026-09-20T00:00:00") }),
-      NOW,
+      NOW
     ),
     buildPaymentRow(order({ id: "cash", price: 10000, paymentType: "cash" }), NOW),
   ]
@@ -183,8 +175,27 @@ test("сводка без оплат: средний срок оплаты — �
 
 test("должники группируются по клиенту, а без карточки — по нормализованному имени", () => {
   const rows = [
-    buildPaymentRow(order({ id: "a", clientId: "c1", client: { id: "c1", name: "ООО Ромашка" }, price: 30000, dueDate: new Date("2026-09-10") }), NOW),
-    buildPaymentRow(order({ id: "b", clientId: "c1", client: { id: "c1", name: "ООО Ромашка" }, price: 20000, dueDate: new Date("2026-09-20"), deliveredAt: NOW }), NOW),
+    buildPaymentRow(
+      order({
+        id: "a",
+        clientId: "c1",
+        client: { id: "c1", name: "ООО Ромашка" },
+        price: 30000,
+        dueDate: new Date("2026-09-10"),
+      }),
+      NOW
+    ),
+    buildPaymentRow(
+      order({
+        id: "b",
+        clientId: "c1",
+        client: { id: "c1", name: "ООО Ромашка" },
+        price: 20000,
+        dueDate: new Date("2026-09-20"),
+        deliveredAt: NOW,
+      }),
+      NOW
+    ),
     buildPaymentRow(order({ id: "c", clientName: 'ООО "Тюльпан"', price: 10000 }), NOW),
     buildPaymentRow(order({ id: "d", clientName: "Тюльпан", price: 5000, dueDate: new Date("2026-09-01") }), NOW),
     buildPaymentRow(order({ id: "e", clientName: "Тюльпан", price: 7000, isPaid: true }), NOW),
@@ -207,7 +218,10 @@ test("должники группируются по клиенту, а без �
   assert.equal(tulpan.maxOverdueDays, 23)
 
   // оплаченный заказ в долги не попал
-  assert.equal(debtors.reduce((sum, d) => sum + d.ordersCount, 0), 4)
+  assert.equal(
+    debtors.reduce((sum, d) => sum + d.ordersCount, 0),
+    4
+  )
 })
 
 test("должники без долга не показываются, порядок — по просрочке", () => {
@@ -220,7 +234,7 @@ test("должники без долга не показываются, поря
   const debtors = buildDebtors(rows)
   assert.deepEqual(
     debtors.map((d) => d.clientName),
-    ["Ромашка", "Тюльпан"],
+    ["Ромашка", "Тюльпан"]
   )
 })
 
@@ -233,7 +247,7 @@ test("текст напоминания содержит клиента, сум�
       price: 45000,
       dueDate: new Date("2026-09-14T00:00:00"),
     }),
-    NOW,
+    NOW
   )
 
   const reminder = overdueReminderText(row)
@@ -261,11 +275,18 @@ test("выгрузка для бухгалтерии: заголовки, сум
         dueDate: new Date("2026-09-14T00:00:00"),
         client: { id: "c1", name: "ООО Ромашка; дочка", inn: "760100000000" },
       }),
-      NOW,
+      NOW
     ),
     buildPaymentRow(
-      order({ id: "ord-2", clientName: "ИП Петров", price: 12000, paymentType: "cash", isPaid: true, paidAt: new Date("2026-09-19T00:00:00") }),
-      NOW,
+      order({
+        id: "ord-2",
+        clientName: "ИП Петров",
+        price: 12000,
+        paymentType: "cash",
+        isPaid: true,
+        paidAt: new Date("2026-09-19T00:00:00"),
+      }),
+      NOW
     ),
   ]
 
@@ -288,12 +309,6 @@ test("выгрузка для бухгалтерии: заголовки, сум
 })
 
 test("дни между датами считаются по календарю, а не часами", () => {
-  assert.equal(
-    daysBetween(new Date("2026-09-14T23:00:00"), new Date("2026-09-15T01:00:00")),
-    1,
-  )
-  assert.equal(
-    daysBetween(new Date("2026-09-14T01:00:00"), new Date("2026-09-14T23:00:00")),
-    0,
-  )
+  assert.equal(daysBetween(new Date("2026-09-14T23:00:00"), new Date("2026-09-15T01:00:00")), 1)
+  assert.equal(daysBetween(new Date("2026-09-14T01:00:00"), new Date("2026-09-14T23:00:00")), 0)
 })

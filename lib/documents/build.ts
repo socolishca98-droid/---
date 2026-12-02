@@ -113,10 +113,10 @@ const VAT_LABELS: Record<string, string> = {
 export function paymentTerms(order: DocumentOrder): string | null {
   const parts: string[] = []
 
-  const payment = order.paymentType ? PAYMENT_LABELS[order.paymentType] ?? order.paymentType : null
+  const payment = order.paymentType ? (PAYMENT_LABELS[order.paymentType] ?? order.paymentType) : null
   if (payment) parts.push(payment)
 
-  const vat = order.vatType ? VAT_LABELS[order.vatType] ?? order.vatType : null
+  const vat = order.vatType ? (VAT_LABELS[order.vatType] ?? order.vatType) : null
   if (vat) parts.push(vat)
 
   if (typeof order.deferredDays === "number" && order.deferredDays > 0) {
@@ -147,17 +147,16 @@ export function routeDocumentNumber(route: DocumentRoute, index: number, orderIn
  * Дата — дата создания заказа: номер не меняется со временем и не зависит
  * от того, в какой рейс заказ попал.
  */
-export function orderDocumentNumber(
-  order: { id: string; createdAt: Date | string },
-  kind: "invoice" | "act",
-): string {
+export function orderDocumentNumber(order: { id: string; createdAt: Date | string }, kind: "invoice" | "act"): string {
   const raw = typeof order.createdAt === "string" ? new Date(order.createdAt) : order.createdAt
   const pad = (value: number) => String(value).padStart(2, "0")
   const valid = raw instanceof Date && !Number.isNaN(raw.getTime())
-  const stamp = valid
-    ? `${raw.getFullYear()}-${pad(raw.getMonth() + 1)}-${pad(raw.getDate())}`
-    : "без-даты"
-  const tail = order.id.replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase() || "000000"
+  const stamp = valid ? `${raw.getFullYear()}-${pad(raw.getMonth() + 1)}-${pad(raw.getDate())}` : "без-даты"
+  const tail =
+    order.id
+      .replace(/[^A-Za-z0-9]/g, "")
+      .slice(-6)
+      .toUpperCase() || "000000"
   return `${kind === "act" ? "А" : "С"}-${stamp}-${tail}`
 }
 
@@ -249,7 +248,7 @@ export function buildTtn(
   route: DocumentRoute,
   order: DocumentOrder,
   carrier: CarrierRequisites,
-  orderIndex: number,
+  orderIndex: number
 ): PrintDocument {
   const price = orderPrice(order)
   const total = route.orders.reduce((sum, item) => sum + (orderPrice(item) ?? 0), 0)
@@ -385,7 +384,7 @@ export function buildContract(
   route: DocumentRoute,
   order: DocumentOrder,
   carrier: CarrierRequisites,
-  orderIndex: number,
+  orderIndex: number
 ): PrintDocument {
   const price = orderPrice(order)
 
@@ -403,8 +402,7 @@ export function buildContract(
           { label: "Контактное лицо", value: orBlank(order.clientContact) },
           {
             label: "ИНН / КПП",
-            value:
-              orBlank([order.clientInn, order.clientKpp].filter(Boolean).join(" / ")),
+            value: orBlank([order.clientInn, order.clientKpp].filter(Boolean).join(" / ")),
           },
           { label: "Адрес", value: orBlank(order.clientAddress) },
         ],
@@ -443,9 +441,18 @@ function invoiceServiceRow(order: DocumentOrder, price: number | null): Document
   return {
     title: "Перевозка груза",
     columns: ["№", "Наименование", "Кол-во", "Цена", "Сумма"],
-    rows: price !== null
-      ? [["1", `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`, "1 услуга", formatMoney(price) ?? "—", formatMoney(price) ?? "—"]]
-      : [],
+    rows:
+      price !== null
+        ? [
+            [
+              "1",
+              `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`,
+              "1 услуга",
+              formatMoney(price) ?? "—",
+              formatMoney(price) ?? "—",
+            ],
+          ]
+        : [],
   }
 }
 
@@ -454,10 +461,7 @@ function invoiceServiceRow(order: DocumentOrder, price: number | null): Document
  * заказа (vatType). Номер — по заказу (orderDocumentNumber): один и тот же
  * счёт со всех страниц несёт один номер.
  */
-export function buildInvoice(
-  order: DocumentOrder,
-  carrier: CarrierRequisites,
-): PrintDocument {
+export function buildInvoice(order: DocumentOrder, carrier: CarrierRequisites): PrintDocument {
   const price = orderPrice(order)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
@@ -487,10 +491,7 @@ export function buildInvoice(
           { label: "Контактное лицо", value: orBlank(order.clientContact) },
           {
             label: "ИНН / адрес",
-            value:
-              orBlank(
-                [order.clientInn, order.clientAddress].filter(Boolean).join(", "),
-              ),
+            value: orBlank([order.clientInn, order.clientAddress].filter(Boolean).join(", ")),
           },
         ],
       },
@@ -504,10 +505,7 @@ export function buildInvoice(
       `Назначение платежа: оплата перевозки груза по маршруту ${order.routeFrom} — ${order.routeTo}, ${orderDocumentNumber(order, "invoice")}.`,
       NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
-    signatures: [
-      signatureLine(carrier),
-      "Руководитель / бухгалтер ______________ / ______________ /",
-    ],
+    signatures: [signatureLine(carrier), "Руководитель / бухгалтер ______________ / ______________ /"],
   }
 }
 
@@ -520,9 +518,18 @@ function actServiceRow(order: DocumentOrder, price: number | null): DocumentTabl
   return {
     title: "Выполненные работы (услуги)",
     columns: ["№", "Наименование", "Кол-во", "Цена", "Стоимость"],
-    rows: price !== null
-      ? [["1", `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`, "1 услуга", formatMoney(price) ?? "—", formatMoney(price) ?? "—"]]
-      : [],
+    rows:
+      price !== null
+        ? [
+            [
+              "1",
+              `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`,
+              "1 услуга",
+              formatMoney(price) ?? "—",
+              formatMoney(price) ?? "—",
+            ],
+          ]
+        : [],
   }
 }
 
@@ -532,10 +539,7 @@ function actServiceRow(order: DocumentOrder, price: number | null): DocumentTabl
  * по заказу (orderDocumentNumber): один и тот же акт со всех страниц несёт
  * один номер.
  */
-export function buildAct(
-  order: DocumentOrder,
-  carrier: CarrierRequisites,
-): PrintDocument {
+export function buildAct(order: DocumentOrder, carrier: CarrierRequisites): PrintDocument {
   const price = orderPrice(order)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
@@ -564,10 +568,7 @@ export function buildAct(
           { label: "Контактное лицо", value: orBlank(order.clientContact) },
           {
             label: "ИНН / адрес",
-            value:
-              orBlank(
-                [order.clientInn, order.clientAddress].filter(Boolean).join(", "),
-              ),
+            value: orBlank([order.clientInn, order.clientAddress].filter(Boolean).join(", ")),
           },
         ],
       },
@@ -624,7 +625,7 @@ export function buildRouteDocuments(input: {
             ? buildContract(route, order, carrier, index)
             : kind === "invoice"
               ? buildInvoice(order, carrier)
-              : buildAct(order, carrier),
+              : buildAct(order, carrier)
       )
     })
   }

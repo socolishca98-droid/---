@@ -291,12 +291,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
 
   // Без базы не выдумываем точку старта: считаем только цепь между точками.
   const homeBase = base ?? builtOrders[0].pickup
-  const vehicle = vehicleFromRow(
-    vehicleOrg,
-    homeBase,
-    settingsRow,
-    base?.region ?? baseRegionHint,
-  )
+  const vehicle = vehicleFromRow(vehicleOrg, homeBase, settingsRow, base?.region ?? baseRegionHint)
   const settings = settingsFromOrg(settingsRow)
   const includeReturn = Boolean(base) && settings.returnMode !== "free"
 
@@ -347,7 +342,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
       },
     },
     moves,
-    { model: "sequential", includeReturn, exact: true },
+    { model: "sequential", includeReturn, exact: true }
   )
   if (!result.plan) {
     return {

@@ -52,12 +52,18 @@ function FieldValue({ value, editable = false }: { value: string | null; editabl
       </span>
     )
   }
-  return <span className="inline-block min-w-[120px] border-b border-dotted border-neutral-400 align-bottom">&nbsp;</span>
+  return (
+    <span className="inline-block min-w-[120px] border-b border-dotted border-neutral-400 align-bottom">&nbsp;</span>
+  )
 }
 
 const editableProps = (enabled: boolean) =>
   enabled
-    ? ({ contentEditable: true, suppressContentEditableWarning: true, className: "outline-none focus:bg-amber-50" } as const)
+    ? ({
+        contentEditable: true,
+        suppressContentEditableWarning: true,
+        className: "outline-none focus:bg-amber-50",
+      } as const)
     : ({} as const)
 
 export function PrintDocumentSheet({ document, index = 0, editable = false }: PrintDocumentSheetProps) {
@@ -92,7 +98,10 @@ export function PrintDocumentSheet({ document, index = 0, editable = false }: Pr
       <div className="space-y-4">
         {document.blocks.map((block) => (
           <section key={block.title}>
-            <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-700" {...editableProps(editable)}>
+            <h2
+              className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-700"
+              {...editableProps(editable)}
+            >
               {block.title}
             </h2>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1">
@@ -110,7 +119,10 @@ export function PrintDocumentSheet({ document, index = 0, editable = false }: Pr
 
         {document.tables.map((table) => (
           <section key={table.title}>
-            <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-700" {...editableProps(editable)}>
+            <h2
+              className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-700"
+              {...editableProps(editable)}
+            >
               {table.title}
             </h2>
             <table className="w-full border-collapse text-[11px]">

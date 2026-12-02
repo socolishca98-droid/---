@@ -13,10 +13,7 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
-const {
-  DOCUMENT_KINDS,
-  parseDocumentKinds,
-} = require("../.test-build/lib/documents/types.js")
+const { DOCUMENT_KINDS, parseDocumentKinds } = require("../.test-build/lib/documents/types.js")
 const {
   buildContract,
   buildRouteDocuments,
@@ -134,7 +131,7 @@ test("комплект: накладные и заявки — по заказу
   assert.equal(documents.length, 5)
   assert.deepEqual(
     documents.map((doc) => doc.kind),
-    ["ttn", "ttn", "waybill", "contract", "contract"],
+    ["ttn", "ttn", "waybill", "contract", "contract"]
   )
 
   // номера внутри рейса различаются по порядку точки
@@ -152,7 +149,7 @@ test("в рейсе без заказов печатается только пу
 
   assert.deepEqual(
     documents.map((doc) => doc.kind),
-    ["waybill"],
+    ["waybill"]
   )
 })
 
@@ -187,7 +184,7 @@ test("транспортная накладная: реквизиты перев
 test("путевой лист: один на рейс, задание по точкам и время работы", () => {
   const waybill = buildWaybill(
     route({ orders: [order(), order({ id: "order-2", routeFrom: "Москва", routeTo: "Тверь", weightKg: 5000 })] }),
-    CARRIER,
+    CARRIER
   )
 
   assert.equal(waybill.kind, "waybill")

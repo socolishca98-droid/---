@@ -69,9 +69,14 @@ const CARGO_HINTS = ["Паллеты", "Продукты", "Стройматер
  */
 function parseScreenshotText(text: string): Partial<FormState> {
   const patch: Partial<FormState> = {}
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
 
-  const routeLine = lines.slice(0, 8).find((l) => /\s+[-–—>→]+\s+/.test(l) && !/руб|НДС|км|^\d/.test(l.split(/\s+[-–—>→]+\s+/)[0]))
+  const routeLine = lines
+    .slice(0, 8)
+    .find((l) => /\s+[-–—>→]+\s+/.test(l) && !/руб|НДС|км|^\d/.test(l.split(/\s+[-–—>→]+\s+/)[0]))
   const routeParts = routeLine ? routeLine.split(/\s+[-–—>→]+\s+/) : []
   const cleanCity = (s?: string) =>
     (s ?? "")
@@ -79,7 +84,9 @@ function parseScreenshotText(text: string): Partial<FormState> {
       .replace(/^(?:Q\d+|O\d+|\d+)\s*[-–—]?\s*/i, "")
       .replace(/\s+\d[\d\s.,]*(?:тыс\.?\s*руб|руб|₽|км).*$/i, "")
       .trim()
-  const routeFromAlt = cleanCity(routeParts[0]) || cleanCity(lines.find((l) => /\([А-ЯЁа-яёA-Za-z.\s]+\)/.test(l) && !/км|руб|НДС|Код/i.test(l)))
+  const routeFromAlt =
+    cleanCity(routeParts[0]) ||
+    cleanCity(lines.find((l) => /\([А-ЯЁа-яёA-Za-z.\s]+\)/.test(l) && !/км|руб|НДС|Код/i.test(l)))
   const arrowLine = lines.find((l) => /^→\s*[А-ЯЁ]/.test(l))
   const routeToAlt = cleanCity(routeParts[1]) || cleanCity(arrowLine?.replace(/^→\s*/, ""))
   const tysMatch = text.match(/(\d+(?:[.,]\d+)?)\s*тыс\.?\s*руб/i)
@@ -90,12 +97,12 @@ function parseScreenshotText(text: string): Partial<FormState> {
 
   const allPhones = Array.from(
     new Set(
-      (text.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/g) ?? []).map((p) =>
-        p.trim(),
-      ),
-    ),
+      (text.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/g) ?? []).map((p) => p.trim())
+    )
   )
-  const managerMatch = text.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}[,\s]+([А-ЯЁ][а-яё]{2,20})/)
+  const managerMatch = text.match(
+    /(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}[,\s]+([А-ЯЁ][а-яё]{2,20})/
+  )
   const contactStr = allPhones[0] ? `${allPhones[0]}${managerMatch?.[1] ? ` (${managerMatch[1]})` : ""}` : ""
   const contactStr2 = allPhones[1] ?? ""
 
@@ -109,7 +116,7 @@ function parseScreenshotText(text: string): Partial<FormState> {
     .filter(
       (l) =>
         /(\d[\d\s.,]*\s*(?:тыс\.?\s*руб|₽|руб).*(?:НДС|нал)|предопл|загр\/выгр|без торга|прям\.дог)/i.test(l) &&
-        !/нояб|дек|янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ТракРадар|^\d+\s*т,|м3|м³|МЗ/i.test(l),
+        !/нояб|дек|янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ТракРадар|^\d+\s*т,|м3|м³|МЗ/i.test(l)
     )
     .map((l) => l.replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "").trim())
   const notesVal = Array.from(new Set(extraLines)).slice(0, 6).join("\n")
@@ -129,11 +136,13 @@ function parseScreenshotText(text: string): Partial<FormState> {
     weightKg = String(Math.round(parseFloat(slashMatch[1].replace(",", ".")) * 1000))
   }
 
-  const volVal = volMatch?.[1]?.replace(",", ".") ?? (slashMatch?.[2] && /\d/.test(slashMatch[2]) ? slashMatch[2].replace(",", ".") : "")
-  const dateCargoMatch = text.match(/(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек)\.?\s*,?\s*([А-ЯЁа-яё][^\n]{2,40})/)
-  const baseCargo = (slashMatch?.[3] ?? dateCargoMatch?.[1] ?? "")
-    .replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "")
-    .trim()
+  const volVal =
+    volMatch?.[1]?.replace(",", ".") ??
+    (slashMatch?.[2] && /\d/.test(slashMatch[2]) ? slashMatch[2].replace(",", ".") : "")
+  const dateCargoMatch = text.match(
+    /(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек)\.?\s*,?\s*([А-ЯЁа-яё][^\n]{2,40})/
+  )
+  const baseCargo = (slashMatch?.[3] ?? dateCargoMatch?.[1] ?? "").replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "").trim()
 
   if (routeFromAlt) patch.routeFrom = routeFromAlt
   if (routeToAlt) patch.routeTo = routeToAlt
@@ -148,7 +157,6 @@ function parseScreenshotText(text: string): Partial<FormState> {
   if (notesVal) patch.notes = notesVal
   return patch
 }
-
 
 interface ClientSuggestion {
   id: string
@@ -182,7 +190,7 @@ export default function NewOrderPage() {
       const res = await apiSend<{ fields?: Partial<FormState>; rawText?: string; code?: string; error?: string }>(
         "/api/orders/parse-screenshot",
         "POST",
-        { imageDataUrl: dataUrl },
+        { imageDataUrl: dataUrl }
       )
       // Сервер мог вернуть распознанный текст (OCR.space) — разбираем его тем же
       // разбором, что и браузерный tesseract, иначе распознаётся второй раз бесплатно.
@@ -195,7 +203,9 @@ export default function NewOrderPage() {
       if (!res.ok || !res.data?.fields) {
         // Запасной бесплатный режим без ключей — распознаём текст прямо в браузере
         setScanNote("Распознаём текст с фото…")
-        const w = window as unknown as { Tesseract?: { recognize: (img: string, lang: string) => Promise<{ data: { text: string } }> } }
+        const w = window as unknown as {
+          Tesseract?: { recognize: (img: string, lang: string) => Promise<{ data: { text: string } }> }
+        }
         if (!w.Tesseract) {
           await new Promise<void>((resolve, reject) => {
             const s = document.createElement("script")
@@ -236,7 +246,7 @@ export default function NewOrderPage() {
 
   // Подсказки берём из того, что уже есть: адреса прошлых заказов и клиенты
   const recentOrders = useJsonApi<{ orders: { routeFrom: string; routeTo: string; cargoType: string | null }[] }>(
-    user ? "/api/orders?limit=200" : null,
+    user ? "/api/orders?limit=200" : null
   )
   const clientsState = useJsonApi<{ clients: ClientSuggestion[] }>(user ? "/api/clients" : null)
 
@@ -278,9 +288,7 @@ export default function NewOrderPage() {
   function suggestClients(): ClientSuggestion[] {
     const value = form.clientName.trim().toLowerCase()
     const list = clientsState.data?.clients ?? []
-    return list
-      .filter((client) => (value.length === 0 ? false : client.name.toLowerCase().includes(value)))
-      .slice(0, 4)
+    return list.filter((client) => (value.length === 0 ? false : client.name.toLowerCase().includes(value))).slice(0, 4)
   }
 
   function pickDeadline(days: number | null) {
@@ -478,7 +486,9 @@ export default function NewOrderPage() {
               />
             </label>
             <label className="block">
-              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Дополнительно (ставки, НДС, предоплата)</span>
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">
+                Дополнительно (ставки, НДС, предоплата)
+              </span>
               <textarea
                 value={form.notes}
                 onChange={(event) => update("notes", event.target.value)}
@@ -525,9 +535,7 @@ export default function NewOrderPage() {
                     onClick={() => {
                       update("clientName", client.name)
                       if (client.phone) update("clientContact", client.phone)
-                      setPickedClient(
-                        client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника",
-                      )
+                      setPickedClient(client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника")
                       setFocus(null)
                     }}
                     className="rounded-md border border-border px-3 py-1.5 text-[12.5px] text-foreground"
@@ -587,9 +595,7 @@ export default function NewOrderPage() {
                       type="button"
                       onClick={() => pickDeadline(item.days)}
                       className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
-                        active
-                          ? "border-primary/40 bg-primary/15 text-primary"
-                          : "border-border text-foreground/90"
+                        active ? "border-primary/40 bg-primary/15 text-primary" : "border-border text-foreground/90"
                       }`}
                     >
                       {item.label}
@@ -664,17 +670,7 @@ function isoDay(daysFromToday: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-function Step({
-  n,
-  title,
-  hint,
-  children,
-}: {
-  n: number
-  title: string
-  hint: string
-  children: React.ReactNode
-}) {
+function Step({ n, title, hint, children }: { n: number; title: string; hint: string; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border border-border bg-card shadow-sm/60 p-3.5">
       <div className="flex items-start gap-2.5">

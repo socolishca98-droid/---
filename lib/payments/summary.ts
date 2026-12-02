@@ -222,11 +222,7 @@ export function overdueDaysFor(order: PaymentOrderInput, now: Date = new Date())
 }
 
 /** Строка списка оплат: что показываем логисту и бухгалтеру. */
-export function buildPaymentRow(
-  order: PaymentOrderInput,
-  now: Date = new Date(),
-  reminder?: ReminderInfo,
-): PaymentRow {
+export function buildPaymentRow(order: PaymentOrderInput, now: Date = new Date(), reminder?: ReminderInfo): PaymentRow {
   const dueDate = paymentDueDate(order)
   const overdueDays = overdueDaysFor(order, now)
 
@@ -332,21 +328,19 @@ export function buildDebtors(rows: PaymentRow[]): Debtor[] {
     if (row.isPaid || row.amount <= 0) continue
 
     const key = row.clientId ?? `name:${normNameKey(row.clientName)}`
-    const current: Debtor =
-      groups.get(key) ??
-      {
-        key,
-        clientId: row.clientId,
-        clientName: row.clientName,
-        inn: row.inn,
-        debt: 0,
-        overdue: 0,
-        ordersCount: 0,
-        overdueCount: 0,
-        maxOverdueDays: 0,
-        oldestDueDate: null,
-        lastOrderAt: null,
-      }
+    const current: Debtor = groups.get(key) ?? {
+      key,
+      clientId: row.clientId,
+      clientName: row.clientName,
+      inn: row.inn,
+      debt: 0,
+      overdue: 0,
+      ordersCount: 0,
+      overdueCount: 0,
+      maxOverdueDays: 0,
+      oldestDueDate: null,
+      lastOrderAt: null,
+    }
 
     current.debt += row.amount
     current.ordersCount += 1
@@ -468,9 +462,10 @@ export function overdueReminderText(row: PaymentRow): { title: string; message: 
   const title = "Просрочена оплата"
   const contact = row.clientContact ? ` Контакт: ${row.clientContact}.` : ""
   const due = row.dueDate
-    ? ` Срок был ${String(row.dueDate.getDate()).padStart(2, "0")}.${String(
-        row.dueDate.getMonth() + 1,
-      ).padStart(2, "0")}.${row.dueDate.getFullYear()}, просрочка ${row.overdueDays} дн.`
+    ? ` Срок был ${String(row.dueDate.getDate()).padStart(2, "0")}.${String(row.dueDate.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}.${row.dueDate.getFullYear()}, просрочка ${row.overdueDays} дн.`
     : ""
 
   return {
