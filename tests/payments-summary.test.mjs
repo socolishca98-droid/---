@@ -58,9 +58,9 @@ test("форма оплаты приводится к канону, старое
 })
 
 test("НДС: и канонические значения, и старые, и свободный текст", () => {
-  assert.equal(vatLabel("vat20"), "НДС 20%")
+  assert.equal(vatLabel("vat20"), "НДС 22%")
   assert.equal(vatLabel("without_vat"), "Без НДС")
-  assert.equal(vatLabel("20"), "НДС 20%")
+  assert.equal(vatLabel("20"), "НДС 22%")
   assert.equal(vatLabel("НДС 5%"), "НДС 5%")
   assert.equal(vatLabel(null), null)
 })
@@ -279,7 +279,7 @@ test("выгрузка для бухгалтерии: заголовки, сум
   assert.match(lines[1], /"ООО Ромашка; дочка"/)
   assert.match(lines[1], /760100000000/)
   assert.match(lines[1], /45000/)
-  assert.match(lines[1], /НДС 20%/)
+  assert.match(lines[1], /НДС 22%/)
   assert.match(lines[1], /Безнал/)
   assert.match(lines[1], /14\.09\.2026/)
   assert.match(lines[1], /Просрочен на 10 дн\./)

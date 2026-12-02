@@ -145,6 +145,8 @@ export type DocumentOrder = {
   deferredDays: number | null
   /** Дата погрузки/доставки: срок из заказа. */
   deadline: Date | null
+  /** Дата создания заказа: на ней стоит номер счёта и акта (orderDocumentNumber). */
+  createdAt: Date
   notes: string | null
 }
 

@@ -59,7 +59,7 @@ const PAYMENT_OPTIONS = [
 
 const VAT_OPTIONS = [
   { value: "none", label: "Без НДС" },
-  { value: "vat20", label: "НДС 20%" },
+  { value: "vat20", label: "НДС 22%" },
   { value: "vat10", label: "НДС 10%" },
   { value: "included", label: "НДС включён" },
 ]

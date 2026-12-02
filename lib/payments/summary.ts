@@ -18,6 +18,8 @@ export type PaymentOrderInput = {
   routeTo?: string | null
   distance?: number | null
   cargoType?: string | null
+  weight?: number | null
+  routeId?: string | null
   status?: string | null
   createdAt?: Date | null
   deadline?: Date | null
@@ -46,6 +48,8 @@ export type PaymentRow = {
   routeTo: string
   distance: number
   cargoType: string
+  weight: number | null
+  routeId: string | null
   status: string | null
   createdAt: Date | null
   amount: number
@@ -106,14 +110,16 @@ export const PAYMENT_TYPE_LABELS: Record<string, string> = {
 
 const VAT_LABELS: Record<string, string> = {
   none: "Без НДС",
-  vat20: "НДС 20%",
+  vat20: "НДС 22%",
   vat10: "НДС 10%",
   included: "НДС включён",
   with_vat: "С НДС",
   without_vat: "Без НДС",
   "0": "Без НДС",
   "10": "НДС 10%",
-  "20": "НДС 20%",
+  "20": "НДС 22%",
+  "22": "НДС 22%",
+  "22%": "НДС 22%",
   no_vat: "Без НДС",
 }
 
@@ -152,7 +158,7 @@ export function normalizeVatType(raw: string | null | undefined): string | null 
   const value = raw.trim().toLowerCase()
 
   if (["none", "no_vat", "without_vat", "0", "без ндс"].includes(value)) return "none"
-  if (["vat20", "20", "20%"].includes(value)) return "vat20"
+  if (["vat20", "20", "20%", "22", "22%"].includes(value)) return "vat20"
   if (["vat10", "10", "10%"].includes(value)) return "vat10"
   if (["included", "with_vat", "включён", "включен"].includes(value)) return "included"
 
@@ -234,6 +240,8 @@ export function buildPaymentRow(
     routeTo: order.routeTo ?? "",
     distance: order.distance ?? 0,
     cargoType: order.cargoType ?? "Груз",
+    weight: order.weight ?? null,
+    routeId: order.routeId ?? null,
     status: order.status ?? null,
     createdAt: order.createdAt ?? null,
     amount: orderAmount(order),

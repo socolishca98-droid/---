@@ -17,21 +17,7 @@ import { AlertCircle, ArrowLeft, ArrowUpRight, Loader2, Printer } from "lucide-r
 
 import { Button } from "@/components/ui/button"
 
-interface DocumentField {
-  label: string
-  value: string | null
-}
-
-interface PrintDocument {
-  kind: string
-  number: string
-  title: string
-  subtitle: string | null
-  blocks: { title: string; fields: DocumentField[] }[]
-  tables: { title: string; columns: string[]; rows: string[][] }[]
-  notes: string[]
-  signatures: string[]
-}
+import { PrintDocumentSheet, type PrintDocumentData } from "@/components/documents/print-document"
 
 /** Пункт «чего не хватает» из API документов (см. lib/documents/missing.ts). */
 interface MissingItem {
@@ -42,110 +28,6 @@ interface MissingItem {
   fix?: { href: string; label: string }
 }
 
-/** Незаполненное поле печатается местом для рукописной записи. */
-function FieldValue({ value }: { value: string | null }) {
-  if (value) return <span className="font-medium">{value}</span>
-  return <span className="inline-block min-w-[120px] border-b border-dotted border-neutral-400 align-bottom">&nbsp;</span>
-}
-
-function Sheet({ document, index }: { document: PrintDocument; index: number }) {
-  return (
-    <article className="doc-sheet shadow-lg" key={`${document.kind}-${document.number}-${index}`}>
-      <header className="mb-4 border-b-2 border-neutral-800 pb-2">
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="text-lg font-bold uppercase tracking-wide">{document.title}</h1>
-          <div className="text-right text-xs whitespace-nowrap">
-            <div>№ {document.number}</div>
-            {document.subtitle ? <div className="mt-1">{document.subtitle}</div> : null}
-          </div>
-        </div>
-      </header>
-
-      <div className="space-y-4">
-        {document.blocks.map((block) => (
-          <section key={block.title}>
-            <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-700">
-              {block.title}
-            </h2>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-1">
-              {block.fields.map((field) => (
-                <div key={`${block.title}-${field.label}`} className="flex gap-2">
-                  <dt className="w-[46%] shrink-0 text-neutral-600">{field.label}:</dt>
-                  <dd className="flex-1">
-                    <FieldValue value={field.value} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
-
-        {document.tables.map((table) => (
-          <section key={table.title}>
-            <h2 className="mb-1 text-xs font-bold uppercase tracking-wide text-neutral-700">
-              {table.title}
-            </h2>
-            <table className="w-full border-collapse text-[11px]">
-              <thead>
-                <tr>
-                  {table.columns.map((column) => (
-                    <th
-                      key={column}
-                      className="border border-neutral-400 bg-neutral-100 px-2 py-1 text-left font-semibold"
-                    >
-                      {column}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {table.rows.map((row, rowIndex) => (
-                  <tr key={`${table.title}-${rowIndex}`}>
-                    {row.map((cell, cellIndex) => (
-                      <td
-                        key={`${table.title}-${rowIndex}-${cellIndex}`}
-                        className="border border-neutral-400 px-2 py-1 align-top"
-                      >
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {table.rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={table.columns.length}
-                      className="border border-neutral-400 px-2 py-3 text-center text-neutral-500"
-                    >
-                      В рейсе нет заказов
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </section>
-        ))}
-
-        {document.notes.length > 0 ? (
-          <section className="text-[11px] text-neutral-700">
-            {document.notes.map((note) => (
-              <p key={note} className="mt-1">
-                {note}
-              </p>
-            ))}
-          </section>
-        ) : null}
-
-        <section className="mt-8 space-y-3 text-[11px]">
-          {document.signatures.map((line) => (
-            <div key={line}>{line}</div>
-          ))}
-        </section>
-      </div>
-    </article>
-  )
-}
-
 function PrintRouteDocumentsContent() {
   const params = useParams<{ routeId: string }>()
   const searchParams = useSearchParams()
@@ -153,7 +35,7 @@ function PrintRouteDocumentsContent() {
 
   const types = searchParams.get("types") || ""
 
-  const [documents, setDocuments] = useState<PrintDocument[]>([])
+  const [documents, setDocuments] = useState<PrintDocumentData[]>([])
   const [missing, setMissing] = useState<MissingItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -255,7 +137,7 @@ function PrintRouteDocumentsContent() {
         </div>
       ) : (
         documents.map((document, index) => (
-          <Sheet key={`${document.kind}-${document.number}-${index}`} document={document} index={index} />
+          <PrintDocumentSheet key={`${document.kind}-${document.number}-${index}`} document={document} index={index} />
         ))
       )}
     </div>

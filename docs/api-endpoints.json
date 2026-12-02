@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T09:26:32.613Z",
+  "generatedAt": "2026-12-02T19:49:55.402Z",
   "endpoints": [
     {
       "method": "GET",
@@ -909,6 +909,11 @@
     {
       "method": "POST",
       "route": "/api/routes/calculate-eta",
+      "group": "routes"
+    },
+    {
+      "method": "POST",
+      "route": "/api/routes/estimate",
       "group": "routes"
     },
     {

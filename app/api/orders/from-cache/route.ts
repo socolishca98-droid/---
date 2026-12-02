@@ -233,6 +233,9 @@ export async function POST(request: NextRequest) {
           orderId: created.id,
           clientName: created.clientName,
           clientContact: created.clientContact,
+          // Что биржа знает о расчётах — тоже в карточку, если её там нет
+          paymentType: cache.paymentType || null,
+          vatType: cache.vatIncluded ? "included" : null,
         })
       } catch (clientError) {
         console.error("[orders/from-cache] не удалось привязать клиента к заказу:", clientError)

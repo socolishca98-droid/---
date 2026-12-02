@@ -54,7 +54,7 @@ const VAT_LABELS_EXTRA: Record<string, string> = {
 
 const VAT_TYPES = [
   { id: "none", label: "Без НДС" },
-  { id: "vat20", label: "НДС 20%" },
+  { id: "vat20", label: "НДС 22%" },
   { id: "vat10", label: "НДС 10%" },
   { id: "included", label: "НДС включён" },
 ]

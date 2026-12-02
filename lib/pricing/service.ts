@@ -99,7 +99,19 @@ async function atiCandidates(organizationId: string, now: Date): Promise<Candida
       orderBy: { loadingDate: "desc" },
       take: MAX_ROWS,
     })
-    return rows.map((row) => ({
+    interface BoardRow {
+      id: string
+      routeFrom: string
+      routeTo: string
+      distance: number | null
+      weight: number | null
+      volume: number | null
+      truckType: string | null
+      price: number | null
+      loadingDate: Date | null
+      organizationId: string | null
+    }
+    return (rows as BoardRow[]).map((row) => ({
       id: `ati:${row.id}`,
       origin: "board" as const,
       amountRub: row.price ?? 0,
@@ -148,7 +160,20 @@ async function historyCandidates(organizationId: string, now: Date): Promise<Can
       orderBy: { createdAt: "desc" },
       take: MAX_ROWS,
     })
-    return rows.map((row) => ({
+    interface HistoryRow {
+      id: string
+      routeFrom: string
+      routeTo: string
+      distance: number | null
+      weight: number | null
+      volume: number | null
+      loadingType: string | null
+      price: number | null
+      agreedPrice: number | null
+      createdAt: Date | null
+      organizationId: string | null
+    }
+    return (rows as HistoryRow[]).map((row) => ({
       id: `order:${row.id}`,
       origin: "history" as const,
       amountRub: row.agreedPrice && row.agreedPrice > 0 ? row.agreedPrice : row.price ?? 0,

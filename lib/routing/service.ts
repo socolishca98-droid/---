@@ -28,7 +28,6 @@ import {
   type FleetSettingsRow,
   type OrderRow,
   type Readiness,
-  type VehicleRow,
 } from "./adapter"
 import { planFleet, type FleetPlan, type PlanInput } from "./index"
 import { loadPlaces as loadPlacesGeo, regionOfCity as regionOfCityFromSource, type GeoSource } from "./geo/places"
@@ -123,7 +122,7 @@ const MAX_GEOCODE_CITIES = 12
  * срабатывало никогда. Ключ считается той же функцией, что и в расчёте, поэтому
  * база и память дают одинаковое разбиение.
  */
-const geoSource: GeoSource = {
+export const geoSource: GeoSource = {
   cities: async (names) => {
     const keys = [...new Set(names.map((name) => cityLookupKey(name)).filter(Boolean))]
     if (keys.length === 0) return []
@@ -190,7 +189,7 @@ async function geocodeMissingPlaces(
  * Само правило живёт в geo/places.ts (regionOfCity), здесь только источник
  * данных: одна и та же логика должна работать и в расчёте, и в проверках.
  */
-async function regionOfCity(city: string | null): Promise<string | null> {
+export async function regionOfCity(city: string | null): Promise<string | null> {
   try {
     return await regionOfCityFromSource(geoSource, city)
   } catch {
@@ -218,7 +217,18 @@ async function loadVehicles(
       status: true,
     },
   })
-  return rows
+  interface VehicleQueryRow {
+    id: string
+    organizationId: string | null
+    plate: string
+    type: string
+    capacity: number
+    volume: number | null
+    fuelConsumptionPer100: number | null
+    operatingCostPerKm: number | null
+    status: string | null
+  }
+  return (rows as VehicleQueryRow[])
     .filter((row) => row.organizationId)
     .map((row) =>
       vehicleFromRow(
@@ -424,7 +434,7 @@ async function loadPool(
  *
  * Отключить публичный источник можно одной переменной: `OSRM_PUBLIC=off`.
  */
-function routerFallbacks(): Array<{ name: string; url: string }> {
+export function routerFallbacks(): Array<{ name: string; url: string }> {
   const endpoints: Array<{ name: string; url: string }> = []
   const configured = (process.env.OSRM_FALLBACK_URLS ?? "")
     .split(",")
@@ -446,7 +456,7 @@ function routerFallbacks(): Array<{ name: string; url: string }> {
  * Источник и дата измерения хранятся вместе с километрами: без них нельзя
  * отличить измерение от догадки, а ТЗ требует именно этого.
  */
-const distanceStore: DistanceCacheStore = {
+export const distanceStore: DistanceCacheStore = {
   load: async (keys) => {
     if (keys.length === 0) return []
     const rows = await prisma.routeDistance.findMany({
@@ -455,7 +465,16 @@ const distanceStore: DistanceCacheStore = {
       },
       select: { fromId: true, toId: true, mode: true, km: true, source: true, provider: true, measuredAt: true },
     })
-    return rows.map((row) => ({
+    interface DistanceStoreRow {
+      fromId: string
+      toId: string
+      mode: string
+      km: number
+      source: string
+      provider: string | null
+      measuredAt: Date
+    }
+    return (rows as DistanceStoreRow[]).map((row) => ({
       from: row.fromId,
       to: row.toId,
       mode: row.mode,

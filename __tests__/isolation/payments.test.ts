@@ -428,7 +428,7 @@ describe("выгрузка для бухгалтерии (GET /api/payments/expo
     expect(csv).toContain("Заказ;Дата заказа;Клиент;ИНН;")
     expect(csv).toContain("ООО Ромашка")
     expect(csv).toContain("45000")
-    expect(csv).toContain("НДС 20%")
+    expect(csv).toContain("НДС 22%")
     expect(csv).toContain("Безнал")
     expect(csv).toContain("Просрочен на 10 дн.")
     expect(csv).toContain(mineId)

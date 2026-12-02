@@ -123,7 +123,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 const VAT_LABELS: Record<string, string> = {
   none: "Без НДС",
-  vat20: "НДС 20%",
+  vat20: "НДС 22%",
   vat10: "НДС 10%",
   included: "НДС включён",
 }

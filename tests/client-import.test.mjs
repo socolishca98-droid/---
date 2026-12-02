@@ -84,6 +84,7 @@ test("телефон, ИНН, КПП и отсрочка приводятся к
   assert.equal(normalizePaymentType("по счёту с НДС"), "bank")
   assert.equal(normalizeVatType("без НДС"), "none")
   assert.equal(normalizeVatType("НДС 20%"), "vat20")
+  assert.equal(normalizeVatType("НДС 22%"), "vat20")
   assert.equal(normalizeVatType("НДС"), "included")
 
   assert.equal(cleanClientName("  ООО   Ромашка  "), "ООО Ромашка")

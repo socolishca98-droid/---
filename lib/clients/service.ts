@@ -26,6 +26,7 @@ import {
   cleanClientName,
   clientNameKey,
   extractContactName,
+  extractEmail,
   extractPhones,
   normalizeDeferredDays,
   normalizeInn,
@@ -666,11 +667,69 @@ export async function importClients(params: {
   }
 }
 
+type OrderClientSnapshot = {
+  id: string
+  phone: string | null
+  paymentType: string | null
+  vatType: string | null
+  deferredDays: number | null
+  email: string | null
+  contactName: string | null
+}
+
+const ORDER_CLIENT_SELECT = {
+  id: true,
+  phone: true,
+  paymentType: true,
+  vatType: true,
+  deferredDays: true,
+  email: true,
+  contactName: true,
+} as const
+
+/** Форма оплаты: известные коды храним как есть, свободные подписи — как текст. */
+function pickPaymentType(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim().slice(0, 50)
+  if (!trimmed) return null
+  return normalizePaymentType(trimmed) ?? trimmed
+}
+
+const VAT_CODES = new Set(["none", "included", "vat20", "vat10"])
+
+/** НДС: известные коды (как в базе) + распознанный свободный текст; мусор не храним. */
+function pickVatType(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim().slice(0, 20)
+  if (!trimmed) return null
+  if (VAT_CODES.has(trimmed)) return trimmed
+  return normalizeVatType(trimmed)
+}
+
+/** E-mail: из строки (в заказе контакт может быть «ООО Ромашка, zakaz@example.ru»). */
+function pickEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  return extractEmail(value) ?? (value.includes("@") ? value.trim().slice(0, 200) : null)
+}
+
+/** Привязать заказ к карточке (только если у заказа её ещё нет). */
+async function linkOrderClient(organizationId: string, orderId: string, clientId: string): Promise<void> {
+  await prisma.order.updateMany({
+    where: scopedWhere(organizationId, { id: orderId, clientId: null }),
+    data: { clientId },
+  })
+}
+
 /**
- * Карточка клиента для нового заказа: нет — создаём, есть — заказ сразу
- * попадает в его историю. Имя и телефон разбираются той же логикой, что
- * в импорте: «ООО Ромашка» и «ромашка» — одна карточка, клиентская строка
- * «+7 922 209-23-57 (Гирева)» раскладывается на телефон и контакт.
+ * Карточка клиента для заказа: нет — создаём, есть — заказ сразу попадает
+ * в его историю, а пустые поля карточки дозаполняются тем, что программа
+ * уже знает о клиенте (владелец: «любой информации об организации — место
+ * в общей базе организации, если её там нет»). Существующие значения НЕ
+ * перезаписываются.
+ *
+ * Имя и телефон разбираются той же логикой, что в импорте: «ООО Ромашка»
+ * и «ромашка» — одна карточка, клиентская строка «+7 922 209-23-57
+ * (Гирева)» раскладывается на телефон и контакт.
  *
  * Гонки (два параллельных заказа на нового клиента) гасятся уникальным
  * индексом (organizationId, nameKey): проигравший создаёт ничего и берёт
@@ -681,19 +740,41 @@ export async function ensureOrderClient(params: {
   orderId: string
   clientName: string | null | undefined
   clientContact?: string | null
+  /** Уже привязанная карточка (заказ с clientId) — берём её, а не ищем по имени. */
+  clientId?: string | null
+  /** Платёжные условия, которые программа только что увидела (заказ/платежи). */
+  paymentType?: string | null
+  vatType?: string | null
+  deferredDays?: number | null
+  email?: string | null
 }): Promise<string | null> {
   const { organizationId, orderId, clientName, clientContact } = params
   const name = cleanClientName(clientName)
   const nameKey = clientNameKey(name)
-  if (!nameKey) return null
 
-  const existing = await prisma.client.findFirst({
-    where: scopedWhere(organizationId, { nameKey }),
-    select: { id: true },
-  })
+  const paymentType = pickPaymentType(params.paymentType)
+  const vatType = pickVatType(params.vatType)
+  const deferredDays = normalizeDeferredDays(params.deferredDays)
+  const email = pickEmail(params.email) ?? pickEmail(clientContact)
 
-  let clientId = existing?.id ?? null
-  if (!clientId) {
+  // Карточка: по уже привязанному заказу — напрямую, иначе по названию
+  let existing: OrderClientSnapshot | null = null
+  if (params.clientId) {
+    existing = (await prisma.client.findFirst({
+      where: scopedWhere(organizationId, { id: params.clientId }),
+      select: ORDER_CLIENT_SELECT,
+    })) as OrderClientSnapshot | null
+  }
+  if (!existing && nameKey) {
+    existing = (await prisma.client.findFirst({
+      where: scopedWhere(organizationId, { nameKey }),
+      select: ORDER_CLIENT_SELECT,
+    })) as OrderClientSnapshot | null
+  }
+
+  if (!existing && !nameKey) return null
+
+  if (!existing) {
     const phones = extractPhones(clientContact)
     const contactName = extractContactName(clientContact)
     try {
@@ -705,25 +786,56 @@ export async function ensureOrderClient(params: {
           phone: phones[0] ?? null,
           phones: serializePhones(phones),
           contactName,
+          email,
+          paymentType,
+          vatType,
+          deferredDays,
           source: "order",
         },
         select: { id: true },
       })
-      clientId = created.id
+      await linkOrderClient(organizationId, orderId, created.id)
+      return created.id
     } catch {
-      const raced = await prisma.client.findFirst({
+      // гонка на уникальном (organizationId, nameKey) — берём существующую
+      existing = (await prisma.client.findFirst({
         where: scopedWhere(organizationId, { nameKey }),
-        select: { id: true },
-      })
-      clientId = raced?.id ?? null
+        select: ORDER_CLIENT_SELECT,
+      })) as OrderClientSnapshot | null
+      if (!existing) return null
     }
   }
-  if (!clientId) return null
 
-  await prisma.order.updateMany({
-    where: scopedWhere(organizationId, { id: orderId, clientId: null }),
-    data: { clientId },
-  })
-  return clientId
+  // Карточка есть: дозаполняем ТОЛЬКО пустые поля
+  const patch: Record<string, unknown> = {}
+  if (!existing.paymentType && paymentType) patch.paymentType = paymentType
+  if (!existing.vatType && vatType) patch.vatType = vatType
+  if (existing.deferredDays === null && deferredDays !== null) patch.deferredDays = deferredDays
+  if (!existing.email && email) patch.email = email
+  const contactName = extractContactName(clientContact)
+  if (!existing.contactName && contactName) patch.contactName = contactName
+
+  // Телефоны: номера, которых в карточке нет, дописываем в список
+  const incomingPhones = extractPhones(clientContact)
+  if (incomingPhones.length > 0) {
+    const stored = parsePhonesJson(await loadPhonesFor(existing.id), existing.phone)
+    if (stored.length === 0) {
+      patch.phone = incomingPhones[0]
+      await savePhones(existing.id, serializePhones(dedupePhones(incomingPhones)))
+    } else {
+      const missing = incomingPhones.filter((phone) => !stored.includes(phone))
+      if (missing.length > 0) {
+        await savePhones(existing.id, serializePhones([...stored, ...missing]))
+      }
+    }
+  }
+
+  if (Object.keys(patch).length > 0) {
+    // org-audit: ok — карточка найдена выше через scopedWhere(organizationId)
+    await prisma.client.update({ where: { id: existing.id }, data: patch })
+  }
+
+  await linkOrderClient(organizationId, orderId, existing.id)
+  return existing.id
 }
 

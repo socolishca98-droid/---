@@ -14,6 +14,7 @@ import { prisma } from "@/lib/prisma"
 import { notify } from "@/lib/notifications/create"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
+import { ensureOrderClient } from "@/lib/clients/service"
 import { DATE_KEY_PATTERN, endOfLocalDay, parseDateValue } from "@/lib/dates"
 import {
   buildDebtors,
@@ -43,6 +44,8 @@ const ORDER_SELECT = {
   routeTo: true,
   distance: true,
   cargoType: true,
+  weight: true,
+  routeId: true,
   status: true,
   createdAt: true,
   deadline: true,
@@ -326,6 +329,31 @@ export async function PATCH(request: NextRequest) {
       data,
       select: ORDER_SELECT,
     })
+
+    // Клиентская база: платёжные условия, которые логист только что ввёл,
+    // дозаполняют карточку клиента — если её там нет (владелец: «любую
+    // информацию об организации — в базу, если её там нет»). Сбой не роняет.
+    if ("paymentType" in data || "vatType" in data || "deferredDays" in data) {
+      try {
+        const row = updated as unknown as {
+          clientId?: string | null
+          clientName?: string | null
+          clientContact?: string | null
+        }
+        await ensureOrderClient({
+          organizationId: org.organizationId,
+          orderId,
+          clientId: row.clientId ?? null,
+          clientName: row.clientName ?? null,
+          clientContact: row.clientContact ?? null,
+          paymentType: "paymentType" in data ? (data.paymentType as string | null) : undefined,
+          vatType: "vatType" in data ? (data.vatType as string | null) : undefined,
+          deferredDays: "deferredDays" in data ? (data.deferredDays as number | null) : undefined,
+        })
+      } catch (clientSyncError) {
+        console.error("[api/payments] не удалось дополнить карточку клиента:", clientSyncError)
+      }
+    }
 
     const reminders = await loadReminders(org.organizationId)
     const row = buildPaymentRow(updated as OrderRow, new Date(), reminders.get(orderId))

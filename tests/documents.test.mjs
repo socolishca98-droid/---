@@ -48,6 +48,7 @@ const CARRIER = {
 
 const order = (extra = {}) => ({
   id: "order-1",
+  createdAt: new Date("2026-09-24T05:00:00"),
   routeFrom: "Ярославль",
   routeTo: "Москва",
   cargoType: "Бытовая техника",
@@ -119,7 +120,7 @@ test("цена берётся из согласованной, если она �
 })
 
 test("порядок оплаты собирается из формы оплаты, НДС и отсрочки", () => {
-  assert.equal(paymentTerms(order()), "безналичный расчёт, НДС 20%, отсрочка 5 дн.")
+  assert.equal(paymentTerms(order()), "безналичный расчёт, НДС 22%, отсрочка 5 дн.")
   assert.equal(paymentTerms(order({ paymentType: null, vatType: null, deferredDays: null })), null)
 })
 
@@ -218,7 +219,7 @@ test("договор-заявка: маршрут, стоимость и пор�
   assert.equal(fields["Маршрут"], "Ярославль — Москва")
   assert.equal(fields["Дата погрузки"], "30 сентября 2026 г.")
   assert.equal(fields["Стоимость перевозки"], "45 000 ₽")
-  assert.equal(fields["Порядок оплаты"], "безналичный расчёт, НДС 20%, отсрочка 5 дн.")
+  assert.equal(fields["Порядок оплаты"], "безналичный расчёт, НДС 22%, отсрочка 5 дн.")
 
   assert.equal(contract.signatures[0].startsWith("Заказчик"), true)
   assert.equal(contract.signatures[1].includes("Фролов И. А."), true)

@@ -2,6 +2,7 @@
 
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
+import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { decideOrderDeletion } from "@/lib/orders/archive-policy"
@@ -556,6 +557,33 @@ export async function PATCH(request: NextRequest,
 
       return order
     })
+
+    // Клиентская база: контакт, который логист только что вписал в заказ,
+    // дозаполняет карточку клиента, если её там нет. Платёжные условия через
+    // этот роут не меняются (они принадлежат /api/payments) — там та же
+    // синхронизация. Существующие значения не трогаем. Сбой не роняет заказ.
+    if (
+      ["clientName", "clientContact"].some((key) =>
+        Object.prototype.hasOwnProperty.call(otherFields, key),
+      )
+    ) {
+      try {
+        const row = updatedOrder as {
+          clientId?: string | null
+          clientName?: string | null
+          clientContact?: string | null
+        }
+        await ensureOrderClient({
+          organizationId: __org.organizationId,
+          orderId: id,
+          clientId: row.clientId ?? null,
+          clientName: row.clientName ?? null,
+          clientContact: row.clientContact ?? null,
+        })
+      } catch (clientSyncError) {
+        console.error("[orders/[id]] не удалось дополнить карточку клиента:", clientSyncError)
+      }
+    }
 
     // В рейсе не осталось открытых заказов — рейс закрываем.
     //

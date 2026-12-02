@@ -121,6 +121,7 @@ export async function loadRouteDocuments(params: {
       volume: true,
       price: true,
       agreedPrice: true,
+      createdAt: true,
       clientName: true,
       clientContact: true,
       clientId: true,
@@ -189,6 +190,7 @@ export async function loadRouteDocuments(params: {
     volumeM3: order.volume ?? null,
     priceRub: order.price ?? null,
     agreedPriceRub: order.agreedPrice ?? null,
+    createdAt: order.createdAt ?? new Date(),
     clientName: order.clientName ?? null,
     // Контакт в заказе — снимок на момент заказа; пустой добираем из карточки
     clientContact: order.clientContact || (client?.contactName ?? null),
