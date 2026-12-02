@@ -52,6 +52,7 @@
     "../lib/reports/insights.ts",
     "../lib/offline/photo-queue.ts",
     "../lib/offline/command-queue.ts",
+    "../lib/offline/snapshot-restore.ts",
     "../lib/offline/gps-queue.ts",
     "../lib/offline/sos-queue.ts",
     "../lib/http/client-time.ts",
