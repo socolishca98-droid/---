@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { parseClientIssuedAt } from "@/lib/http/client-time"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { getRouteTripEta, listRouteStageIds } from "@/lib/eta/trip-repository"
@@ -351,17 +352,4 @@ function respond(
       actualEndAt: stage.actualEndAt?.toISOString() ?? null,
     })),
   })
-}
-/** Разбор clientIssuedAt: валидная дата в допустимом диапазоне — иначе null. */
-function parseClientIssuedAt(raw: string | null | undefined): Date | null {
-  if (!raw || typeof raw !== "string") return null
-  const parsed = new Date(raw)
-  if (Number.isNaN(parsed.getTime())) return null
-
-  const serverNow = Date.now()
-  const FIVE_MINUTES = 5 * 60 * 1000
-  const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000
-  if (parsed.getTime() > serverNow + FIVE_MINUTES) return null
-  if (parsed.getTime() < serverNow - SEVEN_DAYS) return null
-  return parsed
 }
