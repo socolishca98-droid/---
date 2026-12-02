@@ -23,6 +23,10 @@ export default defineConfig({
     exclude: ["node_modules", ".next", "dist", ".test-build", "tests"],
     // Тесты делят одну in-memory базу: параллельные воркеры смешали бы данные
     fileParallelism: false,
+    // PGlite + полный ETA-расчёт на нагруженном CI-раннере не укладываются
+    // в дефолтные 5 с (два тяжёлых теста уже падали по TestTimeoutError);
+    // проверки тестов от этого не меняются
+    testTimeout: 20_000,
   },
   resolve: {
     alias: [

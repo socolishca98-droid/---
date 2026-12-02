@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { clearPhotoQueue } from "@/lib/offline/photo-queue"
+import { clearCommandQueue } from "@/lib/offline/command-queue"
 import { classifySessionResponse, retryDelayMs } from "@/lib/auth/refresh-policy"
 import { DRIVER_KICK_REASON_KEY } from "@/lib/auth/constants"
 
@@ -144,7 +145,7 @@ function loadDriverSession(): Promise<{ driver: any; mustChange: boolean } | nul
         protectionWarned = true
         toast.error(
           "Сайт требует пароль хостинга (Vercel Protection) — это настройка хостинга, а не сбой входа. Отключите: Vercel → проект → Settings → Deployment Protection → Disable",
-          { duration: 15000 },
+          { duration: 15000 }
         )
       }
       throw new Error(`сервер ответил ${res.status}`)
@@ -222,9 +223,7 @@ const LOGIN_PATH = "/m/login"
 // ХУК
 // ============================================
 
-export function useDriverSession(
-  options: UseDriverSessionOptions = {},
-): UseDriverSessionReturn {
+export function useDriverSession(options: UseDriverSessionOptions = {}): UseDriverSessionReturn {
   const { requireAuth = true, loginPath = LOGIN_PATH } = options
 
   const [driver, setDriver] = useState<DriverSession | null>(null)
@@ -245,9 +244,7 @@ export function useDriverSession(
         sessionStorage.setItem(DRIVER_KICK_REASON_KEY, lastSessionFailReason)
       } catch {}
     }
-    const suffix = lastSessionFailReason
-      ? `?reason=${encodeURIComponent(lastSessionFailReason)}`
-      : ""
+    const suffix = lastSessionFailReason ? `?reason=${encodeURIComponent(lastSessionFailReason)}` : ""
     // и50: ПОЛНАЯ загрузка вместо SPA-перехода. Смерть сессии — уже
     // аварийное состояние, и выходить из него надо с чистого листа:
     // сервер сам решает, что показать (живому владельцу — его панель,
@@ -300,7 +297,7 @@ export function useDriverSession(
         setIsLoading(false)
       }
     },
-    [redirectToLogin],
+    [redirectToLogin]
   )
 
   useEffect(() => {
@@ -340,31 +337,28 @@ export function useDriverSession(
     startDriverHeartbeat()
   }, [driver?.id, redirectToLogin])
 
-  const login = useCallback(
-    async (phone: string, password: string): Promise<LoginDriverResult> => {
-      try {
-        const res = await fetch("/api/m/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone, password }),
-        })
-        const data = await res.json().catch(() => ({}))
+  const login = useCallback(async (phone: string, password: string): Promise<LoginDriverResult> => {
+    try {
+      const res = await fetch("/api/m/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, password }),
+      })
+      const data = await res.json().catch(() => ({}))
 
-        if (!res.ok || !data?.success) {
-          return { ok: false, error: data?.error || "Не удалось войти" }
-        }
-
-        setDriver(data.driver as DriverSession)
-        setMustChangePassword(Boolean(data.mustChangePassword))
-        setIsLoading(false)
-        return { ok: true, mustChangePassword: Boolean(data.mustChangePassword) }
-      } catch (error) {
-        console.error("[useDriverSession] ошибка входа:", error)
-        return { ok: false, error: "Ошибка соединения. Попробуйте ещё раз" }
+      if (!res.ok || !data?.success) {
+        return { ok: false, error: data?.error || "Не удалось войти" }
       }
-    },
-    [],
-  )
+
+      setDriver(data.driver as DriverSession)
+      setMustChangePassword(Boolean(data.mustChangePassword))
+      setIsLoading(false)
+      return { ok: true, mustChangePassword: Boolean(data.mustChangePassword) }
+    } catch (error) {
+      console.error("[useDriverSession] ошибка входа:", error)
+      return { ok: false, error: "Ошибка соединения. Попробуйте ещё раз" }
+    }
+  }, [])
 
   const logout = useCallback(async () => {
     try {
@@ -372,6 +366,8 @@ export function useDriverSession(
       await fetch("/api/auth/logout", { method: "POST" })
       // Неотправленные фото не должны уходить от имени следующего пользователя
       await clearPhotoQueue()
+      // Отложенные команды рейса — тоже: они ушли бы от имени следующего водителя
+      await clearCommandQueue()
     } catch (error) {
       console.error("[useDriverSession] ошибка выхода:", error)
     } finally {

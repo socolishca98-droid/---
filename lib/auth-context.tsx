@@ -10,17 +10,9 @@
  */
 "use client"
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useMemo, useState, type ReactNode } from "react"
 import { clearPhotoQueue } from "@/lib/offline/photo-queue"
+import { clearCommandQueue } from "@/lib/offline/command-queue"
 import { classifySessionResponse, retryDelayMs } from "@/lib/auth/refresh-policy"
 
 export interface SessionUser {
@@ -150,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: "Ошибка соединения. Попробуйте ещё раз" }
       }
     },
-    [refresh],
+    [refresh]
   )
 
   const logout = useCallback(async () => {
@@ -159,6 +151,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await fetch("/api/auth/logout", { method: "POST" })
       // Неотправленные фото из очереди не должны уходить от имени следующего
       await clearPhotoQueue()
+      // Отложенные команды рейса — тоже: они ушли бы от имени следующего водителя
+      await clearCommandQueue()
     } catch (error) {
       console.error("[auth] ошибка выхода:", error)
     } finally {
@@ -175,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       refresh,
     }),
-    [user, isLoading, login, logout, refresh],
+    [user, isLoading, login, logout, refresh]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

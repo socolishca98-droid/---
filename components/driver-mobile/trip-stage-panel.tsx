@@ -34,6 +34,8 @@ import {
   RotateCcw,
 } from "lucide-react"
 
+import { getCommandQueue } from "@/lib/offline/command-queue"
+
 /** Кнопка, которую разрешил сервер. */
 interface ServerAction {
   command: string
@@ -155,15 +157,62 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
   // экран обновляется сразу, не дожидаясь следующего опроса
   const [trip, setTrip] = useState<TripData | null>(tripProp as unknown as TripData | null)
   const [actions, setActions] = useState<ServerAction[]>(tripProp?.actions ?? [])
-  const [currentStageIndex, setCurrentStageIndex] = useState<number | null>(
-    tripProp?.currentStageIndex ?? null,
-  )
+  const [currentStageIndex, setCurrentStageIndex] = useState<number | null>(tripProp?.currentStageIndex ?? null)
   const [sending, setSending] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // id последней отправленной команды: повторный тап по кнопке не создаст
   // вторую отметку (сервер тоже проверяет, но лишний запрос не нужен)
   const lastSentRef = useRef<string | null>(null)
+  // Сколько команд ждёт отправки (офлайн): показываем честный признак, что
+  // действие сохранено и уйдёт само
+  const [pendingCount, setPendingCount] = useState(0)
+
+  const enqueueForRetry = useCallback(
+    async (input: { id: string; routeId: string; command: string; note?: string | null }) => {
+      const queue = getCommandQueue()
+      if (!queue) return false
+      try {
+        await queue.enqueue({
+          id: input.id,
+          routeId: input.routeId,
+          command: input.command,
+          note: input.note ?? null,
+          attemptedAt: Date.now(),
+          initialError: "нет связи",
+        })
+        return true
+      } catch {
+        return false
+      }
+    },
+    []
+  )
+
+  // Очередь живёт в IndexedDB браузера: подписываемся на её размер и на
+  // момент отправки — тогда экран сам подхватит результат досланной команды
+  useEffect(() => {
+    const queue = getCommandQueue()
+    if (!queue) return
+    return queue.subscribe((items) => setPendingCount(items.length))
+  }, [])
+
+  useEffect(() => {
+    const queue = getCommandQueue()
+    if (!queue) return
+    const unsent = queue.onSent(() => {
+      setMessage("Команда отправлена")
+      // onRefresh — проп, он в области видимости и до объявления refresh
+      void onRefresh?.()
+    })
+    const unrejected = queue.onRejected((_item, result) => {
+      setError(`Команда отклонена сервером: ${result.error}`)
+    })
+    return () => {
+      unsent()
+      unrejected()
+    }
+  }, [onRefresh])
 
   useEffect(() => {
     if (!tripProp) return
@@ -187,6 +236,9 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
       setError(null)
       setMessage(null)
       lastSentRef.current = guard
+      // Id события создаём заранее: если сеть пропадёт, та же команда уйдёт
+      // из очереди с этим же id — сервер дедуплицирует повтор
+      const clientEventId = `${routeId}-${command}-${Date.now()}`
 
       try {
         const res = await fetch("/api/m/route/stage", {
@@ -195,7 +247,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
           body: JSON.stringify({
             routeId,
             command,
-            clientEventId: `${routeId}-${command}-${Date.now()}`,
+            clientEventId,
           }),
         })
         const data = await res.json()
@@ -221,12 +273,20 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
         }
         await refresh()
       } catch {
-        setError("Нет связи. Повторите, когда сеть вернётся")
+        // Связи нет: сохраняем команду и отправим автоматически. Тот же
+        // clientEventId защищает от двойной отметки, если запрос всё-таки
+        // дошёл до сервера, а ответ потерялся
+        const queued = await enqueueForRetry({ id: clientEventId, routeId, command })
+        if (queued) {
+          setMessage(`Нет связи — «${label}» отправится автоматически при появлении сети`)
+        } else {
+          setError("Нет связи. Повторите, когда сеть вернётся")
+        }
       } finally {
         setSending(null)
       }
     },
-    [routeId, sending, refresh],
+    [routeId, sending, refresh, enqueueForRetry]
   )
 
   // Проблема — отдельной кнопкой, чтобы не мешать основным действиям
@@ -234,6 +294,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
     if (!routeId || sending) return
     setSending("report_problem")
     setError(null)
+    const clientEventId = `${routeId}-report_problem-${Date.now()}`
     try {
       const res = await fetch("/api/m/route/stage", {
         method: "POST",
@@ -242,21 +303,32 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
           routeId,
           command: "report_problem",
           note: "Водитель сообщил о проблеме",
+          clientEventId,
         }),
       })
       const data = await res.json()
       if (res.ok) setMessage(data.message || "Проблема передана логисту")
       else setError(data.error || "Не удалось передать")
     } catch {
-      setError("Нет связи. Повторите, когда сеть вернётся")
+      const queued = await enqueueForRetry({
+        id: clientEventId,
+        routeId,
+        command: "report_problem",
+        note: "Водитель сообщил о проблеме",
+      })
+      if (queued) {
+        setMessage("Нет связи — «Проблема» отправится автоматически при появлении сети")
+      } else {
+        setError("Нет связи. Повторите, когда сеть вернётся")
+      }
     } finally {
       setSending(null)
     }
-  }, [routeId, sending])
+  }, [routeId, sending, enqueueForRetry])
 
   if (!routeId) return null
 
-  const currentStage = currentStageIndex == null ? null : trip?.stages[currentStageIndex] ?? null
+  const currentStage = currentStageIndex == null ? null : (trip?.stages[currentStageIndex] ?? null)
 
   return (
     <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4 space-y-3">
@@ -264,14 +336,10 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <Clock className="h-4 w-4 shrink-0 text-orange-400" />
-          <span className="truncate text-sm font-medium">
-            {currentStage ? currentStage.label : "Рейс"}
-          </span>
+          <span className="truncate text-sm font-medium">{currentStage ? currentStage.label : "Рейс"}</span>
         </div>
         {trip?.remaining ? (
-          <span className="shrink-0 text-xs text-gray-500">
-            осталось {humanDuration(trip.remaining.totalSec)}
-          </span>
+          <span className="shrink-0 text-xs text-gray-500">осталось {humanDuration(trip.remaining.totalSec)}</span>
         ) : null}
       </div>
 
@@ -282,9 +350,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
           <p className="truncate text-sm font-medium">{trip.nextPoint.address}</p>
           <p className="mt-0.5 text-xs text-gray-400">
             {trip.nextPoint.operation} • {until(trip.nextPoint.arrivalAt)}
-            {trip.nextPoint.distanceM
-              ? ` • ${(trip.nextPoint.distanceM / 1000).toFixed(0)} км`
-              : ""}
+            {trip.nextPoint.distanceM ? ` • ${(trip.nextPoint.distanceM / 1000).toFixed(0)} км` : ""}
           </p>
         </div>
       ) : null}
@@ -292,9 +358,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
       {/* ── Обязательные перерывы: когда именно остановиться ── */}
       {trip?.restPlan && trip.restPlan.breaks.length > 0 ? (
         <div className="rounded-xl bg-gray-800/50 px-3 py-2">
-          <p className="text-xs text-gray-500">
-            Обязательные перерывы ({trip.restPlan.breaks.length})
-          </p>
+          <p className="text-xs text-gray-500">Обязательные перерывы ({trip.restPlan.breaks.length})</p>
           <ul className="mt-0.5 space-y-0.5">
             {trip.restPlan.breaks.slice(0, 3).map((rest, index) => (
               <li key={`${rest.afterStageIndex}-${index}`} className="flex justify-between text-xs">
@@ -308,9 +372,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
               <li className="text-xs text-gray-500">…и ещё {trip.restPlan.breaks.length - 3}</li>
             ) : null}
           </ul>
-          {trip.restPlan.warning ? (
-            <p className="mt-1 text-xs text-orange-400">{trip.restPlan.warning}</p>
-          ) : null}
+          {trip.restPlan.warning ? <p className="mt-1 text-xs text-orange-400">{trip.restPlan.warning}</p> : null}
         </div>
       ) : null}
 
@@ -361,11 +423,15 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
           </button>
         </div>
       ) : (
-        <p className="text-xs text-gray-500">
-          Действия появятся, когда логист назначит рейс и вы начнёте его.
-        </p>
+        <p className="text-xs text-gray-500">Действия появятся, когда логист назначит рейс и вы начнёте его.</p>
       )}
 
+      {pendingCount > 0 ? (
+        <p className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-400">
+          <Clock className="h-3.5 w-3.5 shrink-0" />В очереди: {pendingCount} — отправится автоматически при появлении
+          сети
+        </p>
+      ) : null}
       {message ? <p className="text-xs text-green-400">{message}</p> : null}
       {error ? (
         <p className="flex items-start gap-1.5 text-xs text-red-400">
@@ -382,11 +448,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
             <div key={stage.index} className="flex items-center gap-2 py-1">
               {stageIcon(stage.kind, stage.status)}
               <div className="min-w-0 flex-1">
-                <p
-                  className={`truncate text-xs ${
-                    stage.status === "completed" ? "text-gray-500" : "text-gray-300"
-                  }`}
-                >
+                <p className={`truncate text-xs ${stage.status === "completed" ? "text-gray-500" : "text-gray-300"}`}>
                   {stage.index + 1}. {stage.label}
                   {stage.address ? ` — ${stage.address}` : ""}
                 </p>

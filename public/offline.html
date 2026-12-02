@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#030712" />
+    <title>Loginex — нет связи</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #030712;
+        color: #e5e7eb;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        padding: 24px;
+        text-align: center;
+      }
+      main { max-width: 420px; }
+      .mark {
+        width: 72px; height: 72px; border-radius: 18px;
+        background: #f97316; color: #0c0a09;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 34px; font-weight: 800; margin: 0 auto 20px;
+      }
+      h1 { font-size: 1.4rem; margin: 0 0 10px; }
+      p { color: #9ca3af; line-height: 1.5; margin: 0 0 24px; }
+      button {
+        appearance: none; border: 0; border-radius: 12px;
+        background: #f97316; color: #0c0a09;
+        font-size: 1rem; font-weight: 700;
+        padding: 14px 28px; min-width: 200px; cursor: pointer;
+      }
+      button:active { opacity: 0.85; }
+      small { display: block; margin-top: 18px; color: #6b7280; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark">L</div>
+      <h1>Нет связи</h1>
+      <p>
+        Интернет недоступен. Приложение водителя сохранится на телефоне:
+        действия, которые вы отметите, отправятся сами, как только сеть вернётся.
+      </p>
+      <button type="button" onclick="location.reload()">Проверить снова</button>
+      <small>Loginex TMS — офлайн-режим</small>
+    </main>
+  </body>
+</html>

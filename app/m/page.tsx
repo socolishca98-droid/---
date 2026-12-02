@@ -57,6 +57,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { getPhotoQueue } from "@/lib/offline/photo-queue"
+import { getCommandQueue } from "@/lib/offline/command-queue"
 import { useAdaptivePolling } from "@/hooks/use-adaptive-polling"
 import { TruckLoader } from "@/components/ui/truck-loader"
 
@@ -112,16 +113,19 @@ interface ActiveMaintenance {
 // Плашка GPS показывает причину всегда: смена не начата / рейс не назначен /
 // ожидание сигнала / работает / отказано в доступе / ошибка отправки.
 type GpsStatus =
-  | "inactive"      // смена не начата
-  | "no_trip"       // смена идёт, но рейс не назначен
-  | "searching"     // ждём спутники
-  | "active"        // координаты уходят
-  | "denied"        // браузер не дал геолокацию
-  | "error"         // отправка не удалась
+  | "inactive" // смена не начата
+  | "no_trip" // смена идёт, но рейс не назначен
+  | "searching" // ждём спутники
+  | "active" // координаты уходят
+  | "denied" // браузер не дал геолокацию
+  | "error" // отправка не удалась
 
 // Подписи только про геолокацию. Раньше здесь стояло «Рейс не назначен» и
 // «Смена не начата» — чип в шапке читался как состояние рейса и спорил с
 // карточкой «Вам назначен рейс» на том же экране.
+// Ключ localStorage для офлайн-снимка экрана: последний удачный ответ сервера
+const SNAPSHOT_KEY = "loginex-m-snapshot-v1"
+
 const GPS_LABELS: Record<GpsStatus, string> = {
   inactive: "GPS выкл.",
   no_trip: "GPS ждёт рейс",
@@ -172,6 +176,9 @@ export default function MobileHomePage() {
   /** Связь и очередь фото: водитель видит, что чек не потерян, а ждёт сети */
   const [isOnline, setIsOnline] = useState(true)
   const [pendingPhotos, setPendingPhotos] = useState(0)
+  const [pendingCommands, setPendingCommands] = useState(0)
+  /** Время самого старого куска сохранённых данных — показываем водителю, что экран не свежий */
+  const [snapshotAt, setSnapshotAt] = useState<number | null>(null)
 
   const gpsIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const watchIdRef = useRef<number | null>(null)
@@ -186,6 +193,14 @@ export default function MobileHomePage() {
     window.addEventListener("online", updateOnline)
     window.addEventListener("offline", updateOnline)
 
+    // Service worker: кэширует оболочку приложения и статику, чтобы
+    // /m открывался без сети (показывает сохранённые данные + баннер)
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => {
+        // Без воркера пуш не придёт, но само приложение онлайн работает как обычно
+      })
+    }
+
     const queue = getPhotoQueue()
     let unsubscribe: (() => void) | undefined
 
@@ -194,10 +209,19 @@ export default function MobileHomePage() {
       unsubscribe = queue.subscribe((items) => setPendingPhotos(items.length))
     }
 
+    const commandQueue = getCommandQueue()
+    let unsubscribeCommands: (() => void) | undefined
+
+    if (commandQueue) {
+      void commandQueue.pendingCount().then(setPendingCommands)
+      unsubscribeCommands = commandQueue.subscribe((items) => setPendingCommands(items.length))
+    }
+
     return () => {
       window.removeEventListener("online", updateOnline)
       window.removeEventListener("offline", updateOnline)
       unsubscribe?.()
+      unsubscribeCommands?.()
     }
   }, [])
 
@@ -218,10 +242,8 @@ export default function MobileHomePage() {
    * погрузка, выгрузка, точка, возврат на базу.
    */
   const tripStages = (trip as any)?.stages as
-    | Array<{ index: number; kind: string; label: string; status: string }>
-    | undefined
-  const nextStage =
-    tripStages?.find((stage) => stage.status === "planned" || stage.status === "active") ?? null
+    Array<{ index: number; kind: string; label: string; status: string }> | undefined
+  const nextStage = tripStages?.find((stage) => stage.status === "planned" || stage.status === "active") ?? null
   // Подпись словами водителя: куда именно он едет и что там делает.
   // «Движение · 3 км» ничего не объясняло.
   const nextStopLabel = (() => {
@@ -243,6 +265,88 @@ export default function MobileHomePage() {
   })()
   const routeProgress = tripView.progress
 
+  // ── Офлайн-снимок экрана ─────────────────────────────────────────────
+  // Последний удачный ответ сервера кладём в localStorage. Без сети экран не
+  // должен оставаться пустым: показываем сохранённое и честно говорим, на
+  // какой момент оно (баннер сверху). Это именно снимок, а не свежие данные.
+  const applyShiftPayload = (shiftData: any) => {
+    setShift(shiftData.shift || null)
+    setStatusSeconds(shiftData.statusSeconds ?? 0)
+    setTotals(shiftData.totals ?? emptyTotals())
+    setRest(shiftData.rest || null)
+  }
+
+  const applyRoutePayload = (routeData: any) => {
+    const points: RoutePoint[] = (routeData.route?.points || []).map((point: any) => ({
+      id: point.id,
+      routeFrom: point.from,
+      routeTo: point.to,
+      distance: point.distanceKm ?? 0,
+      cargoType: point.cargoType,
+      price: point.price ?? undefined,
+      clientName: point.clientName ?? undefined,
+      status: point.status,
+      routeId: routeData.route?.id,
+      isAdditionalLoad: point.isAdditionalLoad,
+    }))
+
+    setRoutePoints(points)
+    setTrip(routeData.trip ?? null)
+    setProposedLoads(
+      (routeData.proposedLoads || []).map((load: any) => ({
+        id: load.id,
+        routeFrom: load.routeFrom,
+        routeTo: load.routeTo,
+        distance: load.distanceKm ?? 0,
+        weight: load.weight ?? 0,
+        price: load.price ?? 0,
+        cargoType: load.cargoType,
+      }))
+    )
+  }
+
+  const applyMaintenancePayload = (maintenanceData: any) => {
+    setActiveMaintenance(maintenanceData.maintenance || null)
+  }
+
+  const persistSnapshot = (partial: { shift?: any; route?: any; maintenance?: any }) => {
+    try {
+      const prevRaw = localStorage.getItem(SNAPSHOT_KEY)
+      const prev = prevRaw ? JSON.parse(prevRaw) : {}
+      const stamp = Date.now()
+      // Поверх прошлого снимка: кусок, который не ответил, остаётся прежним
+      const merged = {
+        shift: partial.shift ?? prev.shift ?? null,
+        shiftAt: partial.shift ? stamp : (prev.shiftAt ?? null),
+        route: partial.route ?? prev.route ?? null,
+        routeAt: partial.route ? stamp : (prev.routeAt ?? null),
+        maintenance: partial.maintenance ?? prev.maintenance ?? null,
+        maintenanceAt: partial.maintenance ? stamp : (prev.maintenanceAt ?? null),
+      }
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(merged))
+    } catch {
+      // приватный режим или переполненное хранилище — снимок просто не сохранится
+    }
+  }
+
+  const restoreSnapshot = () => {
+    try {
+      const raw = localStorage.getItem(SNAPSHOT_KEY)
+      if (!raw) return
+      const saved = JSON.parse(raw)
+      if (saved?.shift) applyShiftPayload(saved.shift)
+      if (saved?.route) applyRoutePayload(saved.route)
+      if (saved?.maintenance) applyMaintenancePayload(saved.maintenance)
+      // Баннер показывает возраст самого старого куска — честнее «всё на HH:MM»
+      const stamps = [saved?.shiftAt, saved?.routeAt, saved?.maintenanceAt].filter(
+        (t: unknown) => typeof t === "number"
+      ) as number[]
+      setSnapshotAt(stamps.length > 0 ? Math.min(...stamps) : Date.now())
+    } catch {
+      // битый снимок — лучше пустой экран, чем падение
+    }
+  }
+
   // ── Загрузка данных ────────────────────────────────────────────────────
   /**
    * Смена и рейс грузятся сразу при открытии экрана, не дожидаясь проверки
@@ -256,72 +360,62 @@ export default function MobileHomePage() {
     // Смена и рейс не зависят друг от друга: запрашиваем одновременно, а
     // показываем по мере готовности. Раньше рейс ждал смену, и экран открывался
     // суммой двух запросов (2.7 с + 5 с) вместо большего из них.
+    const partial: { shift?: any; route?: any; maintenance?: any } = {}
+
     const shiftTask = (async () => {
-      const shiftRes = await fetch("/api/m/shift")
-      const shiftData = await shiftRes.json()
-      if (shiftData.success) {
-        setShift(shiftData.shift || null)
-        setStatusSeconds(shiftData.statusSeconds ?? 0)
-        setTotals(shiftData.totals ?? emptyTotals())
-        setRest(shiftData.rest || null)
+      try {
+        const shiftRes = await fetch("/api/m/shift")
+        const shiftData = await shiftRes.json()
+        if (shiftData.success) {
+          applyShiftPayload(shiftData)
+          partial.shift = shiftData
+        }
+      } catch (error) {
+        console.error("[Mobile] Shift fetch failed:", error)
+      } finally {
+        setIsDataLoading(false)
       }
-      setIsDataLoading(false)
     })()
 
     try {
       const [routeRes, maintenanceRes] = await Promise.all([
         fetch("/api/m/route"),
-        driver?.id
-          ? fetch(`/api/m/maintenance?driverId=${driver.id}`)
-          : Promise.resolve(null),
+        driver?.id ? fetch(`/api/m/maintenance?driverId=${driver.id}`) : Promise.resolve(null),
       ])
 
       const routeData = await routeRes.json()
       if (routeData.success) {
-        const points: RoutePoint[] = (routeData.route?.points || []).map((point: any) => ({
-          id: point.id,
-          routeFrom: point.from,
-          routeTo: point.to,
-          distance: point.distanceKm ?? 0,
-          cargoType: point.cargoType,
-          price: point.price ?? undefined,
-          clientName: point.clientName ?? undefined,
-          status: point.status,
-          routeId: routeData.route?.id,
-          isAdditionalLoad: point.isAdditionalLoad,
-        }))
-
-        setRoutePoints(points)
-        setTrip(routeData.trip ?? null)
-        setProposedLoads(
-          (routeData.proposedLoads || []).map((load: any) => ({
-            id: load.id,
-            routeFrom: load.routeFrom,
-            routeTo: load.routeTo,
-            distance: load.distanceKm ?? 0,
-            weight: load.weight ?? 0,
-            price: load.price ?? 0,
-            cargoType: load.cargoType,
-          })),
-        )
+        applyRoutePayload(routeData)
+        partial.route = routeData
       }
 
       if (maintenanceRes) {
         const maintenanceData = await maintenanceRes.json()
         if (maintenanceData.success) {
-          setActiveMaintenance(maintenanceData.maintenance || null)
+          applyMaintenancePayload(maintenanceData)
+          partial.maintenance = maintenanceData
         }
       }
 
       // Экран больше не должен висеть на загрузчике, даже если смена ответила
       // ошибкой: рейс уже показан, а статус смены догрузится следующим опросом.
       await shiftTask
+
+      // Сохраняем удачные ответы поверх прошлого снимка для офлайн-показа
+      if (partial.shift || partial.route || partial.maintenance) {
+        persistSnapshot(partial)
+      }
+      setSnapshotAt(null)
     } catch (error) {
       console.error("[Mobile] Failed to fetch data:", error)
+      // Связи нет: показываем последний снимок — экран не должен быть пустым
+      restoreSnapshot()
     } finally {
       setIsDataLoading(false)
       setIsRouteLoading(false)
     }
+    // applyShiftPayload и соседи — стабильные локальные функции, в зависимости не входят
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driver?.id])
 
   // Первая загрузка — сразу при открытии экрана.
@@ -343,7 +437,7 @@ export default function MobileHomePage() {
       if (!isAuthenticated) return
       return fetchData()
     },
-    { baseMs: 30_000, maxMs: 120_000 },
+    { baseMs: 30_000, maxMs: 120_000 }
   )
 
   // ── GPS ────────────────────────────────────────────────────────────────
@@ -371,7 +465,7 @@ export default function MobileHomePage() {
         setGpsStatus("error")
       }
     },
-    [driver?.id],
+    [driver?.id]
   )
 
   const handleGpsError = useCallback((error: GeolocationPositionError) => {
@@ -736,29 +830,22 @@ export default function MobileHomePage() {
         }
 
         toast.success("Возврат на базу", {
-          description: `${distanceKm} км • ~${formatEta(etaMinutes)}${
-            baseAddress ? ` • ${baseAddress}` : ""
-          }`,
+          description: `${distanceKm} км • ~${formatEta(etaMinutes)}${baseAddress ? ` • ${baseAddress}` : ""}`,
           action:
-            baseLat !== null &&
-            baseLng !== null &&
-            typeof latitude === "number" &&
-            typeof longitude === "number"
+            baseLat !== null && baseLng !== null && typeof latitude === "number" && typeof longitude === "number"
               ? {
                   label: "Маршрут",
                   onClick: () =>
                     window.open(
                       `https://yandex.ru/maps/?rtext=${latitude},${longitude}~${baseLat},${baseLng}&rtt=auto`,
                       "_blank",
-                      "noopener",
+                      "noopener"
                     ),
                 }
               : undefined,
         })
       } else {
-        toast.error(
-          typeof data.error === "string" && data.error ? data.error : "Ошибка маршрута",
-        )
+        toast.error(typeof data.error === "string" && data.error ? data.error : "Ошибка маршрута")
       }
     } catch {
       toast.error("Ошибка")
@@ -926,9 +1013,10 @@ export default function MobileHomePage() {
             >
               {gpsStatus === "active" && <Wifi className="h-3 w-3" />}
               {gpsStatus === "searching" && <Locate className="h-3 w-3 animate-pulse" />}
-              {(gpsStatus === "denied" || gpsStatus === "error" || gpsStatus === "inactive" || gpsStatus === "no_trip") && (
-                <WifiOff className="h-3 w-3" />
-              )}
+              {(gpsStatus === "denied" ||
+                gpsStatus === "error" ||
+                gpsStatus === "inactive" ||
+                gpsStatus === "no_trip") && <WifiOff className="h-3 w-3" />}
               <span>{GPS_LABELS[gpsStatus]}</span>
             </div>
 
@@ -951,11 +1039,34 @@ export default function MobileHomePage() {
                 {pendingPhotos}
               </span>
             )}
+            {pendingCommands > 0 && (
+              <span
+                className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium bg-sky-500/20 text-sky-400 border border-sky-500/30"
+                title="Команды этапов ждут отправки и уйдут сами"
+              >
+                <Clock className="h-3 w-3" />
+                {pendingCommands}
+              </span>
+            )}
           </div>
         </div>
       </header>
 
       <main className="p-4 space-y-4">
+        {snapshotAt && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Нет связи — показаны сохранённые данные на{" "}
+              {new Date(snapshotAt).toLocaleTimeString("ru-RU", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+              . Команды этапов сохранятся и отправятся автоматически.
+            </span>
+          </div>
+        )}
+
         {/* Догрузы требуют ответа — всегда наверху */}
         {proposedLoads.map((load) => (
           <PendingLoadCard
@@ -1082,9 +1193,7 @@ export default function MobileHomePage() {
             {/* Рейс ещё грузится: не показываем «задания нет» раньше времени */}
             {isRouteLoading && routePoints.length === 0 && (
               <div className="rounded-2xl border border-gray-800 bg-gray-900/60 p-4">
-                <p className="flex items-center gap-2 text-sm text-gray-400">
-                  Загружаем данные рейса…
-                </p>
+                <p className="flex items-center gap-2 text-sm text-gray-400">Загружаем данные рейса…</p>
               </div>
             )}
 
@@ -1120,13 +1229,7 @@ export default function MobileHomePage() {
             )}
 
             {/* ── Активный рейс: этап, кнопки и прогноз ── */}
-            {activeOrder?.routeId && (
-              <TripStagePanel
-                routeId={activeOrder.routeId}
-                trip={trip}
-                onRefresh={fetchData}
-              />
-            )}
+            {activeOrder?.routeId && <TripStagePanel routeId={activeOrder.routeId} trip={trip} onRefresh={fetchData} />}
 
             {/* ── Точки рейса ── */}
             {routePoints.length > 0 && (
@@ -1239,8 +1342,8 @@ export default function MobileHomePage() {
             {!isOnline && (
               <p className="flex items-start gap-1.5 text-xs text-amber-400/80">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Нет связи: фото копятся в очереди и уйдут сами, а смену статуса нужно
-                повторить, когда сеть вернётся.
+                Нет связи: фото и команды этапов копятся в очереди и уйдут сами, а смену статуса нужно повторить, когда
+                сеть вернётся.
               </p>
             )}
           </>
@@ -1248,12 +1351,7 @@ export default function MobileHomePage() {
       </main>
 
       {shift && !isOnMaintenance && (
-        <SosButton
-          orderId={activeOrder?.id}
-          open={isSosOpen}
-          onClose={() => setIsSosOpen(false)}
-          variant="none"
-        />
+        <SosButton orderId={activeOrder?.id} open={isSosOpen} onClose={() => setIsSosOpen(false)} variant="none" />
       )}
 
       <BottomNav />

@@ -6,17 +6,10 @@
     "moduleResolution": "Node",
     "baseUrl": "..",
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"]
     },
-    "lib": [
-      "ES2022",
-      "DOM"
-    ],
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
     "strict": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
@@ -58,6 +51,7 @@
     "../lib/reports/aggregate.ts",
     "../lib/reports/insights.ts",
     "../lib/offline/photo-queue.ts",
+    "../lib/offline/command-queue.ts",
     "../lib/api-docs/endpoints.ts",
     "../lib/auth/refresh-policy.ts",
     "../lib/sentry.ts",
