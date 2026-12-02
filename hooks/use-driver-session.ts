@@ -17,6 +17,8 @@ import { toast } from "sonner"
 
 import { clearPhotoQueue } from "@/lib/offline/photo-queue"
 import { clearCommandQueue } from "@/lib/offline/command-queue"
+import { clearGpsQueue } from "@/lib/offline/gps-queue"
+import { clearSosQueue } from "@/lib/offline/sos-queue"
 import { classifySessionResponse, retryDelayMs } from "@/lib/auth/refresh-policy"
 import { DRIVER_KICK_REASON_KEY } from "@/lib/auth/constants"
 
@@ -34,6 +36,62 @@ import { DRIVER_KICK_REASON_KEY } from "@/lib/auth/constants"
  */
 const SESSION_TTL_MS = 60_000
 let cachedDriverSession: { at: number; driver: any; mustChange: boolean } | null = null
+
+/**
+ * Снимок последней удачной сессии водителя в localStorage — ТОЛЬКО для
+ * отображения экрана при холодном старте без сети. Полномочия он не даёт:
+ * все запросы данных идут с cookie, сервер её всё равно проверяет.
+ * Хранится минимум полей (имя, машина): телефон личный.
+ * Живёт не дольше 14 дней и стирается при выходе и при отказе сервера (401/403).
+ */
+const SESSION_SNAPSHOT_KEY = "loginex-driver-session-snapshot"
+const SESSION_SNAPSHOT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
+
+function persistDriverSessionSnapshot(driver: any, mustChange: boolean): void {
+  try {
+    if (typeof window === "undefined" || !driver?.id) return
+    // Только отображаемые поля: никаких лицензий, медкнижек и телефонов
+    const slim = {
+      id: driver.id,
+      name: driver.name ?? "Водитель",
+      vehiclePlate: driver.vehiclePlate ?? null,
+      vehicleType: driver.vehicleType ?? null,
+      status: driver.status ?? null,
+    }
+    localStorage.setItem(
+      SESSION_SNAPSHOT_KEY,
+      JSON.stringify({ at: Date.now(), driver: slim, mustChange: Boolean(mustChange) })
+    )
+  } catch {
+    // приватный режим — снимок просто не сохранится
+  }
+}
+
+/** Восстановление снимка: только если он свежий; иначе выбрасываем */
+function restoreDriverSessionSnapshot(): { at: number; driver: any; mustChange: boolean } | null {
+  try {
+    if (typeof window === "undefined") return null
+    const raw = localStorage.getItem(SESSION_SNAPSHOT_KEY)
+    if (!raw) return null
+    const saved = JSON.parse(raw)
+    if (!saved?.driver?.id || typeof saved.at !== "number") return null
+    if (Date.now() - saved.at > SESSION_SNAPSHOT_MAX_AGE_MS) {
+      localStorage.removeItem(SESSION_SNAPSHOT_KEY)
+      return null
+    }
+    return saved
+  } catch {
+    return null
+  }
+}
+
+function dropDriverSessionSnapshot(): void {
+  try {
+    localStorage.removeItem(SESSION_SNAPSHOT_KEY)
+  } catch {
+    // не страшно: снимок и так ограничен по времени
+  }
+}
 
 /**
  * Идущая прямо сейчас проверка сессии водителя.
@@ -165,7 +223,9 @@ function loadDriverSession(): Promise<{ driver: any; mustChange: boolean } | nul
       return null
     }
 
-    return { driver: sessionDriver, mustChange: Boolean(data.session.user?.mustChangePassword) }
+    const mustChange = Boolean(data.session.user?.mustChangePassword)
+    persistDriverSessionSnapshot(sessionDriver, mustChange)
+    return { driver: sessionDriver, mustChange }
   })().finally(() => {
     inFlightDriverSession = null
   })
@@ -277,6 +337,7 @@ export function useDriverSession(options: UseDriverSessionOptions = {}): UseDriv
 
         if (!session) {
           cachedDriverSession = null
+          dropDriverSessionSnapshot()
           setDriver(null)
           setMustChangePassword(false)
           redirectToLogin()
@@ -287,8 +348,18 @@ export function useDriverSession(options: UseDriverSessionOptions = {}): UseDriv
         setDriver(session.driver)
         setMustChangePassword(session.mustChange)
       } catch (error) {
-        // Временная ошибка: сессию не трогаем, пробуем ещё раз
-        console.error("[useDriverSession] сессия не проверена, повтор:", error)
+        // Сети нет: восстановим снимок последней удачной сессии — экран
+        // откроется (только чтение; данные придут, когда сеть вернётся)
+        const restored = restoreDriverSessionSnapshot()
+        if (restored) {
+          console.warn("[useDriverSession] сети нет: показан снимок последней сессии")
+          cachedDriverSession = restored
+          // Не затираем полную сессию «полуживой», если она уже показана
+          setDriver((prev) => (prev && prev.id ? prev : restored.driver))
+          setMustChangePassword(restored.mustChange)
+        } else {
+          console.error("[useDriverSession] сессия не проверена, повтор:", error)
+        }
         if (retryTimerRef.current) clearTimeout(retryTimerRef.current)
         retryTimerRef.current = setTimeout(() => {
           void refresh(attempt + 1)
@@ -368,6 +439,10 @@ export function useDriverSession(options: UseDriverSessionOptions = {}): UseDriv
       await clearPhotoQueue()
       // Отложенные команды рейса — тоже: они ушли бы от имени следующего водителя
       await clearCommandQueue()
+      // Координаты и SOS-сигналы — тоже: они о личном телефоне и личной ситуации
+      await clearGpsQueue()
+      await clearSosQueue()
+      dropDriverSessionSnapshot()
     } catch (error) {
       console.error("[useDriverSession] ошибка выхода:", error)
     } finally {

@@ -38,6 +38,7 @@ import { displayCity, shortPersonName } from "@/lib/logist-mobile/format"
 import { emptyTotals, shiftStatusLabel, type ShiftTotals } from "@/lib/shift/timeline"
 import {
   AlertCircle,
+  AlertTriangle,
   Camera,
   CheckCircle,
   ChevronRight,
@@ -58,6 +59,8 @@ import {
 import { toast } from "sonner"
 import { getPhotoQueue } from "@/lib/offline/photo-queue"
 import { getCommandQueue } from "@/lib/offline/command-queue"
+import { getGpsQueue } from "@/lib/offline/gps-queue"
+import { getSosQueue } from "@/lib/offline/sos-queue"
 import { useAdaptivePolling } from "@/hooks/use-adaptive-polling"
 import { TruckLoader } from "@/components/ui/truck-loader"
 
@@ -119,6 +122,7 @@ type GpsStatus =
   | "active" // координаты уходят
   | "denied" // браузер не дал геолокацию
   | "error" // отправка не удалась
+  | "buffered" // сети нет, точки копятся на телефоне
 
 // Подписи только про геолокацию. Раньше здесь стояло «Рейс не назначен» и
 // «Смена не начата» — чип в шапке читался как состояние рейса и спорил с
@@ -133,6 +137,7 @@ const GPS_LABELS: Record<GpsStatus, string> = {
   active: "GPS ок",
   denied: "GPS запрещён",
   error: "GPS: ошибка",
+  buffered: "GPS: нет сети, точки копятся",
 }
 
 /** Статусы, при которых заказ считается «в исполнении». */
@@ -177,6 +182,11 @@ export default function MobileHomePage() {
   const [isOnline, setIsOnline] = useState(true)
   const [pendingPhotos, setPendingPhotos] = useState(0)
   const [pendingCommands, setPendingCommands] = useState(0)
+  const [pendingPositions, setPendingPositions] = useState(0)
+  const [pendingSos, setPendingSos] = useState<{ count: number; hasFailed: boolean }>({
+    count: 0,
+    hasFailed: false,
+  })
   /** Время самого старого куска сохранённых данных — показываем водителю, что экран не свежий */
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null)
 
@@ -217,11 +227,34 @@ export default function MobileHomePage() {
       unsubscribeCommands = commandQueue.subscribe((items) => setPendingCommands(items.length))
     }
 
+    const positionQueue = getGpsQueue()
+    let unsubscribePositions: (() => void) | undefined
+
+    if (positionQueue) {
+      void positionQueue.pendingCount().then(setPendingPositions)
+      unsubscribePositions = positionQueue.subscribe((count) => setPendingPositions(count))
+    }
+
+    const sosQueue = getSosQueue()
+    let unsubscribeSos: (() => void) | undefined
+
+    if (sosQueue) {
+      const track = (items: { lastAttemptAt: number | null }[]) =>
+        setPendingSos({
+          count: items.length,
+          hasFailed: items.some((item) => (item.lastAttemptAt ?? 0) > 0),
+        })
+      void sosQueue.list().then(track)
+      unsubscribeSos = sosQueue.subscribe(track)
+    }
+
     return () => {
       window.removeEventListener("online", updateOnline)
       window.removeEventListener("offline", updateOnline)
       unsubscribe?.()
       unsubscribeCommands?.()
+      unsubscribePositions?.()
+      unsubscribeSos?.()
     }
   }, [])
 
@@ -459,10 +492,31 @@ export default function MobileHomePage() {
           }),
         })
 
+        if (!res.ok && (res.status >= 500 || res.status === 429)) {
+          // Сервер временно недоступен: точка копится в буфере и досошлётся сама
+          throw new Error(`сервер ответил ${res.status}`)
+        }
         setGpsStatus(res.ok ? "active" : "error")
       } catch (error) {
         console.error("[GPS] Send error:", error)
-        setGpsStatus("error")
+        // Сети нет: точка уходит в буфер — она не пропадёт и досошлётся
+        // сама, как только появится связь (или приложение откроют снова)
+        try {
+          const queue = getGpsQueue()
+          if (queue) {
+            await queue.enqueue({
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracy: position.coords.accuracy ?? null,
+              capturedAt: position.timestamp || Date.now(),
+            })
+            setGpsStatus("buffered")
+          } else {
+            setGpsStatus("error")
+          }
+        } catch {
+          setGpsStatus("error")
+        }
       }
     },
     [driver?.id]
@@ -997,11 +1051,13 @@ export default function MobileHomePage() {
               className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium transition-colors ${
                 gpsStatus === "active"
                   ? "bg-green-500/20 text-green-400 border border-green-500/30"
-                  : gpsStatus === "denied" || gpsStatus === "error"
-                    ? "bg-red-500/20 text-red-400 border border-red-500/30"
-                    : gpsStatus === "searching"
-                      ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
-                      : "bg-gray-500/20 text-gray-400 border border-gray-500/30"
+                  : gpsStatus === "buffered"
+                    ? "bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                    : gpsStatus === "denied" || gpsStatus === "error"
+                      ? "bg-red-500/20 text-red-400 border border-red-500/30"
+                      : gpsStatus === "searching"
+                        ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30"
+                        : "bg-gray-500/20 text-gray-400 border border-gray-500/30"
               }`}
               title={
                 gpsStatus === "denied"
@@ -1017,6 +1073,7 @@ export default function MobileHomePage() {
                 gpsStatus === "error" ||
                 gpsStatus === "inactive" ||
                 gpsStatus === "no_trip") && <WifiOff className="h-3 w-3" />}
+              {gpsStatus === "buffered" && <WifiOff className="h-3 w-3" />}
               <span>{GPS_LABELS[gpsStatus]}</span>
             </div>
 
@@ -1037,6 +1094,28 @@ export default function MobileHomePage() {
               >
                 <Camera className="h-3 w-3" />
                 {pendingPhotos}
+              </span>
+            )}
+            {pendingPositions > 0 && (
+              <span
+                className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium bg-sky-500/20 text-sky-400 border border-sky-500/30"
+                title="Точки GPS ждут отправки и уйдут сами"
+              >
+                <Locate className="h-3 w-3" />
+                {pendingPositions}
+              </span>
+            )}
+            {pendingSos.count > 0 && (
+              <span
+                className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium border ${
+                  pendingSos.hasFailed
+                    ? "bg-red-500/20 text-red-400 border-red-500/30"
+                    : "bg-amber-500/20 text-amber-400 border-amber-500/30"
+                }`}
+                title="SOS-сигнал ещё не доставлен диспетчеру. Он уйдёт сам при появлении сети; если можете говорить — звоните 112"
+              >
+                <AlertTriangle className="h-3 w-3" />
+                SOS ждёт сеть
               </span>
             )}
             {pendingCommands > 0 && (
