@@ -184,7 +184,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       { 
         success: false, 
-        error: error?.message || "Unknown error", 
+        error: "Внутренняя ошибка сервера", 
         drivers: [], 
         stats: {
           online: 0,

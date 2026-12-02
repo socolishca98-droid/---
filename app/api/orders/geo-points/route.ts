@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Неизвестная ошибка"
     console.warn("[GeoPoints API] ошибка:", message)
     return NextResponse.json(
-      { success: false, error: message, points: {} },
+      { success: false, error: "Внутренняя ошибка сервера", points: {} },
       { status: 200 },
     )
   }

@@ -31,6 +31,8 @@ jobs:
       - run: npm ci
       # tests/*.test.mjs (node:test) + __tests__/** (vitest)
       - run: npm run test
+      # орг-изоляция: бизнес-запросы без organizationId — блокер
+      - run: npm run audit:orgs
 
   build:
     runs-on: ubuntu-latest

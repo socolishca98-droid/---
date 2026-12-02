@@ -100,7 +100,8 @@ async function refreshOAuthToken(
   if (!refreshToken) return INVALID
   if (!oauthAvailable()) {
     await prisma.atiConnection.update({
-      where: { id: connectionId },
+      // org-audit: ok — подключение загружено scopedWhere этой организации выше
+      where: { id: connectionId, organizationId },
       data: {
         status: "invalid",
         lastError: "OAuth-обновление недоступно: на сервере не заданы ATI_CLIENT_ID/ATI_CLIENT_SECRET",
@@ -131,7 +132,8 @@ async function refreshOAuthToken(
     if (!data?.access_token) throw new Error("ATI не вернул access_token")
 
     await prisma.atiConnection.update({
-      where: { id: connectionId },
+      // org-audit: ok — подключение загружено scopedWhere этой организации выше
+      where: { id: connectionId, organizationId },
       data: {
         tokenEncrypted: encryptSecret(String(data.access_token)),
         refreshTokenEncrypted: data.refresh_token
@@ -148,7 +150,8 @@ async function refreshOAuthToken(
     return { ok: true, token: String(data.access_token), connectionId }
   } catch (error: any) {
     await prisma.atiConnection.update({
-      where: { id: connectionId },
+      // org-audit: ok — подключение загружено scopedWhere этой организации выше
+      where: { id: connectionId, organizationId },
       data: {
         status: "invalid",
         lastError: `Не удалось обновить токен: ${error?.message ?? "ошибка"}`,
@@ -194,7 +197,8 @@ export async function saveManualToken(organizationId: string, token: string) {
     select: { id: true },
   })
   if (existing) {
-    await prisma.atiConnection.update({ where: { id: existing.id }, data })
+    // org-audit: ok — существование подключения проверено scopedWhere выше
+    await prisma.atiConnection.update({ where: { id: existing.id, organizationId }, data })
     return existing.id
   }
   const created = await prisma.atiConnection.create({
@@ -232,8 +236,9 @@ export async function verifyConnection(organizationId: string) {
     )
     if (!response.ok) {
       const message = atiHttpError(response.status, "Проверка подключения")
+      // org-audit: ok — подключение проверено scopedWhere этой организации выше
       await prisma.atiConnection.update({
-        where: { id: connection.id },
+        where: { id: connection.id, organizationId },
         data: { status: "invalid", lastError: message, lastCheckAt: new Date() },
       })
       return { ok: false as const, code: "invalid" as const, error: message }
@@ -242,8 +247,9 @@ export async function verifyConnection(organizationId: string) {
     const account: any = await response.json()
     const firmId = account?.AccountId != null ? String(account.AccountId) : null
     const firmName = account?.FullFirmName ?? account?.FirmName ?? null
+    // org-audit: ok — подключение проверено scopedWhere этой организации выше
     await prisma.atiConnection.update({
-      where: { id: connection.id },
+      where: { id: connection.id, organizationId },
       data: {
         status: "active",
         firmId,
@@ -255,8 +261,9 @@ export async function verifyConnection(organizationId: string) {
     return { ok: true as const, firmId, firmName }
   } catch (error: any) {
     const message = `Нет связи с ATI.SU: ${error?.message ?? "ошибка сети"}`
+    // org-audit: ok — подключение проверено scopedWhere этой организации выше
     await prisma.atiConnection.update({
-      where: { id: connection.id },
+      where: { id: connection.id, organizationId },
       data: { lastError: message, lastCheckAt: new Date() },
     })
     return { ok: false as const, code: "network" as const, error: message }
@@ -354,7 +361,8 @@ export async function exchangeOAuthCode(organizationId: string, code: string, re
       select: { id: true },
     })
     if (existing) {
-      await prisma.atiConnection.update({ where: { id: existing.id }, data: values })
+      // org-audit: ok — существование подключения проверено scopedWhere выше
+      await prisma.atiConnection.update({ where: { id: existing.id, organizationId }, data: values })
     } else {
       await prisma.atiConnection.create({ data: { ...values, organizationId } })
     }

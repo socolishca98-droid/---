@@ -224,7 +224,7 @@ export async function GET(request: NextRequest) {
       drivers,
     })
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return NextResponse.json({ success: false, error: message }, { status: 500 })
+    console.error("[routes/history] ошибка загрузки истории:", error)
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

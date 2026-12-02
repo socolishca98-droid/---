@@ -1,0 +1,41 @@
+# --- Зависимости и сборка (пересоздаются внутри образа) ---
+node_modules
+.next
+out
+build
+dist
+.turbo
+.cache
+.ocr-cache
+coverage
+
+# --- Секреты и локальные настройки: в образ не попадают никогда ---
+.env
+.env.*
+!.env.example
+certificates
+*.pem
+*.key
+*.crt
+*.p12
+
+# --- Приватные данные (фото клиентов, базы) ---
+public/uploads
+uploads
+prisma/dev.db
+prisma/dev.db-journal
+prisma/*.db
+prisma/*.db-journal
+*.dump
+*.sql.bak
+
+# --- VCS и CI ---
+.git
+.gitignore
+.github
+
+# --- Прочее не-runtime ---
+.vscode
+.idea
+*.log
+.dockerignore

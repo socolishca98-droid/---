@@ -129,7 +129,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const message = error instanceof Error ? error.message : "Неизвестная ошибка"
     console.error("[RouteRebuild] ошибка:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }

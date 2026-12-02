@@ -61,6 +61,8 @@ export async function saveForecast(input: SaveForecastInput): Promise<string> {
       : null
 
   const previous = chainWhere
+    // org-audit: manual — chainWhere построен ровно с organizationId (см. выше),
+    //   литералом, статический аудит не видит переменную в вызове
     ? await prisma.etaForecast.findMany({
         where: chainWhere,
         select: { initialArrivalAt: true, createdAt: true },
@@ -163,7 +165,8 @@ export async function recordActual(
     (input.actualArrivalAt.getTime() - existing.currentArrivalAt.getTime()) / 60_000
 
   await prisma.etaForecast.update({
-    where: { id: forecastId },
+    // org-audit: ok — прогноз проверен findFirst этой организации выше
+    where: { id: forecastId, organizationId },
     data: {
       actualArrivalAt: input.actualArrivalAt,
       actualDrivingSec: input.actualDrivingSec ?? null,
@@ -190,7 +193,8 @@ export async function updateForecast(
   if (!existing) return { ok: false }
 
   await prisma.etaForecast.update({
-    where: { id: forecastId },
+    // org-audit: ok — прогноз проверен findFirst этой организации выше
+    where: { id: forecastId, organizationId },
     data: {
       currentArrivalAt: forecast.scenarios.base.arrivalAt,
       optimisticArrivalAt: forecast.scenarios.optimistic.arrivalAt,

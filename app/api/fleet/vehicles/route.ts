@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Fleet vehicles error"
     console.error("[Fleet Vehicles] Error:", message)
     return NextResponse.json(
-      { success: false, error: message, vehicles: [] },
+      { success: false, error: "Внутренняя ошибка сервера", vehicles: [] },
       { status: 500 },
     )
   }

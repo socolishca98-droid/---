@@ -74,6 +74,7 @@ DRIVER_DEFAULT_PASSWORD="ПарольДляВодителей1"   # можно �
 | `DATABASE_URL` | SQLite-файл для разработки или строка подключения Postgres |
 | `AUTH_SECRET` | подпись сессионных cookie; **обязателен**, минимум 32 символа |
 | `AUTH_SESSION_TTL_HOURS` | срок жизни сессии (по умолчанию 12) |
+| `OWNER_EMAIL` | адрес(а) владельца платформы (пульт `/owner`) через запятую; без переменной владельца нет ни у кого (fail-closed) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | первый администратор для `npm run seed:auth` |
 | `ORGANIZATION_NAME` | организация-владелец данных (мультитенантность) |
 | `DRIVER_DEFAULT_PASSWORD` | стартовый пароль водителей; они меняют его при входе |

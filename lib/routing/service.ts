@@ -513,7 +513,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   const source = input.source ?? "both"
 
   const settingsRowRaw = await prisma.fleetSettings.findFirst({
-    where: scopedWhere(input.organisationId),
+    where: { organizationId: input.organisationId },
   })
   const settingsRow = settingsRowRaw as FleetSettingsRow | null
   // Регион базы: карточка организации → справочник ATI по городу из адреса.

@@ -88,7 +88,7 @@ async function recordForecastFact(input: {
     // остановки = погрузка/выгрузка/документы. Ноль секунд означает «отметок
     // нет», тогда поле остаётся пустым, а не подменяется нулём.
     const stages = await prisma.routeStage.findMany({
-      where: { routeId: input.routeId },
+      where: { routeId: input.routeId, organizationId: input.organizationId },
       select: { type: true, startedAt: true, endedAt: true },
     })
     const drivingSec = sumStageSeconds(stages, "driving")
@@ -211,7 +211,8 @@ export async function POST(request: NextRequest) {
     // работать — normalizeRouteStatus приводит их к "in_transit".
     if (typedCommand === "start_trip") {
       await prisma.route.update({
-        where: { id: routeId },
+        // org-audit: ok — routeId проверен scopedWhere (организация+водитель) выше
+        where: { id: routeId, organizationId: org.organizationId },
         data: { startedAt: now, status: "in_transit" },
       })
       await writeEvent({
@@ -357,7 +358,7 @@ export async function POST(request: NextRequest) {
         )
       }
     }
-    await applyMark(stageRowId, typedCommand, now)
+    await applyMark(stageRowId, typedCommand, now, org.organizationId)
 
     // Закрытая последняя точка заказа = заказ доставлен.
     //
@@ -392,12 +393,12 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error"
     console.error("[RouteStage API] POST error:", message, error)
-    return NextResponse.json({ success: false, error: message }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
 /** Ставит отметку начала/окончания. Повторный вызов не затирает первую. */
-async function applyMark(stageRowId: string, command: TripCommand, at: Date) {
+async function applyMark(stageRowId: string, command: TripCommand, at: Date, organizationId: string) {
   const isStart = START_COMMANDS.includes(command)
   const isEnd = END_COMMANDS.includes(command)
 
@@ -408,8 +409,9 @@ async function applyMark(stageRowId: string, command: TripCommand, at: Date) {
 
   // updateMany с условием: отметка ставится только если её ещё нет.
   // Защита от повторной отправки на уровне базы, а не только клиента.
+  // org-audit: ok — stageRowId запрошен с фильтром этой организации выше
   const existing = await prisma.routeStage.findUnique({
-    where: { id: stageRowId },
+    where: { id: stageRowId, organizationId },
     select: { startedAt: true, endedAt: true },
   })
   if (!existing) return
@@ -425,7 +427,8 @@ async function applyMark(stageRowId: string, command: TripCommand, at: Date) {
   }
   if (Object.keys(guarded).length === 0) return
 
-  await prisma.routeStage.update({ where: { id: stageRowId }, data: guarded })
+  // org-audit: ok — см. выше
+  await prisma.routeStage.update({ where: { id: stageRowId, organizationId }, data: guarded })
 }
 
 /**

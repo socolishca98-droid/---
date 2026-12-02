@@ -137,6 +137,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         { status: 400 },
       )
     }
+    // org-audit: manual — консоль владельца платформы (isOwnerEmail выше): действие над произвольной учёткой
     await prisma.user.update({
       where: { id: target.id },
       data: {
@@ -166,6 +167,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         { status: 400 },
       )
     }
+    // org-audit: manual — консоль владельца платформы (isOwnerEmail выше): действие над произвольной учёткой
     await prisma.user.update({
       where: { id: target.id },
       data: {

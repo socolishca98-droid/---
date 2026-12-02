@@ -1,6 +1,4 @@
 # docker-compose.yml - P2-5 production ready with PostgreSQL
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
@@ -8,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-loginex}
       POSTGRES_USER: ${POSTGRES_USER:-loginex}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ЗАДАЙТЕ POSTGRES_PASSWORD в .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
@@ -26,10 +24,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-loginex}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-loginex}?schema=public
-      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET required}
-      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-${AUTH_SECRET}}
-      ADMIN_DEFAULT_PASSWORD: ${ADMIN_DEFAULT_PASSWORD:-}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-loginex}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-loginex}?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?ЗАДАЙТЕ AUTH_SECRET в .env (openssl rand -base64 32)}
       SENTRY_DSN: ${SENTRY_DSN:-}
       NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
     depends_on:
@@ -38,7 +34,9 @@ services:
     ports:
       - "${APP_PORT:-3000}:3000"
     volumes:
-      - uploads:/app/uploads
+      # local-драйвер хранения пишет в public/uploads внутри контейнера —
+      # иначе фото заказов исчезают при пересоздании контейнера
+      - uploads:/app/public/uploads
     command: >
       sh -c "
         node scripts/make-postgres-schema.mjs && npx prisma migrate deploy --schema=./prisma/schema.postgres.prisma &&
@@ -51,7 +49,7 @@ services:
     restart: unless-stopped
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@loginex.ru}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?ЗАДАЙТЕ PGADMIN_PASSWORD в .env}
     ports:
       - "${PGADMIN_PORT:-5050}:80"
     depends_on:

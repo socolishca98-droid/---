@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Drivers GET error"
     console.error("[Drivers] GET Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }
@@ -267,12 +267,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, driver, credentials, warning })
   } catch (error) {
     // Driver.phone теперь @unique: повтор телефона — это 409 с понятным текстом,
-    // а не 500 с техническим сообщением Prisma
+    // а не 500 с техническим сообщением Prisma. friendlyDbError отдаёт безопасные
+    // доменные сообщения (телефон/почта/госномер) — их отдаём клиенту; всё
+    // остальное наружу не утечёт.
     const friendly = friendlyDbError(error)
-    const message = friendly || (error instanceof Error ? error.message : "Drivers POST error")
-    console.error("[Drivers] POST Error:", message)
+    console.error("[Drivers] POST Error:", friendly ?? error)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: friendly ?? "Внутренняя ошибка сервера" },
       { status: friendly ? friendlyDbErrorStatus(error) : 500 }
     )
   }

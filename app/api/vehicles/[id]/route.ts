@@ -50,7 +50,7 @@ export async function GET(_request: NextRequest,
     const message = error instanceof Error ? error.message : "Vehicle GET error"
     console.error("[Vehicle] GET Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }
@@ -194,7 +194,7 @@ export async function PATCH(request: NextRequest,
     const message = error instanceof Error ? error.message : "Vehicle PATCH error"
     console.error("[Vehicle] PATCH Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }
@@ -316,7 +316,7 @@ export async function DELETE(_request: NextRequest,
     const message = error instanceof Error ? error.message : "Vehicle DELETE error"
     console.error("[Vehicle] DELETE Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

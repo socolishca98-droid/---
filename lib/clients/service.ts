@@ -72,11 +72,11 @@ function toRecord(raw: Record<string, unknown>, phonesRaw?: string | null): Clie
 async function loadPhonesById(
   organizationId: string | null | undefined,
 ): Promise<Map<string, string | null>> {
-  // null — «без организации» в scopedWhere означало бы всех: сохраняем то же
-  // поведение (список без фильтра), а не только organizationId IS NULL.
-  const where = organizationId == null ? {} : { organizationId }
+  // Fail closed: без организации — пустой список, а не телефоны всей платформы.
+  // Раньше здесь был фильтр organizationId IS NULL / {} (вся база).
+  if (!organizationId) return new Map()
   const rows = await prisma.client.findMany({
-    where,
+    where: { organizationId },
     select: { id: true, phones: true },
   })
   return new Map(rows.map((row) => [row.id, row.phones]))
@@ -84,6 +84,8 @@ async function loadPhonesById(
 
 /** Телефоны одной карточки (id → JSON). */
 async function loadPhonesFor(clientId: string): Promise<string | null> {
+  // org-audit: manual — clientId всегда от вызова, проверившего карточку
+  //   scopedWhere (loadClientCard, updateClient, importClients)
   const row = await prisma.client.findUnique({
     where: { id: clientId },
     select: { phones: true },
@@ -93,6 +95,8 @@ async function loadPhonesFor(clientId: string): Promise<string | null> {
 
 /** Записать список телефонов карточки (NULL — список очистить). */
 async function savePhones(clientId: string, phonesJson: string | null): Promise<void> {
+  // org-audit: manual — clientId всегда от вызова, проверившего карточку
+  //   scopedWhere (loadClientCard, updateClient, importClients)
   await prisma.client.update({
     where: { id: clientId },
     data: { phones: phonesJson },
@@ -152,12 +156,10 @@ export async function listClients(params: {
 }): Promise<{ clients: ClientWithStats[]; total: number }> {
   const { organizationId, search, limit = 100, offset = 0 } = params
 
-  const where = scopedWhere(organizationId, {})
-
   const phonesById = await loadPhonesById(organizationId)
 
   const rawClients = (await prisma.client.findMany({
-    where,
+    where: { organizationId },
     orderBy: [{ name: "asc" }],
     select: CLIENT_SELECT,
   })) as Record<string, unknown>[]
@@ -379,7 +381,8 @@ export async function createClient(params: {
   }
 
   const rawCreated = (await prisma.client.findUnique({
-    where: { id: created.id },
+    // org-audit: ok — карточка только что создана в этой организации транзакцией выше
+    where: { id: created.id, organizationId },
     select: CLIENT_SELECT,
   })) as Record<string, unknown>
   const client = toRecord(rawCreated, await loadPhonesFor(created.id))
@@ -626,8 +629,8 @@ export async function importClients(params: {
         }
       }
 
-      // org-audit: ok — clientId получен из своих карточек (loadImportContext через scopedWhere)
-      await prisma.client.update({ where: { id: row.existingClientId }, data: patch })
+      // org-audit: manual — existingClientId из loadImportContext (scopedWhere этой организации)
+      await prisma.client.update({ where: { id: row.existingClientId, organizationId }, data: patch })
       updated += 1
     }
   }

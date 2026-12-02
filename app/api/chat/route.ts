@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error('[chat] error:', error)
     captureRouteError('api/chat', error)
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
@@ -177,7 +177,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error('[chat] error:', error)
     captureRouteError('api/chat', error)
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
@@ -238,6 +238,6 @@ export async function PATCH(request: NextRequest) {
   } catch (error: any) {
     console.error('[chat] error:', error)
     captureRouteError('api/chat', error)
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

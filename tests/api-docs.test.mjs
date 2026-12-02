@@ -11,6 +11,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 
@@ -20,6 +21,7 @@ const { collectEndpoints, groupEndpoints, readOpenApiSummary, sortEndpoints } = 
 )
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const generator = path.join(root, "scripts", "generate-openapi.mjs")
 const apiDir = path.join(root, "app", "api")
 const endpoints = collectEndpoints(apiDir)
 
@@ -130,6 +132,18 @@ test("манифест docs/api-endpoints.json не устарел", () => {
     "манифест разошёлся с кодом: обновите его командой npm run docs:api",
   )
   assert.ok(manifest.generatedAt, "в манифесте должна быть дата сборки")
+})
+
+test("спецификация docs/openapi.yaml свежая: совпадает с генерацией из кода", () => {
+  const result = spawnSync(process.execPath, [generator, "--check"], {
+    cwd: root,
+    encoding: "utf-8",
+  })
+  assert.equal(
+    result.status,
+    0,
+    `openapi.yaml устарел: ${result.stderr || result.stdout}`,
+  )
 })
 
 test("в документации и спецификации нет пароля администратора", () => {

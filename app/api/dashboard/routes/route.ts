@@ -493,7 +493,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: message,
+        error: "Внутренняя ошибка сервера",
         base: {
           name: "Автопарк",
           address: "Москва",

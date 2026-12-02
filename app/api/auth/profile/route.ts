@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response
   const userId = auth.value.kind === "staff" ? auth.value.user.id : auth.value.userId
 
+  // org-audit: manual — личность из проверенной сессии (userId запроса), а не произвольная запись
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { ...PROFILE_SELECT, organization: { select: { name: true } } },
@@ -117,6 +118,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
+    // org-audit: manual — личность из проверенной сессии
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: PROFILE_SELECT,
@@ -142,6 +144,7 @@ export async function PATCH(request: NextRequest) {
     // водителей — иначе уникальный индекс базы отвергнет UPDATE невнятной
     // ошибкой, а водителя с таким номером уже не пустит вход.
     if (phoneProvided && phone?.ok && phone.value !== null) {
+      // org-audit: manual — телефон уникален во всей базе: проверка логина, а не данные организации
       const takenByUser = await prisma.user.findFirst({
         where: { phone: phone.value, NOT: { id: user.id } },
         select: { id: true },
@@ -153,6 +156,7 @@ export async function PATCH(request: NextRequest) {
         )
       }
       if (isDriver && user.driverId) {
+        // org-audit: manual — телефон водителя уникален во всей базе: вход в приложение
         const takenByDriver = await prisma.driver.findFirst({
           where: { phone: phone.value, NOT: { id: user.driverId } },
           select: { id: true },
@@ -177,6 +181,7 @@ export async function PATCH(request: NextRequest) {
 
       try {
         await prisma.$transaction(async (tx) => {
+          // org-audit: manual — личность из проверенной сессии
           await tx.user.update({ where: { id: user.id }, data: userData })
           // Карточка водителя едет за учётной записью: имя и телефон одни на обоих
           if (isDriver && user.driverId) {
@@ -186,6 +191,7 @@ export async function PATCH(request: NextRequest) {
               driverData.phone = phone.value
             }
             if (Object.keys(driverData).length > 0) {
+              // org-audit: manual — карточка водителя привязана к пользователю сессии выше
               await tx.driver.update({ where: { id: user.driverId }, data: driverData })
             }
           }
@@ -215,6 +221,7 @@ export async function PATCH(request: NextRequest) {
       })
     }
 
+    // org-audit: manual — личность из проверенной сессии
     const fresh = await prisma.user.findUnique({
       where: { id: user.id },
       select: { ...PROFILE_SELECT, organization: { select: { name: true } } },

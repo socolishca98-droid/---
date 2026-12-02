@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireStaffAuth } from "@/lib/api-auth"
+import { buildRateLimitHeaders, checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
 
 export const dynamic = "force-dynamic"
 
@@ -27,6 +28,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Некорректный JSON" }, { status: 400 })
   }
 
+  // Вызов внешнего сервиса с деньгами за запрос — не больше 20 скриншотов
+  // на сотрудника за 10 минут: квота не выгорает от одного лишнего пальца.
+  const rateLimitKey = `parse-screenshot:${getClientIp(request)}:${auth.user.id}`
+  const rateLimit = await checkRateLimitAsync(rateLimitKey, {
+    max: 20,
+    windowMs: 10 * 60 * 1000,
+    blockMs: 10 * 60 * 1000,
+  })
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { success: false, error: "Слишком много запросов на распознавание. Подождите немного." },
+      { status: 429, headers: buildRateLimitHeaders(rateLimit) },
+    )
+  }
+
   const imageDataUrl = typeof body?.imageDataUrl === "string" ? body.imageDataUrl.trim() : ""
   if (!imageDataUrl.startsWith("data:image/")) {
     return NextResponse.json({ success: false, error: "Передайте изображение (data:image/...)" }, { status: 400 })
@@ -34,7 +50,19 @@ export async function POST(request: NextRequest) {
 
   const apiKey = process.env.OPENAI_API_KEY || process.env.OPENROUTER_API_KEY
   if (!apiKey) {
-    const ocrKey = process.env.OCR_SPACE_API_KEY || "K8134147846790888957"
+    const ocrKey = process.env.OCR_SPACE_API_KEY?.trim()
+    if (!ocrKey) {
+      // Ни одного своего ключа не задано — внешнее распознавание отключено.
+      // Скриншоты с данными клиентов никуда не отправляются.
+      return NextResponse.json(
+        {
+          success: false,
+          code: "needs_ai_key",
+          error: "Распознавание скриншотов не настроено. Заполните поля по скриншоту вручную.",
+        },
+        { status: 503 },
+      )
+    }
     try {
       const fd = new FormData()
       fd.append("base64Image", imageDataUrl)
@@ -109,7 +137,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, fields: parsed })
   } catch (error) {
-    const msg = error instanceof Error ? error.message : "Не удалось распознать скриншот"
-    return NextResponse.json({ success: false, error: msg }, { status: 500 })
+    console.error("[parse-screenshot] не удалось распознать скриншот:", error)
+    return NextResponse.json(
+      { success: false, error: "Не удалось распознать скриншот" },
+      { status: 500 },
+    )
   }
 }

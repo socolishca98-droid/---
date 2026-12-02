@@ -4,7 +4,6 @@ import { cookies, headers } from "next/headers"
 import { AccountSwitchBanner } from "@/components/account-switch-banner"
 import { DRIVER_COOKIE, IMPERSONATION_COOKIE, STAFF_COOKIE } from "@/lib/auth/constants"
 import { driverSessionFromCookies } from "@/lib/auth/session"
-import { prisma } from "@/lib/prisma"
 
 export const metadata: Metadata = {
   title: "Водитель | АИ Логистика",
@@ -28,10 +27,13 @@ export const viewport: Viewport = {
 
 /**
  * и37: серверная запись состояния запроса к кабинету и входу водителя.
- * Жалоба с прода воспроизводится только там и только на телефоне владельца;
- * локально путь зелёный в Chromium и WebKit. Датчик пишет в журнал, ЧТО
- * реально прислал браузер в момент захода на /m и /m/login — по этим
- * записям причина находится без догадок. Убирается после разбора.
+ * Датчик пишет, ЧТО реально прислал браузер в момент захода на /m и
+ * /m/login — по этим записям причина находится без догадок.
+ *
+ * Записывает в лог сервера (console), а не в таблицу auditLog: каждый заход
+ * водителя на эти страницы — событие на каждого пользователя в смену, и журнал
+ * действий организации оно раздувало бы сотнями строк в день. Искать по метке
+ * diag_m_layout в логах; аудит-таблица остаётся для действий, а не для рендеров.
  */
 async function logMDiagnostic() {
   try {
@@ -44,24 +46,20 @@ async function logMDiagnostic() {
       (name) => Boolean(store.get(name)?.value),
     )
     const alive = Boolean(await driverSessionFromCookies(store))
-    await prisma.auditLog.create({
-      data: {
-        actorId: "diagnostic",
-        action: "diag_m_layout",
-        targetType: "diagnostic",
-        metadata: JSON.stringify({
-          path: full,
-          cookies: names,
-          driverAlive: alive,
-          build: (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || "local").slice(0, 7),
-          dest: h.get("sec-fetch-dest") ?? null,
-          mode: h.get("sec-fetch-mode") ?? null,
-          rsc: h.get("rsc") ?? null,
-          ua: (h.get("user-agent") ?? "").slice(0, 200),
-          ref: h.get("referer") ?? null,
-        }),
-      },
-    })
+    console.log(
+      "diag_m_layout",
+      JSON.stringify({
+        path: full,
+        cookies: names,
+        driverAlive: alive,
+        build: (process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA || "local").slice(0, 7),
+        dest: h.get("sec-fetch-dest") ?? null,
+        mode: h.get("sec-fetch-mode") ?? null,
+        rsc: h.get("rsc") ?? null,
+        ua: (h.get("user-agent") ?? "").slice(0, 200),
+        ref: h.get("referer") ?? null,
+      }),
+    )
   } catch {
     // датчик не имеет права ломать страницу — ни при каких условиях
   }

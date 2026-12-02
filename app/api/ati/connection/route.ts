@@ -95,8 +95,9 @@ export async function POST(request: NextRequest) {
       verified: false,
     })
   } catch (error: any) {
+    console.error("[ati/connection] ошибка сохранения подключения:", error)
     return NextResponse.json(
-      { success: false, error: error?.message || "Не удалось сохранить токен" },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }

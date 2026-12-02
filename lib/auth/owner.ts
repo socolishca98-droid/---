@@ -27,17 +27,22 @@
  */
 export const OWNER_SESSION_TTL_MINUTES = 30
 
-/** Email владельца платформы. Меняется переменной окружения OWNER_EMAIL. */
-export const DEFAULT_OWNER_EMAIL = "socolishca98@gmail.com"
-
-/** Список email'ов владельцев: основной из OWNER_EMAIL + значение по умолчанию. */
+/**
+ * Список email'ов владельцев — только из переменной окружения OWNER_EMAIL
+ * (запятая — несколько владельцев, регистр и пробелы не важны).
+ *
+ * Никакого значения по умолчанию, вшитого в код, нет намеренно: адрес
+ * в исходниках — это тихое админское право у того, кто когда-либо видел
+ * репозиторий или его историю. Не заданный OWNER_EMAIL — значит, доступ
+ * владельца никому не выдаётся (fail-closed): панели /owner/* и /api/admin/*
+ * отвечают 403 всем.
+ */
 export function ownerEmails(env: NodeJS.ProcessEnv = process.env): string[] {
   const configured = (env.OWNER_EMAIL ?? "")
     .split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean)
-  const defaults = [DEFAULT_OWNER_EMAIL]
-  return [...new Set([...configured, ...defaults])]
+  return [...new Set(configured)]
 }
 
 export function isOwnerEmail(

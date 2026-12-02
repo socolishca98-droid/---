@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       error instanceof Error ? error.message : "Unknown error"
     console.error("[Photos GET] Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }
@@ -95,7 +95,7 @@ export async function DELETE(request: NextRequest) {
       error instanceof Error ? error.message : "Unknown error"
     console.error("[Photos DELETE] Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }
