@@ -61,6 +61,7 @@ import { getPhotoQueue } from "@/lib/offline/photo-queue"
 import { getCommandQueue } from "@/lib/offline/command-queue"
 import { getGpsQueue } from "@/lib/offline/gps-queue"
 import { getSosQueue } from "@/lib/offline/sos-queue"
+import { planSnapshotRestore } from "@/lib/offline/snapshot-restore"
 import { useAdaptivePolling } from "@/hooks/use-adaptive-polling"
 import { TruckLoader } from "@/components/ui/truck-loader"
 
@@ -362,19 +363,20 @@ export default function MobileHomePage() {
     }
   }
 
-  const restoreSnapshot = () => {
+  // Восстанавливаем ТОЛЬКО те куски, которых не было в свежем ответе —
+  // свежие данные НИКОГДА не затираются старыми из снимка.
+  const restoreSnapshot = (missing: { shift: boolean; route: boolean; maintenance: boolean }) => {
     try {
       const raw = localStorage.getItem(SNAPSHOT_KEY)
       if (!raw) return
       const saved = JSON.parse(raw)
-      if (saved?.shift) applyShiftPayload(saved.shift)
-      if (saved?.route) applyRoutePayload(saved.route)
-      if (saved?.maintenance) applyMaintenancePayload(saved.maintenance)
-      // Баннер показывает возраст самого старого куска — честнее «всё на HH:MM»
-      const stamps = [saved?.shiftAt, saved?.routeAt, saved?.maintenanceAt].filter(
-        (t: unknown) => typeof t === "number"
-      ) as number[]
-      setSnapshotAt(stamps.length > 0 ? Math.min(...stamps) : Date.now())
+      const plan = planSnapshotRestore(saved, missing)
+      if (plan.apply.shift) applyShiftPayload(saved.shift)
+      if (plan.apply.route) applyRoutePayload(saved.route)
+      if (plan.apply.maintenance) applyMaintenancePayload(saved.maintenance)
+      // Баннер показывает возраст самого старого ВОССТАНОВЛЕННОГО куска;
+      // если возраст неизвестен — баннера нет, а не «только что» отнынешних часов
+      setSnapshotAt(plan.stamps.length > 0 ? Math.min(...plan.stamps) : null)
     } catch {
       // битый снимок — лучше пустой экран, чем падение
     }
@@ -410,43 +412,57 @@ export default function MobileHomePage() {
       }
     })()
 
-    try {
-      const [routeRes, maintenanceRes] = await Promise.all([
-        fetch("/api/m/route"),
-        driver?.id ? fetch(`/api/m/maintenance?driverId=${driver.id}`) : Promise.resolve(null),
-      ])
-
-      const routeData = await routeRes.json()
-      if (routeData.success) {
-        applyRoutePayload(routeData)
-        partial.route = routeData
+    // Рейс и ТО — независимые задачи: падение одной не должно ронять
+    // вторую (раньше Promise.all терял живой рейс целиком при ошибке ТО)
+    const routeTask = (async () => {
+      try {
+        const routeRes = await fetch("/api/m/route")
+        const routeData = await routeRes.json()
+        if (routeData.success) {
+          applyRoutePayload(routeData)
+          partial.route = routeData
+        }
+      } catch (error) {
+        console.error("[Mobile] Route fetch failed:", error)
       }
+    })()
 
-      if (maintenanceRes) {
+    const maintenanceTask = (async () => {
+      if (!driver?.id) return
+      try {
+        const maintenanceRes = await fetch(`/api/m/maintenance?driverId=${driver.id}`)
         const maintenanceData = await maintenanceRes.json()
         if (maintenanceData.success) {
           applyMaintenancePayload(maintenanceData)
           partial.maintenance = maintenanceData
         }
+      } catch (error) {
+        console.error("[Mobile] Maintenance fetch failed:", error)
       }
+    })()
 
-      // Экран больше не должен висеть на загрузчике, даже если смена ответила
-      // ошибкой: рейс уже показан, а статус смены догрузится следующим опросом.
-      await shiftTask
+    await Promise.all([shiftTask, routeTask, maintenanceTask])
 
-      // Сохраняем удачные ответы поверх прошлого снимка для офлайн-показа
-      if (partial.shift || partial.route || partial.maintenance) {
-        persistSnapshot(partial)
-      }
-      setSnapshotAt(null)
-    } catch (error) {
-      console.error("[Mobile] Failed to fetch data:", error)
-      // Связи нет: показываем последний снимок — экран не должен быть пустым
-      restoreSnapshot()
-    } finally {
-      setIsDataLoading(false)
-      setIsRouteLoading(false)
+    // Сохраняем удачные ответы поверх прошлого снимка для офлайн-показа
+    if (partial.shift || partial.route || partial.maintenance) {
+      persistSnapshot(partial)
     }
+
+    // Чего не пришло — добираем из снимка, не трогая свежее
+    const missing = {
+      shift: !partial.shift,
+      route: !partial.route,
+      maintenance: !partial.maintenance,
+    }
+    if (missing.shift || missing.route || missing.maintenance) {
+      // Частичный ответ: показываем старое там, где свежего нет
+      restoreSnapshot(missing)
+    } else {
+      setSnapshotAt(null)
+    }
+
+    setIsDataLoading(false)
+    setIsRouteLoading(false)
     // applyShiftPayload и соседи — стабильные локальные функции, в зависимости не входят
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driver?.id])

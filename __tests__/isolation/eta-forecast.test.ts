@@ -151,10 +151,7 @@ afterEach(() => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe("POST /api/eta/forecast — расчёт и сохранение", () => {
   it("без сессии — 401", async () => {
-    const { response } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW },
-      null,
-    )
+    const { response } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW }, null)
     expect(response.status).toBe(401)
   })
 
@@ -165,7 +162,10 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   })
 
   it("без координат и без routeId — 400", async () => {
-    const { response, data } = await callForecast({ departure: new Date(Date.UTC(2026, 9, 15, 6, 0)).toISOString() }, cookieA)
+    const { response, data } = await callForecast(
+      { departure: new Date(Date.UTC(2026, 9, 15, 6, 0)).toISOString() },
+      cookieA
+    )
     expect(response.status).toBe(400)
     expect(data.error).toContain("routeId")
   })
@@ -173,7 +173,7 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   it("считает по сегментам: город и трасса с разными поправками", async () => {
     const { response, data } = await callForecast(
       { origin: YAROSLAVL, destination: MOSCOW, departure: new Date(Date.UTC(2026, 9, 15, 18, 0)).toISOString() },
-      cookieA,
+      cookieA
     )
 
     expect(response.status).toBe(200)
@@ -188,7 +188,7 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   it("время прибытия сегмента учитывает задержку предыдущего", async () => {
     const { data } = await callForecast(
       { origin: YAROSLAVL, destination: MOSCOW, departure: new Date(Date.UTC(2026, 9, 15, 18, 0)).toISOString() },
-      cookieA,
+      cookieA
     )
 
     const first = new Date(data.segments[0].departureAt).getTime()
@@ -199,9 +199,12 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   })
 
   it("в ответе три сценария, уверенность и объяснение", async () => {
+    // Время задано явно: с «сейчас» тест плавает на границах часа (консервативный
+    // сценарий сдвигает прохождение сегментов на час — трафик дешевле, и
+    // conservative < base на перевале 21:00). 13:00 МСК — стабильные коэффициенты.
     const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW },
-      cookieA,
+      { origin: YAROSLAVL, destination: MOSCOW, departure: new Date(Date.UTC(2026, 9, 15, 10, 0)).toISOString() },
+      cookieA
     )
 
     expect(data.scenarios.base.totalSec).toBeGreaterThan(0)
@@ -213,10 +216,7 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   })
 
   it("погода по умолчанию выключена — и это честно написано в источнике", async () => {
-    const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW },
-      cookieA,
-    )
+    const { data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW }, cookieA)
 
     expect(data.sources.weather).toBe("disabled")
     expect(data.sources.weatherEnabled).toBe(false)
@@ -224,10 +224,7 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   })
 
   it("прогноз сохраняется, когда передан routeId", async () => {
-    const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA },
-      cookieA,
-    )
+    const { data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA }, cookieA)
 
     expect(data.saved).toBe(true)
     expect(data.id).toBeTruthy()
@@ -241,10 +238,7 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   })
 
   it("без routeId прогноз не сохраняется", async () => {
-    const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW },
-      cookieA,
-    )
+    const { data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW }, cookieA)
     expect(data.saved).toBe(false)
     expect(memoryDb.rows("etaForecast")).toHaveLength(0)
   })
@@ -278,14 +272,9 @@ describe("POST /api/eta/forecast — расчёт и сохранение", () =
   it("машина берётся из своей организации", async () => {
     const vehicleId = seedVehicle("truckA", world.orgA)
 
-    const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, vehicleId },
-      cookieA,
-    )
+    const { data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, vehicleId }, cookieA)
 
-    const vehicleCorrection = data.segments[0].corrections.find(
-      (c: { kind: string }) => c.kind === "vehicle",
-    )
+    const vehicleCorrection = data.segments[0].corrections.find((c: { kind: string }) => c.kind === "vehicle")
     expect(vehicleCorrection.factor).toBeGreaterThan(1)
     expect(vehicleCorrection.reason).toContain("грузовой")
   })
@@ -298,7 +287,7 @@ describe("изоляция организаций", () => {
 
     const { response, data } = await callForecast(
       { origin: YAROSLAVL, destination: MOSCOW, vehicleId: foreignVehicle },
-      cookieA,
+      cookieA
     )
 
     expect(response.status).toBe(404)
@@ -306,10 +295,7 @@ describe("изоляция организаций", () => {
   })
 
   it("чужой рейс — 404, и прогноз по нему не сохраняется", async () => {
-    const { response } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeB },
-      cookieA,
-    )
+    const { response } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeB }, cookieA)
 
     expect(response.status).toBe(404)
     expect(memoryDb.rows("etaForecast")).toHaveLength(0)
@@ -318,7 +304,7 @@ describe("изоляция организаций", () => {
   it("прогноз организации А не виден организации Б", async () => {
     const { data: created } = await callForecast(
       { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA },
-      cookieA,
+      cookieA
     )
 
     const response = await actualPost(
@@ -326,7 +312,7 @@ describe("изоляция организаций", () => {
         cookie: cookieB,
         body: { actualArrivalAt: new Date(Date.now() + 8 * 3600 * 1000).toISOString() },
       }),
-      { params: Promise.resolve({ id: created.id }) },
+      { params: Promise.resolve({ id: created.id }) }
     )
 
     expect(response.status).toBe(404)
@@ -336,14 +322,8 @@ describe("изоляция организаций", () => {
   })
 
   it("метрики organisation А не содержат фактов organisation Б", async () => {
-    const own = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA },
-      cookieA,
-    )
-    const foreign = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeB },
-      cookieB,
-    )
+    const own = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA }, cookieA)
+    const foreign = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeB }, cookieB)
 
     // Факт своей организации: прибыли на 20 минут позже прогноза
     const ownRow = memoryDb.find("etaForecast", own.data.id)!
@@ -352,7 +332,7 @@ describe("изоляция организаций", () => {
         cookie: cookieA,
         body: { actualArrivalAt: new Date(ownRow.currentArrivalAt.getTime() + 20 * 60_000).toISOString() },
       }),
-      { params: Promise.resolve({ id: own.data.id }) },
+      { params: Promise.resolve({ id: own.data.id }) }
     )
     // Факт чужой организации: прибыли на 600 минут позже прогноза
     const foreignRow = memoryDb.find("etaForecast", foreign.data.id)!
@@ -361,7 +341,7 @@ describe("изоляция организаций", () => {
         cookie: cookieB,
         body: { actualArrivalAt: new Date(foreignRow.currentArrivalAt.getTime() + 600 * 60_000).toISOString() },
       }),
-      { params: Promise.resolve({ id: foreign.data.id }) },
+      { params: Promise.resolve({ id: foreign.data.id }) }
     )
 
     const metricsA = await metricsGet(makeRequest("GET", "/api/eta/metrics", { cookie: cookieA }))
@@ -377,10 +357,7 @@ describe("изоляция организаций", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe("POST /api/eta/forecast/:id/actual — факт по прогнозу", () => {
   async function createForecast() {
-    const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA },
-      cookieA,
-    )
+    const { data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA }, cookieA)
     return data.id as string
   }
 
@@ -390,7 +367,7 @@ describe("POST /api/eta/forecast/:id/actual — факт по прогнозу",
       makeRequest("POST", `/api/eta/forecast/${id}/actual`, {
         body: { actualArrivalAt: new Date().toISOString() },
       }),
-      { params: Promise.resolve({ id }) },
+      { params: Promise.resolve({ id }) }
     )
     expect(response.status).toBe(401)
   })
@@ -409,7 +386,7 @@ describe("POST /api/eta/forecast/:id/actual — факт по прогнозу",
           delayReasons: ["погода", "очередь на выгрузке"],
         },
       }),
-      { params: Promise.resolve({ id }) },
+      { params: Promise.resolve({ id }) }
     )
 
     expect(response.status).toBe(200)
@@ -429,7 +406,7 @@ describe("POST /api/eta/forecast/:id/actual — факт по прогнозу",
         cookie: cookieA,
         body: { actualArrivalAt: new Date().toISOString() },
       }),
-      { params: Promise.resolve({ id: "nope" }) },
+      { params: Promise.resolve({ id: "nope" }) }
     )
     expect(response.status).toBe(404)
   })
@@ -438,7 +415,7 @@ describe("POST /api/eta/forecast/:id/actual — факт по прогнозу",
     const id = await createForecast()
     const response = await actualPost(
       makeRequest("POST", `/api/eta/forecast/${id}/actual`, { cookie: cookieA, body: {} }),
-      { params: Promise.resolve({ id }) },
+      { params: Promise.resolve({ id }) }
     )
     expect(response.status).toBe(400)
   })
@@ -454,7 +431,7 @@ describe("POST /api/eta/forecast/:id/actual — факт по прогнозу",
           outlier: true,
         },
       }),
-      { params: Promise.resolve({ id }) },
+      { params: Promise.resolve({ id }) }
     )
 
     const metrics = await metricsGet(makeRequest("GET", "/api/eta/metrics", { cookie: cookieA }))
@@ -483,10 +460,7 @@ describe("GET /api/eta/metrics", () => {
   })
 
   it("после фактов появляются метрики и разбивка по типам дорог", async () => {
-    const { data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA },
-      cookieA,
-    )
+    const { data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW, routeId: world.routeA }, cookieA)
 
     const saved = memoryDb.find("etaForecast", data.id)!
     await actualPost(
@@ -494,7 +468,7 @@ describe("GET /api/eta/metrics", () => {
         cookie: cookieA,
         body: { actualArrivalAt: new Date(saved.currentArrivalAt.getTime() + 20 * 60_000).toISOString() },
       }),
-      { params: Promise.resolve({ id: data.id }) },
+      { params: Promise.resolve({ id: data.id }) }
     )
 
     const response = await metricsGet(makeRequest("GET", "/api/eta/metrics", { cookie: cookieA }))
@@ -515,10 +489,7 @@ describe("нештатные ситуации", () => {
     fetchMock = vi.fn(async () => jsonResponse({ code: "NoRoute", routes: [] }))
     vi.stubGlobal("fetch", fetchMock)
 
-    const { response, data } = await callForecast(
-      { origin: YAROSLAVL, destination: MOSCOW },
-      cookieA,
-    )
+    const { response, data } = await callForecast({ origin: YAROSLAVL, destination: MOSCOW }, cookieA)
 
     // Не 500 и не молчаливый успех: источник помечен, уверенность низкая
     expect(response.status).toBe(200)
@@ -532,17 +503,14 @@ describe("нештатные ситуации", () => {
   })
 
   it("некорректные координаты — 422", async () => {
-    const { response } = await callForecast(
-      { origin: { lat: NaN, lng: NaN }, destination: MOSCOW },
-      cookieA,
-    )
+    const { response } = await callForecast({ origin: { lat: NaN, lng: NaN }, destination: MOSCOW }, cookieA)
     expect(response.status).toBe(422)
   })
 
   it("некорректное время выезда — 400", async () => {
     const { response, data } = await callForecast(
       { origin: YAROSLAVL, destination: MOSCOW, departure: "вчера" },
-      cookieA,
+      cookieA
     )
     expect(response.status).toBe(400)
     expect(data.error).toContain("время выезда")

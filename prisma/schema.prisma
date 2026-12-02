@@ -720,10 +720,14 @@ model SosAlert {
   resolvedAt  DateTime?
   resolution  String?
   createdAt   DateTime  @default(now())
+  /// Идентификатор события на стороне телефона для мягкой дедупликации офлайн-досылок.
+  /// Клиентская метка, не секрет; null — сигнал создан до появления метки.
+  sosClientId String?
 
   @@index([driverId])
   @@index([status])
   @@index([organizationId])
+  @@index([sosClientId])
 }
 
 // ============================================

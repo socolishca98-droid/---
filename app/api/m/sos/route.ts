@@ -40,29 +40,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "GPS coordinates required for SOS" }, { status: 400 })
     }
 
-    // Мягкая дедупликация досланного офлайн-сигнала (схему БД не меняем):
-    // настоящая отметка «сигнал с этим sosClientId уже принят» — запись в
-    // таймлайне рейса (type "sos", data.sosClientId), создаваемая чуть ниже.
-    // Совпадение ТОЛЬКО по ней: сигналы водителя не должны съедаться друг
-    // другом (два разных «Поломка» подряд — это два события, не одно).
-    // Если у заказа нет маршрута, отметки нет — и дубль возможен; это лучше,
-    // чем потерянный сигнал.
+    // Мягкая дедупликация досланного офлайн-сигнала. Совпадение ТОЛЬКО по
+    // sosClientId: разные «Поломка» подряд — два события, не одно.
+    // Первична колонка SosAlert.sosClientId (миграция 20261203090000); если
+    // код выкатился раньше миграции, запрос падает — откатываемся на отметку
+    // в таймлайне (data.sosClientId, пишется ниже). Сигнал не теряется ни в
+    // одном из сценариев.
     if (typeof sosClientId === "string" && /^[\w-]{8,128}$/.test(sosClientId)) {
-      const since = new Date(Date.now() - 10 * 60 * 1000)
-      const marker = `"sosClientId":"${sosClientId}"`
-      const existing = await prisma.routeEvent.findFirst({
-        where: scopedWhere(org.organizationId, {
-          driverId,
-          type: "sos",
-          createdAt: { gte: since },
-          data: { contains: marker },
-        }),
-        select: { id: true },
-      })
-      if (existing) {
+      let duplicateId: string | null = null
+
+      try {
+        const existing = await prisma.sosAlert.findFirst({
+          where: scopedWhere(org.organizationId, { sosClientId }),
+          select: { id: true },
+        })
+        duplicateId = existing?.id ?? null
+      } catch (dedupError) {
+        console.warn(
+          "[SOS API] колонка sosClientId недоступна (миграция не применена?) — дедупликация по таймлайну:",
+          dedupError
+        )
+        try {
+          const since = new Date(Date.now() - 10 * 60 * 1000)
+          const marker = `"sosClientId":"${sosClientId}"`
+          const existing = await prisma.routeEvent.findFirst({
+            where: scopedWhere(org.organizationId, {
+              driverId,
+              type: "sos",
+              createdAt: { gte: since },
+              data: { contains: marker },
+            }),
+            select: { id: true },
+          })
+          duplicateId = existing?.id ?? null
+        } catch (timelineError) {
+          console.error("[SOS API] дедупликация недоступна, сигнал будет создан:", timelineError)
+        }
+      }
+
+      if (duplicateId) {
         return NextResponse.json({
           success: true,
           duplicate: true,
+          sosId: duplicateId,
           message: "Сигнал уже был получен — повторный не создаём",
         })
       }
@@ -98,19 +118,40 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Создаём SOS алерт
-    const sos = await prisma.sosAlert.create({
-      data: {
-        organizationId: org.organizationId,
-        driverId,
-        type,
-        latitude,
-        longitude,
-        message: message || null,
-        orderId: linkedOrder?.id ?? null,
-        status: "active",
-      },
-    })
+    // Создаём SOS алерт. organizationId — явно в каждом вызове create:
+    // статический аудит изоляции читает именно литерал, и «передача через
+    // spread» за его взглядом не проходит. Если код выкатился раньше миграции
+    // sosClientId — повторяем без метки (сигнал важнее метки; create атомарен).
+    let sos: { id: string }
+    try {
+      sos = await prisma.sosAlert.create({
+        data: {
+          organizationId: org.organizationId,
+          driverId,
+          type,
+          latitude,
+          longitude,
+          message: message || null,
+          orderId: linkedOrder?.id ?? null,
+          status: "active",
+          ...(typeof sosClientId === "string" && /^[\w-]{8,128}$/.test(sosClientId) ? { sosClientId } : {}),
+        },
+      })
+    } catch (createError) {
+      console.warn("[SOS API] создание с sosClientId не удалось — пробуем без метки:", createError)
+      sos = await prisma.sosAlert.create({
+        data: {
+          organizationId: org.organizationId,
+          driverId,
+          type,
+          latitude,
+          longitude,
+          message: message || null,
+          orderId: linkedOrder?.id ?? null,
+          status: "active",
+        },
+      })
+    }
 
     // Создаём уведомление для логистов
     const sosLabel = SOS_LABELS[type] || SOS_LABELS.other
