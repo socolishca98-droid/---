@@ -2,6 +2,7 @@
 
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
+import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { decideOrderDeletion } from "@/lib/orders/archive-policy"
@@ -91,22 +92,17 @@ type RouteParams = {
 }
 
 // GET /api/orders/[id]
-export async function GET(_request: NextRequest,
-  { params }: RouteParams) {
-  const __auth = await requireStaffAuth(_request);
-  if (__auth.error) return __auth.error;
-  const __org = requireStaffOrganization(__auth.user);
-  if (!__org.ok) return __org.response;
-
+export async function GET(_request: NextRequest, { params }: RouteParams) {
+  const __auth = await requireStaffAuth(_request)
+  if (__auth.error) return __auth.error
+  const __org = requireStaffOrganization(__auth.user)
+  if (!__org.ok) return __org.response
 
   try {
     const { id } = await params
 
     if (!id) {
-      return NextResponse.json(
-        { success: false, error: "Order ID is required" },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: "Order ID is required" }, { status: 400 })
     }
 
     // чужой заказ не отличим от несуществующего: ищем внутри своей организации
@@ -115,40 +111,29 @@ export async function GET(_request: NextRequest,
     })
 
     if (!order) {
-      return NextResponse.json(
-        { success: false, error: "Заказ не найден" },
-        { status: 404 }
-      )
+      return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
 
     return NextResponse.json({ success: true, order })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order GET error"
     console.error("[Order API] GET Error:", message)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
 // PATCH /api/orders/[id]
-export async function PATCH(request: NextRequest,
-  { params }: RouteParams) {
-  const __auth = await requireStaffAuth(request);
-  if (__auth.error) return __auth.error;
-  const __org = requireStaffOrganization(__auth.user);
-  if (!__org.ok) return __org.response;
-
+export async function PATCH(request: NextRequest, { params }: RouteParams) {
+  const __auth = await requireStaffAuth(request)
+  if (__auth.error) return __auth.error
+  const __org = requireStaffOrganization(__auth.user)
+  if (!__org.ok) return __org.response
 
   try {
     const { id } = await params
 
     if (!id) {
-      return NextResponse.json(
-        { success: false, error: "Order ID is required" },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: "Order ID is required" }, { status: 400 })
     }
 
     const body = await request.json()
@@ -160,7 +145,7 @@ export async function PATCH(request: NextRequest,
     }
 
     const forbiddenFields = Object.keys(other).filter((key) =>
-      (FORBIDDEN_ORDER_FIELDS as readonly string[]).includes(key),
+      (FORBIDDEN_ORDER_FIELDS as readonly string[]).includes(key)
     )
     if (forbiddenFields.length > 0) {
       return NextResponse.json(
@@ -173,7 +158,7 @@ export async function PATCH(request: NextRequest,
     }
 
     const unknownFields = Object.keys(other).filter(
-      (key) => !(EDITABLE_ORDER_FIELDS as readonly string[]).includes(key),
+      (key) => !(EDITABLE_ORDER_FIELDS as readonly string[]).includes(key)
     )
     if (unknownFields.length > 0) {
       return NextResponse.json(
@@ -199,14 +184,14 @@ export async function PATCH(request: NextRequest,
         if (Number.isNaN(date.getTime())) {
           return NextResponse.json(
             { success: false, error: "Неверная дата напоминания (nextFollowUpAt)" },
-            { status: 400 },
+            { status: 400 }
           )
         }
         otherFields.nextFollowUpAt = date
       } else {
         return NextResponse.json(
           { success: false, error: "Неверная дата напоминания (nextFollowUpAt)" },
-          { status: 400 },
+          { status: 400 }
         )
       }
     }
@@ -219,7 +204,7 @@ export async function PATCH(request: NextRequest,
         if (!Number.isFinite(parsed) || parsed < 0) {
           return NextResponse.json(
             { success: false, error: "Согласованная цена должна быть числом не меньше нуля" },
-            { status: 400 },
+            { status: 400 }
           )
         }
         otherFields.agreedPrice = Math.round(parsed)
@@ -235,10 +220,7 @@ export async function PATCH(request: NextRequest,
         select: { id: true },
       })
       if (!ownRoute) {
-        return NextResponse.json(
-          { success: false, error: "Рейс не найден" },
-          { status: 404 }
-        )
+        return NextResponse.json({ success: false, error: "Рейс не найден" }, { status: 404 })
       }
     }
 
@@ -264,10 +246,7 @@ export async function PATCH(request: NextRequest,
     })
 
     if (!existing) {
-      return NextResponse.json(
-        { success: false, error: "Заказ не найден" },
-        { status: 404 }
-      )
+      return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
 
     // Архив: строка/Date → Date, null/"" → снять архив. Значение проверяем
@@ -281,19 +260,13 @@ export async function PATCH(request: NextRequest,
       } else if (typeof value === "string" || value instanceof Date) {
         const date = new Date(value as string | Date)
         if (Number.isNaN(date.getTime())) {
-          return NextResponse.json(
-            { success: false, error: "Неверная дата архива (archivedAt)" },
-            { status: 400 }
-          )
+          return NextResponse.json({ success: false, error: "Неверная дата архива (archivedAt)" }, { status: 400 })
         }
         otherFields.archivedAt = date
       } else if (value === true) {
         otherFields.archivedAt = new Date()
       } else {
-        return NextResponse.json(
-          { success: false, error: "Неверная дата архива (archivedAt)" },
-          { status: 400 }
-        )
+        return NextResponse.json({ success: false, error: "Неверная дата архива (archivedAt)" }, { status: 400 })
       }
       const before = existing.archivedAt ? new Date(existing.archivedAt).getTime() : null
       const after = otherFields.archivedAt ? (otherFields.archivedAt as Date).getTime() : null
@@ -308,10 +281,7 @@ export async function PATCH(request: NextRequest,
         select: { id: true },
       })
       if (!driver) {
-        return NextResponse.json(
-          { success: false, error: "Водитель не найден" },
-          { status: 404 }
-        )
+        return NextResponse.json({ success: false, error: "Водитель не найден" }, { status: 404 })
       }
     }
     if (nextVehicleId) {
@@ -320,10 +290,7 @@ export async function PATCH(request: NextRequest,
         select: { id: true },
       })
       if (!vehicle) {
-        return NextResponse.json(
-          { success: false, error: "Машина не найдена" },
-          { status: 404 }
-        )
+        return NextResponse.json({ success: false, error: "Машина не найдена" }, { status: 404 })
       }
     }
 
@@ -378,10 +345,8 @@ export async function PATCH(request: NextRequest,
     // «Назначен» = работа передана водителю. Без водителя заказ повиснет в
     // статусе, где «машина в пути», а ехать некому и в приложении водителя
     // ничего не появится.
-    const effectiveDriverId =
-      nextDriverId !== undefined ? nextDriverId : existing.assignedDriverId
-    const effectiveVehicleId =
-      nextVehicleId !== undefined ? nextVehicleId : existing.assignedVehicleId
+    const effectiveDriverId = nextDriverId !== undefined ? nextDriverId : existing.assignedDriverId
+    const effectiveVehicleId = nextVehicleId !== undefined ? nextVehicleId : existing.assignedVehicleId
     if (
       !canAssignToDriver({
         nextStatus,
@@ -389,9 +354,7 @@ export async function PATCH(request: NextRequest,
         vehicleId: effectiveVehicleId,
       })
     ) {
-      const missing = !effectiveDriverId
-        ? "водителя и машину"
-        : "машину"
+      const missing = !effectiveDriverId ? "водителя и машину" : "машину"
       return NextResponse.json(
         {
           success: false,
@@ -469,10 +432,7 @@ export async function PATCH(request: NextRequest,
           priceOffer: otherFields.price,
         })
       }
-      if (
-        typeof otherFields.agreedPrice === "number" &&
-        otherFields.agreedPrice !== existing.agreedPrice
-      ) {
+      if (typeof otherFields.agreedPrice === "number" && otherFields.agreedPrice !== existing.agreedPrice) {
         feed.push({
           kind: "price_change",
           text: `Согласованная цена: ${existing.agreedPrice ?? "не задана"} → ${otherFields.agreedPrice}`,
@@ -557,6 +517,29 @@ export async function PATCH(request: NextRequest,
       return order
     })
 
+    // Клиентская база: контакт, который логист только что вписал в заказ,
+    // дозаполняет карточку клиента, если её там нет. Платёжные условия через
+    // этот роут не меняются (они принадлежат /api/payments) — там та же
+    // синхронизация. Существующие значения не трогаем. Сбой не роняет заказ.
+    if (["clientName", "clientContact"].some((key) => Object.prototype.hasOwnProperty.call(otherFields, key))) {
+      try {
+        const row = updatedOrder as {
+          clientId?: string | null
+          clientName?: string | null
+          clientContact?: string | null
+        }
+        await ensureOrderClient({
+          organizationId: __org.organizationId,
+          orderId: id,
+          clientId: row.clientId ?? null,
+          clientName: row.clientName ?? null,
+          clientContact: row.clientContact ?? null,
+        })
+      } catch (clientSyncError) {
+        console.error("[orders/[id]] не удалось дополнить карточку клиента:", clientSyncError)
+      }
+    }
+
     // В рейсе не осталось открытых заказов — рейс закрываем.
     //
     // На приёмке было иначе: заказ доставлен, водитель вернулся в «ожидаю
@@ -635,30 +618,22 @@ export async function PATCH(request: NextRequest,
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order PATCH error"
     console.error("[Order API] PATCH Error:", message)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
 // DELETE /api/orders/[id]
-export async function DELETE(_request: NextRequest,
-  { params }: RouteParams) {
-  const __auth = await requireStaffAuth(_request);
-  if (__auth.error) return __auth.error;
-  const __org = requireStaffOrganization(__auth.user);
-  if (!__org.ok) return __org.response;
-
+export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+  const __auth = await requireStaffAuth(_request)
+  if (__auth.error) return __auth.error
+  const __org = requireStaffOrganization(__auth.user)
+  if (!__org.ok) return __org.response
 
   try {
     const { id } = await params
 
     if (!id) {
-      return NextResponse.json(
-        { success: false, error: "Order ID is required" },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: "Order ID is required" }, { status: 400 })
     }
 
     const existing = await prisma.order.findFirst({
@@ -683,10 +658,7 @@ export async function DELETE(_request: NextRequest,
     })
 
     if (!existing) {
-      return NextResponse.json(
-        { success: false, error: "Заказ не найден" },
-        { status: 404 }
-      )
+      return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
 
     // Этап «сохранность данных»: оплаченный или доставленный заказ не удаляем
@@ -749,8 +721,7 @@ export async function DELETE(_request: NextRequest,
       return NextResponse.json({
         success: true,
         archived: true,
-        message:
-          "Заказ архивирован: он скрыт из рабочих списков и карты, но остаётся в отчётах и платежах.",
+        message: "Заказ архивирован: он скрыт из рабочих списков и карты, но остаётся в отчётах и платежах.",
       })
     }
 
@@ -809,9 +780,6 @@ export async function DELETE(_request: NextRequest,
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order DELETE error"
     console.error("[Order API] DELETE Error:", message)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

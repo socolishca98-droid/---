@@ -106,17 +106,17 @@ const PAYMENT_LABELS: Record<string, string> = {
 const VAT_LABELS: Record<string, string> = {
   none: "без НДС",
   included: "НДС включён в стоимость",
-  vat20: "НДС 20%",
+  vat20: "НДС 22%",
   vat10: "НДС 10%",
 }
 
 export function paymentTerms(order: DocumentOrder): string | null {
   const parts: string[] = []
 
-  const payment = order.paymentType ? PAYMENT_LABELS[order.paymentType] ?? order.paymentType : null
+  const payment = order.paymentType ? (PAYMENT_LABELS[order.paymentType] ?? order.paymentType) : null
   if (payment) parts.push(payment)
 
-  const vat = order.vatType ? VAT_LABELS[order.vatType] ?? order.vatType : null
+  const vat = order.vatType ? (VAT_LABELS[order.vatType] ?? order.vatType) : null
   if (vat) parts.push(vat)
 
   if (typeof order.deferredDays === "number" && order.deferredDays > 0) {
@@ -139,6 +139,34 @@ export function routeDocumentNumber(route: DocumentRoute, index: number, orderIn
   const base = `Р-${stamp}-${index + 1}`
   return orderIndex === undefined ? base : `${base}/${orderIndex + 1}`
 }
+
+/**
+ * Номер счёта и акта — ПО ЗАКАЗУ, а не по рейсу: один и тот же счёт должен
+ * носить один и тот же номер и со страницы заказа («быстрый бланк»), и в
+ * печати рейса, каким бы ни был состав рейса. Формат С/А-ГГГГ-ММ-ДД-хвост-id.
+ * Дата — дата создания заказа: номер не меняется со временем и не зависит
+ * от того, в какой рейс заказ попал.
+ */
+export function orderDocumentNumber(order: { id: string; createdAt: Date | string }, kind: "invoice" | "act"): string {
+  const raw = typeof order.createdAt === "string" ? new Date(order.createdAt) : order.createdAt
+  const pad = (value: number) => String(value).padStart(2, "0")
+  const valid = raw instanceof Date && !Number.isNaN(raw.getTime())
+  const stamp = valid ? `${raw.getFullYear()}-${pad(raw.getMonth() + 1)}-${pad(raw.getDate())}` : "без-даты"
+  const tail =
+    order.id
+      .replace(/[^A-Za-z0-9]/g, "")
+      .slice(-6)
+      .toUpperCase() || "000000"
+  return `${kind === "act" ? "А" : "С"}-${stamp}-${tail}`
+}
+
+/**
+ * Честная пометка для бланков: мы печатаем свои документы в произвольной
+ * форме, не унифицированные (1-Т и др.). Строгая унифицированная форма —
+ * отдельная задача.
+ */
+export const NON_STANDARD_FORM_NOTE =
+  "Документ составлен в произвольной форме и не является унифицированной формой первичной учётной документации."
 
 function carrierBlock(carrier: CarrierRequisites): DocumentBlock {
   return {
@@ -220,7 +248,7 @@ export function buildTtn(
   route: DocumentRoute,
   order: DocumentOrder,
   carrier: CarrierRequisites,
-  orderIndex: number,
+  orderIndex: number
 ): PrintDocument {
   const price = orderPrice(order)
   const total = route.orders.reduce((sum, item) => sum + (orderPrice(item) ?? 0), 0)
@@ -269,6 +297,7 @@ export function buildTtn(
     notes: [
       "Товарно-транспортная накладная заполняется в двух экземплярах: один остаётся у грузоотправителя, второй передаётся грузополучателю.",
       "Строки, оставленные пустыми, заполняются от руки при погрузке — данные грузополучателя в заказе не хранятся.",
+      NON_STANDARD_FORM_NOTE,
     ],
     signatures: [
       "Груз сдал (грузоотправитель) ______________ / ______________ /",
@@ -337,6 +366,7 @@ export function buildWaybill(route: DocumentRoute, carrier: CarrierRequisites): 
     notes: [
       "Путевой лист печатается один на рейс, независимо от числа заказов в нём.",
       route.notes ? `Примечание к рейсу: ${route.notes}` : "",
+      NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
     signatures: [
       "Задание выдал ______________ / ______________ /",
@@ -354,7 +384,7 @@ export function buildContract(
   route: DocumentRoute,
   order: DocumentOrder,
   carrier: CarrierRequisites,
-  orderIndex: number,
+  orderIndex: number
 ): PrintDocument {
   const price = orderPrice(order)
 
@@ -372,8 +402,7 @@ export function buildContract(
           { label: "Контактное лицо", value: orBlank(order.clientContact) },
           {
             label: "ИНН / КПП",
-            value:
-              orBlank([order.clientInn, order.clientKpp].filter(Boolean).join(" / ")),
+            value: orBlank([order.clientInn, order.clientKpp].filter(Boolean).join(" / ")),
           },
           { label: "Адрес", value: orBlank(order.clientAddress) },
         ],
@@ -397,6 +426,7 @@ export function buildContract(
     notes: [
       `Перевозчик обязуется доставить груз по маршруту ${order.routeFrom} — ${order.routeTo}, Заказчик — обеспечить погрузку/выгрузку и оплатить перевозку.`,
       order.notes ? `Условия заказа: ${order.notes}` : "",
+      NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
     signatures: ["Заказчик ______________ / ______________ /", signatureLine(carrier)],
   }
@@ -411,23 +441,27 @@ function invoiceServiceRow(order: DocumentOrder, price: number | null): Document
   return {
     title: "Перевозка груза",
     columns: ["№", "Наименование", "Кол-во", "Цена", "Сумма"],
-    rows: price !== null
-      ? [["1", `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`, "1 услуга", formatMoney(price) ?? "—", formatMoney(price) ?? "—"]]
-      : [],
+    rows:
+      price !== null
+        ? [
+            [
+              "1",
+              `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`,
+              "1 услуга",
+              formatMoney(price) ?? "—",
+              formatMoney(price) ?? "—",
+            ],
+          ]
+        : [],
   }
 }
 
 /**
  * Счёт на оплату по заказу: сумма к оплате, сумма прописью, НДС по условию
- * заказа (vatType). Номер — через общий нумератор рейса, чтобы счёт, акт,
- * ТТН и договор рейса различались, но находились по названию.
+ * заказа (vatType). Номер — по заказу (orderDocumentNumber): один и тот же
+ * счёт со всех страниц несёт один номер.
  */
-export function buildInvoice(
-  route: DocumentRoute,
-  order: DocumentOrder,
-  carrier: CarrierRequisites,
-  orderIndex: number,
-): PrintDocument {
+export function buildInvoice(order: DocumentOrder, carrier: CarrierRequisites): PrintDocument {
   const price = orderPrice(order)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
@@ -444,7 +478,7 @@ export function buildInvoice(
 
   return {
     kind: "invoice",
-    number: routeDocumentNumber(route, 3, orderIndex),
+    number: orderDocumentNumber(order, "invoice"),
     title: DOCUMENT_TITLES.invoice,
     subtitle: `${order.routeFrom} — ${order.routeTo}`,
     blocks: [
@@ -457,10 +491,7 @@ export function buildInvoice(
           { label: "Контактное лицо", value: orBlank(order.clientContact) },
           {
             label: "ИНН / адрес",
-            value:
-              orBlank(
-                [order.clientInn, order.clientAddress].filter(Boolean).join(", "),
-              ),
+            value: orBlank([order.clientInn, order.clientAddress].filter(Boolean).join(", ")),
           },
         ],
       },
@@ -471,12 +502,10 @@ export function buildInvoice(
       price === null
         ? "Цена перевозки по заказу не задана: укажите её в заказе до печати — счёт без суммы недействителен."
         : `Условие налогообложения: ${vat.label}.`,
-      `Назначение платежа: оплата перевозки груза по маршруту ${order.routeFrom} — ${order.routeTo}, ${routeDocumentNumber(route, 0, orderIndex)}.`,
+      `Назначение платежа: оплата перевозки груза по маршруту ${order.routeFrom} — ${order.routeTo}, ${orderDocumentNumber(order, "invoice")}.`,
+      NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
-    signatures: [
-      signatureLine(carrier),
-      "Руководитель / бухгалтер ______________ / ______________ /",
-    ],
+    signatures: [signatureLine(carrier), "Руководитель / бухгалтер ______________ / ______________ /"],
   }
 }
 
@@ -489,23 +518,28 @@ function actServiceRow(order: DocumentOrder, price: number | null): DocumentTabl
   return {
     title: "Выполненные работы (услуги)",
     columns: ["№", "Наименование", "Кол-во", "Цена", "Стоимость"],
-    rows: price !== null
-      ? [["1", `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`, "1 услуга", formatMoney(price) ?? "—", formatMoney(price) ?? "—"]]
-      : [],
+    rows:
+      price !== null
+        ? [
+            [
+              "1",
+              `Перевозка груза «${order.cargoType}», ${order.routeFrom} — ${order.routeTo}`,
+              "1 услуга",
+              formatMoney(price) ?? "—",
+              formatMoney(price) ?? "—",
+            ],
+          ]
+        : [],
   }
 }
 
 /**
  * Акт выполненных работ по заказу: подписывается обеими сторонами, поэтому в
  * бланке есть реквизиты обеих, перечень услуг и сумма прописью. Номер —
- * через общий нумератор рейса (routeDocumentNumber), отдельный вид документа.
+ * по заказу (orderDocumentNumber): один и тот же акт со всех страниц несёт
+ * один номер.
  */
-export function buildAct(
-  route: DocumentRoute,
-  order: DocumentOrder,
-  carrier: CarrierRequisites,
-  orderIndex: number,
-): PrintDocument {
+export function buildAct(order: DocumentOrder, carrier: CarrierRequisites): PrintDocument {
   const price = orderPrice(order)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
@@ -522,7 +556,7 @@ export function buildAct(
 
   return {
     kind: "act",
-    number: routeDocumentNumber(route, 4, orderIndex),
+    number: orderDocumentNumber(order, "act"),
     title: DOCUMENT_TITLES.act,
     subtitle: `${order.routeFrom} — ${order.routeTo}`,
     blocks: [
@@ -534,10 +568,7 @@ export function buildAct(
           { label: "Контактное лицо", value: orBlank(order.clientContact) },
           {
             label: "ИНН / адрес",
-            value:
-              orBlank(
-                [order.clientInn, order.clientAddress].filter(Boolean).join(", "),
-              ),
+            value: orBlank([order.clientInn, order.clientAddress].filter(Boolean).join(", ")),
           },
         ],
       },
@@ -549,6 +580,7 @@ export function buildAct(
         ? "Цена перевозки по заказу не задана: укажите её в заказе до печати — акт без суммы недействителен."
         : `Условие налогообложения: ${vat.label}.`,
       `Услуги оказаны: ${formatDate(order.deadline) ?? "дата не указана"}. Претензий по объёму и качеству работ не имею (заполняется при подписании).`,
+      NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
     signatures: [
       "Исполнитель ______________ / ______________ /",
@@ -592,8 +624,8 @@ export function buildRouteDocuments(input: {
           : kind === "contract"
             ? buildContract(route, order, carrier, index)
             : kind === "invoice"
-              ? buildInvoice(route, order, carrier, index)
-              : buildAct(route, order, carrier, index),
+              ? buildInvoice(order, carrier)
+              : buildAct(order, carrier)
       )
     })
   }

@@ -22,13 +22,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
 
 export type ClientFormValues = {
@@ -59,7 +53,7 @@ const PAYMENT_OPTIONS = [
 
 const VAT_OPTIONS = [
   { value: "none", label: "Без НДС" },
-  { value: "vat20", label: "НДС 20%" },
+  { value: "vat20", label: "НДС 22%" },
   { value: "vat10", label: "НДС 10%" },
   { value: "included", label: "НДС включён" },
 ]
@@ -68,7 +62,7 @@ const VAT_OPTIONS = [
 function withLegacyOption(
   options: Array<{ value: string; label: string }>,
   current: string,
-  labelFor: (value: string) => string,
+  labelFor: (value: string) => string
 ) {
   const value = current.trim()
   if (!value || options.some((option) => option.value === value)) return options
@@ -121,13 +115,7 @@ interface ClientFormDialogProps {
   onSaved: () => void
 }
 
-export function ClientFormDialog({
-  open,
-  onOpenChange,
-  clientId,
-  initial,
-  onSaved,
-}: ClientFormDialogProps) {
+export function ClientFormDialog({ open, onOpenChange, clientId, initial, onSaved }: ClientFormDialogProps) {
   const [values, setValues] = useState<ClientFormValues>(initial)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -139,8 +127,7 @@ export function ClientFormDialog({
     }
   }, [open, initial])
 
-  const update = (key: keyof ClientFormValues, value: string) =>
-    setValues((prev) => ({ ...prev, [key]: value }))
+  const update = (key: keyof ClientFormValues, value: string) => setValues((prev) => ({ ...prev, [key]: value }))
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -189,8 +176,7 @@ export function ClientFormDialog({
         <DialogHeader>
           <DialogTitle>{clientId ? "Карточка клиента" : "Новый клиент"}</DialogTitle>
           <DialogDescription>
-            Телефон, ИНН, КПП и отсрочку можно писать как удобно — система приведёт
-            их к одному виду.
+            Телефон, ИНН, КПП и отсрочку можно писать как удобно — система приведёт их к одному виду.
           </DialogDescription>
         </DialogHeader>
 
@@ -264,13 +250,11 @@ export function ClientFormDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={UNSET}>Не указано</SelectItem>
-                  {withLegacyOption(PAYMENT_OPTIONS, values.paymentType, paymentTypeLabel).map(
-                    (option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ),
-                  )}
+                  {withLegacyOption(PAYMENT_OPTIONS, values.paymentType, paymentTypeLabel).map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -285,13 +269,11 @@ export function ClientFormDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={UNSET}>Не указано</SelectItem>
-                  {withLegacyOption(VAT_OPTIONS, values.vatType, (v) => vatLabel(v) ?? v).map(
-                    (option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ),
-                  )}
+                  {withLegacyOption(VAT_OPTIONS, values.vatType, (v) => vatLabel(v) ?? v).map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

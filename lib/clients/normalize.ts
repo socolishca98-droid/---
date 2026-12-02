@@ -130,8 +130,17 @@ export function extractPhones(value: unknown): string[] {
  * вытаскивает его в свою колонку, а не теряет и не вплетает в название компании.
  */
 const NOT_CONTACT_WORDS = new Set([
-  "доб", "ext", "факс", "тел", "телефон", "моб", "мобильный",
-  "домашний", "рабочий", "основной", "aux",
+  "доб",
+  "ext",
+  "факс",
+  "тел",
+  "телефон",
+  "моб",
+  "мобильный",
+  "домашний",
+  "рабочий",
+  "основной",
+  "aux",
 ])
 export function extractContactName(value: unknown): string | null {
   if (typeof value !== "string") return null
@@ -218,15 +227,17 @@ export function normalizePaymentType(value: unknown): string | null {
   return null
 }
 
-/** НДС из свободного текста: «без НДС», «НДС 20%», «с НДС». */
+/** НДС из свободного текста: «без НДС», «НДС 22%», «с НДС». */
 export function normalizeVatType(value: unknown): string | null {
   if (typeof value !== "string") return null
   const text = value.toLowerCase().replace(/ё/g, "е")
 
-  // Порядок важен: «НДС 20%» содержит «0%», поэтому конкретные ставки
-  // проверяем раньше общего «0%». Плюс \b не работает с кириллицей —
-  // границы слов задаём явно.
+  // Порядок важен: «НДС 22%» содержит «2%», поэтому конкретные ставки
+  // проверяем раньше общего «\b…%». Плюс \b не работает с кириллицей —
+  // границы слов задаём явно. Код vat20 хранится в заказах исторически:
+  // с 2026 года основная ставка — 22%.
   if (/(^|\s)0\s*%|без\s*ндс|не\s*облага/.test(text)) return "none"
+  if (/22\s*%/.test(text)) return "vat20"
   if (/20\s*%/.test(text)) return "vat20"
   if (/10\s*%/.test(text)) return "vat10"
   if (/(^|\s)ндс(\s|$)|с\s*ндс/.test(text)) return "included"

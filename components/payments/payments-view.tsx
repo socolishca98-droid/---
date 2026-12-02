@@ -114,7 +114,6 @@ const EMPTY_STATS: Stats = {
   avgPaymentDays: null,
 }
 
-
 const PAYMENT_LABELS: Record<string, string> = {
   cash: "Наличные",
   bank: "Безнал",
@@ -123,7 +122,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 const VAT_LABELS: Record<string, string> = {
   none: "Без НДС",
-  vat20: "НДС 20%",
+  vat20: "НДС 22%",
   vat10: "НДС 10%",
   included: "НДС включён",
 }
@@ -200,10 +199,9 @@ export function PaymentsView() {
 
         // Через кеш: возврат на вкладку рисуется мгновенно из памяти,
         // а свежие суммы подставляются, когда ответит сервер
-        const data = await fetchJsonCached<PaymentsPayload>(
-          `/api/payments?${params.toString()}`,
-          { force: options?.quiet === true },
-        )
+        const data = await fetchJsonCached<PaymentsPayload>(`/api/payments?${params.toString()}`, {
+          force: options?.quiet === true,
+        })
 
         setOrders(data.orders ?? [])
         setStats(data.stats ?? EMPTY_STATS)
@@ -215,7 +213,7 @@ export function PaymentsView() {
         setIsRefreshing(false)
       }
     },
-    [tab, search],
+    [tab, search]
   )
 
   useEffect(() => {
@@ -253,7 +251,7 @@ export function PaymentsView() {
       toast.success(
         row.isPaid
           ? "Отметка об оплате снята — заказ снова в списке к получению"
-          : `Оплата зафиксирована: ${money(row.amount)}`,
+          : `Оплата зафиксирована: ${money(row.amount)}`
       )
       await load({ quiet: true })
     } catch (e: any) {
@@ -348,83 +346,81 @@ export function PaymentsView() {
     })
   }
 
-const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
-  {
-    key: "client",
-    label: "Клиент",
-    cell: (debtor) => (
-      <>
-        <div className="font-medium">{debtor.clientName}</div>
-        {debtor.inn && <div className="text-xs text-muted-foreground">ИНН {debtor.inn}</div>}
-      </>
-    ),
-  },
-  {
-    key: "debt",
-    label: "Долг",
-    align: "right",
-    cellClassName: "font-medium",
-    cell: (debtor) => money(debtor.debt),
-  },
-  {
-    key: "overdue",
-    label: "Из них просрочено",
-    align: "right",
-    cell: (debtor) =>
-      debtor.overdue > 0 ? (
+  const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
+    {
+      key: "client",
+      label: "Клиент",
+      cell: (debtor) => (
         <>
-          <span className="text-destructive">{money(debtor.overdue)}</span>
-          <div className="text-xs text-destructive">до {debtor.maxOverdueDays} дн.</div>
+          <div className="font-medium">{debtor.clientName}</div>
+          {debtor.inn && <div className="text-xs text-muted-foreground">ИНН {debtor.inn}</div>}
         </>
-      ) : (
-        <span className="text-xs text-muted-foreground">нет</span>
       ),
-  },
-  {
-    key: "orders",
-    label: "Заказов",
-    align: "right",
-    cell: (debtor) => (
-      <>
-        {debtor.ordersCount}
-        {debtor.overdueCount > 0 && (
-          <div className="text-xs text-muted-foreground">
-            из них {debtor.overdueCount} с просрочкой
-          </div>
-        )}
-      </>
-    ),
-  },
-  {
-    key: "oldest",
-    label: "Самый старый срок",
-    cellClassName: "text-xs text-muted-foreground",
-    cell: (debtor) => date(debtor.oldestDueDate),
-  },
-  {
-    key: "actions",
-    label: null,
-    align: "right",
-    cell: (debtor) =>
-      debtor.clientId ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={(event) => {
-            event.stopPropagation()
-            setCardClientId(debtor.clientId as string)
-            setIsCardOpen(true)
-          }}
-        >
-          Карточка
-        </Button>
-      ) : (
-        <Badge variant="outline" className="text-[10px]">
-          нет карточки клиента
-        </Badge>
+    },
+    {
+      key: "debt",
+      label: "Долг",
+      align: "right",
+      cellClassName: "font-medium",
+      cell: (debtor) => money(debtor.debt),
+    },
+    {
+      key: "overdue",
+      label: "Из них просрочено",
+      align: "right",
+      cell: (debtor) =>
+        debtor.overdue > 0 ? (
+          <>
+            <span className="text-destructive">{money(debtor.overdue)}</span>
+            <div className="text-xs text-destructive">до {debtor.maxOverdueDays} дн.</div>
+          </>
+        ) : (
+          <span className="text-xs text-muted-foreground">нет</span>
+        ),
+    },
+    {
+      key: "orders",
+      label: "Заказов",
+      align: "right",
+      cell: (debtor) => (
+        <>
+          {debtor.ordersCount}
+          {debtor.overdueCount > 0 && (
+            <div className="text-xs text-muted-foreground">из них {debtor.overdueCount} с просрочкой</div>
+          )}
+        </>
       ),
-  },
-]
+    },
+    {
+      key: "oldest",
+      label: "Самый старый срок",
+      cellClassName: "text-xs text-muted-foreground",
+      cell: (debtor) => date(debtor.oldestDueDate),
+    },
+    {
+      key: "actions",
+      label: null,
+      align: "right",
+      cell: (debtor) =>
+        debtor.clientId ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={(event) => {
+              event.stopPropagation()
+              setCardClientId(debtor.clientId as string)
+              setIsCardOpen(true)
+            }}
+          >
+            Карточка
+          </Button>
+        ) : (
+          <Badge variant="outline" className="text-[10px]">
+            нет карточки клиента
+          </Badge>
+        ),
+    },
+  ]
 
   const emptyLabel: Record<string, string> = {
     pending: "Нет счетов, ожидающих оплаты",
@@ -440,17 +436,10 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Оплаты</h1>
-          <p className="text-sm text-muted-foreground">
-            Что получено, что ждёт оплаты, кто задерживает и на сколько
-          </p>
+          <p className="text-sm text-muted-foreground">Что получено, что ждёт оплаты, кто задерживает и на сколько</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void load({ quiet: true })}
-            disabled={isRefreshing}
-          >
+          <Button variant="outline" size="sm" onClick={() => void load({ quiet: true })} disabled={isRefreshing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
             Обновить
           </Button>
@@ -458,16 +447,8 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
             <Download className="mr-2 h-4 w-4" />
             Для бухгалтерии (CSV)
           </Button>
-          <Button
-            size="sm"
-            onClick={() => void handleRemindAll()}
-            disabled={isReminding || stats.overdueCount === 0}
-          >
-            {isReminding ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <BellRing className="mr-2 h-4 w-4" />
-            )}
+          <Button size="sm" onClick={() => void handleRemindAll()} disabled={isReminding || stats.overdueCount === 0}>
+            {isReminding ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <BellRing className="mr-2 h-4 w-4" />}
             Напомнить о просрочке ({stats.overdueCount})
           </Button>
         </div>
@@ -476,7 +457,7 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
       {isLoading ? (
         <KpiSkeleton />
       ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 stagger-in">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 stagger-in">
           <Card className="card-interactive">
             <CardContent className="flex items-center gap-3 p-4">
               <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
@@ -485,8 +466,7 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
               <div>
                 <p className="text-xl font-bold">{shortMoney(stats.totalPending)}</p>
                 <p className="text-xs text-muted-foreground">
-                  К получению · {stats.pendingCount}{" "}
-                  {plural(stats.pendingCount, "заказ", "заказа", "заказов")}
+                  К получению · {stats.pendingCount} {plural(stats.pendingCount, "заказ", "заказа", "заказов")}
                 </p>
               </div>
             </CardContent>
@@ -512,11 +492,7 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <p
-                  className={
-                    stats.overdueCount > 0 ? "text-xl font-bold text-destructive" : "text-xl font-bold"
-                  }
-                >
+                <p className={stats.overdueCount > 0 ? "text-xl font-bold text-destructive" : "text-xl font-bold"}>
                   {shortMoney(stats.totalOverdue)}
                 </p>
                 <p className="text-xs text-muted-foreground">Просрочено · {stats.overdueCount}</p>
@@ -554,8 +530,7 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
                   {plural(stats.overdueCount, "заказе", "заказах", "заказах")}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  «Напомнить» ставит задачу логистам в уведомления: по одному заказу в день,
-                  без повторов.
+                  «Напомнить» ставит задачу логистам в уведомления: по одному заказу в день, без повторов.
                 </p>
               </div>
             </div>
@@ -607,11 +582,7 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
         )}
       </div>
 
-      {error && (
-        <Card className="border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-          {error}
-        </Card>
-      )}
+      {error && <Card className="border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{error}</Card>}
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList className="h-auto flex-wrap bg-secondary/60 p-1">
@@ -664,11 +635,7 @@ const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        className={
-                          row.clientId
-                            ? "font-semibold hover:text-primary hover:underline"
-                            : "font-semibold"
-                        }
+                        className={row.clientId ? "font-semibold hover:text-primary hover:underline" : "font-semibold"}
                         onClick={() => {
                           if (!row.clientId) return
                           setCardClientId(row.clientId)

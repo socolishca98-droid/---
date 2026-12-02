@@ -28,7 +28,6 @@ import {
   type FleetSettingsRow,
   type OrderRow,
   type Readiness,
-  type VehicleRow,
 } from "./adapter"
 import { planFleet, type FleetPlan, type PlanInput } from "./index"
 import { loadPlaces as loadPlacesGeo, regionOfCity as regionOfCityFromSource, type GeoSource } from "./geo/places"
@@ -123,7 +122,7 @@ const MAX_GEOCODE_CITIES = 12
  * срабатывало никогда. Ключ считается той же функцией, что и в расчёте, поэтому
  * база и память дают одинаковое разбиение.
  */
-const geoSource: GeoSource = {
+export const geoSource: GeoSource = {
   cities: async (names) => {
     const keys = [...new Set(names.map((name) => cityLookupKey(name)).filter(Boolean))]
     if (keys.length === 0) return []
@@ -133,9 +132,7 @@ const geoSource: GeoSource = {
     })
   },
   cache: async (addresses) => {
-    const unique = [
-      ...new Set(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean)),
-    ]
+    const unique = [...new Set(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean))]
     if (unique.length === 0) return []
     return prisma.geoCache.findMany({
       where: { address: { in: unique } },
@@ -152,9 +149,7 @@ const geoSource: GeoSource = {
  * Тверской области). Проверенные точки ставит человек или сверка со
  * справочником (`scripts/verify-geocache.mjs`).
  */
-async function geocodeMissingPlaces(
-  cities: string[],
-): Promise<Map<string, { lat: number; lng: number }>> {
+async function geocodeMissingPlaces(cities: string[]): Promise<Map<string, { lat: number; lng: number }>> {
   const result = new Map<string, { lat: number; lng: number }>()
   try {
     const found = await geocodeAddresses(cities)
@@ -190,7 +185,7 @@ async function geocodeMissingPlaces(
  * Само правило живёт в geo/places.ts (regionOfCity), здесь только источник
  * данных: одна и та же логика должна работать и в расчёте, и в проверках.
  */
-async function regionOfCity(city: string | null): Promise<string | null> {
+export async function regionOfCity(city: string | null): Promise<string | null> {
   try {
     return await regionOfCityFromSource(geoSource, city)
   } catch {
@@ -202,7 +197,7 @@ async function regionOfCity(city: string | null): Promise<string | null> {
 async function loadVehicles(
   organisationId: string,
   base: Place,
-  settingsRow: FleetSettingsRow | null,
+  settingsRow: FleetSettingsRow | null
 ): Promise<Vehicle[]> {
   const rows = await prisma.vehicle.findMany({
     where: { ...scopedWhere(organisationId), archivedAt: null, status: { not: "maintenance" } },
@@ -218,7 +213,18 @@ async function loadVehicles(
       status: true,
     },
   })
-  return rows
+  interface VehicleQueryRow {
+    id: string
+    organizationId: string | null
+    plate: string
+    type: string
+    capacity: number
+    volume: number | null
+    fuelConsumptionPer100: number | null
+    operatingCostPerKm: number | null
+    status: string | null
+  }
+  return (rows as VehicleQueryRow[])
     .filter((row) => row.organizationId)
     .map((row) =>
       vehicleFromRow(
@@ -239,8 +245,8 @@ async function loadVehicles(
         // изменится только эта строка.
         base,
         settingsRow,
-        base.region,
-      ),
+        base.region
+      )
     )
 }
 
@@ -276,7 +282,7 @@ async function loadPool(
   horizonHours: number,
   now: Date,
   geocodeMissing: boolean,
-  preferredRegion: string | null,
+  preferredRegion: string | null
 ): Promise<LoadedPool> {
   const orders: LoadOrder[] = []
   const skipped: Array<{ id: string; problems: string[] }> = []
@@ -380,11 +386,7 @@ async function loadPool(
   const problemsOf: Array<{ id: string; problems: string[] }> = []
   for (const row of atiRows) {
     if (!row.organizationId) continue
-    const built = orderFromAtiRow(
-      { ...row, organisationId: row.organizationId } as AtiLoadRow,
-      places,
-      statuses,
-    )
+    const built = orderFromAtiRow({ ...row, organisationId: row.organizationId } as AtiLoadRow, places, statuses)
     if (built.order) orders.push(built.order)
     else problemsOf.push({ id: row.atiLoadId, problems: built.problems })
   }
@@ -393,7 +395,7 @@ async function loadPool(
       { ...row, organisationId: row.organizationId } as OrderRow,
       places,
       organisationId,
-      statuses,
+      statuses
     )
     if (built.order) orders.push(built.order)
     else problemsOf.push({ id: row.id, problems: built.problems })
@@ -424,7 +426,7 @@ async function loadPool(
  *
  * Отключить публичный источник можно одной переменной: `OSRM_PUBLIC=off`.
  */
-function routerFallbacks(): Array<{ name: string; url: string }> {
+export function routerFallbacks(): Array<{ name: string; url: string }> {
   const endpoints: Array<{ name: string; url: string }> = []
   const configured = (process.env.OSRM_FALLBACK_URLS ?? "")
     .split(",")
@@ -446,7 +448,7 @@ function routerFallbacks(): Array<{ name: string; url: string }> {
  * Источник и дата измерения хранятся вместе с километрами: без них нельзя
  * отличить измерение от догадки, а ТЗ требует именно этого.
  */
-const distanceStore: DistanceCacheStore = {
+export const distanceStore: DistanceCacheStore = {
   load: async (keys) => {
     if (keys.length === 0) return []
     const rows = await prisma.routeDistance.findMany({
@@ -455,7 +457,16 @@ const distanceStore: DistanceCacheStore = {
       },
       select: { fromId: true, toId: true, mode: true, km: true, source: true, provider: true, measuredAt: true },
     })
-    return rows.map((row) => ({
+    interface DistanceStoreRow {
+      fromId: string
+      toId: string
+      mode: string
+      km: number
+      source: string
+      provider: string | null
+      measuredAt: Date
+    }
+    return (rows as DistanceStoreRow[]).map((row) => ({
       from: row.fromId,
       to: row.toId,
       mode: row.mode,
@@ -530,7 +541,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     horizonHours,
     now,
     input.geocodeMissing ?? false,
-    baseRegionHint,
+    baseRegionHint
   )
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
   if (input.vehicleId) {
@@ -567,7 +578,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         temperature: null,
         date: new Date(order.window.pickup.from ?? now),
       })),
-      { persist: false },
+      { persist: false }
     )
     ordersWithPrices = usableOrders.map((order) => {
       const quote = quotes.get(order.id)
@@ -590,7 +601,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   if (pool.missingCoordinates.length > 0) {
     orderProblems.push(
       `координаты не найдены: ${pool.missingCoordinates.slice(0, 5).join(", ")}` +
-        (pool.missingCoordinates.length > 5 ? ` и ещё ${pool.missingCoordinates.length - 5}` : ""),
+        (pool.missingCoordinates.length > 5 ? ` и ещё ${pool.missingCoordinates.length - 5}` : "")
     )
   }
   const check = readiness({

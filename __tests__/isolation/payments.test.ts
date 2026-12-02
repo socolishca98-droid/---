@@ -10,14 +10,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as paymentsGet, PATCH as paymentsPatch, POST as paymentsPost } from "@/app/api/payments/route"
 import { GET as exportGet } from "@/app/api/payments/export/route"
@@ -59,7 +52,10 @@ function seedClient(slug: string, organizationId: string, name: string, extra: R
     id,
     organizationId,
     name,
-    nameKey: name.toLowerCase().replace(/^ооо\s+/, "").trim(),
+    nameKey: name
+      .toLowerCase()
+      .replace(/^ооо\s+/, "")
+      .trim(),
     source: "manual",
     ...extra,
   })
@@ -428,7 +424,7 @@ describe("выгрузка для бухгалтерии (GET /api/payments/expo
     expect(csv).toContain("Заказ;Дата заказа;Клиент;ИНН;")
     expect(csv).toContain("ООО Ромашка")
     expect(csv).toContain("45000")
-    expect(csv).toContain("НДС 20%")
+    expect(csv).toContain("НДС 22%")
     expect(csv).toContain("Безнал")
     expect(csv).toContain("Просрочен на 10 дн.")
     expect(csv).toContain(mineId)

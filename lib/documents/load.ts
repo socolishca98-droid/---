@@ -12,13 +12,7 @@ import { scopedWhere } from "@/lib/org"
 
 import { buildRouteDocuments } from "./build"
 import { missingForDocuments, type MissingItem } from "./missing"
-import type {
-  CarrierRequisites,
-  DocumentKind,
-  DocumentOrder,
-  DocumentRoute,
-  PrintDocument,
-} from "./types"
+import type { CarrierRequisites, DocumentKind, DocumentOrder, DocumentRoute, PrintDocument } from "./types"
 
 export type RouteDocumentsResult =
   | {
@@ -46,7 +40,7 @@ function requisitesFromSettings(
     signerName: string | null
     signerPosition: string | null
   } | null,
-  organizationName: string,
+  organizationName: string
 ): CarrierRequisites {
   return {
     // Название организации есть всегда; реквизиты заполняются в настройках
@@ -121,6 +115,7 @@ export async function loadRouteDocuments(params: {
       volume: true,
       price: true,
       agreedPrice: true,
+      createdAt: true,
       clientName: true,
       clientContact: true,
       clientId: true,
@@ -178,30 +173,30 @@ export async function loadRouteDocuments(params: {
 
   const documentOrders: DocumentOrder[] = orders.map((order) => {
     const client =
-      (order.clientId ? clientById.get(order.clientId) : undefined) ??
-      clientByName.get(clientNameKey(order.clientName))
+      (order.clientId ? clientById.get(order.clientId) : undefined) ?? clientByName.get(clientNameKey(order.clientName))
     return {
-    id: order.id,
-    routeFrom: order.routeFrom,
-    routeTo: order.routeTo,
-    cargoType: order.cargoType,
-    weightKg: order.weight ?? 0,
-    volumeM3: order.volume ?? null,
-    priceRub: order.price ?? null,
-    agreedPriceRub: order.agreedPrice ?? null,
-    clientName: order.clientName ?? null,
-    // Контакт в заказе — снимок на момент заказа; пустой добираем из карточки
-    clientContact: order.clientContact || (client?.contactName ?? null),
-    clientInn: client?.inn ?? null,
-    clientKpp: client?.kpp ?? null,
-    clientAddress: client?.address ?? null,
-    clientPhone: client?.phone ?? null,
-    paymentType: order.paymentType ?? null,
-    vatType: order.vatType ?? null,
-    deferredDays: order.deferredDays ?? null,
-    deadline: order.deadline ?? null,
-    notes: order.requirements ?? null,
-  }
+      id: order.id,
+      routeFrom: order.routeFrom,
+      routeTo: order.routeTo,
+      cargoType: order.cargoType,
+      weightKg: order.weight ?? 0,
+      volumeM3: order.volume ?? null,
+      priceRub: order.price ?? null,
+      agreedPriceRub: order.agreedPrice ?? null,
+      createdAt: order.createdAt ?? new Date(),
+      clientName: order.clientName ?? null,
+      // Контакт в заказе — снимок на момент заказа; пустой добираем из карточки
+      clientContact: order.clientContact || (client?.contactName ?? null),
+      clientInn: client?.inn ?? null,
+      clientKpp: client?.kpp ?? null,
+      clientAddress: client?.address ?? null,
+      clientPhone: client?.phone ?? null,
+      paymentType: order.paymentType ?? null,
+      vatType: order.vatType ?? null,
+      deferredDays: order.deferredDays ?? null,
+      deadline: order.deadline ?? null,
+      notes: order.requirements ?? null,
+    }
   })
 
   const documentRoute: DocumentRoute = {
@@ -232,10 +227,7 @@ export async function loadRouteDocuments(params: {
     },
   }
 
-  const carrier = requisitesFromSettings(
-    settings,
-    organization?.name ?? "Перевозчик",
-  )
+  const carrier = requisitesFromSettings(settings, organization?.name ?? "Перевозчик")
 
   return {
     ok: true,

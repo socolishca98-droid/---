@@ -3,27 +3,46 @@
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, Clock, FileText } from "lucide-react"
+import { toast } from "sonner"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
-import { useJsonApi } from "@/hooks/use-json-api"
+import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 
-interface PaymentOrder {
+interface PaymentRow {
   id: string
-  orderNumber: string
+  clientName: string
   routeFrom: string
   routeTo: string
-  cargoType?: string | null
-  weight?: number | null
-  clientName: string | null
-  price: number | null
-  paymentStatus?: string | null
-  status: string
-  createdAt: string
+  cargoType: string
+  weight: number | null
+  routeId: string | null
+  status: string | null
+  createdAt: string | null
+  amount: number
+  isPaid: boolean
+  paidAt: string | null
+  dueDate: string | null
+  isDeferred: boolean
+  isOverdue: boolean
+  overdueDays: number
+  paymentType: string | null
+  vatType: string | null
+  deferredDays: number
+}
+
+interface PaymentsResponse {
+  success: true
+  orders: PaymentRow[]
+  stats?: {
+    totalPending: number
+    totalPaid: number
+    totalRevenue: number
+  }
 }
 
 export default function PaymentsPage() {
   const { user } = useAuth()
-  const { data, loading, reload } = useJsonApi<{ orders: PaymentOrder[] }>("/api/orders")
+  const { data, loading, reload } = useJsonApi<PaymentsResponse>("/api/payments")
   const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("all")
   const [query, setQuery] = useState("")
@@ -31,20 +50,22 @@ export default function PaymentsPage() {
   const [busyId, setBusyId] = useState<string | null>(null)
 
   const orders = useMemo(() => {
-    const base = (data?.orders ?? []).filter((o) => (o.price ?? 0) > 0)
+    const base = data?.orders ?? []
     if (period === "all") return base
     const days = period === "7d" ? 7 : 30
     const cutoff = Date.now() - days * 86400000
-    return base.filter((o) => new Date(o.createdAt).getTime() >= cutoff)
+    return base.filter((order) => {
+      if (!order.createdAt) return false
+      return new Date(order.createdAt).getTime() >= cutoff
+    })
   }, [data, period])
 
   const stats = useMemo(() => {
     let paid = 0
     let pending = 0
-    for (const o of orders) {
-      const sum = o.price ?? 0
-      if (o.paymentStatus === "PAID") paid += sum
-      else pending += sum
+    for (const order of orders) {
+      if (order.isPaid) paid += order.amount
+      else pending += order.amount
     }
     return { paid, pending, total: paid + pending }
   }, [orders])
@@ -52,30 +73,38 @@ export default function PaymentsPage() {
   const filtered = useMemo(() => {
     const base =
       tab === "paid"
-        ? orders.filter((o) => o.paymentStatus === "PAID")
+        ? orders.filter((order) => order.isPaid)
         : tab === "pending"
-          ? orders.filter((o) => o.paymentStatus !== "PAID")
+          ? orders.filter((order) => !order.isPaid)
           : orders
     const q = query.trim().toLowerCase()
     if (!q) return base
-    return base.filter((o) =>
-      `${o.clientName ?? ""} ${o.routeFrom} ${o.routeTo} ${o.cargoType ?? ""} ${o.orderNumber}`.toLowerCase().includes(q),
+    return base.filter((order) =>
+      `${order.clientName} ${order.routeFrom} ${order.routeTo} ${order.cargoType} ${order.id}`.toLowerCase().includes(q)
     )
   }, [orders, tab, query])
 
   async function markPaid(id: string) {
     setBusyId(id)
     try {
-      await fetch(`/api/orders/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paymentStatus: "PAID" }),
+      const result = await apiSend<{ success?: boolean; error?: string }>("/api/payments", "PATCH", {
+        orderId: id,
+        isPaid: true,
       })
+      if (!result.ok) {
+        toast.error(result.error || "Не удалось отметить оплату")
+        return
+      }
+      toast.success("Оплата отмечена")
       await reload()
+    } catch {
+      toast.error("Ошибка сети при отметке оплаты")
     } finally {
       setBusyId(null)
     }
   }
+
+  const paidPercent = stats.total > 0 ? Math.round((stats.paid / stats.total) * 100) : 0
 
   return (
     <div className="min-h-screen bg-background pb-28 text-foreground">
@@ -108,9 +137,7 @@ export default function PaymentsPage() {
         <div className="rounded-2xl border border-border bg-card p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
-            <span className="text-xs font-semibold text-amber-400">
-              {stats.total > 0 ? `${Math.round((stats.paid / stats.total) * 100)}% собрано` : "0%"}
-            </span>
+            <span className="text-xs font-semibold text-amber-400">{paidPercent}% собрано</span>
           </div>
           <p className="mt-1 text-3xl font-bold tracking-tight text-amber-400">
             {stats.pending.toLocaleString("ru-RU")} ₽
@@ -118,21 +145,17 @@ export default function PaymentsPage() {
           <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-background">
             <div
               className="h-full rounded-full bg-amber-500 transition-all duration-500"
-              style={{ width: `${stats.total > 0 ? Math.round((stats.paid / stats.total) * 100) : 0}%` }}
+              style={{ width: `${paidPercent}%` }}
             />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
             <div>
               <p className="text-[11.5px] text-muted-foreground">Уже оплачено</p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">
-                {stats.paid.toLocaleString("ru-RU")} ₽
-              </p>
+              <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.paid.toLocaleString("ru-RU")} ₽</p>
             </div>
             <div>
               <p className="text-[11.5px] text-muted-foreground">Всего по заказам</p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">
-                {stats.total.toLocaleString("ru-RU")} ₽
-              </p>
+              <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.total.toLocaleString("ru-RU")} ₽</p>
             </div>
           </div>
         </div>
@@ -162,8 +185,8 @@ export default function PaymentsPage() {
         {/* Поиск */}
         <input
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Поиск по клиенту, городу, грузу или № заказа..."
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по клиенту, городу, грузу или заказу..."
           className="min-h-[40px] w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-amber-400"
         />
 
@@ -178,39 +201,48 @@ export default function PaymentsPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {filtered.map((o) => {
-              const isPaid = o.paymentStatus === "PAID"
+            {filtered.map((order) => {
+              const isPaid = order.isPaid
+              const invoiceHref = order.routeId
+                ? `/print/route/${order.routeId}?types=invoice`
+                : `/lm/orders/${order.id}/doc?type=invoice`
               return (
-                <div key={o.id} className="rounded-2xl border border-border bg-card p-3.5">
+                <div key={order.id} className="rounded-2xl border border-border bg-card p-3.5">
                   <button
                     type="button"
-                    onClick={() => setExpandedId(expandedId === o.id ? null : o.id)}
+                    onClick={() => setExpandedId(expandedId === order.id ? null : order.id)}
                     className="flex w-full items-start justify-between gap-2 text-left"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-foreground">
-                        {o.routeFrom} → {o.routeTo}
+                        {order.routeFrom} → {order.routeTo}
                       </p>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {o.clientName || "Клиент не указан"}
-                        {o.orderNumber ? ` · №${o.orderNumber}` : ` · ${new Date(o.createdAt).toLocaleDateString("ru-RU")}`}
+                        {order.clientName || "Клиент не указан"}
+                        {order.createdAt ? ` · ${new Date(order.createdAt).toLocaleDateString("ru-RU")}` : ""}
                       </p>
                     </div>
                     <span className="shrink-0 text-sm font-bold text-foreground">
-                      {(o.price ?? 0).toLocaleString("ru-RU")} ₽
+                      {order.amount.toLocaleString("ru-RU")} ₽
                     </span>
                   </button>
 
-                  {expandedId === o.id && (
+                  {expandedId === order.id && (
                     <div className="mt-2.5 rounded-xl border border-border/60 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
                       <p>
-                        <span className="text-foreground/80">Груз:</span> {o.cargoType || "Не указан"}
-                        {o.weight ? ` · ${o.weight} кг` : ""}
+                        <span className="text-foreground/80">Груз:</span> {order.cargoType || "Не указан"}
+                        {order.weight ? ` · ${order.weight.toLocaleString("ru-RU")} кг` : ""}
                       </p>
                       <p className="mt-0.5">
-                        <span className="text-foreground/80">Дата:</span>{" "}
-                        {new Date(o.createdAt).toLocaleDateString("ru-RU")} ·{" "}
-                        <Link href={`/lm/orders/${o.id}`} className="text-amber-400 underline">
+                        <span className="text-foreground/80">Оплата:</span>{" "}
+                        {order.dueDate
+                          ? `до ${new Date(order.dueDate).toLocaleDateString("ru-RU")}`
+                          : order.deferredDays > 0
+                            ? `отсрочка ${order.deferredDays} дн.`
+                            : "срок не указан"}
+                        {order.isOverdue && !isPaid ? ` · просрочка ${order.overdueDays} дн.` : ""}
+                        {" · "}
+                        <Link href={`/lm/orders/${order.id}`} className="text-amber-400 underline">
                           Открыть заказ →
                         </Link>
                       </p>
@@ -229,7 +261,8 @@ export default function PaymentsPage() {
 
                     <div className="flex items-center gap-2">
                       <Link
-                        href={`/lm/orders/${o.id}/doc?type=invoice`}
+                        href={invoiceHref}
+                        target={order.routeId ? "_blank" : undefined}
                         className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11.5px] font-medium text-foreground"
                       >
                         <FileText className="h-3.5 w-3.5" />
@@ -238,11 +271,11 @@ export default function PaymentsPage() {
                       {!isPaid && (
                         <button
                           type="button"
-                          disabled={busyId === o.id}
-                          onClick={() => markPaid(o.id)}
+                          disabled={busyId === order.id}
+                          onClick={() => markPaid(order.id)}
                           className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11.5px] font-semibold text-zinc-950 disabled:opacity-50"
                         >
-                          {busyId === o.id ? "..." : "Оплачено"}
+                          {busyId === order.id ? "..." : "Оплачено"}
                         </button>
                       )}
                     </div>

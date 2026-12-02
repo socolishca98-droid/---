@@ -20,13 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 import { toDateInputValue } from "@/lib/dates"
 import { normalizePaymentType, normalizeVatType } from "@/lib/payments/summary"
@@ -54,7 +48,7 @@ const VAT_LABELS_EXTRA: Record<string, string> = {
 
 const VAT_TYPES = [
   { id: "none", label: "Без НДС" },
-  { id: "vat20", label: "НДС 20%" },
+  { id: "vat20", label: "НДС 22%" },
   { id: "vat10", label: "НДС 10%" },
   { id: "included", label: "НДС включён" },
 ]
@@ -82,12 +76,7 @@ function toDateInput(value: string | null) {
   return toDateInputValue(value)
 }
 
-export function PaymentTermsDialog({
-  open,
-  onOpenChange,
-  target,
-  onSaved,
-}: PaymentTermsDialogProps) {
+export function PaymentTermsDialog({ open, onOpenChange, target, onSaved }: PaymentTermsDialogProps) {
   const [paymentType, setPaymentType] = useState<string>(NONE)
   const [vatType, setVatType] = useState<string>(NONE)
   // Исходное значение из базы, если справочник его не знает («prepay»,
@@ -171,9 +160,7 @@ export function PaymentTermsDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Условия оплаты</DialogTitle>
-          <DialogDescription>
-            {target ? `${target.clientName} · заказ ${target.id}` : ""}
-          </DialogDescription>
+          <DialogDescription>{target ? `${target.clientName} · заказ ${target.id}` : ""}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -209,9 +196,7 @@ export function PaymentTermsDialog({
                 <SelectContent>
                   <SelectItem value={NONE}>Не указан</SelectItem>
                   {rawVatType ? (
-                    <SelectItem value={rawVatType}>
-                      {VAT_LABELS_EXTRA[rawVatType] ?? rawVatType}
-                    </SelectItem>
+                    <SelectItem value={rawVatType}>{VAT_LABELS_EXTRA[rawVatType] ?? rawVatType}</SelectItem>
                   ) : null}
                   {VAT_TYPES.map((type) => (
                     <SelectItem key={type.id} value={type.id}>
@@ -232,27 +217,17 @@ export function PaymentTermsDialog({
                 placeholder="14"
                 inputMode="numeric"
               />
-              <p className="text-xs text-muted-foreground">
-                Срок пересчитается от даты заказа.
-              </p>
+              <p className="text-xs text-muted-foreground">Срок пересчитается от даты заказа.</p>
             </div>
             <div className="space-y-2">
               <Label>Срок оплаты</Label>
-              <Input
-                type="date"
-                value={dueDate}
-                onChange={(event) => setDueDate(event.target.value)}
-              />
+              <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
             </div>
           </div>
 
           <div className="space-y-2">
             <Label>Сумма к оплате, ₽</Label>
-            <Input
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              inputMode="numeric"
-            />
+            <Input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" />
           </div>
 
           {error && (

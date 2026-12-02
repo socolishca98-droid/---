@@ -37,18 +37,14 @@ const {
   normalizePhone,
   normalizeVatType,
 } = require("../.test-build/lib/clients/normalize.js")
-const {
-  buildClientStats,
-  clientReliabilityLabel,
-  orderAmount,
-} = require("../.test-build/lib/clients/stats.js")
+const { buildClientStats, clientReliabilityLabel, orderAmount } = require("../.test-build/lib/clients/stats.js")
 
 // ---------------------------------------------------------------------------
 // Нормализация
 // ---------------------------------------------------------------------------
 
 test("названия сравниваются без правовой формы, кавычек и регистра", () => {
-  const key = clientNameKey('ООО «Ромашка»')
+  const key = clientNameKey("ООО «Ромашка»")
   assert.equal(key, "ромашка")
   assert.equal(clientNameKey("ромашка"), key)
   assert.equal(clientNameKey("ООО  РОМАШКА "), key)
@@ -84,6 +80,7 @@ test("телефон, ИНН, КПП и отсрочка приводятся к
   assert.equal(normalizePaymentType("по счёту с НДС"), "bank")
   assert.equal(normalizeVatType("без НДС"), "none")
   assert.equal(normalizeVatType("НДС 20%"), "vat20")
+  assert.equal(normalizeVatType("НДС 22%"), "vat20")
   assert.equal(normalizeVatType("НДС"), "included")
 
   assert.equal(cleanClientName("  ООО   Ромашка  "), "ООО Ромашка")
@@ -102,10 +99,7 @@ test("разбор CSV: кавычки, разделитель внутри ка
 test("разделитель определяется по файлу: Excel, табуляция, запятая", () => {
   assert.equal(detectDelimiter("Наименование;ИНН;Телефон\nООО Ромашка;760100000000;+79000000001"), ";")
   assert.equal(detectDelimiter("Наименование\tИНН\tТелефон\nООО Ромашка\t760100000000\t+79000000001"), "\t")
-  assert.equal(
-    detectDelimiter('name,inn,phone\n"ООО Ромашка, Москва",760100000000,+79000000001'),
-    ",",
-  )
+  assert.equal(detectDelimiter('name,inn,phone\n"ООО Ромашка, Москва",760100000000,+79000000001'), ",")
   // BOM из Excel не мешает
   assert.equal(detectDelimiter("\uFEFFНаименование;ИНН\nООО Ромашка;760100000000"), ";")
 })
@@ -135,7 +129,7 @@ test("строка заголовков находится, даже если н
       "Наименование;ИНН;Телефон",
       "ООО Ромашка;760100000000;+79000000001",
     ].join("\n"),
-    ";",
+    ";"
   )
 
   assert.equal(detectHeaderRow(rows), 2)
@@ -188,12 +182,7 @@ test("дубли с существующими клиентами помечаю
 })
 
 test("строка без названия и повтор внутри файла пропускаются с пометкой", () => {
-  const text = [
-    "Наименование;Телефон",
-    ";+79000000001",
-    "ООО Ромашка;+79000000002",
-    "ромашка;+79000000003",
-  ].join("\n")
+  const text = ["Наименование;Телефон", ";+79000000001", "ООО Ромашка;+79000000002", "ромашка;+79000000003"].join("\n")
 
   const preview = buildImportPreview({ text, existing: [] })
 
@@ -254,10 +243,7 @@ test("в режиме «только новые» существующие кл�
 })
 
 test("в режиме «обновлять» заполняются только пустые поля существующего клиента", () => {
-  const text = [
-    "Наименование;Телефон;Контактное лицо",
-    "ООО Ромашка;+79000000001;Пётр",
-  ].join("\n")
+  const text = ["Наименование;Телефон;Контактное лицо", "ООО Ромашка;+79000000001;Пётр"].join("\n")
   const preview = buildImportPreview({ text, existing: [{ id: "client-1", name: "ООО Ромашка" }] })
 
   // у клиента уже есть телефон — его не перетираем, добавим только контакт
@@ -287,7 +273,7 @@ test("после импорта заказы привязываются к кл�
       { id: "order-3", clientName: "Неизвестный клиент" },
       { id: "order-4", clientName: null },
     ],
-    [{ id: "client-1", name: "Ромашка" }],
+    [{ id: "client-1", name: "Ромашка" }]
   )
 
   assert.deepEqual(links, [
@@ -327,7 +313,7 @@ test("статистика: заказы, деньги, просрочка, на
       order("cancelled"),
       order("control"),
     ],
-    now,
+    now
   )
 
   assert.equal(stats.total, 4)
@@ -353,10 +339,7 @@ test("без закрытых заказов надёжность не выду�
 
 test("оплата в срок без просрочки не даёт долга", () => {
   const now = new Date("2026-09-24T00:00:00")
-  const stats = buildClientStats(
-    [order("delivered", { isPaid: false, dueDate: new Date("2026-10-01T00:00:00") })],
-    now,
-  )
+  const stats = buildClientStats([order("delivered", { isPaid: false, dueDate: new Date("2026-10-01T00:00:00") })], now)
 
   assert.equal(stats.unpaidRub, 10000)
   assert.equal(stats.overdueRub, 0)
@@ -368,10 +351,7 @@ test("оплата в срок без просрочки не даёт долг�
 // ---------------------------------------------------------------------------
 
 test("extractPhones вытаскивает все номера и не подбирает INN", () => {
-  assert.deepEqual(
-    extractPhones("+7 (900) 111-22-33, 8 495 222-33-44"),
-    ["+79001112233", "+74952223344"],
-  )
+  assert.deepEqual(extractPhones("+7 (900) 111-22-33, 8 495 222-33-44"), ["+79001112233", "+74952223344"])
   assert.deepEqual(extractPhones("инн 7601001234"), [])
   assert.deepEqual(extractPhones("7601001234;+79003334455"), ["+79003334455"])
 })
@@ -412,10 +392,7 @@ test("несколько телефонов в ячейке и в соседне
 })
 
 test("колонки без заголовков определяются по содержимому", () => {
-  const text = [
-    "ООО Ромашка;7601001234;+7 900 111-22-33",
-    "ИП Иванов;500111222355;8 495 222-33-44",
-  ].join("\n")
+  const text = ["ООО Ромашка;7601001234;+7 900 111-22-33", "ИП Иванов;500111222355;8 495 222-33-44"].join("\n")
 
   const preview = buildImportPreview({ text, existing: [], headerRow: -1 })
   assert.equal(preview.columns.find((c) => c.field === "inn")?.source, "content")
@@ -499,9 +476,9 @@ test("Excel без заголовков: колонки определяются
 test("Excel с «рваными» строками и пустыми клетками не роняет разбор", () => {
   const rows = [
     ["Наименование", "Телефон", "Адрес"],
-    ["ООО Ромашка", "+7 900 111-22-33"],           // короткий ряд
+    ["ООО Ромашка", "+7 900 111-22-33"], // короткий ряд
     ["ИП Иванов", "", "Ярославль, ул. Свободы, 10"], // нет телефона
-    ["", "", ""],                                     // пустая строка — пропущена
+    ["", "", ""], // пустая строка — пропущена
   ]
 
   const preview = buildRowsPreview({ rows, existing: [] })
@@ -512,10 +489,7 @@ test("Excel с «рваными» строками и пустыми клетк�
 })
 
 test("«блакнот» с запятыми внутри фраз тоже разбирается построчно", () => {
-  const text = [
-    "ООО Ромашка +7 900 111-22-33 инн 7601001234",
-    "ИП Иванов, 8 495 222-33-44, 500111222355",
-  ].join("\n")
+  const text = ["ООО Ромашка +7 900 111-22-33 инн 7601001234", "ИП Иванов, 8 495 222-33-44, 500111222355"].join("\n")
   const preview = buildImportPreview({ text, existing: [] })
   assert.equal(preview.summary.loose, true)
   assert.equal(preview.rows.length, 2)
@@ -533,10 +507,7 @@ test("таблица-заглушка «Столбец 1; Столбец 2 / 111
 })
 
 test("Excel в одну колонку — тоже «блакнот»", () => {
-  const rows = [
-    ["ООО Ромашка +7 900 111-22-33 инн 7601001234"],
-    ["ИП Иванов, 8 495 222-33-44, 500111222355"],
-  ]
+  const rows = [["ООО Ромашка +7 900 111-22-33 инн 7601001234"], ["ИП Иванов, 8 495 222-33-44, 500111222355"]]
   const preview = buildRowsPreview({ rows, existing: [] })
   assert.equal(preview.summary.loose, true)
   assert.equal(preview.rows[0].fields.name, "ООО Ромашка")
@@ -552,10 +523,7 @@ test("extractContactName вытаскивает контакт из скобок
 })
 
 test("контакт, приклеенный к телефону в табличной базе, ложится в contactName, а не теряется", () => {
-  const text = [
-    "Наименование;Телефон",
-    "ООО Уралтранслогистик;+7922209-23-57 (Гирева)",
-  ].join("\n")
+  const text = ["Наименование;Телефон", "ООО Уралтранслогистик;+7922209-23-57 (Гирева)"].join("\n")
   const preview = buildImportPreview({ text, existing: [] })
   const row = preview.rows[0]
   assert.deepEqual(row.fields.phones, ["+79222092357"])
@@ -575,10 +543,7 @@ test("«бланкнот» со строкой «телефон (контакт)
 })
 
 test("contactName из своей колонки не перетирается скобками в телефоне", () => {
-  const text = [
-    "Наименование;Контактное лицо;Телефон",
-    "ООО Ромашка;Смирнов;+7 900 111-22-33 (Гирева)",
-  ].join("\n")
+  const text = ["Наименование;Контактное лицо;Телефон", "ООО Ромашка;Смирнов;+7 900 111-22-33 (Гирева)"].join("\n")
   const preview = buildImportPreview({ text, existing: [] })
   assert.equal(preview.rows[0].fields.contactName, "Смирнов")
 })

@@ -4,7 +4,8 @@
  *
  * Проверяется то, что бухгалтерия читает первой строкой: сумма цифрами
  * совпадает с суммой прописью, НДС считается по условию заказа, а номер
- * документа — через общий нумератор рейса (routeDocumentNumber).
+ * документа — по заказу, через общий нумератор orderDocumentNumber (тот же
+ * код печатает быстрый бланк заказа и печать рейса).
  *
  * Запуск: npm run test:unit
  */
@@ -20,7 +21,7 @@ const {
   buildInvoice,
   buildRouteDocuments,
   orderPrice,
-  routeDocumentNumber,
+  orderDocumentNumber,
 } = require("../.test-build/lib/documents/build.js")
 
 const order = (extra = {}) => ({
@@ -38,6 +39,7 @@ const order = (extra = {}) => ({
   vatType: "vat20",
   deferredDays: 5,
   deadline: new Date("2026-09-30T00:00:00"),
+  createdAt: new Date("2026-09-24T05:00:00"),
   notes: null,
   ...extra,
 })
@@ -139,9 +141,9 @@ test("НДС: ставки считаются из vatType, неизвестно
   assert.equal(none.label, "Без НДС")
 
   const v20 = vatBreakdown("vat20", 1000)
-  assert.equal(v20.vatAmount, 200)
-  assert.equal(v20.grossAmount, 1200)
-  assert.equal(v20.label, "НДС 20% — 200 ₽")
+  assert.equal(v20.vatAmount, 220)
+  assert.equal(v20.grossAmount, 1220)
+  assert.equal(v20.label, "НДС 22% — 220 ₽")
 
   const v10 = vatBreakdown("vat10", 1000)
   assert.equal(v10.vatAmount, 100)
@@ -154,11 +156,11 @@ test("НДС: ставки считаются из vatType, неизвестно
 })
 
 test("НДС включён в стоимость: налог выделяется из суммы", () => {
-  const inc = vatBreakdown("included", 1200)
-  assert.equal(inc.rate, 0.2)
+  const inc = vatBreakdown("included", 1220)
+  assert.equal(inc.rate, 0.22)
   assert.equal(inc.netAmount, 1000)
-  assert.equal(inc.vatAmount, 200)
-  assert.equal(inc.grossAmount, 1200)
+  assert.equal(inc.vatAmount, 220)
+  assert.equal(inc.grossAmount, 1220)
   assert.equal(inc.included, true)
 })
 
@@ -167,20 +169,20 @@ test("НДС включён в стоимость: налог выделяетс
 // ---------------------------------------------------------------------------
 
 test("счёт на оплату: сумма цифрами совпадает с суммой прописью, НДС по условию", () => {
-  const doc = buildInvoice(route(), order(), CARRIER, 0)
+  const doc = buildInvoice(order(), CARRIER)
 
   assert.equal(doc.kind, "invoice")
   assert.equal(doc.title, "Счёт на оплату")
-  assert.equal(doc.number, routeDocumentNumber(route(), 3, 0))
+  assert.equal(doc.number, orderDocumentNumber(order(), "invoice"))
 
   const total = doc.blocks.find((block) => block.title === "Итого")
   assert.ok(total)
-  // 45000 + НДС 20% = 54000
-  assert.equal(total.fields.find((f) => f.label === "Сумма к оплате").value, "54 000 ₽")
-  assert.equal(total.fields.find((f) => f.label === "В том числе НДС").value, "НДС 20% — 9 000 ₽")
+  // 45000 + НДС 22% = 54900 (основная ставка с 01.01.2026, ФЗ № 425-ФЗ)
+  assert.equal(total.fields.find((f) => f.label === "Сумма к оплате").value, "54 900 ₽")
+  assert.equal(total.fields.find((f) => f.label === "В том числе НДС").value, "НДС 22% — 9 900 ₽")
   assert.equal(
     total.fields.find((f) => f.label === "Сумма прописью").value,
-    "пятьдесят четыре тысячи рублей 00 копеек",
+    "пятьдесят четыре тысячи девятьсот рублей 00 копеек"
   )
 
   // плательщик — клиент заказа
@@ -189,41 +191,46 @@ test("счёт на оплату: сумма цифрами совпадает �
 })
 
 test("счёт: цена из переговоров важнее прайса; без цены — предупреждение, а не выдумка", () => {
-  const agreed = buildInvoice(route(), order({ agreedPriceRub: 50000 }), CARRIER, 0)
+  const agreed = buildInvoice(order({ agreedPriceRub: 50000 }), CARRIER)
   const totalAgreed = agreed.blocks.find((block) => block.title === "Итого")
-  assert.equal(totalAgreed.fields.find((f) => f.label === "Сумма к оплате").value, "60 000 ₽")
+  assert.equal(totalAgreed.fields.find((f) => f.label === "Сумма к оплате").value, "61 000 ₽")
 
-  const noPrice = buildInvoice(route(), order({ priceRub: null, agreedPriceRub: null }), CARRIER, 0)
+  const noPrice = buildInvoice(order({ priceRub: null, agreedPriceRub: null }), CARRIER)
   assert.equal(noPrice.tables.length, 0)
   assert.ok(noPrice.notes.some((note) => note.includes("не задана")))
 })
 
 test("акт выполненных работ: подписи обеих сторон, сумма и НДС на месте", () => {
-  const doc = buildAct(route(), order(), CARRIER, 0)
+  const doc = buildAct(order(), CARRIER)
 
   assert.equal(doc.kind, "act")
-  assert.equal(doc.number, routeDocumentNumber(route(), 4, 0))
+  assert.equal(doc.number, orderDocumentNumber(order(), "act"))
   assert.ok(doc.signatures.some((line) => line.startsWith("Исполнитель")))
   assert.ok(doc.signatures.some((line) => line.startsWith("Заказчик")))
 
   const total = doc.blocks.find((block) => block.title === "Итого")
-  assert.equal(total.fields.find((f) => f.label === "Всего стоимость работ").value, "54 000 ₽")
+  assert.equal(total.fields.find((f) => f.label === "Всего стоимость работ").value, "54 900 ₽")
   assert.ok(doc.tables[0].columns.includes("Наименование"))
 })
 
 test("сборка комплекта: счёт и акт печатаются по заказу, только по явному выбору", () => {
-  const r = route({ orders: [order({ id: "order-1" }), order({ id: "order-2" })] })
+  const orders = [order({ id: "order-1" }), order({ id: "order-2" })]
+  const r = route({ orders })
   const docs = buildRouteDocuments({ route: r, carrier: CARRIER, kinds: ["invoice", "act"] })
 
   assert.equal(docs.length, 4)
   assert.deepEqual(
     docs.map((doc) => doc.kind),
-    ["invoice", "invoice", "act", "act"],
+    ["invoice", "invoice", "act", "act"]
   )
-  // номера по заказам: /1 и /2
+  // номер счёта — по заказу: один и тот же бланк из любого места носит один номер
   assert.deepEqual(
-    docs.filter((doc) => doc.kind === "invoice").map((doc) => doc.number.endsWith("/1") || doc.number.endsWith("/2")),
-    [true, true],
+    docs.filter((doc) => doc.kind === "invoice").map((doc) => doc.number),
+    [orderDocumentNumber(orders[0], "invoice"), orderDocumentNumber(orders[1], "invoice")]
+  )
+  assert.deepEqual(
+    docs.filter((doc) => doc.kind === "act").map((doc) => doc.number),
+    [orderDocumentNumber(orders[0], "act"), orderDocumentNumber(orders[1], "act")]
   )
 
   // рейс без заказов: счёт и акт не печатаются (пустой бланк бессмыслен)
@@ -240,4 +247,19 @@ test("цена заказа: согласованная цена важнее п
   assert.equal(orderPrice(order()), 45000)
   assert.equal(orderPrice(order({ agreedPriceRub: 50000 })), 50000)
   assert.equal(orderPrice(order({ priceRub: null, agreedPriceRub: null })), null)
+})
+
+test("номер счёта и акта — по заказу: стабилен и не зависит от рейса", () => {
+  const o = order({ id: "order-9ab12cd3", createdAt: new Date("2026-11-05T12:34:00") })
+  assert.equal(orderDocumentNumber(o, "invoice"), "С-2026-11-05-B12CD3")
+  assert.equal(orderDocumentNumber(o, "act"), "А-2026-11-05-B12CD3")
+  // мусорные входные не роняют печать
+  assert.equal(orderDocumentNumber({ id: "___", createdAt: new Date("invalid") }, "invoice"), "С-без-даты-000000")
+})
+
+test("бланки честно помечены произвольной формой (не унифицированные 1-Т)", () => {
+  const invoice = buildInvoice(order(), CARRIER)
+  assert.ok(invoice.notes.some((note) => note.includes("произвольной форме")))
+  const act = buildAct(order(), CARRIER)
+  assert.ok(act.notes.some((note) => note.includes("произвольной форме")))
 })

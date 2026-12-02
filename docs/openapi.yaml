@@ -2729,6 +2729,20 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/routes/estimate:
+    post:
+      tags: [routes]
+      summary: routes/estimate
+      x-source: app/api/routes/estimate/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/routes/history:
     get:
       tags: [routes]
