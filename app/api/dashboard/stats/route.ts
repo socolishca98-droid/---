@@ -124,7 +124,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error("[Dashboard Stats] Error:", error)
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load dashboard stats" },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }

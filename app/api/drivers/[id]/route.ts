@@ -66,7 +66,7 @@ export async function GET(
     const message = error instanceof Error ? error.message : "Driver GET error"
     console.error("[Driver] GET Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }
@@ -198,10 +198,9 @@ export async function PATCH(
   } catch (error) {
     // повтор телефона (Driver.phone @unique) → 409 с понятным текстом
     const friendly = friendlyDbError(error)
-    const message = friendly || (error instanceof Error ? error.message : "Driver PATCH error")
-    console.error("[Driver] PATCH Error:", message)
+    console.error("[Driver] PATCH Error:", friendly ?? error)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: friendly ?? "Внутренняя ошибка сервера" },
       { status: friendly ? friendlyDbErrorStatus(error) : 500 }
     )
   }
@@ -256,7 +255,8 @@ export async function DELETE(
     // Этап «сохранность данных»: с историей (смены, SOS, фото, события) —
     // архив, без истории — физическое удаление, как раньше.
     const shiftEvents = await prisma.shiftEvent.count({
-      where: { shift: { driverId: id } },
+      // org-audit: ok — водитель проверен scopedWhere этой организации выше
+      where: { organizationId: org.organizationId, shift: { driverId: id } },
     })
     const removal = decideDriverRemoval({
       shifts: existingDriver._count?.shifts ?? 0,
@@ -346,7 +346,7 @@ export async function DELETE(
     const message = error instanceof Error ? error.message : "Driver DELETE error"
     console.error("[Driver] DELETE Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

@@ -228,7 +228,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error("[Fleet API] Error:", error)
     return NextResponse.json(
-      { success: false, error: error.message || "Fleet API error" },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }

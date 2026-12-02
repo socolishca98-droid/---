@@ -126,7 +126,7 @@ export async function GET(_request: NextRequest,
     const message = error instanceof Error ? error.message : "Order GET error"
     console.error("[Order API] GET Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }
@@ -451,7 +451,8 @@ export async function PATCH(request: NextRequest,
           select: { id: true },
         })
         await tx.order.update({
-          where: { id: withTrip.id },
+          // org-audit: ok — заказ обновляется в той же орг-транзакции
+          where: { id: withTrip.id, organizationId: __org.organizationId },
           data: { routeId: trip.id, routeSequence: 1 },
         })
       }
@@ -635,7 +636,7 @@ export async function PATCH(request: NextRequest,
     const message = error instanceof Error ? error.message : "Order PATCH error"
     console.error("[Order API] PATCH Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }
@@ -809,7 +810,7 @@ export async function DELETE(_request: NextRequest,
     const message = error instanceof Error ? error.message : "Order DELETE error"
     console.error("[Order API] DELETE Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

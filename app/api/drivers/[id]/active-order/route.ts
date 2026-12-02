@@ -91,7 +91,7 @@ export async function GET(_request: NextRequest,
     const message = error instanceof Error ? error.message : "Unknown error"
     console.error("[Active Order API] Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

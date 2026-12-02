@@ -1,539 +1,2929 @@
+# ВНИМАНИЕ: файл СГЕНЕРИРОВАН scripts/generate-openapi.mjs (npm run docs:openapi).
+# Руками не править — правки затрутся следующей сборкой. Источник правды — код в app/api.
 openapi: 3.0.3
 info:
   title: Loginex TMS API
   description: |
     API для диспетчерской системы Loginex TMS.
-    - Auth: серверные сессии в БД. В cookie — подписанный HMAC-SHA256 токен с jti = id строки Session
+    - Авторизация: серверные сессии в БД. В cookie — подписанный HMAC-SHA256 токен с jti = id строки Session
       (loginex_staff_session для сотрудников, loginex_driver_session для водителей).
       Отзыв строки Session немедленно закрывает доступ.
     - Роли: admin | logist (кабинет), driver (мобильное приложение).
       driverId и принадлежность организации берутся из сессии, а не из тела запроса.
-    - Rate limiting: 5 попыток / 15 мин для auth
-    - CSRF: double-submit cookie loginex_csrf + header x-csrf-token
-    - Validation: Zod, 400 с details.issues
+    - CSRF: double-submit cookie loginex_csrf + header x-csrf-token.
+    - Валидация: Zod, 400 с details.issues.
+    - Rate limiting: на чувствительных ручках (вход, восстановление пароля, распознавание скриншотов).
+    - Схема тел запросов/ответов — в обработчиках app/api (Zod) и в типах; этот файл — оглавление всех реальных эндпоинтов.
   version: 1.0.0
-  contact:
-    name: Loginex TMS
 servers:
   - url: http://localhost:3000
     description: Local dev
-  - url: https://loginex.example.com
-    description: Production
-
 tags:
-  - name: Auth
-  - name: Drivers
-  - name: Vehicles
-  - name: Orders
-  - name: Routes
-  - name: Admin
-  - name: Fleet
-  - name: Chat
-  - name: Mobile
-
+  - name: admin
+  - name: ati
+  - name: auth
+  - name: cargomart
+  - name: chat
+  - name: clients
+  - name: dashboard
+  - name: docs
+  - name: drivers
+  - name: eta
+  - name: expenses
+  - name: fleet
+  - name: fuel
+  - name: geo
+  - name: health
+  - name: lm
+  - name: logist
+  - name: logist-mobile
+  - name: m
+  - name: maintenance
+  - name: notifications
+  - name: onboarding
+  - name: orders
+  - name: organization
+  - name: payments
+  - name: photos
+  - name: pricing
+  - name: push
+  - name: reports
+  - name: routes
+  - name: sidebar-counts
+  - name: sos
+  - name: traffic
+  - name: vehicles
 paths:
-  /api/auth/session:
+  /api/admin/accounts:
     get:
-      tags: [Auth]
-      summary: Текущая сессия (кто вошёл)
-      description: |
-        Возвращает пользователя или водителя из проверенной сессии.
-        Параметр kind=staff|driver выбирает контур; без kind — сотрудник.
-      parameters:
-        - in: query
-          name: kind
-          schema: { type: string, enum: [staff, driver] }
-          required: false
+      tags: [admin]
+      summary: admin/accounts
+      x-source: app/api/admin/accounts/route.ts
       responses:
         '200':
-          description: Данные текущей сессии
-        '401':
-          description: Нет активной сессии
-
-  /api/auth/users:
-    get:
-      tags: [Admin]
-      summary: Пользователи и заявки на регистрацию (admin)
-      responses:
-        '200':
-          description: Список пользователей
-        '401':
-          description: Не авторизован
-        '403':
-          description: Недостаточно прав (нужен admin)
-
-  /api/auth/users/{id}:
-    patch:
-      tags: [Admin]
-      summary: Одобрить заявку / заблокировать / восстановить / сменить роль (admin)
-      description: Действие пишется в AuditLog.
-      parameters:
-        - in: path
-          name: id
-          schema: { type: string }
-          required: true
-      responses:
-        '200':
-          description: Пользователь обновлён
+          description: Успех
         '400':
-          description: Некорректное действие
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
-
-  /api/auth/csrf:
-    get:
-      tags: [Auth]
-      summary: Get CSRF token
+  /api/admin/accounts/:id:
+    patch:
+      tags: [admin]
+      summary: admin/accounts/:id
+      x-source: app/api/admin/accounts/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
       responses:
         '200':
-          description: CSRF token
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  csrfToken:
-                    type: string
-
-  /api/auth/login:
-    post:
-      tags: [Auth]
-      summary: Staff login
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password]
-              properties:
-                email:
-                  type: string
-                  format: email
-                  example: admin@loginex.ru
-                password:
-                  type: string
-                  example: "<пароль пользователя>"
-                  description: Пароль не хранится в документации — его задаёт владелец учётной записи
-      responses:
-        '200':
-          description: Logged in, sets cookies
-          headers:
-            Set-Cookie:
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                  user:
-                    $ref: '#/components/schemas/User'
+          description: Успех
         '400':
-          $ref: '#/components/responses/ValidationError'
+          description: Ошибка валидации (Zod)
         '401':
-          description: Invalid credentials
-        '429':
-          description: Rate limited
-
-  /api/auth/register:
-    post:
-      tags: [Auth]
-      summary: Register new user (pending approval)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password, name]
-              properties:
-                email:
-                  type: string
-                  format: email
-                password:
-                  type: string
-                  minLength: 8
-                name:
-                  type: string
-      responses:
-        '200':
-          description: Registered
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '409':
-          description: Email exists
-
-  /api/auth/logout:
-    post:
-      tags: [Auth]
-      summary: Logout staff
-      responses:
-        '200':
-          description: Logged out
-
-  /api/m/login:
-    post:
-      tags: [Mobile]
-      summary: Driver login
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phone, organization]
-              properties:
-                phone:
-                  type: string
-                  example: "+79161234567"
-                organization:
-                  type: string
-                  example: "АИ Логистика"
-      responses:
-        '200':
-          description: Driver logged in
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '404':
-          description: Driver not found
-
-  /api/drivers:
-    get:
-      tags: [Drivers]
-      summary: List drivers
-      security:
-        - cookieAuth: []
-      responses:
-        '200':
-          description: Drivers list
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-    post:
-      tags: [Drivers]
-      summary: Create driver
-      security:
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateDriver'
-      responses:
-        '200':
-          description: Created
-        '400':
-          $ref: '#/components/responses/ValidationError'
-
-  /api/vehicles:
-    get:
-      tags: [Vehicles]
-      summary: List vehicles
-      security:
-        - cookieAuth: []
-      responses:
-        '200':
-          description: Vehicles
-    post:
-      tags: [Vehicles]
-      summary: Create vehicle
-      security:
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateVehicle'
-      responses:
-        '200':
-          description: Created
-        '400':
-          $ref: '#/components/responses/ValidationError'
-
-  /api/orders:
-    get:
-      tags: [Orders]
-      summary: List orders
-      security:
-        - cookieAuth: []
-      responses:
-        '200':
-          description: Orders
-    post:
-      tags: [Orders]
-      summary: Create order
-      security:
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateOrder'
-      responses:
-        '200':
-          description: Created
-        '400':
-          $ref: '#/components/responses/ValidationError'
-
-  /api/routes:
-    get:
-      tags: [Routes]
-      summary: List routes
-      security:
-        - cookieAuth: []
-      responses:
-        '200':
-          description: Routes
-    post:
-      tags: [Routes]
-      summary: Create route
-      security:
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name]
-              properties:
-                name:
-                  type: string
-                driverId:
-                  type: string
-                vehicleId:
-                  type: string
-                totalDistance:
-                  type: number
-                orders:
-                  type: array
-                  items:
-                    type: string
-      responses:
-        '200':
-          description: Created
-        '400':
-          $ref: '#/components/responses/ValidationError'
-
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/admin/audit:
     get:
-      tags: [Admin]
-      summary: Audit logs (admin only)
-      security:
-        - cookieAuth: []
-      parameters:
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            default: 50
-        - name: action
-          in: query
-          schema:
-            type: string
+      tags: [admin]
+      summary: admin/audit
+      x-source: app/api/admin/audit/route.ts
       responses:
         '200':
-          description: Logs
-
-  /api/fleet/assign:
-    post:
-      tags: [Fleet]
-      summary: Assign vehicle/driver to orders
-      security:
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [vehicleId]
-              properties:
-                vehicleId:
-                  type: string
-                driverId:
-                  type: string
-                orderIds:
-                  type: array
-                  items:
-                    type: string
-      responses:
-        '200':
-          description: Assigned
+          description: Успех
         '400':
-          $ref: '#/components/responses/ValidationError'
-
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/admin/dev:
+    get:
+      tags: [admin]
+      summary: admin/dev
+      x-source: app/api/admin/dev/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/admin/dev/migrate:
+    get:
+      tags: [admin]
+      summary: admin/dev/migrate
+      x-source: app/api/admin/dev/migrate/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [admin]
+      summary: admin/dev/migrate
+      x-source: app/api/admin/dev/migrate/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/admin/impersonate:
+    post:
+      tags: [admin]
+      summary: admin/impersonate
+      x-source: app/api/admin/impersonate/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/admin/journal:
+    get:
+      tags: [admin]
+      summary: admin/journal
+      x-source: app/api/admin/journal/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/admin/overview:
+    get:
+      tags: [admin]
+      summary: admin/overview
+      x-source: app/api/admin/overview/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/admin/return:
+    get:
+      tags: [admin]
+      summary: admin/return
+      x-source: app/api/admin/return/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [admin]
+      summary: admin/return
+      x-source: app/api/admin/return/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/cache:
+    get:
+      tags: [ati]
+      summary: ati/cache
+      x-source: app/api/ati/cache/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/cities:
+    get:
+      tags: [ati]
+      summary: ati/cities
+      x-source: app/api/ati/cities/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/cities/points:
+    get:
+      tags: [ati]
+      summary: ati/cities/points
+      x-source: app/api/ati/cities/points/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/connection:
+    get:
+      tags: [ati]
+      summary: ati/connection
+      x-source: app/api/ati/connection/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [ati]
+      summary: ati/connection
+      x-source: app/api/ati/connection/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [ati]
+      summary: ati/connection
+      x-source: app/api/ati/connection/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/connection/check:
+    post:
+      tags: [ati]
+      summary: ati/connection/check
+      x-source: app/api/ati/connection/check/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/cron:
+    get:
+      tags: [ati]
+      summary: ati/cron
+      x-source: app/api/ati/cron/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [ati]
+      summary: ati/cron
+      x-source: app/api/ati/cron/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/debug:
+    get:
+      tags: [ati]
+      summary: ati/debug
+      x-source: app/api/ati/debug/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/debug-dump:
+    get:
+      tags: [ati]
+      summary: ati/debug-dump
+      x-source: app/api/ati/debug-dump/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/geo:
+    get:
+      tags: [ati]
+      summary: ati/geo
+      x-source: app/api/ati/geo/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/import:
+    post:
+      tags: [ati]
+      summary: ati/import
+      x-source: app/api/ati/import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/loads:
+    get:
+      tags: [ati]
+      summary: ati/loads
+      x-source: app/api/ati/loads/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [ati]
+      summary: ati/loads
+      x-source: app/api/ati/loads/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/loads/call:
+    get:
+      tags: [ati]
+      summary: ati/loads/call
+      x-source: app/api/ati/loads/call/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [ati]
+      summary: ati/loads/call
+      x-source: app/api/ati/loads/call/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/loads/contacts:
+    post:
+      tags: [ati]
+      summary: ati/loads/contacts
+      x-source: app/api/ati/loads/contacts/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/oauth/callback:
+    get:
+      tags: [ati]
+      summary: ati/oauth/callback
+      x-source: app/api/ati/oauth/callback/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/oauth/start:
+    get:
+      tags: [ati]
+      summary: ati/oauth/start
+      x-source: app/api/ati/oauth/start/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/sandbox:
+    get:
+      tags: [ati]
+      summary: ati/sandbox
+      x-source: app/api/ati/sandbox/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [ati]
+      summary: ati/sandbox
+      x-source: app/api/ati/sandbox/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/scan:
+    post:
+      tags: [ati]
+      summary: ati/scan
+      x-source: app/api/ati/scan/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/ati/scan-config:
+    get:
+      tags: [ati]
+      summary: ati/scan-config
+      x-source: app/api/ati/scan-config/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [ati]
+      summary: ati/scan-config
+      x-source: app/api/ati/scan-config/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/change-password:
+    post:
+      tags: [auth]
+      summary: auth/change-password
+      x-source: app/api/auth/change-password/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/csrf:
+    get:
+      tags: [auth]
+      summary: auth/csrf
+      x-source: app/api/auth/csrf/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/forgot-password:
+    post:
+      tags: [auth]
+      summary: auth/forgot-password
+      x-source: app/api/auth/forgot-password/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: auth/login
+      x-source: app/api/auth/login/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: auth/logout
+      x-source: app/api/auth/logout/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/profile:
+    get:
+      tags: [auth]
+      summary: auth/profile
+      x-source: app/api/auth/profile/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [auth]
+      summary: auth/profile
+      x-source: app/api/auth/profile/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/register:
+    post:
+      tags: [auth]
+      summary: auth/register
+      x-source: app/api/auth/register/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/reset-password:
+    get:
+      tags: [auth]
+      summary: auth/reset-password
+      x-source: app/api/auth/reset-password/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [auth]
+      summary: auth/reset-password
+      x-source: app/api/auth/reset-password/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/session:
+    get:
+      tags: [auth]
+      summary: auth/session
+      x-source: app/api/auth/session/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [auth]
+      summary: auth/session
+      x-source: app/api/auth/session/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/users:
+    get:
+      tags: [auth]
+      summary: auth/users
+      x-source: app/api/auth/users/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/auth/users/:id:
+    patch:
+      tags: [auth]
+      summary: auth/users/:id
+      x-source: app/api/auth/users/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/cargomart/scan:
+    post:
+      tags: [cargomart]
+      summary: cargomart/scan
+      x-source: app/api/cargomart/scan/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/chat:
     get:
-      tags: [Chat]
-      summary: List chat messages
-      security:
-        - cookieAuth: []
+      tags: [chat]
+      summary: chat
+      x-source: app/api/chat/route.ts
       responses:
         '200':
-          description: Messages
-    post:
-      tags: [Chat]
-      summary: Send message
-      security:
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [content]
-              properties:
-                content:
-                  type: string
-                  maxLength: 2000
-                recipientId:
-                  type: string
-                type:
-                  type: string
-                isImportant:
-                  type: boolean
-      responses:
-        '200':
-          description: Sent
+          description: Успех
         '400':
-          $ref: '#/components/responses/ValidationError'
-
-components:
-  securitySchemes:
-    cookieAuth:
-      type: apiKey
-      in: cookie
-      name: loginex_token
-    bearerAuth:
-      type: http
-      scheme: bearer
-
-  schemas:
-    User:
-      type: object
-      properties:
-        id:
-          type: string
-        email:
-          type: string
-        name:
-          type: string
-        role:
-          type: string
-          enum: [admin, dispatcher, manager, viewer]
-        status:
-          type: string
-
-    CreateDriver:
-      type: object
-      required: [name, phone]
-      properties:
-        name:
-          type: string
-          maxLength: 100
-        phone:
-          type: string
-          minLength: 10
-        vehicleId:
-          type: string
-        status:
-          type: string
-          enum: [active, inactive, on_route, sick]
-
-    CreateVehicle:
-      type: object
-      required: [plate, type, capacity]
-      properties:
-        plate:
-          type: string
-          maxLength: 20
-        type:
-          type: string
-        capacity:
-          type: integer
-          minimum: 1
-        year:
-          type: integer
-        volume:
-          type: number
-        length:
-          type: number
-        width:
-          type: number
-        height:
-          type: number
-
-    CreateOrder:
-      type: object
-      required: [routeFrom, routeTo]
-      properties:
-        routeFrom:
-          type: string
-          maxLength: 200
-        routeTo:
-          type: string
-          maxLength: 200
-        distance:
-          type: number
-        weight:
-          type: number
-        cargoType:
-          type: string
-        clientContact:
-          type: string
-        clientName:
-          type: string
-        price:
-          type: number
-        deadline:
-          type: string
-          format: date-time
-
-  responses:
-    ValidationError:
-      description: Validation failed
-      content:
-        application/json:
-          schema:
-            type: object
-            properties:
-              success:
-                type: boolean
-                example: false
-              error:
-                type: string
-                example: Validation failed
-              details:
-                type: object
-                properties:
-                  issues:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        path:
-                          type: array
-                          items:
-                            type: string
-                        message:
-                          type: string
-    Unauthorized:
-      description: Unauthorized
-      content:
-        application/json:
-          schema:
-            type: object
-            properties:
-              success:
-                type: boolean
-                example: false
-              error:
-                type: string
-                example: Unauthorized
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [chat]
+      summary: chat
+      x-source: app/api/chat/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [chat]
+      summary: chat
+      x-source: app/api/chat/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/clients:
+    get:
+      tags: [clients]
+      summary: clients
+      x-source: app/api/clients/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [clients]
+      summary: clients
+      x-source: app/api/clients/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/clients/:clientId:
+    get:
+      tags: [clients]
+      summary: clients/:clientId
+      x-source: app/api/clients/[clientId]/route.ts
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [clients]
+      summary: clients/:clientId
+      x-source: app/api/clients/[clientId]/route.ts
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [clients]
+      summary: clients/:clientId
+      x-source: app/api/clients/[clientId]/route.ts
+      parameters:
+        - name: clientId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/clients/export:
+    get:
+      tags: [clients]
+      summary: clients/export
+      x-source: app/api/clients/export/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/clients/import:
+    post:
+      tags: [clients]
+      summary: clients/import
+      x-source: app/api/clients/import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/clients/import/template:
+    get:
+      tags: [clients]
+      summary: clients/import/template
+      x-source: app/api/clients/import/template/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/dashboard/routes:
+    get:
+      tags: [dashboard]
+      summary: dashboard/routes
+      x-source: app/api/dashboard/routes/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/dashboard/stats:
+    get:
+      tags: [dashboard]
+      summary: dashboard/stats
+      x-source: app/api/dashboard/stats/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/docs:
+    get:
+      tags: [docs]
+      summary: docs
+      x-source: app/api/docs/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/drivers:
+    get:
+      tags: [drivers]
+      summary: drivers
+      x-source: app/api/drivers/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [drivers]
+      summary: drivers
+      x-source: app/api/drivers/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/drivers/:id:
+    get:
+      tags: [drivers]
+      summary: drivers/:id
+      x-source: app/api/drivers/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [drivers]
+      summary: drivers/:id
+      x-source: app/api/drivers/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [drivers]
+      summary: drivers/:id
+      x-source: app/api/drivers/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/drivers/:id/active-order:
+    get:
+      tags: [drivers]
+      summary: drivers/:id/active-order
+      x-source: app/api/drivers/[id]/active-order/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/drivers/:id/location:
+    post:
+      tags: [drivers]
+      summary: drivers/:id/location
+      x-source: app/api/drivers/[id]/location/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/drivers/locations:
+    get:
+      tags: [drivers]
+      summary: drivers/locations
+      x-source: app/api/drivers/locations/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/eta/forecast:
+    get:
+      tags: [eta]
+      summary: eta/forecast
+      x-source: app/api/eta/forecast/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [eta]
+      summary: eta/forecast
+      x-source: app/api/eta/forecast/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/eta/forecast/:id/actual:
+    post:
+      tags: [eta]
+      summary: eta/forecast/:id/actual
+      x-source: app/api/eta/forecast/[id]/actual/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/eta/metrics:
+    get:
+      tags: [eta]
+      summary: eta/metrics
+      x-source: app/api/eta/metrics/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/expenses/:expenseId:
+    delete:
+      tags: [expenses]
+      summary: expenses/:expenseId
+      x-source: app/api/expenses/[expenseId]/route.ts
+      parameters:
+        - name: expenseId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet:
+    get:
+      tags: [fleet]
+      summary: fleet
+      x-source: app/api/fleet/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/assign:
+    post:
+      tags: [fleet]
+      summary: fleet/assign
+      x-source: app/api/fleet/assign/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [fleet]
+      summary: fleet/assign
+      x-source: app/api/fleet/assign/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/drivers:
+    get:
+      tags: [fleet]
+      summary: fleet/drivers
+      x-source: app/api/fleet/drivers/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/insights:
+    get:
+      tags: [fleet]
+      summary: fleet/insights
+      x-source: app/api/fleet/insights/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/load:
+    get:
+      tags: [fleet]
+      summary: fleet/load
+      x-source: app/api/fleet/load/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/settings:
+    get:
+      tags: [fleet]
+      summary: fleet/settings
+      x-source: app/api/fleet/settings/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [fleet]
+      summary: fleet/settings
+      x-source: app/api/fleet/settings/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/stats:
+    get:
+      tags: [fleet]
+      summary: fleet/stats
+      x-source: app/api/fleet/stats/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/vehicles:
+    get:
+      tags: [fleet]
+      summary: fleet/vehicles
+      x-source: app/api/fleet/vehicles/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fuel:
+    get:
+      tags: [fuel]
+      summary: fuel
+      x-source: app/api/fuel/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/geo/nearby:
+    get:
+      tags: [geo]
+      summary: geo/nearby
+      x-source: app/api/geo/nearby/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/geo/route-shape:
+    post:
+      tags: [geo]
+      summary: geo/route-shape
+      x-source: app/api/geo/route-shape/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/health:
+    get:
+      tags: [health]
+      summary: health
+      x-source: app/api/health/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/lm/chat-threads:
+    get:
+      tags: [lm]
+      summary: lm/chat-threads
+      x-source: app/api/lm/chat-threads/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/lm/map:
+    get:
+      tags: [lm]
+      summary: lm/map
+      x-source: app/api/lm/map/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/logist-mobile/assistant/compare:
+    post:
+      tags: [logist-mobile]
+      summary: logist-mobile/assistant/compare
+      x-source: app/api/logist-mobile/assistant/compare/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/logist/duty:
+    get:
+      tags: [logist]
+      summary: logist/duty
+      x-source: app/api/logist/duty/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [logist]
+      summary: logist/duty
+      x-source: app/api/logist/duty/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/logist/routing/plan:
+    post:
+      tags: [logist]
+      summary: logist/routing/plan
+      x-source: app/api/logist/routing/plan/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/base-route:
+    post:
+      tags: [m]
+      summary: m/base-route
+      x-source: app/api/m/base-route/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/chat-unread:
+    get:
+      tags: [m]
+      summary: m/chat-unread
+      x-source: app/api/m/chat-unread/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/expenses:
+    get:
+      tags: [m]
+      summary: m/expenses
+      x-source: app/api/m/expenses/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [m]
+      summary: m/expenses
+      x-source: app/api/m/expenses/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/expenses/:expenseId:
+    delete:
+      tags: [m]
+      summary: m/expenses/:expenseId
+      x-source: app/api/m/expenses/[expenseId]/route.ts
+      parameters:
+        - name: expenseId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/location:
+    post:
+      tags: [m]
+      summary: m/location
+      x-source: app/api/m/location/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/login:
+    post:
+      tags: [m]
+      summary: m/login
+      x-source: app/api/m/login/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/maintenance:
+    get:
+      tags: [m]
+      summary: m/maintenance
+      x-source: app/api/m/maintenance/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [m]
+      summary: m/maintenance
+      x-source: app/api/m/maintenance/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [m]
+      summary: m/maintenance
+      x-source: app/api/m/maintenance/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/me:
+    get:
+      tags: [m]
+      summary: m/me
+      x-source: app/api/m/me/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/notifications:
+    get:
+      tags: [m]
+      summary: m/notifications
+      x-source: app/api/m/notifications/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [m]
+      summary: m/notifications
+      x-source: app/api/m/notifications/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/orders:
+    get:
+      tags: [m]
+      summary: m/orders
+      x-source: app/api/m/orders/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/orders/:id:
+    get:
+      tags: [m]
+      summary: m/orders/:id
+      x-source: app/api/m/orders/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [m]
+      summary: m/orders/:id
+      x-source: app/api/m/orders/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/photos:
+    get:
+      tags: [m]
+      summary: m/photos
+      x-source: app/api/m/photos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [m]
+      summary: m/photos
+      x-source: app/api/m/photos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/route:
+    get:
+      tags: [m]
+      summary: m/route
+      x-source: app/api/m/route/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/route/accept-load:
+    post:
+      tags: [m]
+      summary: m/route/accept-load
+      x-source: app/api/m/route/accept-load/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/route/events:
+    post:
+      tags: [m]
+      summary: m/route/events
+      x-source: app/api/m/route/events/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/route/stage:
+    post:
+      tags: [m]
+      summary: m/route/stage
+      x-source: app/api/m/route/stage/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/shift:
+    get:
+      tags: [m]
+      summary: m/shift
+      x-source: app/api/m/shift/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [m]
+      summary: m/shift
+      x-source: app/api/m/shift/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [m]
+      summary: m/shift
+      x-source: app/api/m/shift/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [m]
+      summary: m/shift
+      x-source: app/api/m/shift/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/sos:
+    post:
+      tags: [m]
+      summary: m/sos
+      x-source: app/api/m/sos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/vehicle:
+    get:
+      tags: [m]
+      summary: m/vehicle
+      x-source: app/api/m/vehicle/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [m]
+      summary: m/vehicle
+      x-source: app/api/m/vehicle/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/maintenance:
+    get:
+      tags: [maintenance]
+      summary: maintenance
+      x-source: app/api/maintenance/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [maintenance]
+      summary: maintenance
+      x-source: app/api/maintenance/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [maintenance]
+      summary: maintenance
+      x-source: app/api/maintenance/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/notifications:
+    get:
+      tags: [notifications]
+      summary: notifications
+      x-source: app/api/notifications/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [notifications]
+      summary: notifications
+      x-source: app/api/notifications/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/onboarding:
+    get:
+      tags: [onboarding]
+      summary: onboarding
+      x-source: app/api/onboarding/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [onboarding]
+      summary: onboarding
+      x-source: app/api/onboarding/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders:
+    get:
+      tags: [orders]
+      summary: orders
+      x-source: app/api/orders/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [orders]
+      summary: orders
+      x-source: app/api/orders/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/:id:
+    get:
+      tags: [orders]
+      summary: orders/:id
+      x-source: app/api/orders/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [orders]
+      summary: orders/:id
+      x-source: app/api/orders/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [orders]
+      summary: orders/:id
+      x-source: app/api/orders/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/:id/negotiation:
+    get:
+      tags: [orders]
+      summary: orders/:id/negotiation
+      x-source: app/api/orders/[id]/negotiation/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [orders]
+      summary: orders/:id/negotiation
+      x-source: app/api/orders/[id]/negotiation/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/from-cache:
+    post:
+      tags: [orders]
+      summary: orders/from-cache
+      x-source: app/api/orders/from-cache/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/geo-points:
+    get:
+      tags: [orders]
+      summary: orders/geo-points
+      x-source: app/api/orders/geo-points/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/parse-screenshot:
+    post:
+      tags: [orders]
+      summary: orders/parse-screenshot
+      x-source: app/api/orders/parse-screenshot/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/organization:
+    get:
+      tags: [organization]
+      summary: organization
+      x-source: app/api/organization/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/organization/invites:
+    get:
+      tags: [organization]
+      summary: organization/invites
+      x-source: app/api/organization/invites/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [organization]
+      summary: organization/invites
+      x-source: app/api/organization/invites/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/organization/invites/:id:
+    delete:
+      tags: [organization]
+      summary: organization/invites/:id
+      x-source: app/api/organization/invites/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/payments:
+    get:
+      tags: [payments]
+      summary: payments
+      x-source: app/api/payments/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [payments]
+      summary: payments
+      x-source: app/api/payments/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [payments]
+      summary: payments
+      x-source: app/api/payments/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/payments/export:
+    get:
+      tags: [payments]
+      summary: payments/export
+      x-source: app/api/payments/export/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/photos:
+    get:
+      tags: [photos]
+      summary: photos
+      x-source: app/api/photos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [photos]
+      summary: photos
+      x-source: app/api/photos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/photos/:photoId/ocr:
+    post:
+      tags: [photos]
+      summary: photos/:photoId/ocr
+      x-source: app/api/photos/[photoId]/ocr/route.ts
+      parameters:
+        - name: photoId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/photos/file:
+    get:
+      tags: [photos]
+      summary: photos/file
+      x-source: app/api/photos/file/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/photos/upload:
+    post:
+      tags: [photos]
+      summary: photos/upload
+      x-source: app/api/photos/upload/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/pricing/quote:
+    post:
+      tags: [pricing]
+      summary: pricing/quote
+      x-source: app/api/pricing/quote/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/push:
+    get:
+      tags: [push]
+      summary: push
+      x-source: app/api/push/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [push]
+      summary: push
+      x-source: app/api/push/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [push]
+      summary: push
+      x-source: app/api/push/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/reports:
+    get:
+      tags: [reports]
+      summary: reports
+      x-source: app/api/reports/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/reports/export:
+    get:
+      tags: [reports]
+      summary: reports/export
+      x-source: app/api/reports/export/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/reports/shift-time:
+    get:
+      tags: [reports]
+      summary: reports/shift-time
+      x-source: app/api/reports/shift-time/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes:
+    get:
+      tags: [routes]
+      summary: routes
+      x-source: app/api/routes/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [routes]
+      summary: routes
+      x-source: app/api/routes/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId:
+    get:
+      tags: [routes]
+      summary: routes/:routeId
+      x-source: app/api/routes/[routeId]/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [routes]
+      summary: routes/:routeId
+      x-source: app/api/routes/[routeId]/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [routes]
+      summary: routes/:routeId
+      x-source: app/api/routes/[routeId]/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/add-load:
+    post:
+      tags: [routes]
+      summary: routes/:routeId/add-load
+      x-source: app/api/routes/[routeId]/add-load/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/backhaul:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/backhaul
+      x-source: app/api/routes/[routeId]/backhaul/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/complete:
+    post:
+      tags: [routes]
+      summary: routes/:routeId/complete
+      x-source: app/api/routes/[routeId]/complete/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/documents:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/documents
+      x-source: app/api/routes/[routeId]/documents/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/events:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/events
+      x-source: app/api/routes/[routeId]/events/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/expenses:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/expenses
+      x-source: app/api/routes/[routeId]/expenses/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [routes]
+      summary: routes/:routeId/expenses
+      x-source: app/api/routes/[routeId]/expenses/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/history:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/history
+      x-source: app/api/routes/[routeId]/history/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/map:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/map
+      x-source: app/api/routes/[routeId]/map/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/rebuild:
+    post:
+      tags: [routes]
+      summary: routes/:routeId/rebuild
+      x-source: app/api/routes/[routeId]/rebuild/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/:routeId/trip:
+    get:
+      tags: [routes]
+      summary: routes/:routeId/trip
+      x-source: app/api/routes/[routeId]/trip/route.ts
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/calculate-eta:
+    get:
+      tags: [routes]
+      summary: routes/calculate-eta
+      x-source: app/api/routes/calculate-eta/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [routes]
+      summary: routes/calculate-eta
+      x-source: app/api/routes/calculate-eta/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/history:
+    get:
+      tags: [routes]
+      summary: routes/history
+      x-source: app/api/routes/history/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/routes/optimizer:
+    post:
+      tags: [routes]
+      summary: routes/optimizer
+      x-source: app/api/routes/optimizer/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/sidebar-counts:
+    get:
+      tags: [sidebar-counts]
+      summary: sidebar-counts
+      x-source: app/api/sidebar-counts/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/sos:
+    get:
+      tags: [sos]
+      summary: sos
+      x-source: app/api/sos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [sos]
+      summary: sos
+      x-source: app/api/sos/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/traffic/batch:
+    post:
+      tags: [traffic]
+      summary: traffic/batch
+      x-source: app/api/traffic/batch/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/traffic/info:
+    get:
+      tags: [traffic]
+      summary: traffic/info
+      x-source: app/api/traffic/info/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/vehicles:
+    get:
+      tags: [vehicles]
+      summary: vehicles
+      x-source: app/api/vehicles/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [vehicles]
+      summary: vehicles
+      x-source: app/api/vehicles/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/vehicles/:id:
+    get:
+      tags: [vehicles]
+      summary: vehicles/:id
+      x-source: app/api/vehicles/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [vehicles]
+      summary: vehicles/:id
+      x-source: app/api/vehicles/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [vehicles]
+      summary: vehicles/:id
+      x-source: app/api/vehicles/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/vehicles/:id/refuel:
+    post:
+      tags: [vehicles]
+      summary: vehicles/:id/refuel
+      x-source: app/api/vehicles/[id]/refuel/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав

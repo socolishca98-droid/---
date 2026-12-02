@@ -73,7 +73,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ success: true, unread, notifications })
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    console.error("[notifications] ошибка:", error)
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
@@ -131,6 +132,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: false, error: "Неизвестное действие" }, { status: 400 })
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    console.error("[notifications] ошибка:", error)
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

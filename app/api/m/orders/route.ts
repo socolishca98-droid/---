@@ -95,10 +95,8 @@ export async function GET(request: NextRequest) {
     })
   } catch (error: unknown) {
     console.error('GET /api/m/orders error:', error)
-    const message = error instanceof Error ? error.message : 'Unknown error'
-
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

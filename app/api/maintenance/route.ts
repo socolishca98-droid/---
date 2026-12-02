@@ -365,7 +365,8 @@ export async function PATCH(request: NextRequest) {
 
   try {
     await prisma.maintenanceLog.update({
-      where: { id: existing.id },
+      // org-audit: ok — запись проверена scopedWhere этой организации выше
+      where: { id: existing.id, organizationId: org.organizationId },
       data,
     })
     return NextResponse.json({ success: true, message: "Запись обновлена" })

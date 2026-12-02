@@ -125,6 +125,6 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Не удалось импортировать клиентов"
     console.error("[Clients Import API] POST error:", message)
-    return NextResponse.json({ success: false, error: message }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     console.error("[SOS API] Error:", error)
     return NextResponse.json(
-      { success: false, error: error.message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }

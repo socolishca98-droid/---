@@ -68,7 +68,8 @@ export async function GET(request: NextRequest) {
           if (parseProfileCities(profile.cities).length > 0) continue
           if (!profile.isActive) continue
           const healed = await prisma.atiScanConfig.update({
-            where: { id: profile.id },
+            // org-audit: ok — профиль загружен scopedWhere этой организации выше
+            where: { id: profile.id, organizationId: org.organizationId },
             data: { cities: JSON.stringify(healCities) },
           })
           profiles = profiles.map((row) => (row.id === healed.id ? healed : row))
@@ -192,7 +193,8 @@ export async function POST(request: NextRequest) {
         )
       }
       profile = await prisma.atiScanConfig.update({
-        where: { id: existing.id },
+        // org-audit: ok — существование профиля проверено scopedWhere выше
+        where: { id: existing.id, organizationId: org.organizationId },
         data: {
           name,
           cities: JSON.stringify(cities),

@@ -246,7 +246,7 @@ export async function GET(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Неизвестная ошибка"
     console.warn("[LM Map API] ошибка:", message)
     return NextResponse.json(
-      { success: false, error: message, base: { name: "Автопарк", address: "", coordinates: DEFAULT_BASE_COORDS }, drivers: [], routes: [] },
+      { success: false, error: "Внутренняя ошибка сервера", base: { name: "Автопарк", address: "", coordinates: DEFAULT_BASE_COORDS }, drivers: [], routes: [] },
       { status: 200 },
     )
   }

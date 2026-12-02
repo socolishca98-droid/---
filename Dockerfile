@@ -1,7 +1,7 @@
 # Dockerfile - P2-5 Docker + CI/CD ready
 # Multi-stage build for Loginex TMS
 
-FROM node:20-alpine AS base
+FROM node:22-alpine AS base
 
 # Dependencies stage
 FROM base AS deps
@@ -10,7 +10,9 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY prisma ./prisma/
 COPY scripts ./scripts/
-RUN npm ci --frozen-lockfile || npm install
+# Строго по lock-файлу: сборка с «как получилось» — не продакшен-сборка.
+# postinstall (prisma generate) оставляем: без клиента сборка не соберётся.
+RUN npm ci --frozen-lockfile
 
 # Builder stage
 FROM base AS builder
@@ -42,11 +44,17 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
+# /api/docs читает docs/openapi.yaml с диска во время выполнения — каталог нужен и в раннере
+COPY --from=builder /app/docs ./docs
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 
 # For SQLite dev, copy db if exists (optional)
 # COPY --from=builder /app/dev.db ./dev.db
+
+# Локальное хранилище фото пишет сюда: каталог обязан быть доступен nextjs
+# (том из docker-compose монтируется поверх и сохраняет владельца точки монтирования)
+RUN mkdir -p /app/public/uploads && chown -R nextjs:nodejs /app/public/uploads
 
 USER nextjs
 

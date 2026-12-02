@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
       error instanceof Error ? error.message : "Unknown error"
     console.error("[RouteEvents API] POST error:", message, error)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 },
     )
   }

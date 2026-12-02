@@ -233,7 +233,7 @@ export async function POST(
     const message = error instanceof Error ? error.message : "Unknown error"
     console.error("[Route Add Load] Error:", message)
     return NextResponse.json(
-      { success: false, error: message },
+      { success: false, error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

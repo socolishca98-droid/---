@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error("[ATI Cache] Error:", error)
     return NextResponse.json(
-      { error: error.message || "Failed to fetch cache" },
+      { error: "Внутренняя ошибка сервера" },
       { status: 500 }
     )
   }

@@ -59,6 +59,8 @@ export async function actingOwnerFromCookies(
   // так смена OWNER_EMAIL сразу закрывает доступ прежнему владельцу.
   const { prisma } = await import("@/lib/prisma")
   const [user, sessionRow] = await Promise.all([
+    // org-audit: manual — личность владельца по подписанному токену: имперсация
+    //   намеренно кросс-организационная (владелец платформы)
     prisma.user.findUnique({
       where: { id: payload.sub },
       select: { id: true, email: true, name: true, status: true },

@@ -281,6 +281,6 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Не удалось загрузить фото"
     console.error("[Photos Upload] error:", message)
     captureRouteError("api/photos/upload", error)
-    return NextResponse.json({ success: false, error: message }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

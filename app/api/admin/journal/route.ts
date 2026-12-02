@@ -37,6 +37,8 @@ export async function GET(request: NextRequest) {
   }
 
   const params = request.nextUrl.searchParams
+  // org-audit: manual — консоль владельца платформы: фильтр по организации —
+  //   осознанный вход его интерфейса (все организации емувидны по дизайну)
   const organizationId = (params.get("organizationId") ?? "").trim()
   const action = (params.get("action") ?? "").trim()
   const limit = Math.min(Math.max(parseInt(params.get("limit") ?? "50", 10) || 50, 1), MAX_LIMIT)
@@ -48,6 +50,7 @@ export async function GET(request: NextRequest) {
   }
 
   const [total, rows] = await Promise.all([
+    // org-audit: manual — консоль владельца платформы (isOwnerEmail выше): журнал всех организаций
     prisma.auditLog.count({ where }),
     prisma.auditLog.findMany({
       where,
@@ -79,6 +82,7 @@ export async function GET(request: NextRequest) {
   ]
   const actorFallback = new Map<string, { name: string | null; phone: string | null }>()
   if (missingActorIds.length > 0) {
+    // org-audit: manual — консоль владельца платформы: имена исполнителей по id
     const actors = await prisma.user.findMany({
       where: { id: { in: missingActorIds } },
       select: { id: true, name: true, phone: true },

@@ -39,6 +39,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: true, logs })
   } catch (error: any) {
     console.error("[Audit API] Error:", error)
-    return NextResponse.json({ success: false, error: error.message || "Ошибка сервера" }, { status: 500 })
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

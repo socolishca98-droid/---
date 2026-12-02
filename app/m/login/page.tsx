@@ -34,7 +34,6 @@ import { actingOwnerFromCookies } from "@/lib/auth/impersonation"
 import { STAFF_COOKIE, DRIVER_COOKIE } from "@/lib/auth/constants"
 import { driverSessionFromCookies, staffSessionFromCookies } from "@/lib/auth/session"
 import { isOwnerEmail } from "@/lib/auth/owner"
-import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
 
@@ -98,8 +97,9 @@ export default async function DriverLoginPage() {
 
   // и37/и50: серверная запись состояния — что прислал браузер и с чем пришёл,
   // ПЕРВЫМ делом, до любых redirect(): даже заход, который сейчас уйдёт в
-  // /m или /owner, остаётся в журнале с пометкой, куда он отправлен.
-  // Разбирается по журналу; после закрывания инцидента датчик убирается.
+  // /m или /owner, остаётся отмечен с пометкой, куда он отправлен.
+  // Пишется в лог сервера (console.log, метка diag_m_login), а не в auditLog:
+  // каждый рендер страницы входа — событие на каждого водителя в смену.
   try {
     const h = await headers()
     const store = await cookies()
@@ -107,27 +107,23 @@ export default async function DriverLoginPage() {
       (name) => Boolean(store.get(name)?.value),
     )
     const reason = new URL(`http://local${h.get("x-loginex-path") ?? "/"}`).searchParams.get("reason")
-    await prisma.auditLog.create({
-      data: {
-        actorId: "diagnostic",
-        action: "diag_m_login",
-        targetType: "diagnostic",
-        metadata: JSON.stringify({
-          reason,
-          cookies: names,
-          driverCookie,
-          driverAlive: alive,
-          ownerMode: owner?.mode ?? null,
-          staffHome,
-          will: alive ? "/m" : staffHome,
-          dest: h.get("sec-fetch-dest") ?? null,
-          mode: h.get("sec-fetch-mode") ?? null,
-          rsc: h.get("rsc") ?? null,
-          ua: (h.get("user-agent") ?? "").slice(0, 200),
-          ref: h.get("referer") ?? null,
-        }),
-      },
-    })
+    console.log(
+      "diag_m_login",
+      JSON.stringify({
+        reason,
+        cookies: names,
+        driverCookie,
+        driverAlive: alive,
+        ownerMode: owner?.mode ?? null,
+        staffHome,
+        will: alive ? "/m" : staffHome,
+        dest: h.get("sec-fetch-dest") ?? null,
+        mode: h.get("sec-fetch-mode") ?? null,
+        rsc: h.get("rsc") ?? null,
+        ua: (h.get("user-agent") ?? "").slice(0, 200),
+        ref: h.get("referer") ?? null,
+      }),
+    )
   } catch {
     // датчик не имеет права ломать вход
   }

@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
   // «нажал — ошибка», а в журнале — тишина, и причину приходилось угадывать.
   const logRefusal = async (reason: string, detail?: string) => {
     try {
+      // org-audit: manual — консоль владельца платформы (isOwnerEmail выше): журнал без организации
       await prisma.auditLog.create({
         data: {
           actorId: owner.id,
@@ -116,6 +117,7 @@ export async function POST(request: NextRequest) {
 
     // Вход водителю нужен даже если у него ещё нет учётной записи: тогда
     // находим или создаём её — иначе сессию выпустить не для кого.
+    // org-audit: manual — консоль владельца платформы: учётка чужая по определению (вход «как»)
     const existing = await prisma.user.findFirst({
       where: { driverId: driver.id },
       select: { id: true, status: true, email: true, suspendReason: true },

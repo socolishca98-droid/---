@@ -9,8 +9,13 @@
  * слепое пятно: владелец дважды входил сюда по паролю (журнал это видел как
  * «login byPassword»), но сам РЕНДЕР страницы входа нигде не фиксировался —
  * нельзя было доказать, что он действительно видел эту форму, а не «призрак»
- * другого экрана. Теперь журнал видит каждый заход: с какими cookie, с каким
- * исходом (will — куда страница отправит человека). Убирается после разбора.
+ * другого экрана.
+ *
+ * Датчик уходит в лог сервера (console), а не в таблицу auditLog: анонимный
+ * GET страницы — это сотни записей в день от ботов и превью-сканеров, они
+ * раздували журнал и создавали лишнюю запись в базе на КАЖДОЕ открытие /login.
+ * Искать в логах Vercel по метке diag_login; журнал аудита остаётся для
+ * действий пользователей. Сигнал тот же, цена записи — ноль.
  */
 
 import { redirect } from "next/navigation"
@@ -20,7 +25,6 @@ import type { Metadata } from "next"
 import { PRODUCT_NAME, STAFF_COOKIE, DRIVER_COOKIE } from "@/lib/auth/constants"
 import { isOwnerEmail } from "@/lib/auth/owner"
 import { staffSessionFromCookies } from "@/lib/auth/session"
-import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
 
@@ -58,30 +62,27 @@ export default async function LoginPage({
     : null
   const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : null
 
-  // и54: журнал видит заход ДО redirect() — иначе уходящие со входа
-  // невидимы, и разбор жалоб упирается в догадки (см. и50 для /m/login)
+  // и54: датчик видит заход ДО redirect() — иначе уходящие со входа
+  // невидимы (см. и50 для /m/login). Пишем в лог сервера, см. комментарий в
+  // шапке файла: таблицу аудита анонимные заходы раздувать не должны.
   try {
     const h = await headers()
     const names = [STAFF_COOKIE, "loginex_owner_session", DRIVER_COOKIE, "loginex_csrf"].filter(
       (name) => Boolean(cookieStore.get(name)?.value),
     )
-    await prisma.auditLog.create({
-      data: {
-        actorId: "diagnostic",
-        action: "diag_login",
-        targetType: "diagnostic",
-        metadata: JSON.stringify({
-          cookies: names,
-          staffAlive: session !== null,
-          will: session ? (safeNext ?? home) : "form",
-          dest: h.get("sec-fetch-dest") ?? null,
-          mode: h.get("sec-fetch-mode") ?? null,
-          rsc: h.get("rsc") ?? null,
-          ua: (h.get("user-agent") ?? "").slice(0, 200),
-          ref: h.get("referer") ?? null,
-        }),
-      },
-    })
+    console.log(
+      "diag_login",
+      JSON.stringify({
+        cookies: names,
+        staffAlive: session !== null,
+        will: session ? (safeNext ?? home) : "form",
+        dest: h.get("sec-fetch-dest") ?? null,
+        mode: h.get("sec-fetch-mode") ?? null,
+        rsc: h.get("rsc") ?? null,
+        ua: (h.get("user-agent") ?? "").slice(0, 200),
+        ref: h.get("referer") ?? null,
+      }),
+    )
   } catch {
     // датчик не имеет права ломать вход
   }

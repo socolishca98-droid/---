@@ -9,7 +9,8 @@
  * во всех остальных случаях вход обычный и пульт никак себя не выдаёт.
  *
  * Что делает:
- *  1. Берёт OWNER_EMAIL (или DEFAULT_OWNER_EMAIL) и OWNER_PASSWORD из окружения.
+ *  1. Берёт OWNER_EMAIL и OWNER_PASSWORD из окружения (значения по умолчанию
+ *     в коде нет — адрес владельца знает только окружение).
  *  2. Создаёт учётную запись владельца, если её нет; если есть — отвязывает от
  *     организации (пульту компания не нужна) и ставит статус active.
  *  3. Пароль ставится ТОЛЬКО если задан OWNER_PASSWORD; существующий пароль
@@ -33,7 +34,12 @@ async function main(): Promise<void> {
     return
   }
 
-  const email = (env("OWNER_EMAIL") || ownerEmails()[0]).toLowerCase()
+  const email = (env("OWNER_EMAIL") || ownerEmails()[0] || "").toLowerCase()
+  if (!email) {
+    console.error("✗ OWNER_EMAIL не задан — прописывайте его в окружение сами: вшитого адреса в коде нет")
+    process.exitCode = 1
+    return
+  }
   const password = env("OWNER_PASSWORD")
   const name = env("OWNER_NAME") || "Владелец платформы"
 

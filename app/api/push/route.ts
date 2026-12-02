@@ -96,6 +96,8 @@ export async function POST(request: NextRequest) {
   const userId = sessionUserId(auth.value)
 
   // Повторная подписка с того же браузера не должна плодить записи
+  // org-audit: manual — endpoint уникален во всей базе: подписка устройства,
+  //   а не данные организации (владение проверяется ниже по userId)
   const existing = await prisma.pushSubscription.findUnique({ where: { endpoint } })
   if (existing && existing.userId !== userId) {
     // Чужая подписка на этот endpoint: молча забирать нельзя

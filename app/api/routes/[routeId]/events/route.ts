@@ -51,7 +51,7 @@ export async function GET(
       error instanceof Error ? error.message : "Unknown error"
     console.error("[RouteEvents API] GET error:", message, error)
     return NextResponse.json(
-      { success: false, error: message, events: [] },
+      { success: false, error: "Внутренняя ошибка сервера", events: [] },
       { status: 500 },
     )
   }

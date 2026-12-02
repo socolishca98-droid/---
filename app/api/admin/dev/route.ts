@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
   const since = new Date(Date.now() - hours * 3_600_000)
 
   const [eventsRaw, sessionsRaw, orgCount, userCount, driverCount, orderCount] = await Promise.all([
+    // org-audit: manual — пульт владельца платформы (isOwnerEmail выше): вся разработка целиком
     prisma.auditLog.findMany({
       where: { createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
@@ -84,8 +85,11 @@ export async function GET(request: NextRequest) {
       },
     }),
     prisma.organization.count(),
+    // org-audit: manual — пульт владельца: счётчики всей платформы
     prisma.user.count(),
+    // org-audit: manual — пульт владельца: счётчики всей платформы
     prisma.driver.count(),
+    // org-audit: manual — пульт владельца: счётчики всей платформы
     prisma.order.count(),
   ])
 
@@ -96,6 +100,7 @@ export async function GET(request: NextRequest) {
   ]
   const actorNames = new Map<string, { name: string | null; phone: string | null }>()
   if (missingActorIds.length > 0) {
+    // org-audit: manual — пульт владельца: имена исполнителей по id
     const rows = await prisma.user.findMany({
       where: { id: { in: missingActorIds } },
       select: { id: true, name: true, phone: true },
