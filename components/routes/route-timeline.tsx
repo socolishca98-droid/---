@@ -216,17 +216,10 @@ export function RouteTimeline({ routeId }: RouteTimelineProps) {
           const list = data.events
             .map((e: any) => ({
               ...e,
-              createdAt:
-                typeof e.createdAt === "string"
-                  ? e.createdAt
-                  : new Date(e.createdAt).toISOString(),
+              createdAt: typeof e.createdAt === "string" ? e.createdAt : new Date(e.createdAt).toISOString(),
             }))
-            .sort(
-              (a: any, b: any) =>
-                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-            )
+            .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
           setEvents(list)
-
         }
       } catch (e) {
         console.error("[RouteTimeline] load error:", e)
@@ -267,9 +260,7 @@ export function RouteTimeline({ routeId }: RouteTimelineProps) {
       <div className="text-center py-8 text-muted-foreground text-sm border border-dashed border-border rounded-lg bg-muted/20">
         <Clock className="h-8 w-8 mx-auto mb-2 opacity-50" />
         <p>Нет событий по рейсу</p>
-        <p className="text-xs opacity-70">
-          История появится, когда водитель начнет движение
-        </p>
+        <p className="text-xs opacity-70">История появится, когда водитель начнет движение</p>
       </div>
     )
   }
@@ -299,33 +290,20 @@ export function RouteTimeline({ routeId }: RouteTimelineProps) {
                   <div
                     className={cn(
                       "absolute -left-[21px] top-2.5 h-2.5 w-2.5 rounded-full border-2 border-background",
-                      config.color.replace("text-", "bg-"),
+                      config.color.replace("text-", "bg-")
                     )}
                   />
 
-                  <Card
-                    className={cn(
-                      "p-3 transition-all hover:shadow-md",
-                      config.border,
-                      config.bg,
-                    )}
-                  >
+                  <Card className={cn("p-3 transition-all hover:shadow-md", config.border, config.bg)}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 overflow-hidden">
-                        <div
-                          className={cn(
-                            "p-2 rounded-lg bg-background/60 flex-shrink-0",
-                            config.color,
-                          )}
-                        >
+                        <div className={cn("p-2 rounded-lg bg-background/60 flex-shrink-0", config.color)}>
                           <Icon className="h-4 w-4" />
                         </div>
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 mb-0.5">
-                            <span className="font-medium text-sm text-foreground">
-                              {config.label}
-                            </span>
+                            <span className="font-medium text-sm text-foreground">{config.label}</span>
                             {e.status && e.type !== "status" && (
                               <Badge
                                 variant="outline"
@@ -340,33 +318,22 @@ export function RouteTimeline({ routeId }: RouteTimelineProps) {
                             {e.address && (
                               <div className="flex items-center gap-1">
                                 <MapPin className="h-3 w-3" />
-                                <span className="truncate max-w-[240px]">
-                                  {e.address}
-                                </span>
+                                <span className="truncate max-w-[240px]">{e.address}</span>
                               </div>
                             )}
 
                             {/* Детали события */}
                             {eventData && (
                               <div className="bg-background/50 rounded p-2 text-[11px] leading-relaxed border border-border/50">
-                                {eventData.description && (
-                                  <p>{eventData.description}</p>
-                                )}
-                                {eventData.message && (
-                                  <p className="text-red-500 font-bold">
-                                    "{eventData.message}"
-                                  </p>
-                                )}
+                                {eventData.description && <p>{eventData.description}</p>}
+                                {eventData.message && <p className="text-red-500 font-bold">«{eventData.message}»</p>}
                                 {eventData.rejectionReason && (
-                                  <p className="text-red-400">
-                                    Причина: {eventData.rejectionReason}
-                                  </p>
+                                  <p className="text-red-400">Причина: {eventData.rejectionReason}</p>
                                 )}
                                 {eventData.weight && (
                                   <p>
                                     Вес: {(eventData.weight / 1000).toFixed(1)}т
-                                    {eventData.price &&
-                                      ` • ${eventData.price.toLocaleString()}₽`}
+                                    {eventData.price && ` • ${eventData.price.toLocaleString()}₽`}
                                   </p>
                                 )}
                               </div>
@@ -378,11 +345,7 @@ export function RouteTimeline({ routeId }: RouteTimelineProps) {
                                 className="mt-2 relative w-24 h-24 rounded-lg overflow-hidden cursor-zoom-in border border-border"
                                 onClick={() => setPreviewImage(imageUrl)}
                               >
-                                <img
-                                  src={imageUrl}
-                                  alt="Фото"
-                                  className="w-full h-full object-cover"
-                                />
+                                <img src={imageUrl} alt="Фото" className="w-full h-full object-cover" />
                                 <div className="absolute inset-0 bg-black/0 hover:bg-black/20 transition-colors flex items-center justify-center">
                                   <ZoomIn className="text-white opacity-0 group-hover:opacity-100 h-6 w-6 drop-shadow-md" />
                                 </div>
@@ -408,11 +371,7 @@ export function RouteTimeline({ routeId }: RouteTimelineProps) {
         <DialogContent className="max-w-4xl sm:max-w-4xl p-0 overflow-hidden bg-black/95 border-none shadow-2xl">
           {previewImage && (
             <div className="relative w-full h-[80vh] flex items-center justify-center">
-              <img
-                src={previewImage}
-                alt="Preview"
-                className="max-w-full max-h-full object-contain"
-              />
+              <img src={previewImage} alt="Preview" className="max-w-full max-h-full object-contain" />
             </div>
           )}
         </DialogContent>

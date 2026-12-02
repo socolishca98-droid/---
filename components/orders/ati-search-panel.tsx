@@ -99,13 +99,7 @@ interface ContactInfo {
 }
 
 // ==================== КОМПОНЕНТ ВЫБОРА ГОРОДА ====================
-function GeoSelect({
-  placeholder,
-  onSelect,
-}: {
-  placeholder: string
-  onSelect: (geo: GeoOption | null) => void
-}) {
+function GeoSelect({ placeholder, onSelect }: { placeholder: string; onSelect: (geo: GeoOption | null) => void }) {
   const [query, setQuery] = useState("")
   const [options, setOptions] = useState<GeoOption[]>([])
   const [loading, setLoading] = useState(false)
@@ -165,9 +159,7 @@ function GeoSelect({
           }}
           className={selected ? "pr-8 border-green-500 bg-green-500/5" : "pr-8"}
         />
-        {loading && (
-          <Loader2 className="absolute right-2 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />
-        )}
+        {loading && <Loader2 className="absolute right-2 top-2.5 h-4 w-4 animate-spin text-muted-foreground" />}
         {selected && !loading && (
           <X
             className="absolute right-2 top-2.5 h-4 w-4 cursor-pointer text-muted-foreground hover:text-destructive transition-colors"
@@ -185,11 +177,7 @@ function GeoSelect({
               onClick={() => handleSelect(geo)}
             >
               <div className="font-medium">{geo.name}</div>
-              {geo.fullName !== geo.name && (
-                <div className="text-xs text-muted-foreground">
-                  {geo.fullName}
-                </div>
-              )}
+              {geo.fullName !== geo.name && <div className="text-xs text-muted-foreground">{geo.fullName}</div>}
             </div>
           ))}
         </div>
@@ -260,9 +248,7 @@ export function AtiSearchPanel() {
   const [atiConnected, setAtiConnected] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(false)
   const [harvesting, setHarvesting] = useState(false)
-  const [harvestMode, setHarvestMode] = useState<"fast" | "normal" | "deep">(
-    "normal",
-  )
+  const [harvestMode, setHarvestMode] = useState<"fast" | "normal" | "deep">("normal")
 
   // Фильтры для базы
   const [dbMinPrice, setDbMinPrice] = useState("")
@@ -307,15 +293,7 @@ export function AtiSearchPanel() {
     } finally {
       setLoading(false)
     }
-  }, [
-    page,
-    searchQuery,
-    dbMinPrice,
-    dbMaxPrice,
-    dbMinDistance,
-    dbMaxDistance,
-    dbMinPricePerKm,
-  ])
+  }, [page, searchQuery, dbMinPrice, dbMaxPrice, dbMinDistance, dbMaxDistance, dbMinPricePerKm])
 
   const loadStats = async (): Promise<void> => {
     try {
@@ -359,16 +337,7 @@ export function AtiSearchPanel() {
       }
     }, 300)
     return () => clearTimeout(timer)
-  }, [
-    searchQuery,
-    dbMinPrice,
-    dbMaxPrice,
-    dbMinDistance,
-    dbMaxDistance,
-    dbMinPricePerKm,
-    activeTab,
-    loadDatabase,
-  ])
+  }, [searchQuery, dbMinPrice, dbMaxPrice, dbMinDistance, dbMaxDistance, dbMinPricePerKm, activeTab, loadDatabase])
 
   // ==================== ПОИСК ПО ATI (ручной) ====================
   const handleSearch = async (pageStart?: number): Promise<void> => {
@@ -446,18 +415,16 @@ export function AtiSearchPanel() {
         if (exhausted) {
           setDeepEnd(
             `Биржа отдала всё, что показывает по этому фильтру: ${searchResults.length} грузов. ` +
-              `Обещанные ${promised ?? "?"} — её собственная оценка, дальше она страницы не отдаёт.`,
+              `Обещанные ${promised ?? "?"} — её собственная оценка, дальше она страницы не отдаёт.`
           )
         }
         setSearchMeta((prev) => ({
           totalItems: promised ?? prev?.totalItems ?? null,
           bySource: data.bySource ?? prev?.bySource ?? null,
-          nextPageStart: exhausted ? null : data.nextPageStart ?? null,
+          nextPageStart: exhausted ? null : (data.nextPageStart ?? null),
         }))
         toast.success(
-          pageStart
-            ? `Показано ещё: ${incoming.length}`
-            : `Найдено: ${data.found || 0}, сохранено: ${data.count}`,
+          pageStart ? `Показано ещё: ${incoming.length}` : `Найдено: ${data.found || 0}, сохранено: ${data.count}`
         )
         void loadStats()
       } else if (data.code === "ati_not_connected") {
@@ -515,7 +482,7 @@ export function AtiSearchPanel() {
           added > 0
             ? `✅ Готово! Найдено: ${data.found ?? 0}, новых: ${added}, обновлено: ${data.updated ?? 0}`
             : `Новых грузов нет: проверено ${data.found ?? 0}, всё уже в базе`,
-          { duration: 5000 },
+          { duration: 5000 }
         )
         void loadDatabase()
         void loadStats()
@@ -617,7 +584,7 @@ export function AtiSearchPanel() {
    * повторное нажатие ATI уже не дёргает.
    */
   const askContacts = async (
-    cacheId: string,
+    cacheId: string
   ): Promise<{ phone: string | null; name: string | null; email: string | null } | null> => {
     setContactBusyId(cacheId)
     try {
@@ -660,13 +627,7 @@ export function AtiSearchPanel() {
     setSearchQuery("")
   }
 
-  const hasActiveFilters =
-    dbMinPrice ||
-    dbMaxPrice ||
-    dbMinDistance ||
-    dbMaxDistance ||
-    dbMinPricePerKm ||
-    searchQuery
+  const hasActiveFilters = dbMinPrice || dbMaxPrice || dbMinDistance || dbMaxDistance || dbMinPricePerKm || searchQuery
 
   const totalPages = dbData ? Math.ceil(dbData.total / limit) : 0
 
@@ -677,13 +638,10 @@ export function AtiSearchPanel() {
         <div className="flex flex-col items-start gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm sm:flex-row">
           <AlertTriangle className="h-5 w-5 mt-0.5 text-red-500 flex-shrink-0" />
           <div className="flex-1 space-y-1">
-            <p className="font-semibold text-red-700 dark:text-red-300">
-              Аккаунт ATI.SU не подключён
-            </p>
+            <p className="font-semibold text-red-700 dark:text-red-300">Аккаунт ATI.SU не подключён</p>
             <p className="text-red-600/90 dark:text-red-300/80">
-              Сканы и живой поиск идут через аккаунт ATI вашей организации —
-              свои площадки, подписки и лимиты. Подключите токен в разделе
-              «Организация» (это может сделать администратор).
+              Сканы и живой поиск идут через аккаунт ATI вашей организации — свои площадки, подписки и лимиты.
+              Подключите токен в разделе «Организация» (это может сделать администратор).
             </p>
           </div>
           <Button asChild variant="outline" size="sm" className="w-full flex-shrink-0 sm:w-auto">
@@ -691,11 +649,7 @@ export function AtiSearchPanel() {
           </Button>
         </div>
       )}
-      <Tabs
-        value={activeTab}
-        onValueChange={(val) => setActiveTab(val as "search" | "database")}
-        className="w-full"
-      >
+      <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as "search" | "database")} className="w-full">
         {/* Источник заказов по умолчанию — своя накопленная база (её наполняют
             сканы по расписанию). Живой запрос на ATI.su — отдельная явная опция. */}
         {/* h-auto + перенос подписи: на телефоне названия вкладок не должны
@@ -716,9 +670,8 @@ export function AtiSearchPanel() {
           <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
             <AlertTriangle className="h-4 w-4 mt-0.5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
             <p className="text-amber-800 dark:text-amber-300">
-              Живой запрос уходит на ati.su и тратит лимиты токена. Основной
-              источник грузов — своя накопленная база (вкладка «Своя база»): её
-              наполняют плановые сканы, и поиск по ней мгновенный.
+              Живой запрос уходит на ati.su и тратит лимиты токена. Основной источник грузов — своя накопленная база
+              (вкладка «Своя база»): её наполняют плановые сканы, и поиск по ней мгновенный.
             </p>
           </div>
           <Card className="border-l-4 border-l-primary">
@@ -730,14 +683,8 @@ export function AtiSearchPanel() {
                     Откуда
                   </label>
                   <div className="flex gap-2">
-                    <GeoSelect
-                      placeholder="Например: Москва"
-                      onSelect={setFromGeo}
-                    />
-                    <Select
-                      value={fromRadius}
-                      onValueChange={(v) => setFromRadius(v)}
-                    >
+                    <GeoSelect placeholder="Например: Москва" onSelect={setFromGeo} />
+                    <Select value={fromRadius} onValueChange={(v) => setFromRadius(v)}>
                       <SelectTrigger className="w-24">
                         <SelectValue />
                       </SelectTrigger>
@@ -757,14 +704,8 @@ export function AtiSearchPanel() {
                     Куда
                   </label>
                   <div className="flex gap-2">
-                    <GeoSelect
-                      placeholder="Любой город"
-                      onSelect={setToGeo}
-                    />
-                    <Select
-                      value={toRadius}
-                      onValueChange={(v) => setToRadius(v)}
-                    >
+                    <GeoSelect placeholder="Любой город" onSelect={setToGeo} />
+                    <Select value={toRadius} onValueChange={(v) => setToRadius(v)}>
                       <SelectTrigger className="w-24">
                         <SelectValue />
                       </SelectTrigger>
@@ -822,8 +763,7 @@ export function AtiSearchPanel() {
                       </button>
                     ))}
                     <span className="text-xs text-muted-foreground">
-                      «Площадки» — организации, где мы участник. «Общая биржа» —
-                      все грузы ATI, как на сайте ati.su.
+                      «Площадки» — организации, где мы участник. «Общая биржа» — все грузы ATI, как на сайте ati.su.
                     </span>
                   </div>
                 </div>
@@ -835,11 +775,7 @@ export function AtiSearchPanel() {
                     onClick={() => void handleSearch()}
                     disabled={scanning}
                   >
-                    {scanning ? (
-                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                    ) : (
-                      <Search className="h-4 w-4 mr-2" />
-                    )}
+                    {scanning ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Search className="h-4 w-4 mr-2" />}
                     Найти
                   </Button>
                 </div>
@@ -856,8 +792,7 @@ export function AtiSearchPanel() {
                   </span>
                   {searchMeta?.bySource ? (
                     <span>
-                      с площадок {searchMeta.bySource.boards}, с общей биржи{" "}
-                      {searchMeta.bySource.exchange}
+                      с площадок {searchMeta.bySource.boards}, с общей биржи {searchMeta.bySource.exchange}
                     </span>
                   ) : null}
                   {searchMeta?.totalItems ? (
@@ -878,11 +813,8 @@ export function AtiSearchPanel() {
                     onContacts={() => void askContacts(load.id)}
                   />
                 ))}
-                {deepEnd ? (
-                  <p className="px-1 text-[13px] text-muted-foreground">{deepEnd}</p>
-                ) : null}
-                {searchMeta?.nextPageStart && searchMeta.totalItems &&
-                searchResults.length < searchMeta.totalItems ? (
+                {deepEnd ? <p className="px-1 text-[13px] text-muted-foreground">{deepEnd}</p> : null}
+                {searchMeta?.nextPageStart && searchMeta.totalItems && searchResults.length < searchMeta.totalItems ? (
                   <div className="flex justify-center pt-1">
                     <Button
                       variant="outline"
@@ -903,7 +835,7 @@ export function AtiSearchPanel() {
               !scanning && (
                 <div className="text-center text-muted-foreground py-16 bg-muted/30 rounded-lg">
                   <Search className="h-12 w-12 mx-auto mb-4 opacity-20" />
-                  <p>Введите город и нажмите "Найти"</p>
+                  <p>Введите город и нажмите «Найти»</p>
                 </div>
               )
             )}
@@ -919,21 +851,15 @@ export function AtiSearchPanel() {
                   <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
                     <div>
                       <span className="text-muted-foreground">Всего:</span>
-                      <span className="font-bold ml-1">
-                        {stats?.total || 0}
-                      </span>
+                      <span className="font-bold ml-1">{stats?.total || 0}</span>
                     </div>
                     <div>
                       <span className="text-muted-foreground">Новых:</span>
-                      <span className="font-bold text-green-600 ml-1">
-                        {stats?.new || 0}
-                      </span>
+                      <span className="font-bold text-green-600 ml-1">{stats?.new || 0}</span>
                     </div>
                     <div>
                       <span className="text-muted-foreground">Взято:</span>
-                      <span className="font-bold text-blue-600 ml-1">
-                        {stats?.imported || 0}
-                      </span>
+                      <span className="font-bold text-blue-600 ml-1">{stats?.imported || 0}</span>
                     </div>
                   </div>
 
@@ -965,19 +891,12 @@ export function AtiSearchPanel() {
                       }}
                       disabled={loading}
                     >
-                      <RefreshCw
-                        className={cn(
-                          "h-4 w-4",
-                          loading && "animate-spin",
-                        )}
-                      />
+                      <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
                     </Button>
 
                     <Select
                       value={harvestMode}
-                      onValueChange={(v: string) =>
-                        setHarvestMode(v as "fast" | "normal" | "deep")
-                      }
+                      onValueChange={(v: string) => setHarvestMode(v as "fast" | "normal" | "deep")}
                     >
                       <SelectTrigger className="w-32">
                         <SelectValue />
@@ -1022,15 +941,9 @@ export function AtiSearchPanel() {
                 {showFilters && (
                   <div className="border-t pt-4 mt-2">
                     <div className="flex items-center justify-between mb-3">
-                      <Label className="text-sm font-semibold">
-                        Фильтры
-                      </Label>
+                      <Label className="text-sm font-semibold">Фильтры</Label>
                       {hasActiveFilters && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={clearFilters}
-                        >
+                        <Button variant="ghost" size="sm" onClick={clearFilters}>
                           <X className="h-3 w-3 mr-1" />
                           Сбросить
                         </Button>
@@ -1038,9 +951,7 @@ export function AtiSearchPanel() {
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                       <div>
-                        <Label className="text-xs text-muted-foreground">
-                          Цена от (₽)
-                        </Label>
+                        <Label className="text-xs text-muted-foreground">Цена от (₽)</Label>
                         <Input
                           type="number"
                           placeholder="10000"
@@ -1049,9 +960,7 @@ export function AtiSearchPanel() {
                         />
                       </div>
                       <div>
-                        <Label className="text-xs text-muted-foreground">
-                          Цена до (₽)
-                        </Label>
+                        <Label className="text-xs text-muted-foreground">Цена до (₽)</Label>
                         <Input
                           type="number"
                           placeholder="100000"
@@ -1060,9 +969,7 @@ export function AtiSearchPanel() {
                         />
                       </div>
                       <div>
-                        <Label className="text-xs text-muted-foreground">
-                          Расстояние от
-                        </Label>
+                        <Label className="text-xs text-muted-foreground">Расстояние от</Label>
                         <Input
                           type="number"
                           placeholder="100"
@@ -1071,9 +978,7 @@ export function AtiSearchPanel() {
                         />
                       </div>
                       <div>
-                        <Label className="text-xs text-muted-foreground">
-                          Расстояние до
-                        </Label>
+                        <Label className="text-xs text-muted-foreground">Расстояние до</Label>
                         <Input
                           type="number"
                           placeholder="1000"
@@ -1082,9 +987,7 @@ export function AtiSearchPanel() {
                         />
                       </div>
                       <div>
-                        <Label className="text-xs text-muted-foreground">
-                          Мин. ₽/км
-                        </Label>
+                        <Label className="text-xs text-muted-foreground">Мин. ₽/км</Label>
                         <Input
                           type="number"
                           placeholder="30"
@@ -1124,17 +1027,13 @@ export function AtiSearchPanel() {
               {totalPages > 1 && (
                 <div className="flex items-center justify-between pt-4">
                   <div className="text-sm text-muted-foreground">
-                    Показано {page * limit + 1} -{" "}
-                    {Math.min((page + 1) * limit, dbData.total)} из{" "}
-                    {dbData.total}
+                    Показано {page * limit + 1} - {Math.min((page + 1) * limit, dbData.total)} из {dbData.total}
                   </div>
                   <div className="flex gap-2">
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() =>
-                        setPage((p) => Math.max(0, p - 1))
-                      }
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
                       disabled={page === 0}
                     >
                       <ChevronLeft className="h-4 w-4 mr-1" />
@@ -1142,9 +1041,7 @@ export function AtiSearchPanel() {
                     </Button>
                     <div className="flex items-center gap-1 px-3">
                       <span className="font-medium">{page + 1}</span>/
-                      <span className="text-muted-foreground">
-                        {totalPages}
-                      </span>
+                      <span className="text-muted-foreground">{totalPages}</span>
                     </div>
                     <Button
                       variant="outline"
@@ -1163,10 +1060,7 @@ export function AtiSearchPanel() {
             <div className="text-center text-muted-foreground py-16 bg-muted/30 rounded-lg">
               <Database className="h-12 w-12 mx-auto mb-4 opacity-20" />
               <p className="mb-4">База пуста</p>
-              <Button
-                onClick={() => void handleHarvester()}
-                disabled={harvesting}
-              >
+              <Button onClick={() => void handleHarvester()} disabled={harvesting}>
                 <Zap className="h-4 w-4 mr-2" />
                 Запустить сборщик
               </Button>
@@ -1176,10 +1070,7 @@ export function AtiSearchPanel() {
       </Tabs>
 
       {/* Модалка результата */}
-      <Dialog
-        open={showResultDialog}
-        onOpenChange={setShowResultDialog}
-      >
+      <Dialog open={showResultDialog} onOpenChange={setShowResultDialog}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1200,9 +1091,7 @@ export function AtiSearchPanel() {
           {loadingContact ? (
             <div className="py-8 flex flex-col items-center gap-4">
               <TruckLoader className="text-primary" />
-              <p className="text-sm text-muted-foreground">
-                Создаём заказ на этапе «Поиск»...
-              </p>
+              <p className="text-sm text-muted-foreground">Создаём заказ на этапе «Поиск»...</p>
             </div>
           ) : (
             contactInfo && (
@@ -1212,12 +1101,8 @@ export function AtiSearchPanel() {
                   <div className="flex items-center gap-3">
                     <Building2 className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="text-sm text-muted-foreground">
-                        Компания
-                      </p>
-                      <p className="font-medium">
-                        {contactInfo.firmName || "Частник"}
-                      </p>
+                      <p className="text-sm text-muted-foreground">Компания</p>
+                      <p className="font-medium">{contactInfo.firmName || "Частник"}</p>
                     </div>
                   </div>
                   {contactInfo.firmId && (
@@ -1236,9 +1121,7 @@ export function AtiSearchPanel() {
                 {/* Контакт */}
                 {contactInfo.name && (
                   <div className="px-3">
-                    <p className="text-sm text-muted-foreground">
-                      Контактное лицо
-                    </p>
+                    <p className="text-sm text-muted-foreground">Контактное лицо</p>
                     <p className="font-medium">{contactInfo.name}</p>
                   </div>
                 )}
@@ -1248,9 +1131,7 @@ export function AtiSearchPanel() {
                   <div className="flex items-center gap-3">
                     <Phone className="h-5 w-5 text-green-500" />
                     <div className="flex-1">
-                      <p className="text-sm text-muted-foreground">
-                        Телефон
-                      </p>
+                      <p className="text-sm text-muted-foreground">Телефон</p>
                       {contactInfo.phone ? (
                         <a
                           href={`tel:${contactInfo.phone}`}
@@ -1259,9 +1140,7 @@ export function AtiSearchPanel() {
                           {contactInfo.phone}
                         </a>
                       ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Скрыт до нажатия — как на ATI.su
-                        </p>
+                        <p className="text-sm text-muted-foreground">Скрыт до нажатия — как на ATI.su</p>
                       )}
                     </div>
                     {!contactInfo.phone && selectedLoad && (
@@ -1301,10 +1180,8 @@ export function AtiSearchPanel() {
                 <div className="flex items-start gap-2 p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
                   <AlertTriangle className="h-4 w-4 text-blue-500 mt-0.5 flex-shrink-0" />
                   <p className="text-xs text-blue-700 dark:text-blue-400">
-                    Создан заказ на этапе &quot;Поиск&quot; — он виден во
-                    вкладке &quot;Мои заказы&quot;. Проведите согласование
-                    (переговоры и торг по цене), затем заказ можно взять на
-                    холст песочницы и собрать рейс.
+                    Создан заказ на этапе &quot;Поиск&quot; — он виден во вкладке &quot;Мои заказы&quot;. Проведите
+                    согласование (переговоры и торг по цене), затем заказ можно взять на холст песочницы и собрать рейс.
                   </p>
                 </div>
               </div>
@@ -1312,10 +1189,7 @@ export function AtiSearchPanel() {
           )}
 
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setShowResultDialog(false)}
-            >
+            <Button variant="outline" onClick={() => setShowResultDialog(false)}>
               Закрыть
             </Button>
             <Button
@@ -1352,10 +1226,7 @@ function LoadCard({
   /** Показать контакты: один запрос в ATI по нажатию человека */
   onContacts?: () => void
 }) {
-  const pricePerKm =
-    load.distance > 0 && load.price > 0
-      ? Math.round(load.price / load.distance)
-      : 0
+  const pricePerKm = load.distance > 0 && load.price > 0 ? Math.round(load.price / load.distance) : 0
   const knownPhone = contact?.phone ?? load.contactPhone ?? null
 
   return (
@@ -1396,28 +1267,20 @@ function LoadCard({
           <div className="lg:border-l lg:pl-4 min-w-[120px]">
             <div className="flex items-center gap-2 text-sm">
               <Building2 className="h-4 w-4 text-muted-foreground" />
-              <span className="truncate font-medium">
-                {load.firmName || "Частник"}
-              </span>
+              <span className="truncate font-medium">{load.firmName || "Частник"}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-4 lg:border-l lg:pl-4">
             <div className="text-right">
               <div className="text-xl font-bold text-green-600">
-                {load.price > 0
-                  ? `${load.price.toLocaleString()} ₽`
-                  : "Договорная"}
+                {load.price > 0 ? `${load.price.toLocaleString()} ₽` : "Договорная"}
               </div>
               {pricePerKm > 0 && (
                 <div
                   className={cn(
                     "text-xs font-medium",
-                    pricePerKm >= 45
-                      ? "text-green-600"
-                      : pricePerKm >= 35
-                        ? "text-yellow-600"
-                        : "text-red-500",
+                    pricePerKm >= 45 ? "text-green-600" : pricePerKm >= 35 ? "text-yellow-600" : "text-red-500"
                   )}
                 >
                   {pricePerKm} ₽/км
@@ -1438,11 +1301,7 @@ function LoadCard({
                 disabled={contactBusy || Boolean(knownPhone)}
                 title="Показать контакт фрахтователя — один запрос в ATI по вашему нажатию, как кнопка «показать» на ati.su"
               >
-                {contactBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <PhoneCall className="h-4 w-4" />
-                )}
+                {contactBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PhoneCall className="h-4 w-4" />}
                 {knownPhone ? "Контакты есть" : "Контакты"}
               </Button>
             ) : null}
@@ -1466,11 +1325,7 @@ function LoadCard({
           </div>
         </div>
 
-        {load.note && (
-          <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">
-            {load.note}
-          </div>
-        )}
+        {load.note && <div className="mt-3 pt-3 border-t text-sm text-muted-foreground">{load.note}</div>}
       </CardContent>
     </Card>
   )

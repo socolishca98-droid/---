@@ -1,0 +1,10 @@
+node_modules
+.next
+.test-build
+.test-isolation
+coverage
+out
+public
+prisma/dev.db
+package-lock.json
+docs/api-endpoints.json

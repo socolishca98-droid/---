@@ -33,7 +33,7 @@ export default function NearbyPage() {
   // из серверной сессии (useDriverSession — единый источник для всего /m)
   useEffect(() => {
     let alive = true
-    const useFallback = () => {
+    const applyFallback = () => {
       if (!alive) return
       const lat = Number(driver?.latitude)
       const lng = Number(driver?.longitude)
@@ -52,11 +52,11 @@ export default function NearbyPage() {
           setPosition({ lat: pos.coords.latitude, lng: pos.coords.longitude })
           setPositionNote("Текущая позиция телефона")
         },
-        useFallback,
-        { timeout: 6000, maximumAge: 60000 },
+        applyFallback,
+        { timeout: 6000, maximumAge: 60000 }
       )
     } else {
-      useFallback()
+      applyFallback()
     }
     return () => {
       alive = false
@@ -140,14 +140,13 @@ export default function NearbyPage() {
               problem && problem.includes("карте") ? "text-yellow-400/90" : "text-gray-500"
             }`}
           >
-            {problem ??
-              "В радиусе 7 км ничего не нашлось. Попробуйте другую категорию или подъедьте ближе к трассе."}
+            {problem ?? "В радиусе 7 км ничего не нашлось. Попробуйте другую категорию или подъедьте ближе к трассе."}
           </p>
         )}
 
         {!loading && !position && (
           <p className="py-10 text-center text-sm text-gray-500">
-          Нет позиции: разрешите геолокацию или отметьте точку в рейсе.
+            Нет позиции: разрешите геолокацию или отметьте точку в рейсе.
           </p>
         )}
 
