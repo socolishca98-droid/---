@@ -9,9 +9,7 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
-const { classifyRoute, normalizePathname, acceptsStaff, acceptsDriver } = require(
-  "../.test-build/lib/auth/access.js"
-)
+const { classifyRoute, normalizePathname, acceptsStaff, acceptsDriver } = require("../.test-build/lib/auth/access.js")
 
 function area(pathname) {
   return classifyRoute(pathname).area
@@ -29,6 +27,12 @@ test("экраны восстановления пароля публичны �
     assert.equal(access.area, "public", `${pathname} должен быть публичным`)
     assert.equal(access.isApi, false, `${pathname} — страница, не API`)
   }
+})
+
+test("офлайн-страница публична — её отдаёт service worker без сети", () => {
+  const access = classifyRoute("/offline.html")
+  assert.equal(access.area, "public", "/offline.html должен быть публичным")
+  assert.equal(access.isApi, false)
 })
 
 test("юридические документы публичны — их читают до регистрации", () => {

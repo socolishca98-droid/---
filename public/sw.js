@@ -1,19 +1,27 @@
 // public/sw.js
 //
-// Service worker Loginex: показывает push-уведомления и открывает нужный
-// экран приложения по клику.
+// Service worker Loginex. Две роли:
 //
-// Почему вообще worker: push приходит в браузер даже когда вкладка закрыта,
-// а отрисовать уведомление может только service worker. Без него пуши
-// «доставляются», но пользователь не видит ничего.
+// 1) Пуш-уведомления (как раньше): push приходит в браузер даже при закрытой
+//    вкладке, отрисовать его может только worker.
 //
-// Обработка ошибок специально подробная: в push-сценарии отладка трудна
-// (нет консоли), поэтому любая неожиданная ситуация превращается в видимое
-// уведомление-заглушку, а не в тишину.
+// 2) Офлайн-доступ (новое): чтобы приложение водителя открывалось без сети.
+//    Стратегия: статику Next.js (/_next/static — имена с хешем, кэшируются
+//    вечно) отдаём из кэша; HTML-страницы — network-first, при обрыве сети
+//    отдаём сохранённую копию; если и её нет — аккуратная страница
+//    «нет связи» (/offline.html). API-запросы НЕ кэшируются: устаревшие
+//    данные должны быть помечены приложением, а не подсунуты молча воркером.
+//
+// Версии кэшей подняли в v1: старый воркер (только push) не умел кэшировать
+// ничего, поэтому конфликтов нет — при обновлении устаревшие кэши
+// удаляются в activate.
+//
+// Отладка push сложна (нет консоли), поэтому любая неожиданная ситуация в
+// push-сценарии превращается в видимое уведомление-заглушку, а не в тишину.
 
 /// <reference lib="webworker" />
 
-/* global self, clients */
+/* global self, clients, caches */
 
 const SW = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self))
 
@@ -23,13 +31,97 @@ const FALLBACK_TITLE = "Loginex"
 /** Куда ведёт клик, если в сообщении нет адреса. */
 const FALLBACK_URL = "/"
 
+const STATIC_CACHE = "loginex-static-v1"
+const PAGES_CACHE = "loginex-pages-v1"
+const OFFLINE_PAGE = "/offline.html"
+
+const CURRENT_CACHES = [STATIC_CACHE, PAGES_CACHE]
+
 SW.addEventListener("install", (event) => {
   // Новый worker должен активироваться сразу, иначе пуши будет принимать старый
-  event.waitUntil(SW.skipWaiting())
+  event.waitUntil(
+    Promise.all([SW.skipWaiting(), caches.open(PAGES_CACHE).then((cache) => cache.add(OFFLINE_PAGE)).catch(() => {
+      // offline.html может отсутствовать на старых деплоях — не валим установку
+    })]),
+  )
 })
 
 SW.addEventListener("activate", (event) => {
-  event.waitUntil(SW.clients.claim())
+  event.waitUntil(
+    Promise.all([
+      SW.clients.claim(),
+      // Подчищаем устаревшие loginex-кэши, чтобы диск телефона не пух
+      caches.keys().then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith("loginex-") && !CURRENT_CACHES.includes(key))
+            .map((key) => caches.delete(key)),
+        ),
+      ),
+    ]),
+  )
+})
+
+/** Статика, которую безопасно отдавать из кэша в первую очередь. */
+function isStaticAsset(pathname) {
+  if (pathname.startsWith("/_next/static/")) return true
+  if (pathname === "/manifest.json") return true
+  if (/^\/icon-[\w-]+\.(png|svg|ico)$/.test(pathname)) return true
+  if (pathname === "/favicon.ico") return true
+  return false
+}
+
+function cacheFirst(request) {
+  return caches.open(STATIC_CACHE).then((cache) =>
+    cache.match(request).then(
+      (cached) =>
+        cached ??
+        fetch(request).then((response) => {
+          if (response.ok) {
+            void cache.put(request, response.clone())
+          }
+          return response
+        }),
+    ),
+  )
+}
+
+async function networkFirstNavigation(request) {
+  const cache = await caches.open(PAGES_CACHE)
+  try {
+    const response = await fetch(request)
+    if (response.ok) {
+      void cache.put(request, response.clone())
+    }
+    return response
+  } catch (error) {
+    // Сети нет: отдаём копию страницы, сохранённую при прошлом визите
+    const cached = await cache.match(request)
+    if (cached) return cached
+    const fallback = await cache.match(OFFLINE_PAGE)
+    if (fallback) return fallback
+    throw error
+  }
+}
+
+SW.addEventListener("fetch", (event) => {
+  const { request } = event
+  if (request.method !== "GET") return
+
+  const url = new URL(request.url)
+  if (url.origin !== SW.location.origin) return
+
+  // API никогда не кэшируем: устаревшие данные приложение помечает само
+  if (url.pathname.startsWith("/api/")) return
+
+  if (isStaticAsset(url.pathname)) {
+    event.respondWith(cacheFirst(request))
+    return
+  }
+
+  if (request.mode === "navigate") {
+    event.respondWith(networkFirstNavigation(request))
+  }
 })
 
 /**

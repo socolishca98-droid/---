@@ -49,6 +49,9 @@ const PUBLIC_PATHS = new Set<string>([
   "/privacy",
   "/terms",
   "/m/login",
+  // офлайн-страница без данных: service worker отдаёт её при обрыве сети.
+  // Содержимого организации в ней нет, поэтому сессия не требуется
+  "/offline.html",
   "/api/auth/login",
   "/api/auth/register",
   // восстановление пароля: человек пришёл без сессии — именно поэтому он тут
@@ -150,10 +153,7 @@ function matchesPattern(segments: string[], pattern: SegmentPattern): boolean {
   return true
 }
 
-function matchAny(
-  segments: string[],
-  list: { pattern: SegmentPattern; reason: string }[],
-): string | null {
+function matchAny(segments: string[], list: { pattern: SegmentPattern; reason: string }[]): string | null {
   for (const entry of list) {
     if (matchesPattern(segments, entry.pattern)) return entry.reason
   }

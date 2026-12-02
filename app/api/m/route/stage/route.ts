@@ -36,6 +36,9 @@ export async function POST(request: NextRequest) {
     stageIndex?: number | null
     clientEventId?: string | null
     note?: string | null
+    /** Момент нажатия на телефоне (ISO). Ставится только офлайн-очередью при досылке:
+     *  отметки этапов и события истории получают время нажатия, а не время досылки */
+    clientIssuedAt?: string | null
   } | null = null
   try {
     body = await request.json()
@@ -43,7 +46,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Ожидается JSON" }, { status: 400 })
   }
 
-  const { routeId, command, stageIndex, clientEventId, note } = body ?? {}
+  const { routeId, command, stageIndex, clientEventId, note, clientIssuedAt } = body ?? {}
   if (!routeId || !command) {
     return NextResponse.json({ success: false, error: "routeId и command обязательны" }, { status: 400 })
   }
@@ -104,7 +107,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const now = new Date()
+    // Время отметки: для живого тапа — серверное (клиент его не шлёт).
+    // Офлайн-очередь досылает команду позже и передаёт момент нажатия в
+    // clientIssuedAt: иначе отметка «Выгрузка завершена в 14:00», ушедшая в
+    // 14:40, исказила бы факты рейса и метрики точности ETA.
+    // Границы доверия: не далее 7 дней в прошлое и не более чем на 5 минут
+    // в будущее (часы телефона врут чаще, чем принято думать). Всё остальное
+    // молча игнорируем — команда всё равно выполняется по серверному времени.
+    const clientAt = parseClientIssuedAt(clientIssuedAt)
+    const now = clientAt ?? new Date()
     const stageIndexToUse = check.stageIndex ?? null
     // Сколько заказов эта команда довела до «доставлен» — для ответа водителю
     let deliveredNow = 0
@@ -340,4 +351,17 @@ function respond(
       actualEndAt: stage.actualEndAt?.toISOString() ?? null,
     })),
   })
+}
+/** Разбор clientIssuedAt: валидная дата в допустимом диапазоне — иначе null. */
+function parseClientIssuedAt(raw: string | null | undefined): Date | null {
+  if (!raw || typeof raw !== "string") return null
+  const parsed = new Date(raw)
+  if (Number.isNaN(parsed.getTime())) return null
+
+  const serverNow = Date.now()
+  const FIVE_MINUTES = 5 * 60 * 1000
+  const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000
+  if (parsed.getTime() > serverNow + FIVE_MINUTES) return null
+  if (parsed.getTime() < serverNow - SEVEN_DAYS) return null
+  return parsed
 }
