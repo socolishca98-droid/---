@@ -16,7 +16,6 @@ import {
   Package,
   RouteIcon,
   ScrollText,
-  Search,
   Smartphone,
   Users,
   Warehouse,
@@ -42,8 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
   { name: "Мобильная панель", href: "/lm", icon: Smartphone },
   // бейджи — настоящие числа организации (/api/sidebar-counts), а не зашитые значения
   { name: "Заказы", href: "/orders", icon: Package, badgeKey: "orders" },
-  // поиск грузов — по требованию, отдельной страницей (не постоянная вкладка)
-  { name: "Поиск грузов", href: "/search", icon: Search },
+  // биржа — не отдельная страница, а вкладка на «Заказах» (?tab=birzha)
   { name: "Маршруты", href: "/routes", icon: RouteIcon },
   { name: "Сборщик маршрутов", href: "/lm/routes/assistant", icon: RouteIcon },
   { name: "Автопарк", href: "/fleet", icon: Warehouse },

@@ -8,13 +8,7 @@
 // обычный догруз: импорт контактов из ATI и add-load с проверкой загрузки.
 
 import { useEffect, useState } from "react"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -130,8 +124,8 @@ export function BackhaulDialog({ open, onOpenChange, route, onSuccess }: Backhau
             {endpointCity && baseCity
               ? `Рейс заканчивается в г. ${endpointCity}, база — г. ${baseCity}.`
               : "Подбор грузов на дорогу к базе."}
-            {emptyReturnKm !== null && ` Порожний возврат ≈${emptyReturnKm} км.`}
-            {" "}Грузы ниже загружаются в точке конца рейса и выгружаются у базы.
+            {emptyReturnKm !== null && ` Порожний возврат ≈${emptyReturnKm} км.`} Грузы ниже загружаются в точке конца
+            рейса и выгружаются у базы.
           </DialogDescription>
         </DialogHeader>
 
@@ -142,33 +136,22 @@ export function BackhaulDialog({ open, onOpenChange, route, onSuccess }: Backhau
           </div>
         ) : candidates.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            Сейчас в базе поиска нет грузов на этом направлении. Загляните позже
-            или откройте «Поиск грузов» вручную.
+            Сейчас в базе поиска нет грузов на этом направлении. Загляните позже или откройте вкладку «Биржа» на
+            странице «Заказы».
           </p>
         ) : (
           <ScrollArea className="max-h-[50vh] pr-2">
             <ul className="space-y-2">
               {candidates.map((load) => (
-                <li
-                  key={load.id}
-                  className="rounded-lg border border-border/60 bg-secondary/30 p-3"
-                >
+                <li key={load.id} className="rounded-lg border border-border/60 bg-secondary/30 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold">
                       {load.routeFrom}
                       <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                       {load.routeTo}
                     </div>
-                    <Button
-                      size="sm"
-                      onClick={() => void takeLoad(load)}
-                      disabled={savingId === load.id}
-                    >
-                      {savingId === load.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        "В рейс"
-                      )}
+                    <Button size="sm" onClick={() => void takeLoad(load)} disabled={savingId === load.id}>
+                      {savingId === load.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "В рейс"}
                     </Button>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -179,9 +162,7 @@ export function BackhaulDialog({ open, onOpenChange, route, onSuccess }: Backhau
                     {load.weight !== null && <span>{(load.weight / 1000).toFixed(1)} т</span>}
                     {load.distance !== null && <span>· {load.distance} км</span>}
                     {load.price !== null && (
-                      <span className="font-semibold text-foreground">
-                        · {load.price.toLocaleString("ru-RU")} ₽
-                      </span>
+                      <span className="font-semibold text-foreground">· {load.price.toLocaleString("ru-RU")} ₽</span>
                     )}
                   </div>
                 </li>
