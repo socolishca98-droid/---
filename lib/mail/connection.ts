@@ -100,7 +100,18 @@ export async function saveMailConnection(organizationId: string, input: SaveMail
   if (validationError) return { ok: false, error: validationError }
 
   const password = input.password?.trim() || null
-  const data: Record<string, unknown> = {
+  /** Явный тип: со сгенерированным клиентом Prisma спред Record<string, unknown> не проходил бы по типам. */
+  const data: {
+    host: string
+    port: number
+    secure: boolean
+    username: string
+    fromName: string | null
+    fromEmail: string
+    status: string
+    lastError: null
+    passwordEncrypted?: string
+  } = {
     host: input.host.trim(),
     port: input.port,
     secure: input.secure,
