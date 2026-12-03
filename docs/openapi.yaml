@@ -38,6 +38,7 @@ tags:
   - name: logist
   - name: logist-mobile
   - name: m
+  - name: mail
   - name: maintenance
   - name: notifications
   - name: onboarding
@@ -1873,6 +1874,60 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/mail/settings:
+    get:
+      tags: [mail]
+      summary: mail/settings
+      x-source: app/api/mail/settings/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    put:
+      tags: [mail]
+      summary: mail/settings
+      x-source: app/api/mail/settings/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [mail]
+      summary: mail/settings
+      x-source: app/api/mail/settings/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/mail/settings/check:
+    post:
+      tags: [mail]
+      summary: mail/settings/check
+      x-source: app/api/mail/settings/check/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/maintenance:
     get:
       tags: [maintenance]
@@ -2035,6 +2090,25 @@ paths:
       tags: [orders]
       summary: orders/:id
       x-source: app/api/orders/[id]/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/:id/email:
+    post:
+      tags: [orders]
+      summary: orders/:id/email
+      x-source: app/api/orders/[id]/email/route.ts
       parameters:
         - name: id
           in: path

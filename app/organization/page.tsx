@@ -25,20 +25,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   AlertCircle,
   Ban,
@@ -55,6 +43,7 @@ import {
 import { fetchJsonCached, invalidateCache } from "@/lib/client-cache"
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 import { AtiConnectionCard } from "@/components/organization/ati-connection-card"
+import { MailConnectionCard } from "@/components/organization/mail-card"
 
 interface OrganizationInfo {
   id: string
@@ -91,10 +80,7 @@ const EXPIRY_OPTIONS = [
   { value: "none", label: "Бессрочно" },
 ]
 
-const INVITE_STATUS_META: Record<
-  InviteView["status"],
-  { label: string; className: string }
-> = {
+const INVITE_STATUS_META: Record<InviteView["status"], { label: string; className: string }> = {
   active: { label: "действует", className: "border-emerald-500/40 text-emerald-500" },
   expired: { label: "истёк", className: "border-muted-foreground/40 text-muted-foreground" },
   revoked: { label: "отозван", className: "border-destructive/40 text-destructive" },
@@ -153,37 +139,40 @@ export default function OrganizationPage() {
   // ведём прямо к полям.
   const [requisites, setRequisites] = useState<Record<string, string>>({})
 
-  const load = useCallback(async (options?: { force?: boolean }) => {
-    if (options?.force) invalidateCache("/api/organization")
-    setIsLoading(true)
-    setLoadError("")
-    try {
-      // Список заявок здесь не грузим: решения по людям принимаются на странице
-      // «Сотрудники» (/users), а количество ожидающих приходит в summary.pending.
-      const orgData = await fetchJsonCached<any>("/api/organization")
+  const load = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (options?.force) invalidateCache("/api/organization")
+      setIsLoading(true)
+      setLoadError("")
+      try {
+        // Список заявок здесь не грузим: решения по людям принимаются на странице
+        // «Сотрудники» (/users), а количество ожидающих приходит в summary.pending.
+        const orgData = await fetchJsonCached<any>("/api/organization")
 
-      if (!orgData?.success) {
-        setLoadError(orgData?.error || "Не удалось загрузить данные организации")
-        return
+        if (!orgData?.success) {
+          setLoadError(orgData?.error || "Не удалось загрузить данные организации")
+          return
+        }
+
+        setOrganization(orgData.organization)
+        setSummary(orgData.summary)
+
+        // Реквизиты нужны всем штабным ролям: печатать документы может и логист
+        const settingsData = await fetchJsonCached<any>("/api/fleet/settings")
+        if (settingsData?.success) setRequisites(settingsData.settings || {})
+
+        if (isAdmin) {
+          const invitesData = await fetchJsonCached<any>("/api/organization/invites")
+          setInvites(invitesData?.success ? invitesData.invites || [] : [])
+        }
+      } catch {
+        setLoadError("Ошибка соединения. Обновите страницу")
+      } finally {
+        setIsLoading(false)
       }
-
-      setOrganization(orgData.organization)
-      setSummary(orgData.summary)
-
-      // Реквизиты нужны всем штабным ролям: печатать документы может и логист
-      const settingsData = await fetchJsonCached<any>("/api/fleet/settings")
-      if (settingsData?.success) setRequisites(settingsData.settings || {})
-
-      if (isAdmin) {
-        const invitesData = await fetchJsonCached<any>("/api/organization/invites")
-        setInvites(invitesData?.success ? invitesData.invites || [] : [])
-      }
-    } catch {
-      setLoadError("Ошибка соединения. Обновите страницу")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [isAdmin])
+    },
+    [isAdmin]
+  )
 
   useEffect(() => {
     void load()
@@ -234,10 +223,8 @@ export default function OrganizationPage() {
       invalidateCache("/api/organization/invites")
       setInvites((prev) =>
         prev.map((row) =>
-          row.id === invite.id
-            ? { ...row, status: "revoked", revokedAt: new Date().toISOString() }
-            : row,
-        ),
+          row.id === invite.id ? { ...row, status: "revoked", revokedAt: new Date().toISOString() } : row
+        )
       )
       setNotice(`Код ${invite.code} отозван`)
     } catch {
@@ -298,11 +285,7 @@ export default function OrganizationPage() {
       cellClassName: "text-sm",
       cell: (invite) => {
         const status = INVITE_STATUS_META[invite.status]
-        return (
-          <>
-            {invite.role === "admin" ? "Администратор" : "Логист"}
-          </>
-        )
+        return <>{invite.role === "admin" ? "Администратор" : "Логист"}</>
       },
     },
     {
@@ -325,11 +308,7 @@ export default function OrganizationPage() {
       cellClassName: "text-sm text-muted-foreground",
       cell: (invite) => {
         const status = INVITE_STATUS_META[invite.status]
-        return (
-          <>
-            {invite.expiresAt ? formatDateTime(invite.expiresAt) : "бессрочно"}
-          </>
-        )
+        return <>{invite.expiresAt ? formatDateTime(invite.expiresAt) : "бессрочно"}</>
       },
     },
     {
@@ -342,9 +321,7 @@ export default function OrganizationPage() {
           <>
             {invite.usedCount}
             {invite.maxUses === null ? "" : ` / ${invite.maxUses}`}
-            {invite.registeredUsers > 0 && (
-              <div className="text-xs">зарегистрировалось: {invite.registeredUsers}</div>
-            )}
+            {invite.registeredUsers > 0 && <div className="text-xs">зарегистрировалось: {invite.registeredUsers}</div>}
           </>
         )
       },
@@ -424,8 +401,8 @@ export default function OrganizationPage() {
             {isLoading && !organization ? "Загружаем..." : organization?.name || "—"}
           </CardTitle>
           <CardDescription>
-            Организация создана {formatDate(organization?.createdAt ?? null)}. Все данные —
-            заказы, водители, машины, рейсы — видны только сотрудникам этой организации.
+            Организация создана {formatDate(organization?.createdAt ?? null)}. Все данные — заказы, водители, машины,
+            рейсы — видны только сотрудникам этой организации.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -442,9 +419,7 @@ export default function OrganizationPage() {
               >
                 <item.icon className="h-4 w-4 text-muted-foreground" />
                 <div>
-                  <div className="text-xl font-semibold">
-                    {item.value === undefined ? "—" : item.value}
-                  </div>
+                  <div className="text-xl font-semibold">{item.value === undefined ? "—" : item.value}</div>
                   <div className="text-xs text-muted-foreground">{item.label}</div>
                 </div>
               </div>
@@ -462,8 +437,8 @@ export default function OrganizationPage() {
             <div className="flex items-start gap-2 text-sm text-muted-foreground">
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
               <span>
-                Инвайт-коды создаёт и отзывает администратор организации. Заявки на
-                присоединение вы можете одобрять и отклонять — на странице «Сотрудники».
+                Инвайт-коды создаёт и отзывает администратор организации. Заявки на присоединение вы можете одобрять и
+                отклонять — на странице «Сотрудники».
               </span>
             </div>
           </CardContent>
@@ -472,6 +447,9 @@ export default function OrganizationPage() {
 
       {/* ── Интеграция с ATI.SU: свой аккаунт организации ───────────── */}
       {isAdmin && <AtiConnectionCard />}
+
+      {/* ── Почта организации для писем клиентам ──────────────────────── */}
+      {isAdmin && <MailConnectionCard />}
 
       {/* ── Инвайт-коды ─────────────────────────────────────────────── */}
       {isAdmin && (
@@ -482,8 +460,8 @@ export default function OrganizationPage() {
               Коды приглашения
             </CardTitle>
             <CardDescription>
-              Сотрудник вводит код при регистрации и попадает в вашу организацию со статусом
-              «ожидает одобрения». Роль и организация берутся из кода, а не из формы.
+              Сотрудник вводит код при регистрации и попадает в вашу организацию со статусом «ожидает одобрения». Роль и
+              организация берутся из кода, а не из формы.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -533,11 +511,7 @@ export default function OrganizationPage() {
                 />
               </div>
 
-              <Button
-                onClick={() => void handleCreateInvite()}
-                disabled={isCreating}
-                className="h-9"
-              >
+              <Button onClick={() => void handleCreateInvite()} disabled={isCreating} className="h-9">
                 {isCreating ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
@@ -556,9 +530,7 @@ export default function OrganizationPage() {
               density="compact"
               skeletonRows={3}
               empty={
-                <p className="py-10 text-center text-sm text-muted-foreground">
-                  Кодов пока нет — создайте первый
-                </p>
+                <p className="py-10 text-center text-sm text-muted-foreground">Кодов пока нет — создайте первый</p>
               }
             />
           </CardContent>
@@ -576,18 +548,15 @@ export default function OrganizationPage() {
             Заявки на присоединение
           </CardTitle>
           <CardDescription>
-            Заявки одобряют и отклоняют на странице «Сотрудники» — это может сделать и
-            логист, и администратор организации. Одобряйте только тех, кого знаете: после
-            одобрения человек увидит все данные организации. Отклонённая заявка удаляется,
-            а использование кода возвращается.
+            Заявки одобряют и отклоняют на странице «Сотрудники» — это может сделать и логист, и администратор
+            организации. Одобряйте только тех, кого знаете: после одобрения человек увидит все данные организации.
+            Отклонённая заявка удаляется, а использование кода возвращается.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-4">
           <div className="text-sm text-muted-foreground">
             Ожидают решения:{" "}
-            <span className="text-foreground font-semibold">
-              {isLoading ? "…" : (summary?.pending ?? 0)}
-            </span>
+            <span className="text-foreground font-semibold">{isLoading ? "…" : (summary?.pending ?? 0)}</span>
           </div>
           <Button asChild size="sm" variant="outline">
             <Link href="/users">
@@ -640,9 +609,8 @@ function RequisitesCard({ requisites }: { requisites: Record<string, string> }) 
           </Badge>
         </CardTitle>
         <CardDescription>
-          Печатаются в транспортной накладной, путевом листе, договоре-заявке и
-          счёте. Незаполненное поле остаётся в бланке пустой строкой — дописать
-          можно от руки.
+          Печатаются в транспортной накладной, путевом листе, договоре-заявке и счёте. Незаполненное поле остаётся в
+          бланке пустой строкой — дописать можно от руки.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -650,8 +618,7 @@ function RequisitesCard({ requisites }: { requisites: Record<string, string> }) 
           <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Не хватает:{" "}
-              <span className="font-medium">{missing.map((field) => field.label).join(", ")}</span>.
+              Не хватает: <span className="font-medium">{missing.map((field) => field.label).join(", ")}</span>.
               Документы напечатаются с прочерками в этих строках.
             </span>
           </div>
@@ -665,16 +632,12 @@ function RequisitesCard({ requisites }: { requisites: Record<string, string> }) 
             >
               <div className="min-w-0">
                 <div className="text-xs text-muted-foreground">{field.label}</div>
-                <div className="truncate text-sm">
-                  {filled(field.key) ? requisites[field.key] : "—"}
-                </div>
+                <div className="truncate text-sm">{filled(field.key) ? requisites[field.key] : "—"}</div>
               </div>
               {filled(field.key) ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-green-500" />
               ) : (
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {field.needed ? "нужно" : "нет"}
-                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">{field.needed ? "нужно" : "нет"}</span>
               )}
             </div>
           ))}
@@ -687,9 +650,7 @@ function RequisitesCard({ requisites }: { requisites: Record<string, string> }) 
               {missing.length > 0 ? "Заполнить реквизиты" : "Изменить реквизиты"}
             </Link>
           </Button>
-          <span className="text-xs text-muted-foreground">
-            Настройки → Реквизиты перевозчика
-          </span>
+          <span className="text-xs text-muted-foreground">Настройки → Реквизиты перевозчика</span>
         </div>
       </CardContent>
     </Card>

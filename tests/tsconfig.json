@@ -49,6 +49,8 @@
     "../lib/documents/missing.ts",
     "../lib/documents/vat.ts",
     "../lib/documents/money-words.ts",
+    "../lib/mail/validate.ts",
+    "../lib/mail/templates.ts",
     "../lib/ati/scan-profile.ts",
     "../lib/reports/aggregate.ts",
     "../lib/reports/insights.ts",

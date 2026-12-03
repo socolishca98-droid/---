@@ -42,6 +42,7 @@ import {
 } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { SendEmailDialog } from "@/components/orders/send-email-dialog"
 import { OrderStatusChip } from "@/components/logist-mobile/order-card"
 import { ConfirmSheet, Sheet } from "@/components/logist-mobile/sheet"
 import { ActionButton, Card, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
@@ -64,11 +65,7 @@ import {
   type CheckFix,
 } from "@/lib/logist-mobile/order-flow"
 import { paymentTypeLabel } from "@/lib/payments/summary"
-import {
-  type MobileDriver,
-  type MobileOrder,
-  type MobileVehicle,
-} from "@/lib/logist-mobile/types"
+import { type MobileDriver, type MobileOrder, type MobileVehicle } from "@/lib/logist-mobile/types"
 import {
   formatDateShort,
   formatDateTime,
@@ -114,11 +111,11 @@ export default function LogistOrderPage() {
 
   const driver = useMemo(
     () => drivers.find((item) => item.id === order?.assignedDriverId) ?? null,
-    [drivers, order?.assignedDriverId],
+    [drivers, order?.assignedDriverId]
   )
   const vehicle = useMemo(
     () => vehicles.find((item) => item.id === order?.assignedVehicleId) ?? null,
-    [vehicles, order?.assignedVehicleId],
+    [vehicles, order?.assignedVehicleId]
   )
 
   const step = order ? nextStep(order.status) : null
@@ -160,7 +157,9 @@ export default function LogistOrderPage() {
     // После смены сразу говорим, что делать дальше — чтобы не искать глазами
     const after = nextStep(target)
     toast.success(
-      after ? `${orderStatusLabel(target)} · дальше: ${after.title.toLowerCase()}` : `${orderStatusLabel(target)} — работа закрыта`,
+      after
+        ? `${orderStatusLabel(target)} · дальше: ${after.title.toLowerCase()}`
+        : `${orderStatusLabel(target)} — работа закрыта`
     )
     orderState.reload()
   }
@@ -185,7 +184,7 @@ export default function LogistOrderPage() {
     toast.success(
       driverId && resolvedVehicleId && !vehicleId
         ? "Назначение обновлено: водитель и его машина"
-        : "Назначение обновлено",
+        : "Назначение обновлено"
     )
     setAssignOpen(false)
     orderState.reload()
@@ -256,10 +255,10 @@ export default function LogistOrderPage() {
         }
         subtitle={
           order
-            // Без клиента в шапке — только номер: «клиент не указан · № 4f2a»
-            // дублировало строку в карточке клиента ниже, и на экране это
-            // читалось как две разные проблемы.
-            ? orderHeaderSubtitle(order.clientName, shortRef(order.id))
+            ? // Без клиента в шапке — только номер: «клиент не указан · № 4f2a»
+              // дублировало строку в карточке клиента ниже, и на экране это
+              // читалось как две разные проблемы.
+              orderHeaderSubtitle(order.clientName, shortRef(order.id))
             : undefined
         }
         back
@@ -355,9 +354,7 @@ export default function LogistOrderPage() {
                   <div
                     key={check.id}
                     className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 ${
-                      check.tone === "warn"
-                        ? "border-warning/40 bg-warning/[0.07]"
-                        : "border-border bg-card shadow-sm"
+                      check.tone === "warn" ? "border-warning/40 bg-warning/[0.07]" : "border-border bg-card shadow-sm"
                     }`}
                   >
                     {check.tone === "warn" ? (
@@ -365,7 +362,9 @@ export default function LogistOrderPage() {
                     ) : (
                       <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     )}
-                    <p className={`flex-1 text-[13px] leading-snug ${check.tone === "warn" ? "text-warning" : "text-foreground/90"}`}>
+                    <p
+                      className={`flex-1 text-[13px] leading-snug ${check.tone === "warn" ? "text-warning" : "text-foreground/90"}`}
+                    >
                       {check.text}
                     </p>
                     {check.fix ? (
@@ -410,9 +409,7 @@ export default function LogistOrderPage() {
                       {item.state === "done" ? <Check className="h-3.5 w-3.5" /> : index + 1}
                     </span>
                     {index < 5 ? (
-                      <span
-                        className={`h-px flex-1 ${item.state === "done" ? "bg-primary/40" : "bg-secondary"}`}
-                      />
+                      <span className={`h-px flex-1 ${item.state === "done" ? "bg-primary/40" : "bg-secondary"}`} />
                     ) : null}
                   </li>
                 ))}
@@ -476,6 +473,11 @@ export default function LogistOrderPage() {
                   Акт (PDF)
                 </Link>
               </div>
+              <SendEmailDialog
+                orderId={order.id}
+                triggerLabel="Написать клиенту"
+                triggerClassName="mt-2 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 text-[13px] font-medium text-sky-300 active:opacity-70"
+              />
               <Link
                 href={`/lm/routes/manual?orderId=${order.id}`}
                 className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13.5px] font-semibold text-amber-300 active:opacity-70"
@@ -502,9 +504,9 @@ export default function LogistOrderPage() {
                   {routeMaps ? (
                     <a
                       href={routeMaps}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-chart-2/15 text-[14px] font-medium text-chart-2 active:opacity-70-2/25"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-chart-2/15 text-[14px] font-medium text-chart-2 active:opacity-70-2/25"
                     >
                       <Navigation className="h-4 w-4" /> Маршрут в навигаторе
                     </a>
@@ -523,9 +525,7 @@ export default function LogistOrderPage() {
                 {/* В списке такой заказ подписан «цена не задана», а здесь
                     показывался «0 ₽» — как будто перевозка бесплатная. */}
                 <p className="mt-0.5 text-[16px] font-semibold text-foreground">
-                  {order.agreedPrice || order.price
-                    ? formatMoney(order.agreedPrice ?? order.price)
-                    : "не задана"}
+                  {order.agreedPrice || order.price ? formatMoney(order.agreedPrice ?? order.price) : "не задана"}
                 </p>
                 {order.paymentType ? (
                   <p className="mt-0.5 text-[12px] text-muted-foreground">{paymentTypeLabel(order.paymentType)}</p>
@@ -574,170 +574,179 @@ export default function LogistOrderPage() {
               <div className="space-y-2.5 text-[13.5px]">
                 <Row icon={<Package className="h-4 w-4" />} label="Груз" value={order.cargoType || "—"} />
                 <Row icon={<Weight className="h-4 w-4" />} label="Вес" value={formatWeightKg(order.weight)} />
-                {order.volume ? <Row icon={<Package className="h-4 w-4" />} label="Объём" value={`${order.volume} м³`} /> : null}
+                {order.volume ? (
+                  <Row icon={<Package className="h-4 w-4" />} label="Объём" value={`${order.volume} м³`} />
+                ) : null}
                 {order.requirements ? (
                   <Row icon={<ClipboardList className="h-4 w-4" />} label="Требования" value={order.requirements} />
                 ) : null}
-                <Row icon={<CalendarClock className="h-4 w-4" />} label="Создан" value={formatDateTime(order.createdAt)} />
-                <Row icon={<Banknote className="h-4 w-4" />} label="Оплата" value={order.isPaid ? "оплачен" : "не оплачен"} />
+                <Row
+                  icon={<CalendarClock className="h-4 w-4" />}
+                  label="Создан"
+                  value={formatDateTime(order.createdAt)}
+                />
+                <Row
+                  icon={<Banknote className="h-4 w-4" />}
+                  label="Оплата"
+                  value={order.isPaid ? "оплачен" : "не оплачен"}
+                />
                 <Row icon={<Package className="h-4 w-4" />} label="Этап" value={orderStageLabel(order.status)} />
               </div>
             </Card>
 
             {/* 6. Исполнение: водитель, машина, рейс */}
             <div id="assign-block" className="mt-3">
-            <Card>
-              <div className="flex items-center justify-between">
-                <p className="text-[14px] font-semibold text-foreground">Исполнение</p>
-                {/* «Изменить» рядом с «Отменить» не говорило, что именно
+              <Card>
+                <div className="flex items-center justify-between">
+                  <p className="text-[14px] font-semibold text-foreground">Исполнение</p>
+                  {/* «Изменить» рядом с «Отменить» не говорило, что именно
                     меняется. Здесь меняется только исполнитель — так и пишем;
                     у закрытого заказа менять нечего. */}
-                {closed ? null : (
-                  <button
-                    type="button"
-                    onClick={() => setAssignOpen((value) => !value)}
-                    className="text-[13px] font-medium text-primary"
-                  >
-                    {assignOpen
-                      ? "Закрыть"
-                      : order.assignedDriverId || order.assignedVehicleId
-                        ? "Заменить"
-                        : "Назначить"}
-                  </button>
-                )}
-              </div>
-
-              <div className="mt-2.5 space-y-2 text-[13.5px]">
-                <Row
-                  icon={<User className="h-4 w-4" />}
-                  label="Водитель"
-                  value={driver?.name || (order.assignedDriverId ? "назначен" : "не назначен")}
-                />
-                <Row
-                  icon={<Truck className="h-4 w-4" />}
-                  label="Машина"
-                  value={vehicle?.plate || (order.assignedVehicleId ? "назначена" : "не назначена")}
-                />
-                {order.routeId ? (
-                  <Row icon={<Package className="h-4 w-4" />} label="Рейс" value={`№ ${shortRef(order.routeId)}`} />
-                ) : null}
-              </div>
-
-              {driver?.phone ? (
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <a
-                    href={telHref(driver.phone) || "#"}
-                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-secondary text-[14px] font-medium text-foreground active:opacity-70"
-                  >
-                    <Phone className="h-4 w-4" /> Водителю
-                  </a>
-                  <Link
-                    href={`/lm/chat/${driver.id}`}
-                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-secondary text-[14px] font-medium text-foreground active:opacity-70"
-                  >
-                    <MessageCircle className="h-4 w-4" /> В чат
-                  </Link>
+                  {closed ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setAssignOpen((value) => !value)}
+                      className="text-[13px] font-medium text-primary"
+                    >
+                      {assignOpen
+                        ? "Закрыть"
+                        : order.assignedDriverId || order.assignedVehicleId
+                          ? "Заменить"
+                          : "Назначить"}
+                    </button>
+                  )}
                 </div>
-              ) : null}
 
-              {assignOpen ? (
-                <div className="mt-3 space-y-3 border-t border-border pt-3">
-                  <p className="text-[12.5px] leading-relaxed text-muted-foreground">
-                    Свободные водители сверху. Машина подставляется вместе с водителем, но её можно
-                    выбрать отдельно.
-                  </p>
-                  <div>
-                    <p className="mb-1.5 text-[12.5px] text-muted-foreground">Водитель</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void assign(null, order.assignedVehicleId)}
-                        className="rounded-md border border-border px-3 py-1.5 text-[13px] text-foreground/90"
-                      >
-                        снять
-                      </button>
-                      {[...drivers]
-                        .sort((a, b) => Number(a.status === "offline") - Number(b.status === "offline"))
-                        .map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => void assign(item.id, order.assignedVehicleId)}
-                            className={`rounded-md border px-3 py-1.5 text-[13px] ${
-                              item.id === order.assignedDriverId
-                                ? "border-primary/40 bg-primary/15 text-primary"
-                                : "border-border text-foreground"
-                            }`}
-                          >
-                            {/* Имя, а не госномер: логист выбирает человека,
+                <div className="mt-2.5 space-y-2 text-[13.5px]">
+                  <Row
+                    icon={<User className="h-4 w-4" />}
+                    label="Водитель"
+                    value={driver?.name || (order.assignedDriverId ? "назначен" : "не назначен")}
+                  />
+                  <Row
+                    icon={<Truck className="h-4 w-4" />}
+                    label="Машина"
+                    value={vehicle?.plate || (order.assignedVehicleId ? "назначена" : "не назначена")}
+                  />
+                  {order.routeId ? (
+                    <Row icon={<Package className="h-4 w-4" />} label="Рейс" value={`№ ${shortRef(order.routeId)}`} />
+                  ) : null}
+                </div>
+
+                {driver?.phone ? (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <a
+                      href={telHref(driver.phone) || "#"}
+                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-secondary text-[14px] font-medium text-foreground active:opacity-70"
+                    >
+                      <Phone className="h-4 w-4" /> Водителю
+                    </a>
+                    <Link
+                      href={`/lm/chat/${driver.id}`}
+                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-secondary text-[14px] font-medium text-foreground active:opacity-70"
+                    >
+                      <MessageCircle className="h-4 w-4" /> В чат
+                    </Link>
+                  </div>
+                ) : null}
+
+                {assignOpen ? (
+                  <div className="mt-3 space-y-3 border-t border-border pt-3">
+                    <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+                      Свободные водители сверху. Машина подставляется вместе с водителем, но её можно выбрать отдельно.
+                    </p>
+                    <div>
+                      <p className="mb-1.5 text-[12.5px] text-muted-foreground">Водитель</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void assign(null, order.assignedVehicleId)}
+                          className="rounded-md border border-border px-3 py-1.5 text-[13px] text-foreground/90"
+                        >
+                          снять
+                        </button>
+                        {[...drivers]
+                          .sort((a, b) => Number(a.status === "offline") - Number(b.status === "offline"))
+                          .map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => void assign(item.id, order.assignedVehicleId)}
+                              className={`rounded-md border px-3 py-1.5 text-[13px] ${
+                                item.id === order.assignedDriverId
+                                  ? "border-primary/40 bg-primary/15 text-primary"
+                                  : "border-border text-foreground"
+                              }`}
+                            >
+                              {/* Имя, а не госномер: логист выбирает человека,
                                 а номер машины он уже выбрал строкой ниже.
                                 «Иванов · А421ВС750» читалось как «Иванов-машина». */}
-                            {item.name}
-                            {item.status === "offline" ? " · не на связи" : ""}
-                          </button>
-                        ))}
+                              {item.name}
+                              {item.status === "offline" ? " · не на связи" : ""}
+                            </button>
+                          ))}
+                      </div>
                     </div>
-                  </div>
 
-                  {order.assignedDriverId ? (
-                    (() => {
-                      const assigned = drivers.find((item) => item.id === order.assignedDriverId)
-                      const locked = Boolean(assigned?.vehicleId) && assigned?.vehicleId === order.assignedVehicleId
-                      return (
-                        <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2">
-                          <button
-                            type="button"
-                            onClick={() => void toggleDriverLock(order.assignedDriverId!)}
-                            disabled={busy !== null}
-                            aria-label={locked ? "Отвязать водителя от машины" : "Закрепить водителя за машиной"}
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                              locked ? "bg-primary/20 text-primary" : "bg-secondary text-muted-foreground"
-                            } disabled:opacity-50`}
-                          >
-                            {locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
-                          </button>
-                          <p className="text-[12px] leading-snug text-muted-foreground">
-                            {locked
-                              ? `Водитель закреплён за машиной: ${assigned?.name ?? "выбран"}. Нажмите замок, чтобы отвязать.`
-                              : "Замок закрепит водителя за этой машиной — в следующий раз он будет предложен с ней. Отвязать можно тем же замком."}
-                          </p>
-                        </div>
-                      )
-                    })()
-                  ) : null}
+                    {order.assignedDriverId
+                      ? (() => {
+                          const assigned = drivers.find((item) => item.id === order.assignedDriverId)
+                          const locked = Boolean(assigned?.vehicleId) && assigned?.vehicleId === order.assignedVehicleId
+                          return (
+                            <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2">
+                              <button
+                                type="button"
+                                onClick={() => void toggleDriverLock(order.assignedDriverId!)}
+                                disabled={busy !== null}
+                                aria-label={locked ? "Отвязать водителя от машины" : "Закрепить водителя за машиной"}
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                                  locked ? "bg-primary/20 text-primary" : "bg-secondary text-muted-foreground"
+                                } disabled:opacity-50`}
+                              >
+                                {locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+                              </button>
+                              <p className="text-[12px] leading-snug text-muted-foreground">
+                                {locked
+                                  ? `Водитель закреплён за машиной: ${assigned?.name ?? "выбран"}. Нажмите замок, чтобы отвязать.`
+                                  : "Замок закрепит водителя за этой машиной — в следующий раз он будет предложен с ней. Отвязать можно тем же замком."}
+                              </p>
+                            </div>
+                          )
+                        })()
+                      : null}
 
-                  <div>
-                    <p className="mb-1.5 text-[12.5px] text-muted-foreground">Машина</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void assign(order.assignedDriverId, null)}
-                        className="rounded-md border border-border px-3 py-1.5 text-[13px] text-foreground/90"
-                      >
-                        снять
-                      </button>
-                      {vehicles
-                        .filter((item) => item.status !== "maintenance")
-                        .map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => void assign(order.assignedDriverId, item.id)}
-                            className={`rounded-md border px-3 py-1.5 text-[13px] ${
-                              item.id === order.assignedVehicleId
-                                ? "border-primary/40 bg-primary/15 text-primary"
-                                : "border-border text-foreground"
-                            }`}
-                          >
-                            {item.plate}
-                          </button>
-                        ))}
+                    <div>
+                      <p className="mb-1.5 text-[12.5px] text-muted-foreground">Машина</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void assign(order.assignedDriverId, null)}
+                          className="rounded-md border border-border px-3 py-1.5 text-[13px] text-foreground/90"
+                        >
+                          снять
+                        </button>
+                        {vehicles
+                          .filter((item) => item.status !== "maintenance")
+                          .map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => void assign(order.assignedDriverId, item.id)}
+                              className={`rounded-md border px-3 py-1.5 text-[13px] ${
+                                item.id === order.assignedVehicleId
+                                  ? "border-primary/40 bg-primary/15 text-primary"
+                                  : "border-border text-foreground"
+                              }`}
+                            >
+                              {item.plate}
+                            </button>
+                          ))}
+                      </div>
                     </div>
+                    {busy === "assign" ? <p className="text-[12.5px] text-muted-foreground">Сохраняю…</p> : null}
                   </div>
-                  {busy === "assign" ? <p className="text-[12.5px] text-muted-foreground">Сохраняю…</p> : null}
-                </div>
-              ) : null}
-            </Card>
+                ) : null}
+              </Card>
             </div>
 
             <Link
@@ -765,7 +774,13 @@ export default function LogistOrderPage() {
         }
         description={confirm ? STATUS_CHANGE_HINTS[confirm] : undefined}
         confirmLabel="Да, перевести"
-        tone={confirm && ["cancelled", "rejected"].includes(confirm) ? "danger" : confirm === "delivered" ? "success" : "primary"}
+        tone={
+          confirm && ["cancelled", "rejected"].includes(confirm)
+            ? "danger"
+            : confirm === "delivered"
+              ? "success"
+              : "primary"
+        }
         busy={busy !== null}
         onConfirm={() => confirm && void changeStatus(confirm)}
         onClose={() => setConfirm(null)}
@@ -847,9 +862,7 @@ function EditSheet({
 }) {
   const [price, setPrice] = useState(String(order.agreedPrice ?? order.price ?? ""))
   const [contact, setContact] = useState(order.clientContact ?? "")
-  const [deadline, setDeadline] = useState(
-    order.deadline ? new Date(order.deadline).toISOString().slice(0, 10) : "",
-  )
+  const [deadline, setDeadline] = useState(order.deadline ? new Date(order.deadline).toISOString().slice(0, 10) : "")
   const [saving, setSaving] = useState(false)
 
   async function save() {
@@ -926,15 +939,7 @@ function EditSheet({
 const inputClass =
   "min-h-[48px] w-full rounded-xl border border-border bg-card px-3.5 text-[15px] text-foreground placeholder:text-muted-foreground/80 focus:border-primary/50 focus:outline-none"
 
-function Row({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: string
-}) {
+function Row({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
     <div className="flex items-start gap-2.5">
       <span className="mt-0.5 shrink-0 text-muted-foreground">{icon}</span>
