@@ -1,11 +1,47 @@
+// app/lm/routes/manual/page.tsx — ручная сборка маршрута.
+//
+// Логист сам выбирает заказы и их порядок: точка отправки, точка доставки и
+// следующее плечо никто не оптимизирует — это и есть отличие от помощника.
+// Что важно на этом экране:
+//
+//   1. Форма поездки видна глазами — карта цепочки (те же точки и та же
+//      дорога, что и в помощнике), плечи нумеруются в порядке объезда.
+//   2. Порядок плеч можно поменять — ручная сборка без перестановки не
+//      ручная: стрелки вверх/вниз у каждого плеча.
+//   3. Машина и водитель выбираются карточками, а не нативным select:
+//      видно тоннаж, кто закреплён за машиной и свободен ли водитель.
+//
+// Расчёт (километры, топливо, остаток) — серверный, то же ядро, что и у
+// помощника: /api/routes/estimate. Экран ничего не считает сам.
+
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { AlertTriangle, Loader2, Plus, Sparkles, Truck, Wrench, X } from "lucide-react"
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+  Truck,
+  UserRound,
+  Wrench,
+  X,
+} from "lucide-react"
+
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { Card } from "@/components/logist-mobile/ui"
 import { normalizeOrderStatus } from "@/lib/orders/stages"
+import { haversineKm } from "@/lib/logist-mobile/route-builder"
+import { normalizeCityKey } from "@/lib/logist-mobile/city-norm"
+import { displayCity, formatMoney, formatWeightKg, shortCity } from "@/lib/logist-mobile/format"
+import { DRIVER_STATUS_META, VEHICLE_STATUS_META } from "@/lib/logist-mobile/types"
+import type { RouteMapPoint } from "@/components/logist-mobile/route-chain-map"
 
 interface OrderItem {
   id: string
@@ -106,6 +142,18 @@ const STATUS_LABEL: Record<EstimateEconomics["status"], string> = {
   insufficient: "посчитано не полностью",
 }
 
+/** Leaflet тянет window при загрузке — на сервере упал бы при пререндере. */
+const RouteChainMapLazy = dynamic(
+  () => import("@/components/logist-mobile/route-chain-map").then((module) => module.RouteChainMap),
+  { ssr: false }
+)
+
+function vehicleStatusMeta(status?: string | null) {
+  const meta = status ? VEHICLE_STATUS_META[status] : undefined
+  if (meta) return meta
+  return { label: status ?? "Статус неизвестен", style: "bg-secondary text-muted-foreground border-border" }
+}
+
 export default function ManualRouteBuilderPage() {
   const router = useRouter()
   const [orders, setOrders] = useState<OrderItem[]>([])
@@ -114,6 +162,7 @@ export default function ManualRouteBuilderPage() {
   const [selectedOrders, setSelectedOrders] = useState<string[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [orderQuery, setOrderQuery] = useState("")
+  const [driverQuery, setDriverQuery] = useState("")
   const [vehicleId, setVehicleId] = useState("")
   const [driverId, setDriverId] = useState("")
   const [estimate, setEstimate] = useState<EstimateSuccess | null>(null)
@@ -121,6 +170,11 @@ export default function ManualRouteBuilderPage() {
   const [estimating, setEstimating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  // Точки городов для карты: те же координаты, что и в помощнике
+  const [cityPoints, setCityPoints] = useState<Record<string, { lat: number; lng: number } | null>>({})
+  // База организации из настроек автопарка — на карте она первая точка
+  const [basePoint, setBasePoint] = useState<{ lat: number; lng: number } | null>(null)
+  const [baseCity, setBaseCity] = useState("")
 
   useEffect(() => {
     Promise.all([
@@ -129,7 +183,11 @@ export default function ManualRouteBuilderPage() {
       fetch("/api/orders?status=agreed,confirmed&limit=200").then((r) => (r.ok ? r.json() : { orders: [] })),
       fetch("/api/vehicles").then((r) => (r.ok ? r.json() : { vehicles: [] })),
       fetch("/api/drivers?status=all&limit=200").then((r) => (r.ok ? r.json() : { drivers: [] })),
-    ]).then(([oData, vData, dData]) => {
+      // База организации: без неё карта рисует просто цепочку между заказами
+      fetch("/api/fleet/settings")
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]).then(([oData, vData, dData, settingsData]) => {
       const list: OrderItem[] = (oData?.orders ?? []).filter((order: OrderItem) => {
         if (order.routeId) return false
         return normalizeOrderStatus(order.status) === "agreed"
@@ -143,6 +201,14 @@ export default function ManualRouteBuilderPage() {
         setVehicleId(vList[0].id)
         const linked = dList.find((driver) => driver.vehicleId === vList[0].id)
         if (linked?.id) setDriverId(linked.id)
+      }
+
+      const address = String(settingsData?.settings?.baseAddress ?? "").trim()
+      if (address) setBaseCity(address)
+      const lat = Number(settingsData?.settings?.baseLat)
+      const lng = Number(settingsData?.settings?.baseLng)
+      if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+        setBasePoint({ lat, lng })
       }
 
       const preOrder = new URLSearchParams(window.location.search).get("orderId")
@@ -159,7 +225,52 @@ export default function ManualRouteBuilderPage() {
     [orders, selectedOrders]
   )
 
+  // Адреса из выбранных плеч для геокодера: только они нужны карте, поэтому
+  // не тащим точки всего списка заказов. Ключ ответа — normalizeCityKey.
+  const placeList = useMemo(() => {
+    const places = new Set<string>()
+    for (const order of pickedOrders) {
+      if (order.routeFrom?.trim()) places.add(order.routeFrom.trim())
+      if (order.routeTo?.trim()) places.add(order.routeTo.trim())
+    }
+    return [...places]
+  }, [pickedOrders])
+
+  useEffect(() => {
+    if (placeList.length === 0) {
+      setCityPoints({})
+      return
+    }
+    let alive = true
+    const controller = new AbortController()
+    fetch(`/api/ati/cities/points?places=${encodeURIComponent(placeList.join("|"))}`, {
+      credentials: "include",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (alive && data?.points) setCityPoints(data.points as Record<string, { lat: number; lng: number } | null>)
+      })
+      .catch(() => {
+        /* точки не загрузились — карта просто не покажется */
+      })
+    return () => {
+      alive = false
+      controller.abort()
+    }
+  }, [placeList])
+
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId)
+  const selectedDriver = drivers.find((driver) => driver.id === driverId)
+  const driverByVehicle = useMemo(() => {
+    const map = new Map<string, DriverItem>()
+    for (const driver of drivers) {
+      if (driver.vehicleId && !map.has(driver.vehicleId)) map.set(driver.vehicleId, driver)
+    }
+    return map
+  }, [drivers])
+
   const localRevenue = pickedOrders.reduce((sum, order) => sum + (order.agreedPrice ?? order.price ?? 0), 0)
   const netRub = estimate?.plan.economics.netCommittedRub ?? null
   const knownCostRub = estimate?.plan.economics.knownCostRub ?? null
@@ -171,6 +282,14 @@ export default function ManualRouteBuilderPage() {
     ? `серверный расчёт · ${estimate.returnIncluded ? "с возвратом на базу" : estimate.baseIncluded ? "без возврата по настройкам" : "база не задана — только цепь"}`
     : null
   const estimateStatus = estimate ? STATUS_LABEL[estimate.plan.economics.status] : null
+
+  // Заказы, которые не влезают в выбранную машину: у цепочки плеч груз едет
+  // по одному, поэтому опасен не суммарный вес, а каждое плечо в отдельности.
+  const overweightLegs = useMemo(() => {
+    const capacity = selectedVehicle?.capacity
+    if (!capacity) return []
+    return pickedOrders.filter((order) => (order.weight ?? 0) > capacity)
+  }, [pickedOrders, selectedVehicle?.capacity])
 
   useEffect(() => {
     if (!pickedOrders.length || !vehicleId) {
@@ -227,6 +346,66 @@ export default function ManualRouteBuilderPage() {
     }
   }, [pickedOrders, vehicleId])
 
+  const mapPoints = useMemo<RouteMapPoint[]>(() => {
+    if (pickedOrders.length === 0) return []
+    const points: RouteMapPoint[] = []
+    const push = (
+      address: string | null | undefined,
+      label: string,
+      index?: number,
+      home?: boolean,
+      kind?: "load" | "unload"
+    ) => {
+      const key = normalizeCityKey(shortCity(address))
+      const point = key ? cityPoints[key] : null
+      if (!point) return
+      const last = points[points.length - 1]
+      if (last && haversineKm(last, point) < 5) return
+      points.push({ lat: point.lat, lng: point.lng, label, index, home, kind })
+    }
+    // База — первая точка, если расчёт её включает (или он ещё не пришёл, но база задана)
+    const withBase = estimate ? estimate.baseIncluded : Boolean(basePoint)
+    if (withBase && basePoint) {
+      points.push({
+        lat: basePoint.lat,
+        lng: basePoint.lng,
+        label: `База: ${shortCity(baseCity)}`,
+        home: true,
+      })
+    }
+    pickedOrders.forEach((order, index) => {
+      push(order.routeFrom, `${index + 1}. Погрузка: ${displayCity(order.routeFrom)}`, index + 1, false, "load")
+      push(order.routeTo, `${index + 1}. Выгрузка: ${displayCity(order.routeTo)}`, index + 1, false, "unload")
+    })
+    if (estimate?.returnIncluded && basePoint) {
+      const last = points[points.length - 1]
+      if (!last || haversineKm(last, basePoint) >= 5) {
+        points.push({
+          lat: basePoint.lat,
+          lng: basePoint.lng,
+          label: `База: ${shortCity(baseCity)}`,
+          home: true,
+        })
+      }
+    }
+    return points
+  }, [pickedOrders, cityPoints, basePoint, baseCity, estimate])
+
+  function moveOrder(id: string, direction: -1 | 1) {
+    setSelectedOrders((prev) => {
+      const index = prev.indexOf(id)
+      const target = index + direction
+      if (index < 0 || target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  function removeOrder(id: string) {
+    setSelectedOrders((prev) => prev.filter((item) => item !== id))
+  }
+
   async function createRoute() {
     if (!selectedOrders.length) {
       setError("Выберите хотя бы один заказ")
@@ -261,251 +440,486 @@ export default function ManualRouteBuilderPage() {
     }
   }
 
+  const firstCity = pickedOrders[0] ? displayCity(pickedOrders[0].routeFrom) : null
+  const lastCity = pickedOrders.length ? displayCity(pickedOrders[pickedOrders.length - 1].routeTo) : null
+
+  const filteredDrivers = useMemo(() => {
+    const query = driverQuery.trim().toLowerCase()
+    if (!query) return drivers
+    return drivers.filter((driver) => `${driver.name} ${driver.phone ?? ""}`.toLowerCase().includes(query))
+  }, [drivers, driverQuery])
+
   return (
-    <div className="min-h-screen bg-background pb-28 text-foreground">
+    <div className="min-h-screen bg-background text-foreground">
       <LogistHeader title="Сборка маршрута" subtitle="Ручной режим" back />
 
-      <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-1">
-          <div className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 py-2 text-xs font-semibold text-zinc-950">
-            <Wrench className="h-3.5 w-3.5" />
+      <div className="px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
+        {/* Режим сборки: ручной здесь, автоматический — у помощника */}
+        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/80 p-1">
+          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2.5 text-[13px] font-semibold text-zinc-950">
+            <Wrench className="h-4 w-4" />
             Ручной
           </div>
           <Link
             href="/lm/routes/assistant"
-            className="flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+            className="flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Sparkles className="h-4 w-4" />
             Авто
           </Link>
         </div>
 
-        {/* Карточка экономики: те же правила расчёта, что и в автоматическом режиме */}
-        <div className="rounded-2xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">
-            {pickedOrders.length > 0
-              ? `${pickedOrders[0].routeFrom} → ${pickedOrders[pickedOrders.length - 1].routeTo}${selectedVehicle ? ` · ${selectedVehicle.plate}` : ""}`
-              : "Добавьте заказ, чтобы рассчитать маршрут"}
-          </p>
-          <div className="mt-1.5 flex items-end justify-between gap-3">
-            <p className="text-3xl font-bold tracking-tight text-foreground">
-              {estimating && !estimate
-                ? "…"
-                : netRub !== null
-                  ? `${netRub >= 0 ? "+" : ""}${netRub.toLocaleString("ru-RU")} ₽`
-                  : "—"}
-            </p>
-            {estimateStatus && (
-              <span
-                className={`pb-1 text-[11px] font-semibold ${estimate?.plan.economics.status === "complete" ? "text-emerald-500" : "text-amber-400"}`}
-              >
-                {estimateStatus}
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-[11.5px] text-muted-foreground">
-            {estimateNote ?? "остаток после всех известных расходов"}
-          </p>
-
-          {estimating && (
-            <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-              Считаем километры и расходы по правилам организации…
-            </div>
-          )}
-          {estimateError && !estimating && (
-            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{estimateError}</span>
-            </div>
-          )}
-          {estimate && estimate.warnings.length > 0 && (
-            <div className="mt-3 space-y-1 border-t border-border/70 pt-3">
-              {estimate.warnings.slice(0, 3).map((warning) => (
-                <p key={warning} className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                  <span>{warning}</span>
+        <div className="mt-4 space-y-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)] lg:items-start lg:gap-6 lg:space-y-0">
+          {/* ═══════════════ Левая колонка: деньги, карта, плечи ═══════════════ */}
+          <div className="space-y-4">
+            {/* Итог: остаток после расходов — главное число экрана */}
+            <Card className="border-amber-500/25 bg-amber-500/[0.07]">
+              <p className="text-[12px] text-muted-foreground">
+                {firstCity && lastCity
+                  ? `${firstCity} → ${lastCity}${selectedVehicle ? ` · ${selectedVehicle.plate}` : ""}`
+                  : "Добавьте заказ, чтобы рассчитать маршрут"}
+              </p>
+              <div className="mt-1.5 flex items-end justify-between gap-3">
+                <p className="text-[34px] font-bold leading-none tracking-tight text-foreground lg:text-[40px]">
+                  {estimating && !estimate
+                    ? "…"
+                    : netRub !== null
+                      ? `${netRub >= 0 ? "+" : ""}${formatMoney(netRub)}`
+                      : "—"}
                 </p>
-              ))}
-              {estimate.warnings.length > 3 && (
-                <p className="text-[10.5px] text-muted-foreground">и ещё {estimate.warnings.length - 3} замеч.</p>
-              )}
-            </div>
-          )}
+                {estimateStatus ? (
+                  <span
+                    className={`pb-1 text-[11px] font-semibold ${
+                      estimate?.plan.economics.status === "complete" ? "text-emerald-500" : "text-amber-400"
+                    }`}
+                  >
+                    {estimateStatus}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+                {estimateNote ?? "остаток после всех известных расходов"}
+              </p>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Выручка</p>
-              <p className="mt-0.5 text-sm font-semibold">
-                {(estimate?.plan.economics.revenue ?? localRevenue).toLocaleString("ru-RU")} ₽
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Известные расходы</p>
-              <p className="mt-0.5 text-sm font-semibold">
-                {knownCostRub !== null ? `≈ ${knownCostRub.toLocaleString("ru-RU")} ₽` : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Топливо</p>
-              <p className="mt-0.5 text-sm font-semibold">
-                {estimate ? `≈ ${estimate.plan.economics.fuelRub.toLocaleString("ru-RU")} ₽` : "—"}
-              </p>
-              {estimate && <p className="text-[9.5px] text-muted-foreground">{estimate.vehicle.fuelPriceNote}</p>}
-            </div>
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Машина (₽/км)</p>
-              <p className="mt-0.5 text-sm font-semibold">
-                {machineCostRub !== null ? `≈ ${machineCostRub.toLocaleString("ru-RU")} ₽` : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Водитель</p>
-              <p className="mt-0.5 text-sm font-semibold">
-                {estimate ? `≈ ${estimate.plan.economics.driverRub.toLocaleString("ru-RU")} ₽` : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Пробег</p>
-              <p className="mt-0.5 text-sm font-semibold">
-                {totalKm !== null ? `${Math.round(totalKm).toLocaleString("ru-RU")} км` : "—"}
-              </p>
-              {estimate?.router && (
-                <p className="text-[9.5px] text-muted-foreground">
-                  измерено: {estimate.router.measuredSegments}, оценка: {estimate.router.estimatedSegments}
-                </p>
-              )}
-            </div>
-          </div>
+              {estimating ? (
+                <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  Считаем километры и расходы по правилам организации…
+                </div>
+              ) : null}
+              {estimateError && !estimating ? (
+                <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-snug text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{estimateError}</span>
+                </div>
+              ) : null}
+              {estimate && estimate.warnings.length > 0 ? (
+                <div className="mt-3 space-y-1.5 border-t border-border/70 pt-3">
+                  {estimate.warnings.slice(0, 3).map((warning) => (
+                    <p
+                      key={warning}
+                      className="flex items-start gap-1.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                      <span>{warning}</span>
+                    </p>
+                  ))}
+                  {estimate.warnings.length > 3 ? (
+                    <p className="text-[10.5px] text-muted-foreground">и ещё {estimate.warnings.length - 3} замеч.</p>
+                  ) : null}
+                </div>
+              ) : null}
 
-          {/* Плечи маршрута */}
-          <div className="mt-4 space-y-2 border-t border-border/70 pt-3">
-            {pickedOrders.map((order, index) => (
-              <div
-                key={order.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold">
-                    {index + 1}. {order.routeFrom} → {order.routeTo}
-                  </p>
-                  <p className="truncate text-[11px] text-muted-foreground">
-                    {order.cargoType || "Груз"}
-                    {(order.agreedPrice ?? order.price)
-                      ? ` · ${(order.agreedPrice ?? order.price ?? 0).toLocaleString("ru-RU")} ₽`
-                      : ""}
+              <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-4 border-t border-border/70 pt-4 sm:grid-cols-3">
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Выручка</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">
+                    {formatMoney(estimate?.plan.economics.revenue ?? localRevenue)}
                   </p>
                 </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Известные расходы</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">
+                    {knownCostRub !== null ? `≈ ${formatMoney(knownCostRub)}` : "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Топливо</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">
+                    {estimate ? `≈ ${formatMoney(estimate.plan.economics.fuelRub)}` : "—"}
+                  </p>
+                  {estimate ? (
+                    <p className="mt-0.5 text-[9.5px] leading-snug text-muted-foreground">
+                      {estimate.vehicle.fuelPriceNote}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">ТО и износ</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">
+                    {machineCostRub !== null ? `≈ ${formatMoney(machineCostRub)}` : "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Водитель</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">
+                    {estimate ? `≈ ${formatMoney(estimate.plan.economics.driverRub)}` : "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Пробег</p>
+                  <p className="mt-0.5 text-[15px] font-semibold">
+                    {totalKm !== null ? `${Math.round(totalKm).toLocaleString("ru-RU")} км` : "—"}
+                  </p>
+                  {estimate?.router ? (
+                    <p className="mt-0.5 text-[9.5px] text-muted-foreground">
+                      измерено: {estimate.router.measuredSegments}, оценка: {estimate.router.estimatedSegments}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </Card>
+
+            {/* Карта: форму поездки видно глазами, список — только деньги */}
+            {mapPoints.length > 1 ? (
+              <section>
+                <h2 className="mb-2 px-1 text-[14px] font-semibold text-foreground">Как едем</h2>
+                <Card>
+                  <RouteChainMapLazy points={mapPoints} />
+                </Card>
+              </section>
+            ) : null}
+
+            {/* Плечи: порядок объезда задаёт логист — стрелками */}
+            <section>
+              <h2 className="mb-2 flex items-center justify-between gap-3 px-1">
+                <span className="text-[14px] font-semibold text-foreground">Плечи маршрута</span>
+                {pickedOrders.length > 0 ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    {pickedOrders.length} {pickedOrders.length === 1 ? "плечо" : "плеча"}
+                  </span>
+                ) : null}
+              </h2>
+              <Card className="space-y-2">
+                {pickedOrders.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
+                    <p className="text-[13px] font-medium text-foreground">Заказов пока нет</p>
+                    <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+                      Добавьте согласованный заказ — маршрут и расчёт соберутся из него.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSheetOpen(true)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-[12px] font-semibold text-amber-500 dark:text-amber-300"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Добавить заказ
+                    </button>
+                  </div>
+                ) : (
+                  pickedOrders.map((order, index) => {
+                    const price = order.agreedPrice ?? order.price
+                    const isFirst = index === 0
+                    const isLast = index === pickedOrders.length - 1
+                    return (
+                      <div
+                        key={order.id}
+                        className="flex items-center gap-2 rounded-xl border border-border bg-background/60 px-3 py-2"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[12px] font-semibold text-amber-400">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-semibold">
+                            {displayCity(order.routeFrom)} → {displayCity(order.routeTo)}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {order.cargoType || "Груз"}
+                            {order.weight ? ` · ${formatWeightKg(order.weight)}` : ""}
+                            {price ? ` · ${formatMoney(price)}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => moveOrder(order.id, -1)}
+                            disabled={isFirst}
+                            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-25"
+                            aria-label="Переместить плечо раньше"
+                          >
+                            <ChevronUp className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveOrder(order.id, 1)}
+                            disabled={isLast}
+                            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-25"
+                            aria-label="Переместить плечо позже"
+                          >
+                            <ChevronDown className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeOrder(order.id)}
+                            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:text-red-400"
+                            aria-label="Убрать из маршрута"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+
+                {pickedOrders.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setSheetOpen(true)}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 text-[12px] font-semibold text-amber-500 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Добавить заказ в маршрут
+                  </button>
+                ) : null}
+              </Card>
+            </section>
+          </div>
+
+          {/* ═══════════════ Правая колонка: машина, водитель, кнопка ═══════════════ */}
+          <aside className="space-y-4">
+            <section>
+              <h2 className="mb-2 flex items-center gap-1.5 px-1 text-[14px] font-semibold text-foreground">
+                <Truck className="h-4 w-4 text-amber-400" />
+                Машина
+              </h2>
+              <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={() => setSelectedOrders((prev) => prev.filter((item) => item !== order.id))}
-                  className="rounded-lg p-1 text-muted-foreground hover:text-red-400"
-                  aria-label="Убрать из маршрута"
+                  onClick={() => setVehicleId("")}
+                  className={`flex w-full items-center gap-2.5 rounded-xl border border-dashed px-3 py-2.5 text-left transition-colors ${
+                    vehicleId === ""
+                      ? "border-amber-500/50 bg-amber-500/10"
+                      : "border-border text-muted-foreground hover:text-foreground"
+                  }`}
                 >
-                  <X className="h-4 w-4" />
+                  <Truck className="h-4 w-4 shrink-0 opacity-60" />
+                  <span className="text-[13px] font-medium">Назначу машину позже</span>
                 </button>
+                {vehicles.map((vehicle) => {
+                  const active = vehicleId === vehicle.id
+                  const busy = vehicle.status && vehicle.status !== "available"
+                  const status = vehicleStatusMeta(vehicle.status)
+                  const linkedDriver = driverByVehicle.get(vehicle.id)
+                  const label = [vehicle.brand, vehicle.model].filter(Boolean).join(" ")
+                  return (
+                    <button
+                      key={vehicle.id}
+                      type="button"
+                      onClick={() => {
+                        setVehicleId(vehicle.id)
+                        const linked = drivers.find((driver) => driver.vehicleId === vehicle.id)
+                        setDriverId(linked?.id ?? "")
+                      }}
+                      className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                        active ? "border-primary/40 bg-primary/10" : "border-border hover:border-border/80"
+                      }`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15">
+                        <Truck className="h-5 w-5 text-amber-500 dark:text-amber-400" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="text-[13.5px] font-semibold text-foreground">{vehicle.plate}</span>
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${status.style}`}>
+                            {status.label}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                          {label || "Машина"}
+                          {vehicle.capacity ? ` · ${formatWeightKg(vehicle.capacity)}` : ""}
+                          {vehicle.volume ? ` · ${vehicle.volume} м³` : ""}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground/80">
+                          {linkedDriver ? `Водитель: ${linkedDriver.name}` : "Водитель не закреплён"}
+                          {busy ? " · недоступна сейчас" : ""}
+                        </span>
+                      </span>
+                      {active ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500">
+                          <svg
+                            viewBox="0 0 20 20"
+                            className="h-3 w-3 text-zinc-950"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={3}
+                            aria-hidden="true"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M4 10.5 8.5 15 16 5.5" />
+                          </svg>
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+                {vehicles.length === 0 ? (
+                  <p className="rounded-xl border border-border bg-card px-3 py-3 text-[12px] leading-snug text-muted-foreground">
+                    В автопарке нет машин. Добавьте машину в разделе «Автопарк» — рейс можно создать и без неё.
+                  </p>
+                ) : null}
+                {overweightLegs.length > 0 ? (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {overweightLegs.map((order) => displayCity(order.routeFrom)).join(", ")}: груз тяжелее машины (
+                      {formatWeightKg(Math.max(...overweightLegs.map((order) => order.weight ?? 0)))} против{" "}
+                      {formatWeightKg(selectedVehicle?.capacity ?? null)}).
+                    </span>
+                  </div>
+                ) : null}
               </div>
-            ))}
+            </section>
+
+            <section>
+              <h2 className="mb-2 flex items-center gap-1.5 px-1 text-[14px] font-semibold text-foreground">
+                <UserRound className="h-4 w-4 text-amber-400" />
+                Водитель
+              </h2>
+              {drivers.length > 6 ? (
+                <div className="relative mb-2">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    value={driverQuery}
+                    onChange={(event) => setDriverQuery(event.target.value)}
+                    placeholder="Поиск водителя..."
+                    className="min-h-[40px] w-full rounded-xl border border-border bg-card pl-9 pr-3 text-[13px] text-foreground outline-none focus:border-amber-400"
+                  />
+                </div>
+              ) : null}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setDriverId("")}
+                  className={`flex w-full items-center gap-2.5 rounded-xl border border-dashed px-3 py-2.5 text-left transition-colors ${
+                    driverId === ""
+                      ? "border-amber-500/50 bg-amber-500/10"
+                      : "border-border text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <UserRound className="h-4 w-4 shrink-0 opacity-60" />
+                  <span className="text-[13px] font-medium">Назначу водителя позже</span>
+                </button>
+                {filteredDrivers.map((driver) => {
+                  const active = driverId === driver.id
+                  const linkedToCurrent = driver.vehicleId && driver.vehicleId === vehicleId
+                  const meta = DRIVER_STATUS_META[driver.status ?? ""] ?? {
+                    label: driver.status ?? "Статус неизвестен",
+                    dot: "bg-muted-foreground",
+                    text: "text-muted-foreground",
+                  }
+                  return (
+                    <button
+                      key={driver.id}
+                      type="button"
+                      onClick={() => setDriverId(driver.id)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                        active ? "border-primary/40 bg-primary/10" : "border-border hover:border-border/80"
+                      }`}
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-[13px] font-semibold text-foreground/80">
+                        {driver.name.trim().charAt(0).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[13.5px] font-semibold text-foreground">{driver.name}</span>
+                          <span className={`flex shrink-0 items-center gap-1.5 text-[10.5px] font-medium ${meta.text}`}>
+                            <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+                            {meta.label}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                          {driver.phone ?? "телефон не указан"}
+                          {linkedToCurrent ? " · закреплён за этой машиной" : ""}
+                        </span>
+                      </span>
+                      {active ? (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500">
+                          <svg
+                            viewBox="0 0 20 20"
+                            className="h-3 w-3 text-zinc-950"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={3}
+                            aria-hidden="true"
+                          >
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M4 10.5 8.5 15 16 5.5" />
+                          </svg>
+                        </span>
+                      ) : null}
+                    </button>
+                  )
+                })}
+                {filteredDrivers.length === 0 ? (
+                  <p className="rounded-xl border border-border bg-card px-3 py-3 text-[12px] text-muted-foreground">
+                    По запросу «{driverQuery.trim()}» никого нет.
+                  </p>
+                ) : null}
+              </div>
+            </section>
+
+            {error ? (
+              <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] leading-snug text-red-300">
+                {error}
+              </p>
+            ) : null}
 
             <button
               type="button"
-              onClick={() => setSheetOpen(true)}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-semibold text-amber-300"
+              disabled={saving || estimating}
+              onClick={createRoute}
+              className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-amber-500 text-[15px] font-bold text-zinc-950 shadow-[0_8px_24px_rgba(245,158,11,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50"
             >
-              <Plus className="h-3.5 w-3.5" />
-              Добавить заказ в маршрут
+              {saving
+                ? "Создаём рейс..."
+                : estimating
+                  ? "Считаем маршрут..."
+                  : selectedDriver
+                    ? `Создать рейс · ${selectedDriver.name.split(" ")[0]} в пути`
+                    : "Создать рейс"}
             </button>
-          </div>
+            <p className="px-1 text-center text-[10.5px] leading-snug text-muted-foreground">
+              Рейс соберётся по выбранным заказам в этом порядке.
+              {selectedDriver ? " Водителю уйдёт уведомление." : " Водителя можно назначить позже."}
+            </p>
+          </aside>
         </div>
-
-        {/* Машина и водитель */}
-        <div className="rounded-2xl border border-border bg-card p-4">
-          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <Truck className="h-3.5 w-3.5 text-amber-400" />
-            Машина и водитель
-          </p>
-          <div className="mt-2.5 space-y-2">
-            <select
-              value={vehicleId}
-              onChange={(event) => {
-                const next = event.target.value
-                setVehicleId(next)
-                const linked = drivers.find((driver) => driver.vehicleId === next)
-                setDriverId(linked?.id ?? "")
-              }}
-              className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-amber-400"
-            >
-              <option value="">Машина (назначу позже)</option>
-              {vehicles.map((vehicle) => {
-                const busy = vehicle.status === "in_use" || vehicle.status === "in_route"
-                const cap = vehicle.capacity ? ` · ${Math.round(vehicle.capacity / 1000)} т` : ""
-                const label = [vehicle.brand, vehicle.model].filter(Boolean).join(" ")
-                return (
-                  <option key={vehicle.id} value={vehicle.id}>
-                    {vehicle.plate}
-                    {label ? ` · ${label}` : ""}
-                    {cap} — {busy ? "В рейсе" : "Свободна"}
-                  </option>
-                )
-              })}
-            </select>
-            <select
-              value={driverId}
-              onChange={(event) => setDriverId(event.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-amber-400"
-            >
-              <option value="">Водитель (назначу позже)</option>
-              {drivers.map((driver) => {
-                const linked = driver.vehicleId && driver.vehicleId === vehicleId
-                const status =
-                  driver.status === "available" ? "свободен" : driver.status === "busy" ? "занят" : driver.status
-                return (
-                  <option key={driver.id} value={driver.id}>
-                    {driver.name}
-                    {linked ? " · закреплён" : ""}
-                    {status ? ` · ${status}` : ""}
-                  </option>
-                )
-              })}
-            </select>
-          </div>
-        </div>
-
-        {error && (
-          <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>
-        )}
-
-        <button
-          type="button"
-          disabled={saving || estimating}
-          onClick={createRoute}
-          className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-amber-500 text-sm font-semibold text-zinc-950 transition-transform active:scale-[0.98] disabled:opacity-50"
-        >
-          {saving ? "Создаём рейс..." : estimating ? "Считаем маршрут..." : "Создать рейс"}
-        </button>
       </div>
 
       {/* Шторка выбора заказа */}
-      {sheetOpen && (
-        <div className="fixed inset-0 z-50 flex items-end bg-black/70 backdrop-blur-sm">
+      {sheetOpen ? (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/70 backdrop-blur-sm" role="dialog" aria-modal>
           <div className="max-h-[80vh] w-full overflow-y-auto rounded-t-3xl border-t border-border bg-card p-4 pb-8">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold">Добавить согласованный заказ</p>
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" aria-hidden />
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[14px] font-semibold">Добавить согласованный заказ</p>
               <button
                 type="button"
                 onClick={() => setSheetOpen(false)}
-                className="rounded-lg p-1 text-muted-foreground"
+                className="rounded-lg p-1 text-muted-foreground hover:text-foreground"
                 aria-label="Закрыть"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <input
-              value={orderQuery}
-              onChange={(event) => setOrderQuery(event.target.value)}
-              placeholder="Поиск по городу или грузу..."
-              className="mt-3 min-h-[40px] w-full rounded-xl border border-border bg-background px-3 text-xs text-foreground outline-none focus:border-amber-400"
-            />
+            <div className="relative mt-3">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={orderQuery}
+                onChange={(event) => setOrderQuery(event.target.value)}
+                placeholder="Поиск по городу, грузу или клиенту..."
+                className="min-h-[44px] w-full rounded-xl border border-border bg-background pl-9 pr-3 text-[13px] text-foreground outline-none focus:border-amber-400"
+              />
+            </div>
             <div className="mt-3 space-y-2">
               {orders
                 .filter((order) => !selectedOrders.includes(order.id))
@@ -523,34 +937,37 @@ export default function ManualRouteBuilderPage() {
                     onClick={() => {
                       setSelectedOrders((prev) => [...prev, order.id])
                       setSheetOpen(false)
+                      setOrderQuery("")
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-background/60 p-3 text-left active:scale-[0.99]"
+                    className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-background/60 p-3 text-left transition-transform active:scale-[0.99]"
                   >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">
-                        {order.routeFrom} → {order.routeTo}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10">
+                      <Plus className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold">
+                        {displayCity(order.routeFrom)} → {displayCity(order.routeTo)}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                         {order.cargoType || "Груз"}
-                        {order.weight ? ` · ${order.weight} кг` : ""}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-semibold text-amber-400">
-                      {(order.agreedPrice ?? order.price)
-                        ? `${(order.agreedPrice ?? order.price ?? 0).toLocaleString("ru-RU")} ₽`
-                        : "без цены"}
+                        {order.weight ? ` · ${formatWeightKg(order.weight)}` : ""}
+                        {order.clientName ? ` · ${order.clientName}` : ""}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[12px] font-semibold text-amber-500 dark:text-amber-400">
+                      {formatMoney(order.agreedPrice ?? order.price)}
                     </span>
                   </button>
                 ))}
-              {orders.filter((order) => !selectedOrders.includes(order.id)).length === 0 && (
-                <p className="rounded-xl border border-border bg-background/60 p-4 text-center text-xs text-muted-foreground">
+              {orders.filter((order) => !selectedOrders.includes(order.id)).length === 0 ? (
+                <p className="rounded-xl border border-border bg-background/60 p-4 text-center text-[12px] leading-snug text-muted-foreground">
                   Согласованных заказов без рейса больше нет. Сначала проведите заказ через «Согласование».
                 </p>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
-      )}
+      ) : null}
     </div>
   )
 }
