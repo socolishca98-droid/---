@@ -141,6 +141,37 @@ model AtiConnection {
   @@index([organizationId])
 }
 
+/// Подключение организации к своей почте (SMTP) для отправки писем клиентам.
+/// Пароль приложения хранится зашифрованным (AES-256-GCM, как ATI-токен)
+/// и в ответах API никогда не возвращается.
+model MailConnection {
+  id               String   @id @default(cuid())
+  /// Одно подключение на организацию
+  organizationId   String?  @unique
+  organization     Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// SMTP-сервер, например smtp.yandex.ru или smtp.mail.ru
+  host             String
+  /// 465 — SSL/TLS, 587 — STARTTLS
+  port             Int      @default(465)
+  /// true — SSL/TLS с первого байта (465), false — STARTTLS (587)
+  secure           Boolean  @default(true)
+  /// Логин: обычно адрес ящика
+  username         String
+  /// От чьего имени уходят письма: «ООО Ромашка <mail@example.ru>»
+  fromName         String?
+  fromEmail        String
+  /// Пароль приложения (зашифрованный), не сам пароль от ящика
+  passwordEncrypted String
+  /// unverified | active | invalid
+  status           String   @default("unverified")
+  lastCheckAt      DateTime?
+  lastError        String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
 model AtiSession {
   id        String   @id @default(cuid())
   token     String
@@ -1178,6 +1209,7 @@ model Organization {
   @@index([name])
   /// Подключение к ATI.SU (одно на организацию) и строки накопленной базы грузов
   atiConnection AtiConnection?
+  mailConnection MailConnection?
   atiCacheRows  AtiCache[]
   dutyRuns      DutyRun[]
   dutySeen      DutySeen[]

@@ -210,6 +210,7 @@ const UNIQUE: Record<string, string[][]> = {
   auditLog: [["id"]],
   atiScanConfig: [["id"]],
   atiConnection: [["id"], ["organizationId"]],
+  mailConnection: [["id"], ["organizationId"]],
   atiCache: [["id"], ["organizationId", "atiLoadId"]],
   geoCache: [["id"]],
 }
@@ -221,12 +222,30 @@ const DEFAULTS: Record<string, Row> = {
   vehicle: { status: "available", features: "[]", capacity: 0 },
   client: { source: "manual" },
   routeExpense: { type: "fuel", source: "manual" },
-  order: { status: "search", negotiationStatus: "new", priority: "needs_clarification", source: "manual", loadingType: "other", distance: 0, weight: 0, priceNegotiable: false, isPaid: false, clientContact: "" },
+  order: {
+    status: "search",
+    negotiationStatus: "new",
+    priority: "needs_clarification",
+    source: "manual",
+    loadingType: "other",
+    distance: 0,
+    weight: 0,
+    priceNegotiable: false,
+    isPaid: false,
+    clientContact: "",
+  },
   orderNegotiation: { kind: "note" },
   route: { status: "planned" },
   routeEvent: { type: "custom" },
   routeStage: { status: "planned", type: "other" },
-  driverShift: { status: "driving", totalDrivingSeconds: 0, totalRestingSeconds: 0, totalLoadingSeconds: 0, totalWaitingSeconds: 0, drivingSinceRestSeconds: 0 },
+  driverShift: {
+    status: "driving",
+    totalDrivingSeconds: 0,
+    totalRestingSeconds: 0,
+    totalLoadingSeconds: 0,
+    totalWaitingSeconds: 0,
+    drivingSinceRestSeconds: 0,
+  },
   sosAlert: { status: "active" },
   notification: { priority: "normal", isRead: false },
   chatMessage: { type: "text", isImportant: false, isRead: false },
@@ -234,6 +253,7 @@ const DEFAULTS: Record<string, Row> = {
   fleetSettings: { parkName: "Наш Автопарк" },
   auditLog: { targetType: "user" },
   atiConnection: { kind: "token", status: "unverified" },
+  mailConnection: { port: 465, secure: true, status: "unverified" },
   organization: {},
 }
 
@@ -379,15 +399,8 @@ export function matches(row: Row, where?: Row | null, model?: string): boolean {
  * однозначных. Что-то ещё (вложенные фильтры, withCount) — честный throw:
  * заглушка обязана сказать, чего она не умеет, а не вернуть пустоту.
  */
-function matchesRelation(
-  row: Row,
-  key: string,
-  relation: Relation,
-  condition: unknown,
-): boolean {
-  const related = table(relation.model).filter((item) =>
-    equals(item[relation.foreign], row[relation.local]),
-  )
+function matchesRelation(row: Row, key: string, relation: Relation, condition: unknown): boolean {
+  const related = table(relation.model).filter((item) => equals(item[relation.foreign], row[relation.local]))
   if (condition && typeof condition === "object" && !Array.isArray(condition)) {
     const spec = condition as Row
     for (const [operator, value] of Object.entries(spec)) {
@@ -399,9 +412,7 @@ function matchesRelation(
         } else if (operator === "every") {
           if (!related.every((item) => matches(item, value as Row, relation.model))) return false
         } else {
-          throw new Error(
-            `Заглушка Prisma: фильтр связи ${operator} не поддержан (${key})`,
-          )
+          throw new Error(`Заглушка Prisma: фильтр связи ${operator} не поддержан (${key})`)
         }
       } else {
         const found = related[0]
@@ -414,9 +425,7 @@ function matchesRelation(
             if (related.length === 0) return false
           } else if (found && matches(found, value as Row, relation.model)) return false
         } else {
-          throw new Error(
-            `Заглушка Prisma: фильтр связи ${operator} не поддержан (${key})`,
-          )
+          throw new Error(`Заглушка Prisma: фильтр связи ${operator} не поддержан (${key})`)
         }
       }
     }
@@ -446,9 +455,7 @@ function applyOrderBy(rows: Row[], orderBy?: unknown): Row[] {
 function resolveRelation(model: string, row: Row, name: string, spec: any): any {
   const relation = RELATIONS[model]?.[name]
   if (!relation) {
-    throw new Error(
-      `Заглушка Prisma: связь ${model}.${name} не описана в __tests__/__mocks__/prisma-memory.ts`,
-    )
+    throw new Error(`Заглушка Prisma: связь ${model}.${name} не описана в __tests__/__mocks__/prisma-memory.ts`)
   }
   const related = table(relation.model)
   if (relation.many) {
@@ -515,14 +522,13 @@ function assertUnique(model: string, candidate: Row, ignoreId?: string) {
   for (const fields of uniqueSets(model)) {
     if (fields.length === 1 && fields[0] === "id") continue
     const conflict = table(model).find(
-      (row) => row.id !== ignoreId && fields.every((field) => equals(row[field], candidate[field]) && candidate[field] != null),
+      (row) =>
+        row.id !== ignoreId && fields.every((field) => equals(row[field], candidate[field]) && candidate[field] != null)
     )
     if (conflict) {
-      throw new MemoryPrismaError(
-        "P2002",
-        `Unique constraint failed on the fields: (${fields.join(", ")})`,
-        { target: fields },
-      )
+      throw new MemoryPrismaError("P2002", `Unique constraint failed on the fields: (${fields.join(", ")})`, {
+        target: fields,
+      })
     }
   }
 }
@@ -561,7 +567,9 @@ function findUniqueRow(model: string, where: Row): Row | null {
   // составной уникальный ключ вида organizationId_plate: { … }
   if (keys.length === 1 && keys[0].includes("_")) {
     const compound = where[keys[0]] as Row
-    return table(model).find((row) => Object.entries(compound).every(([field, value]) => equals(row[field], value))) || null
+    return (
+      table(model).find((row) => Object.entries(compound).every(([field, value]) => equals(row[field], value))) || null
+    )
   }
   return table(model).find((row) => matches(row, where, model)) || null
 }
@@ -617,11 +625,16 @@ function makeDelegate(model: string) {
     async aggregate(args: any = {}) {
       const rows = table(model).filter((row) => matches(row, args.where, model))
       const result: Row = {}
-      if (args._count) result._count = args._count === true ? rows.length : (() => {
-        const counts: Row = {}
-        for (const field of Object.keys(args._count as Row)) counts[field] = rows.filter((row) => row[field] != null).length
-        return counts
-      })()
+      if (args._count)
+        result._count =
+          args._count === true
+            ? rows.length
+            : (() => {
+                const counts: Row = {}
+                for (const field of Object.keys(args._count as Row))
+                  counts[field] = rows.filter((row) => row[field] != null).length
+                return counts
+              })()
       for (const kind of ["_sum", "_avg", "_min", "_max"] as const) {
         const fields = args[kind]
         if (!fields) continue
@@ -629,7 +642,8 @@ function makeDelegate(model: string) {
         for (const field of Object.keys(fields as Row)) {
           const values = rows.map((row) => Number(row[field])).filter((value) => Number.isFinite(value))
           if (kind === "_sum") out[field] = values.length ? values.reduce((a, b) => a + b, 0) : null
-          else if (kind === "_avg") out[field] = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null
+          else if (kind === "_avg")
+            out[field] = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null
           else if (kind === "_min") out[field] = values.length ? Math.min(...values) : null
           else out[field] = values.length ? Math.max(...values) : null
         }
@@ -744,7 +758,7 @@ export const prisma: any = new Proxy(
       if (typeof property !== "string") return undefined
       return delegateFor(property)
     },
-  },
+  }
 )
 
 /** Помощники для тестов. */
@@ -766,10 +780,7 @@ export const memoryDb = {
   },
   /** Строка по id или по предикату. */
   find(model: string, idOrPredicate: string | ((row: Row) => boolean)): Row | undefined {
-    const predicate =
-      typeof idOrPredicate === "string"
-        ? (row: Row) => row.id === idOrPredicate
-        : idOrPredicate
+    const predicate = typeof idOrPredicate === "string" ? (row: Row) => row.id === idOrPredicate : idOrPredicate
     return table(model).find(predicate)
   },
   count(model: string): number {
@@ -782,10 +793,7 @@ export const memoryDb = {
    */
   remove(model: string, idOrPredicate: string | ((row: Row) => boolean)): number {
     const rows = table(model)
-    const predicate =
-      typeof idOrPredicate === "string"
-        ? (row: Row) => row.id === idOrPredicate
-        : idOrPredicate
+    const predicate = typeof idOrPredicate === "string" ? (row: Row) => row.id === idOrPredicate : idOrPredicate
 
     let removed = 0
     for (let index = rows.length - 1; index >= 0; index -= 1) {

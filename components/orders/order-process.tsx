@@ -45,13 +45,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,6 +56,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { SendEmailDialog } from "@/components/orders/send-email-dialog"
 import {
   NEGOTIATION_KIND_LABELS,
   NEGOTIATION_STATUS_LABELS,
@@ -92,14 +87,7 @@ const KIND_ICONS: Record<string, typeof StickyNote> = {
 }
 
 /** Этапы, которые показываются в степпере (closed — отдельное состояние). */
-const PROCESS_STAGES: OrderStage[] = [
-  "search",
-  "negotiation",
-  "route",
-  "documents",
-  "assignment",
-  "control",
-]
+const PROCESS_STAGES: OrderStage[] = ["search", "negotiation", "route", "documents", "assignment", "control"]
 
 type OrderRecord = {
   id: string
@@ -148,9 +136,7 @@ type FeedEntry = {
 }
 
 const money = (value: number | null | undefined): string =>
-  value === null || value === undefined
-    ? "не указана"
-    : `${Number(value).toLocaleString("ru-RU")} ₽`
+  value === null || value === undefined ? "не указана" : `${Number(value).toLocaleString("ru-RU")} ₽`
 
 const dateTime = (value: string | Date | null | undefined): string => {
   if (!value) return "—"
@@ -179,7 +165,7 @@ const toLocalInput = (value: string | Date | null | undefined): string => {
   if (Number.isNaN(date.getTime())) return ""
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
+    date.getHours()
   )}:${pad(date.getMinutes())}`
 }
 
@@ -256,9 +242,7 @@ export function OrderProcess({
       const feedData = await feedRes.json()
       setOrder(orderData.order as OrderRecord)
       setEntries(Array.isArray(feedData.entries) ? feedData.entries : [])
-      setAgreedPriceInput(
-        orderData.order?.agreedPrice != null ? String(orderData.order.agreedPrice) : "",
-      )
+      setAgreedPriceInput(orderData.order?.agreedPrice != null ? String(orderData.order.agreedPrice) : "")
       setFollowUpInput(toLocalInput(orderData.order?.nextFollowUpAt))
     } catch {
       setLoadError("Не удалось загрузить заказ")
@@ -274,10 +258,7 @@ export function OrderProcess({
   const status = useMemo(() => normalizeOrderStatus(order?.status) ?? null, [order])
   const stage = status ? orderStageOf(status) : null
   const closed = status ? isOrderClosed(status) : false
-  const nextStatuses = useMemo<OrderStatus[]>(
-    () => (order ? allowedOrderStatuses(order.status) : []),
-    [order],
-  )
+  const nextStatuses = useMemo<OrderStatus[]>(() => (order ? allowedOrderStatuses(order.status) : []), [order])
   const negotiationStatus = isNegotiationStatus(order?.negotiationStatus)
     ? (order!.negotiationStatus as unknown as NegotiationStatus)
     : "new"
@@ -406,9 +387,7 @@ export function OrderProcess({
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <Badge variant={closed ? "secondary" : "default"}>
-            {orderStatusLabel(order.status)}
-          </Badge>
+          <Badge variant={closed ? "secondary" : "default"}>{orderStatusLabel(order.status)}</Badge>
           {stage && <span className="text-xs text-muted-foreground">этап «{ORDER_STAGE_LABELS[stage]}»</span>}
         </div>
       </div>
@@ -417,8 +396,7 @@ export function OrderProcess({
       {closed ? (
         <div className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
           <XCircle className="h-4 w-4 text-destructive" />
-          Заказ закрыт: {orderStatusLabel(order.status)}. Дальнейшие изменения
-          статуса недоступны.
+          Заказ закрыт: {orderStatusLabel(order.status)}. Дальнейшие изменения статуса недоступны.
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-1">
@@ -438,16 +416,10 @@ export function OrderProcess({
                   ].join(" ")}
                   title={ORDER_STAGE_LABELS[item]}
                 >
-                  {done ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <span className="text-[10px]">{index + 1}</span>
-                  )}
+                  {done ? <CheckCircle2 className="h-3.5 w-3.5" /> : <span className="text-[10px]">{index + 1}</span>}
                   {ORDER_STAGE_LABELS[item]}
                 </div>
-                {index < PROCESS_STAGES.length - 1 && (
-                  <Separator orientation="vertical" className="h-4" />
-                )}
+                {index < PROCESS_STAGES.length - 1 && <Separator orientation="vertical" className="h-4" />}
               </div>
             )
           })}
@@ -469,10 +441,7 @@ export function OrderProcess({
           <div>
             <p className="text-xs text-muted-foreground">Телефон</p>
             {order.clientContact ? (
-              <a
-                href={`tel:${order.clientContact}`}
-                className="text-sm font-medium text-primary hover:underline"
-              >
+              <a href={`tel:${order.clientContact}`} className="text-sm font-medium text-primary hover:underline">
                 {order.clientContact}
               </a>
             ) : (
@@ -500,9 +469,7 @@ export function OrderProcess({
                   : "text-muted-foreground"
               }`}
             >
-              {order.agreedPrice && Number(order.agreedPrice) > 0
-                ? money(order.agreedPrice)
-                : "торг не закрыт"}
+              {order.agreedPrice && Number(order.agreedPrice) > 0 ? money(order.agreedPrice) : "торг не закрыт"}
             </p>
           </div>
           <div>
@@ -592,7 +559,7 @@ export function OrderProcess({
                     negotiationStatus: "agreed",
                     nextFollowUpAt: followUpInput ? new Date(followUpInput).toISOString() : null,
                   },
-                  "Договорились: заказ согласован",
+                  "Договорились: заказ согласован"
                 )
               }}
             >
@@ -609,7 +576,7 @@ export function OrderProcess({
                   {
                     nextFollowUpAt: followUpInput ? new Date(followUpInput).toISOString() : null,
                   },
-                  "Изменения сохранены",
+                  "Изменения сохранены"
                 )
               }
             >
@@ -629,12 +596,7 @@ export function OrderProcess({
             </Button>
 
             {order.atiCacheId && !order.routeId && !closed && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={saving}
-                onClick={() => setConfirmAction("return")}
-              >
+              <Button size="sm" variant="ghost" disabled={saving} onClick={() => setConfirmAction("return")}>
                 <RotateCcw className="h-4 w-4 mr-1.5" />
                 Вернуть в базу
               </Button>
@@ -691,23 +653,28 @@ export function OrderProcess({
                 disabled={saving || !statusTarget}
                 onClick={() => {
                   if (!statusTarget) return
-                  void patchOrder({ status: statusTarget }, `Статус: ${orderStatusLabel(statusTarget)}`).then(
-                    (ok) => {
-                      if (ok) setStatusTarget("")
-                    },
-                  )
+                  void patchOrder({ status: statusTarget }, `Статус: ${orderStatusLabel(statusTarget)}`).then((ok) => {
+                    if (ok) setStatusTarget("")
+                  })
                 }}
               >
                 Перевести
               </Button>
               <p className="w-full text-xs text-muted-foreground">
-                Доступные переходы определяет канон процесса; смена статуса
-                автоматически попадает в ленту ниже.
+                Доступные переходы определяет канон процесса; смена статуса автоматически попадает в ленту ниже.
               </p>
             </div>
           )}
         </CardContent>
       </Card>
+
+      {/* ── Письмо клиенту: счёт / акт / произвольное ─────────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-2">
+        <p className="min-w-0 text-xs text-muted-foreground">
+          Счёт, акт или произвольное письмо — текстом, с ящика организации. Ушедшее письмо появится в ленте ниже.
+        </p>
+        <SendEmailDialog orderId={order.id} onSent={() => void load()} />
+      </div>
 
       {/* ── Лента согласования ────────────────────────────────────────────── */}
       <Card>
@@ -765,8 +732,7 @@ export function OrderProcess({
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Записи «Изменение цены» и «Смена статуса» сервер добавляет сам —
-                их нельзя подделать вручную.
+                Записи «Изменение цены» и «Смена статуса» сервер добавляет сам — их нельзя подделать вручную.
               </p>
             </div>
           )}
@@ -781,10 +747,7 @@ export function OrderProcess({
                 const Icon = KIND_ICONS[entry.kind] ?? StickyNote
                 const automatic = entry.kind === "price_change" || entry.kind === "status_change"
                 return (
-                  <li
-                    key={entry.id}
-                    className="flex gap-3 rounded-lg border bg-card p-3"
-                  >
+                  <li key={entry.id} className="flex gap-3 rounded-lg border bg-card p-3">
                     <Icon
                       className={[
                         "h-4 w-4 mt-0.5 flex-shrink-0",
@@ -797,9 +760,7 @@ export function OrderProcess({
                         {entry.priceOffer !== null && entry.priceOffer !== undefined && (
                           <Badge variant="outline">{money(entry.priceOffer)}</Badge>
                         )}
-                        {automatic && (
-                          <span className="text-[11px] text-muted-foreground">автоматически</span>
-                        )}
+                        {automatic && <span className="text-[11px] text-muted-foreground">автоматически</span>}
                       </div>
                       {entry.text && <p className="text-sm whitespace-pre-wrap">{entry.text}</p>}
                       <p className="mt-1 text-xs text-muted-foreground">
@@ -816,8 +777,7 @@ export function OrderProcess({
 
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Phone className="h-3.5 w-3.5" />
-        Звонки и письма клиенту система сама не делает: все контакты — только
-        действия логиста.
+        Звонки и письма клиенту система сама не делает: все контакты — только действия логиста.
       </div>
 
       <AlertDialog open={confirmAction !== null} onOpenChange={(open) => !open && setConfirmAction(null)}>

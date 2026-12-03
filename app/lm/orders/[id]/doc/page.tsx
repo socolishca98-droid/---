@@ -16,6 +16,7 @@ import { ArrowLeft, Printer } from "lucide-react"
 import { amountInWords } from "@/lib/documents/money-words"
 import { NON_STANDARD_FORM_NOTE, orderDocumentNumber, orderPrice, paymentTerms } from "@/lib/documents/build"
 import { vatBreakdown } from "@/lib/documents/vat"
+import { SendEmailDialog } from "@/components/orders/send-email-dialog"
 
 interface OrderDoc {
   id: string
@@ -182,6 +183,12 @@ export default function OrderDocumentPage() {
               Акт
             </button>
           </div>
+          <SendEmailDialog
+            orderId={order.id}
+            defaultTemplate={docType}
+            triggerLabel="Написать клиенту"
+            triggerClassName="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
+          />
           <button
             type="button"
             onClick={() => window.print()}

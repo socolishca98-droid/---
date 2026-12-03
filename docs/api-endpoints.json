@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T21:22:55.527Z",
+  "generatedAt": "2026-12-03T10:28:06.867Z",
   "endpoints": [
     {
       "method": "GET",
@@ -638,6 +638,26 @@
     },
     {
       "method": "GET",
+      "route": "/api/mail/settings",
+      "group": "mail"
+    },
+    {
+      "method": "PUT",
+      "route": "/api/mail/settings",
+      "group": "mail"
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/mail/settings",
+      "group": "mail"
+    },
+    {
+      "method": "POST",
+      "route": "/api/mail/settings/check",
+      "group": "mail"
+    },
+    {
+      "method": "GET",
       "route": "/api/maintenance",
       "group": "maintenance"
     },
@@ -694,6 +714,11 @@
     {
       "method": "DELETE",
       "route": "/api/orders/:id",
+      "group": "orders"
+    },
+    {
+      "method": "POST",
+      "route": "/api/orders/:id/email",
       "group": "orders"
     },
     {
