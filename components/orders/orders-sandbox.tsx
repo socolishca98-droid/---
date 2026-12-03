@@ -2,23 +2,10 @@
 
 "use client"
 
-import React, {
-  useState,
-  useRef,
-  useCallback,
-  useEffect,
-  useMemo,
-} from "react"
+import React, { useState, useRef, useCallback, useEffect, useMemo } from "react"
 
 import { formatLocalDate } from "@/lib/dates"
-import {
-  DndContext,
-  useSensor,
-  useSensors,
-  PointerSensor,
-  DragEndEvent,
-  useDraggable,
-} from "@dnd-kit/core"
+import { DndContext, useSensor, useSensors, PointerSensor, DragEndEvent, useDraggable } from "@dnd-kit/core"
 import {
   Package,
   Truck,
@@ -92,12 +79,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuPortal,
 } from "@/components/ui/dropdown-menu"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import {
@@ -119,13 +101,7 @@ import { OrderProcess } from "@/components/orders/order-process"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { fetchJsonCached, invalidateCache } from "@/lib/client-cache"
 import { nextCardPosition } from "@/lib/sandbox/placement"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
 // ==================== ТИПЫ ====================
 type Mode = "select" | "connect" | "route" | "group"
@@ -260,13 +236,7 @@ interface VehicleWithDriver {
 
 // ==================== АВТОПРЕДЛОЖЕНИЯ (MVP) ====================
 type AutoProposalType =
-  | "dogruz"
-  | "bundle"
-  | "reroute"
-  | "risk_delay"
-  | "docs_missing"
-  | "profit_boost"
-  | "vehicle_match"
+  "dogruz" | "bundle" | "reroute" | "risk_delay" | "docs_missing" | "profit_boost" | "vehicle_match"
 
 type AutoProposalStatus = "open" | "hidden" | "snoozed" | "sent"
 
@@ -311,10 +281,7 @@ function orderWord(count: number): string {
 
 const AUTOPROPOSALS_SNOOZE_MINUTES = 30
 
-const AUTOPROPOSAL_TYPE_META: Record<
-  AutoProposalType,
-  { label: string; hint: string; badgeClass: string }
-> = {
+const AUTOPROPOSAL_TYPE_META: Record<AutoProposalType, { label: string; hint: string; badgeClass: string }> = {
   dogruz: {
     label: "Догруз",
     hint: "Кандидаты для добора на текущий коридор",
@@ -505,19 +472,16 @@ function DraggableOrderCard({
   onRemoveFromGroup: () => void
   onRemoveAttachedNote: (noteId: string) => void
 }) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: order.id,
-      disabled: mode === "route",
-    })
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: order.id,
+    disabled: mode === "route",
+  })
 
   const style: React.CSSProperties = {
     position: "absolute",
     left: order.x,
     top: order.y,
-    transform: transform
-      ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
-      : undefined,
+    transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
     zIndex: isDragging ? 100 : order.inRouteOrder ? 20 : 10,
   }
 
@@ -528,12 +492,8 @@ function DraggableOrderCard({
   const displayName = order.clientCompany || order.clientName || "Заказ"
 
   const availablePositions = useMemo(
-    () =>
-      Array.from(
-        { length: Math.min(nextRouteNumber, 10) },
-        (_: unknown, idx: number) => idx + 1,
-      ),
-    [nextRouteNumber],
+    () => Array.from({ length: Math.min(nextRouteNumber, 10) }, (_: unknown, idx: number) => idx + 1),
+    [nextRouteNumber]
   )
 
   const groupColor = group ? (GROUP_COLORS as any).find((c: any) => c.id === group.color) : null
@@ -551,16 +511,11 @@ function DraggableOrderCard({
         isHighlighted && "ring-4 ring-amber-400/25 border-amber-400",
         isInRoute && "border-orange-500 shadow-orange-500/20 shadow-lg",
         isConnectionStart && "border-blue-500 ring-4 ring-blue-500/30",
-        isInGroup &&
-          groupColor &&
-          `${groupColor.border} ring-2 ${groupColor.border.replace("border", "ring")}/30`,
-        !isInRoute &&
-          !isConnectionStart &&
-          !isInGroup &&
-          "border-slate-700 hover:border-slate-500",
+        isInGroup && groupColor && `${groupColor.border} ring-2 ${groupColor.border.replace("border", "ring")}/30`,
+        !isInRoute && !isConnectionStart && !isInGroup && "border-slate-700 hover:border-slate-500",
         mode === "route" && "hover:scale-[1.02] hover:border-orange-400",
         mode === "connect" && "hover:border-blue-400",
-        mode === "group" && "hover:border-purple-400 hover:ring-2 hover:ring-purple-400/30",
+        mode === "group" && "hover:border-purple-400 hover:ring-2 hover:ring-purple-400/30"
       )}
       onDoubleClick={(e) => {
         e.stopPropagation()
@@ -593,7 +548,7 @@ function DraggableOrderCard({
           className={cn(
             "absolute -top-2 -right-2 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 shadow-lg border border-slate-900 z-10",
             groupColor.bg,
-            groupColor.text,
+            groupColor.text
           )}
         >
           <Layers className="h-3.5 w-3.5" />
@@ -606,7 +561,7 @@ function DraggableOrderCard({
         {...attributes}
         className={cn(
           "px-3 py-2 flex items-center justify-between border-b border-slate-700/50 bg-slate-800/60 rounded-t-lg",
-          mode === "select" && "cursor-grab active:cursor-grabbing",
+          mode === "select" && "cursor-grab active:cursor-grabbing"
         )}
       >
         <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -621,12 +576,10 @@ function DraggableOrderCard({
               order.status === "assigned" && "text-green-400",
               order.status === "control" && "text-orange-400",
               order.status === "delivered" && "text-slate-400",
-              isOrderClosed(order.status) && "text-red-400",
+              isOrderClosed(order.status) && "text-red-400"
             )}
           />
-          <span className="text-xs font-medium text-slate-200 truncate">
-            {displayName}
-          </span>
+          <span className="text-xs font-medium text-slate-200 truncate">{displayName}</span>
         </div>
 
         <div className="flex items-center gap-1 flex-shrink-0">
@@ -641,30 +594,18 @@ function DraggableOrderCard({
                 <MoreHorizontal className="h-3.5 w-3.5 text-slate-400" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="w-56 bg-slate-900 border-slate-700"
-            >
-              <DropdownMenuItem
-                onClick={onDoubleClick}
-                className="text-slate-200 focus:bg-slate-800"
-              >
+            <DropdownMenuContent align="end" className="w-56 bg-slate-900 border-slate-700">
+              <DropdownMenuItem onClick={onDoubleClick} className="text-slate-200 focus:bg-slate-800">
                 <Eye className="h-4 w-4 mr-2" /> Подробнее / редактировать
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-slate-700" />
 
               {isInGroup ? (
-                <DropdownMenuItem
-                  onClick={onRemoveFromGroup}
-                  className="text-purple-400 focus:bg-slate-800"
-                >
+                <DropdownMenuItem onClick={onRemoveFromGroup} className="text-purple-400 focus:bg-slate-800">
                   <Ungroup className="h-4 w-4 mr-2" /> Убрать из группы
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem
-                  onClick={onAddToGroup}
-                  className="text-purple-400 focus:bg-slate-800"
-                >
+                <DropdownMenuItem onClick={onAddToGroup} className="text-purple-400 focus:bg-slate-800">
                   <Group className="h-4 w-4 mr-2" /> Добавить в группу
                 </DropdownMenuItem>
               )}
@@ -678,10 +619,7 @@ function DraggableOrderCard({
                 <DropdownMenuPortal>
                   <DropdownMenuSubContent className="bg-slate-900 border-slate-700">
                     {isInRoute ? (
-                      <DropdownMenuItem
-                        onClick={() => onSetRoutePosition(0)}
-                        className="text-red-400"
-                      >
+                      <DropdownMenuItem onClick={() => onSetRoutePosition(0)} className="text-red-400">
                         <X className="h-4 w-4 mr-2" />
                         Убрать из маршрута
                       </DropdownMenuItem>
@@ -703,10 +641,7 @@ function DraggableOrderCard({
                 </DropdownMenuPortal>
               </DropdownMenuSub>
               <DropdownMenuSeparator className="bg-slate-700" />
-              <DropdownMenuItem
-                onClick={onSendDocuments}
-                className="text-slate-200"
-              >
+              <DropdownMenuItem onClick={onSendDocuments} className="text-slate-200">
                 <Send className="h-4 w-4 mr-2 text-blue-400" />
                 Документы
               </DropdownMenuItem>
@@ -723,13 +658,9 @@ function DraggableOrderCard({
       {/* Тело карточки */}
       <div className="p-3 space-y-2">
         <div className="flex items-center gap-2 text-sm">
-          <span className="flex-1 truncate text-white font-medium">
-            {order.routeFrom?.split(",")[0]}
-          </span>
+          <span className="flex-1 truncate text-white font-medium">{order.routeFrom?.split(",")[0]}</span>
           <ArrowRight className="h-4 w-4 text-slate-500 flex-shrink-0" />
-          <span className="flex-1 truncate text-right text-white font-medium">
-            {order.routeTo?.split(",")[0]}
-          </span>
+          <span className="flex-1 truncate text-right text-white font-medium">{order.routeTo?.split(",")[0]}</span>
         </div>
 
         <div className="flex items-center justify-between text-[11px] text-slate-400">
@@ -790,8 +721,7 @@ function DraggableOrderCard({
           <div
             className={cn(
               "pt-1 mt-1 space-y-0.5 text-[10px]",
-              !(order.comment && order.comment.trim().length > 0) &&
-                "border-t border-slate-700/40",
+              !(order.comment && order.comment.trim().length > 0) && "border-t border-slate-700/40"
             )}
           >
             {attachedNotes.map((note: any) => (
@@ -817,9 +747,7 @@ function DraggableOrderCard({
           <div className="flex flex-col text-[10px] text-slate-500">
             <span>{order.distance} км</span>
             {order.pricePerKm && order.pricePerKm > 0 && (
-              <span className="text-[10px] text-slate-400">
-                {order.pricePerKm} ₽/км
-              </span>
+              <span className="text-[10px] text-slate-400">{order.pricePerKm} ₽/км</span>
             )}
           </div>
           <span className="text-base font-bold text-emerald-400">
@@ -851,19 +779,14 @@ function GroupContainer({
   const width = maxX - minX
   const height = maxY - minY
 
-  const groupColor =
-    GROUP_COLORS.find((c: any) => c.id === group.color) ?? GROUP_COLORS[0]
+  const groupColor = GROUP_COLORS.find((c: any) => c.id === group.color) ?? GROUP_COLORS[0]
 
   const totalPrice = orders.reduce((sum: any, o: any) => sum + o.price, 0)
   const totalWeight = orders.reduce((sum: any, o: any) => sum + o.weight, 0)
   const effectiveDistance = Math.max(...orders.map((o: any) => o.distance))
-  const pricePerKm =
-    effectiveDistance > 0 ? Math.round(totalPrice / effectiveDistance) : 0
+  const pricePerKm = effectiveDistance > 0 ? Math.round(totalPrice / effectiveDistance) : 0
 
-  const mainOrder = orders.reduce<OrderItem>(
-    (max, o) => (o.weight > max.weight ? o : max),
-    orders[0],
-  )
+  const mainOrder = orders.reduce<OrderItem>((max, o) => (o.weight > max.weight ? o : max), orders[0])
   const dogruzOrders = orders.filter((o: any) => o.id !== mainOrder.id)
   const dogruzWeight = dogruzOrders.reduce((sum: any, o: any) => sum + o.weight, 0)
 
@@ -873,10 +796,7 @@ function GroupContainer({
   return (
     <>
       <div
-        className={cn(
-          "absolute rounded-2xl border border-dashed pointer-events-none",
-          groupColor.border,
-        )}
+        className={cn("absolute rounded-2xl border border-dashed pointer-events-none", groupColor.border)}
         style={{
           left: minX,
           top: minY,
@@ -892,7 +812,7 @@ function GroupContainer({
           groupColor.bg,
           groupColor.text,
           groupColor.border,
-          "pointer-events-auto",
+          "pointer-events-auto"
         )}
         style={{
           left: minX + 8,
@@ -927,9 +847,7 @@ function GroupContainer({
 
         <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-900/85 border border-slate-700/80 text-[11px]">
           <Weight className="h-3 w-3 text-emerald-300" />
-          <span className="text-slate-200">
-            {(totalWeight / 1000).toFixed(1)} т
-          </span>
+          <span className="text-slate-200">{(totalWeight / 1000).toFixed(1)} т</span>
         </div>
 
         <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-slate-900/85 border border-slate-700/80 text-[11px]">
@@ -939,11 +857,7 @@ function GroupContainer({
             <span
               className={cn(
                 "ml-1 text-[10px]",
-                pricePerKm >= 50
-                  ? "text-emerald-300"
-                  : pricePerKm >= 35
-                    ? "text-yellow-300"
-                    : "text-red-300",
+                pricePerKm >= 50 ? "text-emerald-300" : pricePerKm >= 35 ? "text-yellow-300" : "text-red-300"
               )}
             >
               • {pricePerKm} ₽/км
@@ -978,19 +892,16 @@ function DraggableNote({
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editText, setEditText] = useState(note.text)
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: note.id,
-      disabled: mode === "route" || isEditing,
-    })
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: note.id,
+    disabled: mode === "route" || isEditing,
+  })
 
   const style: React.CSSProperties = {
     position: "absolute",
     left: note.x,
     top: note.y,
-    transform: transform
-      ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
-      : undefined,
+    transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
     zIndex: isDragging ? 100 : 15,
   }
 
@@ -1001,7 +912,7 @@ function DraggableNote({
       className={cn(
         "w-48 rounded-lg border shadow-lg transition-all group",
         (NOTE_COLORS as any)[note.color],
-        isDragging && "opacity-70 scale-105 rotate-3",
+        isDragging && "opacity-70 scale-105 rotate-3"
       )}
     >
       <div
@@ -1012,19 +923,11 @@ function DraggableNote({
         <GripVertical className="h-3.5 w-3.5" />
         <div className="flex gap-1">
           {!isEditing && (
-            <button
-              type="button"
-              onClick={() => setIsEditing(true)}
-              className="p-0.5 rounded hover:bg-black/10"
-            >
+            <button type="button" onClick={() => setIsEditing(true)} className="p-0.5 rounded hover:bg-black/10">
               <Pencil className="h-3 w-3" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onRemove}
-            className="p-0.5 rounded hover:bg-black/10"
-          >
+          <button type="button" onClick={onRemove} className="p-0.5 rounded hover:bg-black/10">
             <X className="h-3 w-3" />
           </button>
         </div>
@@ -1080,10 +983,8 @@ export function OrdersSandbox() {
   ])
   const [activeSheetId, setActiveSheetId] = useState(0)
   const [connectingFrom, setConnectingFrom] = useState<string | null>(null)
-  const [selectedOrderForEdit, setSelectedOrderForEdit] =
-    useState<OrderItem | null>(null)
-  const [selectedOrderForDocs, setSelectedOrderForDocs] =
-    useState<OrderItem | null>(null)
+  const [selectedOrderForEdit, setSelectedOrderForEdit] = useState<OrderItem | null>(null)
+  const [selectedOrderForDocs, setSelectedOrderForDocs] = useState<OrderItem | null>(null)
   const [showAddNoteDialog, setShowAddNoteDialog] = useState(false)
   const [newNoteText, setNewNoteText] = useState("")
   const [newNoteColor, setNewNoteColor] = useState<NoteItem["color"]>("yellow")
@@ -1101,19 +1002,11 @@ export function OrdersSandbox() {
       setAutoPanelCollapsed(true)
     }
   }, [])
-  const [collapsedProposalTypes, setCollapsedProposalTypes] = useState<
-    Partial<Record<AutoProposalType, boolean>>
-  >({})
+  const [collapsedProposalTypes, setCollapsedProposalTypes] = useState<Partial<Record<AutoProposalType, boolean>>>({})
 
-  const [hiddenProposalIds, setHiddenProposalIds] = useState<Set<string>>(
-    () => new Set<string>(),
-  )
-  const [sentProposalIds, setSentProposalIds] = useState<Set<string>>(
-    () => new Set<string>(),
-  )
-  const [snoozedUntilById, setSnoozedUntilById] = useState<Record<string, number>>(
-    () => ({}),
-  )
+  const [hiddenProposalIds, setHiddenProposalIds] = useState<Set<string>>(() => new Set<string>())
+  const [sentProposalIds, setSentProposalIds] = useState<Set<string>>(() => new Set<string>())
+  const [snoozedUntilById, setSnoozedUntilById] = useState<Record<string, number>>(() => ({}))
 
   const [undoBanner, setUndoBanner] = useState<{
     label: string
@@ -1134,12 +1027,9 @@ export function OrdersSandbox() {
   const [showVehicleDialog, setShowVehicleDialog] = useState(false)
   const router = useRouter()
   const confirm = useConfirm()
-  const [availableVehicles, setAvailableVehicles] = useState<VehicleWithDriver[]>(
-    [],
-  )
+  const [availableVehicles, setAvailableVehicles] = useState<VehicleWithDriver[]>([])
   const [loadingVehicles, setLoadingVehicles] = useState(false)
-  const [selectedVehicle, setSelectedVehicle] =
-    useState<VehicleWithDriver | null>(null)
+  const [selectedVehicle, setSelectedVehicle] = useState<VehicleWithDriver | null>(null)
   const [savingRoute, setSavingRoute] = useState(false)
 
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
@@ -1150,9 +1040,7 @@ export function OrdersSandbox() {
   const [etaPreview, setEtaPreview] = useState<RouteEtaPreview | null>(null)
 
   const canvasRef = useRef<HTMLDivElement | null>(null)
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-  )
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   /** Заказ, открытый в выдвижной панели согласования (быстрые действия). */
   const [negotiationOrderId, setNegotiationOrderId] = useState<string | null>(null)
@@ -1222,9 +1110,7 @@ export function OrdersSandbox() {
       if (rawHidden) {
         const arr = JSON.parse(rawHidden) as unknown
         if (Array.isArray(arr)) {
-          setHiddenProposalIds(
-            new Set(arr.filter((x: any) => typeof x === "string")),
-          )
+          setHiddenProposalIds(new Set(arr.filter((x: any) => typeof x === "string")))
         }
       }
 
@@ -1250,18 +1136,9 @@ export function OrdersSandbox() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(
-        AUTOPROPOSALS_HIDDEN_KEY,
-        JSON.stringify(Array.from(hiddenProposalIds)),
-      )
-      localStorage.setItem(
-        AUTOPROPOSALS_SENT_KEY,
-        JSON.stringify(Array.from(sentProposalIds)),
-      )
-      localStorage.setItem(
-        AUTOPROPOSALS_SNOOZED_KEY,
-        JSON.stringify(snoozedUntilById),
-      )
+      localStorage.setItem(AUTOPROPOSALS_HIDDEN_KEY, JSON.stringify(Array.from(hiddenProposalIds)))
+      localStorage.setItem(AUTOPROPOSALS_SENT_KEY, JSON.stringify(Array.from(sentProposalIds)))
+      localStorage.setItem(AUTOPROPOSALS_SNOOZED_KEY, JSON.stringify(snoozedUntilById))
     } catch (e) {
       console.error("Failed to save autoprops:", e)
     }
@@ -1337,11 +1214,9 @@ export function OrdersSandbox() {
 
   const updateSheet = useCallback(
     (updater: (sheet: CanvasSheet) => CanvasSheet) => {
-      setSheets((prev) =>
-        prev.map((s: any) => (s.id === activeSheetId ? updater(s) : s)),
-      )
+      setSheets((prev) => prev.map((s: any) => (s.id === activeSheetId ? updater(s) : s)))
     },
-    [activeSheetId],
+    [activeSheetId]
   )
 
   const addOrderFromAti = (atiOrder: AtiOrderFromApi): void => {
@@ -1358,10 +1233,7 @@ export function OrdersSandbox() {
       weight: atiOrder.weight,
       volume: atiOrder.volume ?? undefined,
       price: atiOrder.price,
-      pricePerKm:
-        atiOrder.distance > 0
-          ? Math.round(atiOrder.price / atiOrder.distance)
-          : 0,
+      pricePerKm: atiOrder.distance > 0 ? Math.round(atiOrder.price / atiOrder.distance) : 0,
       clientCompany: atiOrder.clientCompany ?? atiOrder.company,
       clientPhone: atiOrder.clientPhone ?? atiOrder.phone ?? undefined,
       loadingDate: atiOrder.loadingDate || undefined,
@@ -1379,7 +1251,7 @@ export function OrdersSandbox() {
         {
           width: canvasRef.current?.clientWidth ?? 0,
           height: canvasRef.current?.clientHeight ?? 0,
-        },
+        }
       )
       return { ...s, orders: [...s.orders, { ...newOrder, ...position }] }
     })
@@ -1538,18 +1410,12 @@ export function OrdersSandbox() {
       if (anchor.groupId) {
         updateSheet((s) => ({
           ...s,
-          orders: s.orders.map((o: any) =>
-            o.groupId === anchor.groupId
-              ? { ...o, x: o.x + dx, y: o.y + dy }
-              : o,
-          ),
+          orders: s.orders.map((o: any) => (o.groupId === anchor.groupId ? { ...o, x: o.x + dx, y: o.y + dy } : o)),
         }))
       } else {
         updateSheet((s) => ({
           ...s,
-          orders: s.orders.map((o: any) =>
-            o.id === id ? { ...o, x: o.x + dx, y: o.y + dy } : o,
-          ),
+          orders: s.orders.map((o: any) => (o.id === id ? { ...o, x: o.x + dx, y: o.y + dy } : o)),
         }))
       }
       return
@@ -1557,9 +1423,7 @@ export function OrdersSandbox() {
 
     if (id.startsWith("note-")) {
       updateSheet((s) => {
-        const movedNotes = s.notes.map((n: any) =>
-          n.id === id ? { ...n, x: n.x + delta.x, y: n.y + delta.y } : n,
-        )
+        const movedNotes = s.notes.map((n: any) => (n.id === id ? { ...n, x: n.x + delta.x, y: n.y + delta.y } : n))
         const note = movedNotes.find((n: any) => n.id === id)
         if (!note) return { ...s, notes: movedNotes }
 
@@ -1588,35 +1452,28 @@ export function OrdersSandbox() {
                   x: attachedOrder.x,
                   y: attachedOrder.y,
                 }
-              : n,
+              : n
           )
           return { ...s, notes: updatedNotes }
         }
 
-        const updatedNotes = movedNotes.map((n: any) =>
-          n.id === id ? { ...n, orderId: null } : n,
-        )
+        const updatedNotes = movedNotes.map((n: any) => (n.id === id ? { ...n, orderId: null } : n))
         return { ...s, notes: updatedNotes }
       })
     }
   }
 
-  const handleConnectStart = (orderId: string): void =>
-    setConnectingFrom(orderId)
+  const handleConnectStart = (orderId: string): void => setConnectingFrom(orderId)
 
   const handleConnectEnd = (orderId: string): void => {
     if (connectingFrom && connectingFrom !== orderId) {
-      const exists = activeSheet.connections.some((c: any) =>
-          (c.from === connectingFrom && c.to === orderId) ||
-          (c.from === orderId && c.to === connectingFrom),
+      const exists = activeSheet.connections.some(
+        (c: any) => (c.from === connectingFrom && c.to === orderId) || (c.from === orderId && c.to === connectingFrom)
       )
       if (!exists) {
         updateSheet((s) => ({
           ...s,
-          connections: [
-            ...s.connections,
-            { id: `conn-${Date.now()}`, from: connectingFrom, to: orderId },
-          ],
+          connections: [...s.connections, { id: `conn-${Date.now()}`, from: connectingFrom, to: orderId }],
         }))
       }
     }
@@ -1648,9 +1505,7 @@ export function OrdersSandbox() {
     setShowCreateGroupDialog(false)
     setNewGroupName("")
     setMode("group")
-    toast.success(
-      `Группа "${newGroup.name}" создана. Кликайте на карточки для добавления.`,
-    )
+    toast.success(`Группа "${newGroup.name}" создана. Кликайте на карточки для добавления.`)
   }
 
   const addOrderToGroup = (orderId: string): void => {
@@ -1661,19 +1516,14 @@ export function OrdersSandbox() {
 
     updateSheet((s) => ({
       ...s,
-      orders: s.orders.map((o: any) =>
-        o.id === orderId ? { ...o, groupId: activeGroupId } : o,
-      ),
+      orders: s.orders.map((o: any) => (o.id === orderId ? { ...o, groupId: activeGroupId } : o)),
       groups: s.groups.map((g: any) =>
         g.id === activeGroupId
           ? {
               ...g,
-              orderIds: [
-                ...g.orderIds.filter((existingId: any) => existingId !== orderId),
-                orderId,
-              ],
+              orderIds: [...g.orderIds.filter((existingId: any) => existingId !== orderId), orderId],
             }
-          : g,
+          : g
       ),
     }))
   }
@@ -1684,13 +1534,9 @@ export function OrdersSandbox() {
 
     updateSheet((s) => ({
       ...s,
-      orders: s.orders.map((o: any) =>
-        o.id === orderId ? { ...o, groupId: null } : o,
-      ),
+      orders: s.orders.map((o: any) => (o.id === orderId ? { ...o, groupId: null } : o)),
       groups: s.groups.map((g: any) =>
-        g.id === order.groupId
-          ? { ...g, orderIds: g.orderIds.filter((id: any) => id !== orderId) }
-          : g,
+        g.id === order.groupId ? { ...g, orderIds: g.orderIds.filter((id: any) => id !== orderId) } : g
       ),
     }))
   }
@@ -1698,9 +1544,7 @@ export function OrdersSandbox() {
   const removeGroup = (groupId: string): void => {
     updateSheet((s) => ({
       ...s,
-      orders: s.orders.map((o: any) =>
-        o.groupId === groupId ? { ...o, groupId: null } : o,
-      ),
+      orders: s.orders.map((o: any) => (o.groupId === groupId ? { ...o, groupId: null } : o)),
       groups: s.groups.filter((g: any) => g.id !== groupId),
     }))
     if (activeGroupId === groupId) setActiveGroupId(null)
@@ -1711,15 +1555,12 @@ export function OrdersSandbox() {
     updateSheet((s) => ({
       ...s,
       orders: s.orders.filter((o: any) => o.id !== orderId),
-      connections: s.connections.filter((c: any) => c.from !== orderId && c.to !== orderId,
-      ),
+      connections: s.connections.filter((c: any) => c.from !== orderId && c.to !== orderId),
       groups: s.groups.map((g: any) => ({
         ...g,
         orderIds: g.orderIds.filter((id: any) => id !== orderId),
       })),
-      notes: s.notes.map((n: any) =>
-        n.orderId === orderId ? { ...n, orderId: null } : n,
-      ),
+      notes: s.notes.map((n: any) => (n.orderId === orderId ? { ...n, orderId: null } : n)),
     }))
 
   const setOrderRoutePosition = (orderId: string, position: number): void => {
@@ -1745,18 +1586,12 @@ export function OrdersSandbox() {
       })
     } else {
       updateSheet((s) => {
-        let updatedOrders = s.orders.map((o: any) =>
-          o.id === orderId ? { ...o, inRouteOrder: null } : o,
+        let updatedOrders = s.orders.map((o: any) => (o.id === orderId ? { ...o, inRouteOrder: null } : o))
+        updatedOrders = updatedOrders.map((o: any) =>
+          o.inRouteOrder != null && o.inRouteOrder >= position ? { ...o, inRouteOrder: o.inRouteOrder + 1 } : o
         )
         updatedOrders = updatedOrders.map((o: any) =>
-          o.inRouteOrder != null && o.inRouteOrder >= position
-            ? { ...o, inRouteOrder: o.inRouteOrder + 1 }
-            : o,
-        )
-        updatedOrders = updatedOrders.map((o: any) =>
-          o.id === orderId
-            ? { ...o, inRouteOrder: position, status: "in_route" as const }
-            : o,
+          o.id === orderId ? { ...o, inRouteOrder: position, status: "in_route" as const } : o
         )
         return { ...s, orders: updatedOrders }
       })
@@ -1794,7 +1629,7 @@ export function OrdersSandbox() {
                 inRouteOrder: maxOrder + 1,
                 status: "in_route" as const,
               }
-            : o,
+            : o
         ),
       }
     })
@@ -1875,13 +1710,7 @@ export function OrdersSandbox() {
 
       return (
         <g key={conn.id} className="group/conn">
-          <path
-            d={path}
-            fill="none"
-            stroke="rgba(15,23,42,0.9)"
-            strokeWidth={6}
-            strokeLinecap="round"
-          />
+          <path d={path} fill="none" stroke="rgba(15,23,42,0.9)" strokeWidth={6} strokeLinecap="round" />
 
           <path
             d={path}
@@ -1892,13 +1721,7 @@ export function OrdersSandbox() {
             strokeDasharray="8 6"
             markerEnd="url(#arrowhead)"
           >
-            <animate
-              attributeName="stroke-dashoffset"
-              from="0"
-              to="-28"
-              dur="1s"
-              repeatCount="indefinite"
-            />
+            <animate attributeName="stroke-dashoffset" from="0" to="-28" dur="1s" repeatCount="indefinite" />
           </path>
 
           <g>
@@ -1907,10 +1730,7 @@ export function OrdersSandbox() {
               <path d="M16 8h4l3 3v5h-7V8z" fill="#fb923c" />
               <circle cx="5.5" cy="16" r="2.5" fill="#ea580c" />
               <circle cx="18.5" cy="16" r="2.5" fill="#ea580c" />
-              <path
-                d="M17 9h2.5l1.5 1.5V12h-4V9z"
-                fill="rgba(255,255,255,0.4)"
-              />
+              <path d="M17 9h2.5l1.5 1.5V12h-4V9z" fill="rgba(255,255,255,0.4)" />
             </g>
 
             <animateMotion
@@ -1969,8 +1789,7 @@ export function OrdersSandbox() {
       }
     })
 
-    const pricePerKm =
-      effectiveDistance > 0 ? Math.round(totalPrice / effectiveDistance) : 0
+    const pricePerKm = effectiveDistance > 0 ? Math.round(totalPrice / effectiveDistance) : 0
     const naiveDistance = routeOrders.reduce((sum: any, o: any) => sum + o.distance, 0)
     const savedDistance = naiveDistance - effectiveDistance
 
@@ -1987,10 +1806,7 @@ export function OrdersSandbox() {
 
   useEffect(() => {
     // если маршрут не собран — сбрасываем ETA
-    if (
-      routeCalculation.effectiveDistance <= 0 ||
-      routeCalculation.totalWeight <= 0
-    ) {
+    if (routeCalculation.effectiveDistance <= 0 || routeCalculation.totalWeight <= 0) {
       setEtaPreview(null)
       return
     }
@@ -2038,9 +1854,7 @@ export function OrdersSandbox() {
 
   // ==================== Автопредложения (rules-based, MVP) ====================
   const availableCapacityKg =
-    capacityHint?.capacityKg != null
-      ? Math.max(0, capacityHint.capacityKg - routeCalculation.totalWeight)
-      : null
+    capacityHint?.capacityKg != null ? Math.max(0, capacityHint.capacityKg - routeCalculation.totalWeight) : null
 
   const autoProposals = useMemo<AutoProposal[]>(() => {
     const proposals: AutoProposal[] = []
@@ -2072,8 +1886,7 @@ export function OrdersSandbox() {
           type: "vehicle_match",
           status: "open",
           title: "Рассчитать свободную ёмкость",
-          subtitle:
-            "Чтобы точнее предлагать догрузы, подберём подходящую машину из автопарка.",
+          subtitle: "Чтобы точнее предлагать догрузы, подберём подходящую машину из автопарка.",
           reasons: [
             "Без ёмкости догрузы считаются приблизительно.",
             "Кнопка использует /api/fleet и ничего не сохраняет.",
@@ -2151,9 +1964,7 @@ export function OrdersSandbox() {
         status: "open",
         title: `Собрать группу: ${key}`,
         subtitle: `${ungrouped.length} груз(а) • ${(totalWeight / 1000).toFixed(1)}т • ${totalPrice.toLocaleString()} ₽`,
-        reasons: [
-          "Группа поможет оценить экономику сборного рейса (дистанция берётся по максимуму).",
-        ],
+        reasons: ["Группа поможет оценить экономику сборного рейса (дистанция берётся по максимуму)."],
         orderIds: ungrouped.map((o: any) => o.id),
         score: 65,
       })
@@ -2194,9 +2005,7 @@ export function OrdersSandbox() {
           if (availableCapacityKg != null) {
             if (a.weight <= availableCapacityKg) {
               score += 3
-              reasons.push(
-                `Влезает по ёмкости (≈ ${(availableCapacityKg / 1000).toFixed(1)}т свободно)`,
-              )
+              reasons.push(`Влезает по ёмкости (≈ ${(availableCapacityKg / 1000).toFixed(1)}т свободно)`)
             } else {
               score -= 6
               reasons.push("Похоже, не влезает по ёмкости")
@@ -2206,9 +2015,7 @@ export function OrdersSandbox() {
           }
 
           if (a.loadingDate) {
-            reasons.push(
-              `Дата погрузки: ${formatLocalDate(a.loadingDate)}`,
-            )
+            reasons.push(`Дата погрузки: ${formatLocalDate(a.loadingDate)}`)
           }
 
           return { a, score, reasons, pricePerKm }
@@ -2295,8 +2102,7 @@ export function OrdersSandbox() {
       setAvailableVehicles(vehicles)
 
       const totalWeight = routeCalculation.totalWeight
-      const candidates = vehicles.filter((v: any) => v.status === "available" && v.capacity >= totalWeight,
-      )
+      const candidates = vehicles.filter((v: any) => v.status === "available" && v.capacity >= totalWeight)
 
       if (candidates.length > 0) {
         const best = [...candidates].sort((a, b) => a.capacity - b.capacity)[0]
@@ -2376,9 +2182,7 @@ export function OrdersSandbox() {
         // без ссылки было непонятно, куда смотреть дальше
         toast.success(
           `Рейс оформлен! Машина: ${selectedVehicle.plate}${
-            selectedVehicle.driver
-              ? `, водитель: ${selectedVehicle.driver.name}`
-              : " (водитель не назначен)"
+            selectedVehicle.driver ? `, водитель: ${selectedVehicle.driver.name}` : " (водитель не назначен)"
           }`,
           {
             action: {
@@ -2386,7 +2190,7 @@ export function OrdersSandbox() {
               onClick: () => router.push("/routes"),
             },
             duration: 8000,
-          },
+          }
         )
 
         updateSheet((s) => ({
@@ -2436,7 +2240,7 @@ export function OrdersSandbox() {
           className={cn(
             "w-64 flex-shrink-0 bg-slate-900 border-r border-slate-800 flex flex-col",
             "max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:shadow-2xl max-lg:transition-transform max-lg:duration-200",
-            !atiPanelOpen && "max-lg:-translate-x-full",
+            !atiPanelOpen && "max-lg:-translate-x-full"
           )}
         >
           <div className="p-4 border-b border-slate-800">
@@ -2464,9 +2268,7 @@ export function OrdersSandbox() {
                 <RefreshCw className={cn("h-3.5 w-3.5", loadingAti && "animate-spin")} />
               </Button>
             </div>
-            <p className="text-xs text-slate-500">
-              {loadingAti ? "Загрузка..." : `${atiOrders.length} грузов`}
-            </p>
+            <p className="text-xs text-slate-500">{loadingAti ? "Загрузка..." : `${atiOrders.length} грузов`}</p>
           </div>
 
           <ScrollArea className="flex-1 px-3 py-3">
@@ -2479,10 +2281,14 @@ export function OrdersSandbox() {
                 <Package className="h-8 w-8 mx-auto mb-2 opacity-30" />
                 <p className="text-sm">Нет грузов</p>
                 <p className="text-xs mt-1">
-                  Возьмите груз в работу на странице{" "}
-                  <Link href="/search" className="text-orange-400 hover:underline">
-                    «Поиск грузов»
-                  </Link>
+                  Возьмите груз в работу на вкладке{" "}
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent("tms:orders-tab", { detail: "birzha" }))}
+                    className="text-orange-400 hover:underline"
+                  >
+                    «Биржа»
+                  </button>
                 </p>
               </div>
             ) : (
@@ -2498,7 +2304,7 @@ export function OrdersSandbox() {
                       className={cn(
                         "relative w-[210px] p-3 rounded-lg border bg-slate-900/70 hover:bg-slate-900 transition-colors group box-border",
                         "border-slate-700 hover:border-orange-400/60",
-                        isUsed && "opacity-80 border-slate-700 bg-slate-900",
+                        isUsed && "opacity-80 border-slate-700 bg-slate-900"
                       )}
                     >
                       {isUsed && (
@@ -2514,7 +2320,7 @@ export function OrdersSandbox() {
                             "absolute left-2 top-1 px-1.5 py-0.5 rounded-full border text-[10px]",
                             canTakeToCanvas
                               ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-300"
-                              : "bg-amber-500/10 border-amber-500/40 text-amber-300",
+                              : "bg-amber-500/10 border-amber-500/40 text-amber-300"
                           )}
                           title={
                             canTakeToCanvas
@@ -2549,7 +2355,7 @@ export function OrdersSandbox() {
                         onClick={() => {
                           if (isUsed) {
                             const existing = activeSheet.orders.find(
-                              (o: any) => o.orderId === order.id || o.atiCacheId === order.id,
+                              (o: any) => o.orderId === order.id || o.atiCacheId === order.id
                             )
                             if (existing) {
                               setHighlightOrderId(existing.id)
@@ -2576,18 +2382,12 @@ export function OrdersSandbox() {
                       >
                         <div className="flex items-center gap-1.5 mb-1.5 pr-4">
                           <Building2 className="h-3 w-3 text-slate-400" />
-                          <span className="text-xs text-slate-300 font-medium truncate">
-                            {order.company}
-                          </span>
+                          <span className="text-xs text-slate-300 font-medium truncate">{order.company}</span>
                         </div>
                         <div className="flex items-center gap-1.5 text-sm font-medium mb-1.5">
-                          <span className="truncate max-w-[80px]">
-                            {order.from?.split(",")[0]}
-                          </span>
+                          <span className="truncate max-w-[80px]">{order.from?.split(",")[0]}</span>
                           <ArrowRight className="h-3 w-3 text-slate-500" />
-                          <span className="truncate max-w-[80px] text-right">
-                            {order.to?.split(",")[0]}
-                          </span>
+                          <span className="truncate max-w-[80px] text-right">{order.to?.split(",")[0]}</span>
                         </div>
                         {order.phone && (
                           <div className="flex items-center gap-1 text-[10px] text-emerald-400 mb-1.5">
@@ -2599,10 +2399,7 @@ export function OrdersSandbox() {
                           <span className="text-slate-400 truncate max-w-[120px]">
                             {order.cargo} • {(order.weight / 1000).toFixed(1)}т
                           </span>
-                          <Badge
-                            variant="outline"
-                            className="text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
-                          >
+                          <Badge variant="outline" className="text-emerald-400 border-emerald-500/30 bg-emerald-500/10">
                             {order.price > 0 ? `${(order.price / 1000).toFixed(0)}к` : "Договорная"}
                           </Badge>
                         </div>
@@ -2653,9 +2450,7 @@ export function OrdersSandbox() {
               >
                 <Package className="h-4 w-4" />
                 Грузы ATI
-                {atiOrders.length > 0 && (
-                  <span className="text-xs text-slate-500">({atiOrders.length})</span>
-                )}
+                {atiOrders.length > 0 && <span className="text-xs text-slate-500">({atiOrders.length})</span>}
               </button>
               <div className="flex min-w-0 flex-wrap bg-slate-950 rounded-lg p-0.5">
                 <Tooltip>
@@ -2669,9 +2464,7 @@ export function OrdersSandbox() {
                       }}
                       className={cn(
                         "px-3 py-1.5 rounded-md flex items-center gap-1.5 text-sm",
-                        mode === "select"
-                          ? "bg-blue-600 text-white"
-                          : "text-slate-400 hover:text-white",
+                        mode === "select" ? "bg-blue-600 text-white" : "text-slate-400 hover:text-white"
                       )}
                     >
                       <MousePointer2 className="h-4 w-4" />
@@ -2690,9 +2483,7 @@ export function OrdersSandbox() {
                       }}
                       className={cn(
                         "px-3 py-1.5 rounded-md flex items-center gap-1.5 text-sm",
-                        mode === "connect"
-                          ? "bg-blue-600 text-white"
-                          : "text-slate-400 hover:text-white",
+                        mode === "connect" ? "bg-blue-600 text-white" : "text-slate-400 hover:text-white"
                       )}
                     >
                       <Link2 className="h-4 w-4" />
@@ -2711,9 +2502,7 @@ export function OrdersSandbox() {
                       }}
                       className={cn(
                         "px-3 py-1.5 rounded-md flex items-center gap-1.5 text-sm",
-                        mode === "group"
-                          ? "bg-purple-600 text-white"
-                          : "text-slate-400 hover:text-white",
+                        mode === "group" ? "bg-purple-600 text-white" : "text-slate-400 hover:text-white"
                       )}
                     >
                       <Layers className="h-4 w-4" />
@@ -2732,9 +2521,7 @@ export function OrdersSandbox() {
                       }}
                       className={cn(
                         "px-3 py-1.5 rounded-md flex items-center gap-1.5 text-sm",
-                        mode === "route"
-                          ? "bg-orange-600 text-white"
-                          : "text-slate-400 hover:text-white",
+                        mode === "route" ? "bg-orange-600 text-white" : "text-slate-400 hover:text-white"
                       )}
                     >
                       <Route className="h-4 w-4" />
@@ -2814,7 +2601,6 @@ export function OrdersSandbox() {
             )}
           </div>
 
-
           <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
             <div
               ref={canvasRef}
@@ -2822,7 +2608,7 @@ export function OrdersSandbox() {
                 "flex-1 relative overflow-hidden",
                 mode === "route" && "bg-slate-950",
                 mode === "connect" && "bg-blue-950/20",
-                mode === "group" && "bg-purple-950/20",
+                mode === "group" && "bg-purple-950/20"
               )}
               style={{
                 backgroundImage: "radial-gradient(circle, #334155 1px, transparent 1px)",
@@ -2832,19 +2618,9 @@ export function OrdersSandbox() {
                 if (mode === "connect" && connectingFrom) setConnectingFrom(null)
               }}
             >
-              <svg
-                className="absolute inset-0 w-full h-full pointer-events-none"
-                style={{ zIndex: 5 }}
-              >
+              <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 5 }}>
                 <defs>
-                  <marker
-                    id="arrowhead"
-                    markerWidth="10"
-                    markerHeight="7"
-                    refX="9"
-                    refY="3.5"
-                    orient="auto"
-                  >
+                  <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
                     <polygon points="0 0, 10 3.5, 0 7" fill="#fb923c" />
                   </marker>
                 </defs>
@@ -2920,28 +2696,22 @@ export function OrdersSandbox() {
                     Маршрут ({routeOrders.length} {orderWord(routeOrders.length)})
                   </h3>
                   {routeCalculation.hasGroups && (
-                    <Badge
-                      variant="outline"
-                      className="text-purple-400 border-purple-500/30"
-                    >
-                      <Layers className="h-3 w-3 mr-1" />
-                      С группами
+                    <Badge variant="outline" className="text-purple-400 border-purple-500/30">
+                      <Layers className="h-3 w-3 mr-1" />С группами
                     </Badge>
                   )}
                 </div>
                 <div className="space-y-2">
                   {routeOrders.map((order: any, idx: any) => {
                     const group = activeSheet.groups.find((g: any) => g.id === order.groupId)
-                    const groupColor = group
-                      ? GROUP_COLORS.find((c: any) => c.id === group.color)
-                      : null
+                    const groupColor = group ? GROUP_COLORS.find((c: any) => c.id === group.color) : null
 
                     return (
                       <div
                         key={order.id}
                         className={cn(
                           "flex items-start gap-2 p-2 bg-slate-800 rounded-lg border",
-                          groupColor ? groupColor.border : "border-slate-700",
+                          groupColor ? groupColor.border : "border-slate-700"
                         )}
                       >
                         <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-500 text-sm font-bold text-white">
@@ -2959,11 +2729,7 @@ export function OrdersSandbox() {
                             {group && (
                               <Badge
                                 variant="outline"
-                                className={cn(
-                                  "shrink-0 px-1 text-[10px]",
-                                  groupColor?.text,
-                                  groupColor?.border,
-                                )}
+                                className={cn("shrink-0 px-1 text-[10px]", groupColor?.text, groupColor?.border)}
                               >
                                 <Layers className="mr-0.5 h-2.5 w-2.5" />
                                 {group.name}
@@ -2973,14 +2739,11 @@ export function OrdersSandbox() {
                           {/* Город — во всю ширину строки: иначе в узкой панели
                               «Ярославль → …» обрезалось ровно место назначения. */}
                           <span className="block truncate text-sm">
-                            {order.routeFrom?.split(",")[0]} →{" "}
-                            {order.routeTo?.split(",")[0]}
+                            {order.routeFrom?.split(",")[0]} → {order.routeTo?.split(",")[0]}
                           </span>
                           <div className="flex items-baseline justify-between gap-2">
                             <span className="truncate text-sm font-medium text-emerald-400">
-                              {order.price > 0
-                                ? `${order.price.toLocaleString()}₽`
-                                : "Договорная"}
+                              {order.price > 0 ? `${order.price.toLocaleString()}₽` : "Договорная"}
                             </span>
                             <span className="shrink-0 whitespace-nowrap text-xs text-slate-500">
                               {order.distance} км
@@ -3006,9 +2769,7 @@ export function OrdersSandbox() {
                   <div className="flex justify-between text-sm">
                     <span className="text-slate-400">Дистанция</span>
                     <div className="text-right">
-                      <span className="font-medium">
-                        {routeCalculation.effectiveDistance.toLocaleString()} км
-                      </span>
+                      <span className="font-medium">{routeCalculation.effectiveDistance.toLocaleString()} км</span>
                       {routeCalculation.savedDistance > 0 && (
                         <div className="text-[10px] text-green-400">
                           экономия {routeCalculation.savedDistance} км (группы)
@@ -3019,9 +2780,7 @@ export function OrdersSandbox() {
 
                   <div className="flex justify-between text-sm">
                     <span className="text-slate-400">Вес</span>
-                    <span>
-                      {(routeCalculation.totalWeight / 1000).toFixed(1)} т
-                    </span>
+                    <span>{(routeCalculation.totalWeight / 1000).toFixed(1)} т</span>
                   </div>
 
                   <div className="flex justify-between text-sm">
@@ -3073,9 +2832,7 @@ export function OrdersSandbox() {
                           <div className="text-right text-[11px] text-slate-300">
                             <div>Топливо: {etaPreview.fuelCost.toLocaleString()} ₽</div>
                             <div>Платные: {etaPreview.tollsCost.toLocaleString()} ₽</div>
-                            <div className="font-medium">
-                              Итого: {etaPreview.totalCost.toLocaleString()} ₽
-                            </div>
+                            <div className="font-medium">Итого: {etaPreview.totalCost.toLocaleString()} ₽</div>
                           </div>
                         </div>
 
@@ -3085,23 +2842,17 @@ export function OrdersSandbox() {
                             variant="outline"
                             className={cn(
                               "text-[11px]",
-                              etaPreview.riskLevel === "low" &&
-                                "text-emerald-400 border-emerald-500/50",
-                              etaPreview.riskLevel === "medium" &&
-                                "text-amber-300 border-amber-400/50",
-                              etaPreview.riskLevel === "high" &&
-                                "text-red-300 border-red-500/60",
-                              etaPreview.riskLevel === "critical" &&
-                                "bg-red-600/80 border-red-500 text-white",
+                              etaPreview.riskLevel === "low" && "text-emerald-400 border-emerald-500/50",
+                              etaPreview.riskLevel === "medium" && "text-amber-300 border-amber-400/50",
+                              etaPreview.riskLevel === "high" && "text-red-300 border-red-500/60",
+                              etaPreview.riskLevel === "critical" && "bg-red-600/80 border-red-500 text-white"
                             )}
                           >
                             {etaPreview.riskLevel === "low" && "Низкий"}
                             {etaPreview.riskLevel === "medium" && "Средний"}
                             {etaPreview.riskLevel === "high" && "Высокий"}
                             {etaPreview.riskLevel === "critical" && "Критический"}
-                            <span className="ml-1 opacity-80">
-                              {Math.round(etaPreview.delayProbability)}%
-                            </span>
+                            <span className="ml-1 opacity-80">{Math.round(etaPreview.delayProbability)}%</span>
                           </Badge>
                         </div>
                       </div>
@@ -3130,7 +2881,7 @@ export function OrdersSandbox() {
                   "px-4 py-2 text-xs font-medium rounded-t-lg border-t border-x",
                   activeSheetId === sheet.id
                     ? "bg-slate-950 text-white border-slate-700"
-                    : "bg-slate-900 text-slate-500 border-transparent hover:text-slate-300",
+                    : "bg-slate-900 text-slate-500 border-transparent hover:text-slate-300"
                 )}
               >
                 {sheet.name}
@@ -3143,7 +2894,7 @@ export function OrdersSandbox() {
         <div
           className={cn(
             "flex-shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col transition-all duration-200",
-            autoPanelCollapsed ? "w-12" : "w-80",
+            autoPanelCollapsed ? "w-12" : "w-80"
           )}
         >
           <div className="p-4 border-b border-slate-800 flex items-start justify-between gap-2">
@@ -3151,7 +2902,7 @@ export function OrdersSandbox() {
               type="button"
               className={cn(
                 "flex items-center gap-2 min-w-0",
-                autoPanelCollapsed && "flex-col items-center gap-1 w-full",
+                autoPanelCollapsed && "flex-col items-center gap-1 w-full"
               )}
               onClick={() => setAutoPanelCollapsed(false)}
               title={autoPanelCollapsed ? "Открыть автопредложения" : undefined}
@@ -3162,14 +2913,10 @@ export function OrdersSandbox() {
               {!autoPanelCollapsed && (
                 <div className="min-w-0">
                   <div className="font-semibold text-white">Автопредложения</div>
-                  <div className="text-xs text-slate-500">
-                    {openProposals.length} активных • рынок идей
-                  </div>
+                  <div className="text-xs text-slate-500">{openProposals.length} активных • рынок идей</div>
                 </div>
               )}
-              {autoPanelCollapsed && (
-                <div className="text-[10px] text-slate-400">{openProposals.length}</div>
-              )}
+              {autoPanelCollapsed && <div className="text-[10px] text-slate-400">{openProposals.length}</div>}
             </button>
 
             <Button
@@ -3202,9 +2949,7 @@ export function OrdersSandbox() {
                             : "не рассчитана"}
                       </div>
                       {capacityHint && (
-                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                          {capacityHint.vehicleLabel}
-                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">{capacityHint.vehicleLabel}</div>
                       )}
                     </div>
 
@@ -3231,9 +2976,7 @@ export function OrdersSandbox() {
                   <div className="text-center py-10 text-slate-500">
                     <Sparkles className="h-10 w-10 mx-auto mb-2 opacity-30" />
                     <div className="text-sm">Пока нет предложений</div>
-                    <div className="text-xs mt-1">
-                      Соберите маршрут или загрузите грузы ATI
-                    </div>
+                    <div className="text-xs mt-1">Соберите маршрут или загрузите грузы ATI</div>
                   </div>
                 ) : (
                   <div className="space-y-3 pr-4">
@@ -3255,10 +2998,7 @@ export function OrdersSandbox() {
                       const meta = (AUTOPROPOSAL_TYPE_META as any)[type]
 
                       return (
-                        <div
-                          key={type}
-                          className="rounded-xl border border-slate-800 bg-slate-950/30"
-                        >
+                        <div key={type} className="rounded-xl border border-slate-800 bg-slate-950/30">
                           <button
                             type="button"
                             className="w-full px-3 py-2 flex items-center justify-between"
@@ -3270,10 +3010,7 @@ export function OrdersSandbox() {
                             }
                           >
                             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <Badge
-                                variant="outline"
-                                className={cn("text-[11px]", meta.badgeClass)}
-                              >
+                              <Badge variant="outline" className={cn("text-[11px]", meta.badgeClass)}>
                                 {meta.label}
                               </Badge>
                               {/* Подсказка переносится, а не обрезается: в узкой
@@ -3284,14 +3021,9 @@ export function OrdersSandbox() {
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs text-slate-400">
-                                {items.length}
-                              </span>
+                              <span className="text-xs text-slate-400">{items.length}</span>
                               <ChevronRight
-                                className={cn(
-                                  "h-4 w-4 text-slate-500 transition-transform",
-                                  !collapsed && "rotate-90",
-                                )}
+                                className={cn("h-4 w-4 text-slate-500 transition-transform", !collapsed && "rotate-90")}
                               />
                             </div>
                           </button>
@@ -3299,27 +3031,16 @@ export function OrdersSandbox() {
                           {!collapsed && (
                             <div className="px-3 pb-3 space-y-2">
                               {items.map((p: any) => {
-                                const canAddFromAti =
-                                  p.atiOrderId &&
-                                  atiOrders.some((a: any) => a.id === p.atiOrderId)
-                                const isAlreadyOnCanvas = p.atiOrderId
-                                  ? usedAtiIds.has(p.atiOrderId)
-                                  : false
+                                const canAddFromAti = p.atiOrderId && atiOrders.some((a: any) => a.id === p.atiOrderId)
+                                const isAlreadyOnCanvas = p.atiOrderId ? usedAtiIds.has(p.atiOrderId) : false
 
                                 return (
-                                  <div
-                                    key={p.id}
-                                    className="p-3 rounded-lg border border-slate-800 bg-slate-900/40"
-                                  >
+                                  <div key={p.id} className="p-3 rounded-lg border border-slate-800 bg-slate-900/40">
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0">
-                                        <div className="text-sm font-medium text-white truncate">
-                                          {p.title}
-                                        </div>
+                                        <div className="text-sm font-medium text-white truncate">{p.title}</div>
                                         {p.subtitle && (
-                                          <div className="text-xs text-slate-400 mt-0.5">
-                                            {p.subtitle}
-                                          </div>
+                                          <div className="text-xs text-slate-400 mt-0.5">{p.subtitle}</div>
                                         )}
                                       </div>
 
@@ -3352,19 +3073,16 @@ export function OrdersSandbox() {
                                             className="h-8 bg-slate-200 text-slate-950 hover:bg-white"
                                             disabled={!canAddFromAti}
                                             onClick={() => {
-                                              const ati = atiOrders.find((a: any) => a.id === p.atiOrderId,
-                                              )
+                                              const ati = atiOrders.find((a: any) => a.id === p.atiOrderId)
                                               if (!ati) return
 
                                               if (isAlreadyOnCanvas) {
-                                                const existing = activeSheet.orders.find((o: any) => o.atiCacheId === ati.id,
+                                                const existing = activeSheet.orders.find(
+                                                  (o: any) => o.atiCacheId === ati.id
                                                 )
                                                 if (existing) {
                                                   setHighlightOrderId(existing.id)
-                                                  window.setTimeout(
-                                                    () => setHighlightOrderId(null),
-                                                    2500,
-                                                  )
+                                                  window.setTimeout(() => setHighlightOrderId(null), 2500)
                                                 }
                                                 toast.message("Этот груз уже на холсте")
                                                 return
@@ -3383,12 +3101,8 @@ export function OrdersSandbox() {
                                             className="h-8"
                                             onClick={() => {
                                               markSent(p.id, true)
-                                              pushUndo("Отправлено на подтверждение", () =>
-                                                markSent(p.id, false),
-                                              )
-                                              toast.success(
-                                                "Отправлено логисту на подтверждение (MVP)",
-                                              )
+                                              pushUndo("Отправлено на подтверждение", () => markSent(p.id, false))
+                                              toast.success("Отправлено логисту на подтверждение (MVP)")
                                             }}
                                           >
                                             <Send className="h-4 w-4 mr-2" />
@@ -3397,67 +3111,58 @@ export function OrdersSandbox() {
                                         </>
                                       )}
 
-                                      {p.type === "bundle" &&
-                                        p.orderIds &&
-                                        p.orderIds.length >= 2 && (
-                                          <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            className="h-8"
-                                            onClick={() => {
-                                              const ids = p.orderIds ?? []
-                                              const existingOrders = activeSheet.orders.filter((o: any) =>
-                                                ids.includes(o.id),
-                                              )
-                                              if (existingOrders.length < 2) return
+                                      {p.type === "bundle" && p.orderIds && p.orderIds.length >= 2 && (
+                                        <Button
+                                          size="sm"
+                                          variant="secondary"
+                                          className="h-8"
+                                          onClick={() => {
+                                            const ids = p.orderIds ?? []
+                                            const existingOrders = activeSheet.orders.filter((o: any) =>
+                                              ids.includes(o.id)
+                                            )
+                                            if (existingOrders.length < 2) return
 
-                                              const name = `Bundle: ${
-                                                existingOrders[0].routeFrom?.split(",")[0]
-                                              } → ${
-                                                existingOrders[0].routeTo?.split(",")[0]
-                                              } (${existingOrders.length})`
+                                            const name = `Bundle: ${existingOrders[0].routeFrom?.split(",")[0]} → ${
+                                              existingOrders[0].routeTo?.split(",")[0]
+                                            } (${existingOrders.length})`
 
-                                              const newGroupId = `group-${Date.now()}`
-                                              const newGroup: OrderGroup = {
-                                                id: newGroupId,
-                                                name,
-                                                color: "purple",
-                                                orderIds: existingOrders.map((o: any) => o.id),
-                                              }
+                                            const newGroupId = `group-${Date.now()}`
+                                            const newGroup: OrderGroup = {
+                                              id: newGroupId,
+                                              name,
+                                              color: "purple",
+                                              orderIds: existingOrders.map((o: any) => o.id),
+                                            }
 
-                                              updateSheet((s) => ({
-                                                ...s,
-                                                groups: [...s.groups, newGroup],
-                                                orders: s.orders.map((o: any) =>
-                                                  ids.includes(o.id)
-                                                    ? { ...o, groupId: newGroupId }
-                                                    : o,
-                                                ),
-                                              }))
+                                            updateSheet((s) => ({
+                                              ...s,
+                                              groups: [...s.groups, newGroup],
+                                              orders: s.orders.map((o: any) =>
+                                                ids.includes(o.id) ? { ...o, groupId: newGroupId } : o
+                                              ),
+                                            }))
 
-                                              toast.success("Группа создана")
-                                              setHidden(p.id, true)
-                                              pushUndo(
-                                                "Группа создана (предложение скрыто)",
-                                                () => setHidden(p.id, false),
-                                              )
-                                            }}
-                                          >
-                                            <Layers className="h-4 w-4 mr-2" />
-                                            Создать группу
-                                          </Button>
-                                        )}
+                                            toast.success("Группа создана")
+                                            setHidden(p.id, true)
+                                            pushUndo("Группа создана (предложение скрыто)", () =>
+                                              setHidden(p.id, false)
+                                            )
+                                          }}
+                                        >
+                                          <Layers className="h-4 w-4 mr-2" />
+                                          Создать группу
+                                        </Button>
+                                      )}
 
-                                      {(p.type === "docs_missing" ||
-                                        p.type === "profit_boost") &&
+                                      {(p.type === "docs_missing" || p.type === "profit_boost") &&
                                         p.existingOrderId && (
                                           <Button
                                             size="sm"
                                             variant="secondary"
                                             className="h-8"
                                             onClick={() => {
-                                              const o = activeSheet.orders.find((x: any) => x.id === p.existingOrderId,
-                                              )
+                                              const o = activeSheet.orders.find((x: any) => x.id === p.existingOrderId)
                                               if (!o) return
                                               setSelectedOrderForEdit(o)
                                             }}
@@ -3467,24 +3172,18 @@ export function OrdersSandbox() {
                                           </Button>
                                         )}
 
-                                      {p.type === "vehicle_match" &&
-                                        p.id === "vehicle_match:need_capacity" && (
-                                          <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            className="h-8"
-                                            onClick={() =>
-                                              void calculateCapacityHintFromFleet()
-                                            }
-                                            disabled={
-                                              loadingCapacityHint ||
-                                              routeOrders.length === 0
-                                            }
-                                          >
-                                            <Truck className="h-4 w-4 mr-2" />
-                                            Рассчитать ёмкость
-                                          </Button>
-                                        )}
+                                      {p.type === "vehicle_match" && p.id === "vehicle_match:need_capacity" && (
+                                        <Button
+                                          size="sm"
+                                          variant="secondary"
+                                          className="h-8"
+                                          onClick={() => void calculateCapacityHintFromFleet()}
+                                          disabled={loadingCapacityHint || routeOrders.length === 0}
+                                        >
+                                          <Truck className="h-4 w-4 mr-2" />
+                                          Рассчитать ёмкость
+                                        </Button>
+                                      )}
 
                                       <Button
                                         size="sm"
@@ -3492,9 +3191,8 @@ export function OrdersSandbox() {
                                         className="h-8 text-slate-400 hover:text-slate-100"
                                         onClick={() => {
                                           snooze(p.id, AUTOPROPOSALS_SNOOZE_MINUTES)
-                                          pushUndo(
-                                            `Отложено на ${AUTOPROPOSALS_SNOOZE_MINUTES} мин`,
-                                            () => unsnooze(p.id),
+                                          pushUndo(`Отложено на ${AUTOPROPOSALS_SNOOZE_MINUTES} мин`, () =>
+                                            unsnooze(p.id)
                                           )
                                           toast.message("Предложение отложено")
                                         }}
@@ -3509,9 +3207,7 @@ export function OrdersSandbox() {
                                         className="h-8 text-slate-400 hover:text-red-300"
                                         onClick={() => {
                                           setHidden(p.id, true)
-                                          pushUndo("Предложение скрыто", () =>
-                                            setHidden(p.id, false),
-                                          )
+                                          pushUndo("Предложение скрыто", () => setHidden(p.id, false))
                                         }}
                                       >
                                         <X className="h-4 w-4 mr-2" />
@@ -3533,9 +3229,7 @@ export function OrdersSandbox() {
               {undoBanner && (
                 <div className="px-3 pb-3">
                   <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 flex items-center justify-between gap-2">
-                    <div className="text-xs text-slate-400 truncate">
-                      {undoBanner.label}
-                    </div>
+                    <div className="text-xs text-slate-400 truncate">{undoBanner.label}</div>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -3558,10 +3252,7 @@ export function OrdersSandbox() {
 
         {/* Модальные окна */}
 
-        <Dialog
-          open={!!selectedOrderForEdit}
-          onOpenChange={() => setSelectedOrderForEdit(null)}
-        >
+        <Dialog open={!!selectedOrderForEdit} onOpenChange={() => setSelectedOrderForEdit(null)}>
           <DialogContent className="bg-slate-900 border-slate-700 text-white max-w-3xl sm:max-w-3xl max-h-[90vh] overflow-auto">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
@@ -3569,8 +3260,8 @@ export function OrdersSandbox() {
                 Заказ: детальное редактирование
               </DialogTitle>
               <DialogDescription className="text-slate-400">
-                Отредактируйте параметры груза, окна погрузки/выгрузки и
-                комментарии. Все изменения сохраняются только в песочнице.
+                Отредактируйте параметры груза, окна погрузки/выгрузки и комментарии. Все изменения сохраняются только в
+                песочнице.
               </DialogDescription>
             </DialogHeader>
             {selectedOrderForEdit ? (
@@ -3587,10 +3278,7 @@ export function OrdersSandbox() {
           </DialogContent>
         </Dialog>
 
-        <SendDocumentsDialog
-          order={selectedOrderForDocs}
-          onClose={() => setSelectedOrderForDocs(null)}
-        />
+        <SendDocumentsDialog order={selectedOrderForDocs} onClose={() => setSelectedOrderForDocs(null)} />
 
         <Dialog open={showAddNoteDialog} onOpenChange={setShowAddNoteDialog}>
           <DialogContent className="bg-slate-900 border-slate-700 text-white sm:max-w-md">
@@ -3614,9 +3302,7 @@ export function OrdersSandbox() {
                     className={cn(
                       "w-8 h-8 rounded-lg border-2",
                       (NOTE_COLORS as any)[color].split(" ")[0],
-                      newNoteColor === color
-                        ? "border-white scale-110"
-                        : "border-transparent",
+                      newNoteColor === color ? "border-white scale-110" : "border-transparent"
                     )}
                   />
                 ))}
@@ -3641,8 +3327,7 @@ export function OrdersSandbox() {
                 Новая группа грузов
               </DialogTitle>
               <DialogDescription className="text-slate-400">
-                Объединяйте несколько заказов с похожим направлением в один
-                сборный рейс для оценки рентабельности.
+                Объединяйте несколько заказов с похожим направлением в один сборный рейс для оценки рентабельности.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
@@ -3666,14 +3351,10 @@ export function OrdersSandbox() {
                       className={cn(
                         "w-10 h-10 rounded-lg border-2 flex items-center justify-center",
                         color.bg,
-                        newGroupColor === color.id
-                          ? "border-white scale-110"
-                          : color.border,
+                        newGroupColor === color.id ? "border-white scale-110" : color.border
                       )}
                     >
-                      {newGroupColor === color.id && (
-                        <CheckCircle2 className={cn("h-5 w-5", color.text)} />
-                      )}
+                      {newGroupColor === color.id && <CheckCircle2 className={cn("h-5 w-5", color.text)} />}
                     </button>
                   ))}
                 </div>
@@ -3702,12 +3383,10 @@ export function OrdersSandbox() {
                 Подбор машины
               </DialogTitle>
               <DialogDescription className="text-slate-400">
-                Требуется: {(routeCalculation.totalWeight / 1000).toFixed(1)} т •{" "}
-                {routeCalculation.effectiveDistance} км
+                Требуется: {(routeCalculation.totalWeight / 1000).toFixed(1)} т • {routeCalculation.effectiveDistance}{" "}
+                км
                 {routeCalculation.savedDistance > 0 && (
-                  <span className="text-green-400 ml-2">
-                    (экономия {routeCalculation.savedDistance} км)
-                  </span>
+                  <span className="text-green-400 ml-2">(экономия {routeCalculation.savedDistance} км)</span>
                 )}
               </DialogDescription>
             </DialogHeader>
@@ -3729,13 +3408,11 @@ export function OrdersSandbox() {
                     if (aAvail !== bAvail) return aAvail ? -1 : 1
 
                     const aTime =
-                      a.nextAvailableAt &&
-                      !Number.isNaN(new Date(a.nextAvailableAt).getTime())
+                      a.nextAvailableAt && !Number.isNaN(new Date(a.nextAvailableAt).getTime())
                         ? new Date(a.nextAvailableAt).getTime()
                         : Number.POSITIVE_INFINITY
                     const bTime =
-                      b.nextAvailableAt &&
-                      !Number.isNaN(new Date(b.nextAvailableAt).getTime())
+                      b.nextAvailableAt && !Number.isNaN(new Date(b.nextAvailableAt).getTime())
                         ? new Date(b.nextAvailableAt).getTime()
                         : Number.POSITIVE_INFINITY
                     return aTime - bTime
@@ -3744,8 +3421,7 @@ export function OrdersSandbox() {
                     const fits = v.capacity >= routeCalculation.totalWeight
                     const isAvailable = v.status === "available"
                     const nextAvailable =
-                      v.nextAvailableAt &&
-                      !Number.isNaN(new Date(v.nextAvailableAt).getTime())
+                      v.nextAvailableAt && !Number.isNaN(new Date(v.nextAvailableAt).getTime())
                         ? new Date(v.nextAvailableAt)
                         : null
 
@@ -3762,20 +3438,16 @@ export function OrdersSandbox() {
                           selectedVehicle?.id === v.id
                             ? "border-emerald-500 bg-emerald-500/10"
                             : "border-slate-700 hover:border-slate-500",
-                          disabled && "opacity-50 cursor-not-allowed",
+                          disabled && "opacity-50 cursor-not-allowed"
                         )}
                       >
                         <div className="flex items-center justify-between mb-2">
                           <div className="flex items-center gap-2">
                             <Truck className="h-4 w-4" />
                             <span className="font-medium">{v.plate}</span>
-                            {selectedVehicle?.id === v.id && (
-                              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                            )}
+                            {selectedVehicle?.id === v.id && <CheckCircle2 className="h-4 w-4 text-emerald-500" />}
                           </div>
-                          <Badge variant={fits ? "default" : "destructive"}>
-                            {(v.capacity / 1000).toFixed(0)} т
-                          </Badge>
+                          <Badge variant={fits ? "default" : "destructive"}>{(v.capacity / 1000).toFixed(0)} т</Badge>
                         </div>
                         <div className="text-sm text-slate-400">
                           {v.brand} {v.model} • {v.type}
@@ -3785,22 +3457,14 @@ export function OrdersSandbox() {
                             <div
                               className={cn(
                                 "w-2 h-2 rounded-full",
-                                v.driver.status === "available"
-                                  ? "bg-green-500"
-                                  : "bg-yellow-500",
+                                v.driver.status === "available" ? "bg-green-500" : "bg-yellow-500"
                               )}
                             />
                             <span>{v.driver.name}</span>
-                            {v.driver.phone && (
-                              <span className="text-slate-500 text-xs">
-                                ({v.driver.phone})
-                              </span>
-                            )}
+                            {v.driver.phone && <span className="text-slate-500 text-xs">({v.driver.phone})</span>}
                           </div>
                         ) : (
-                          <div className="text-sm text-yellow-500 mt-1">
-                            Водитель не назначен
-                          </div>
+                          <div className="text-sm text-yellow-500 mt-1">Водитель не назначен</div>
                         )}
                         {!isAvailable && (
                           <div className="text-xs text-yellow-400 mt-1 flex items-center gap-1">
@@ -3829,9 +3493,8 @@ export function OrdersSandbox() {
             <DialogFooter className="flex-col sm:flex-col sm:items-stretch gap-3">
               {selectedVehicle && !selectedVehicle.driver && (
                 <p className="flex items-start gap-2 text-xs text-yellow-500 text-left">
-                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
-                  У машины нет водителя. Рейс создастся, но водитель его не увидит —
-                  назначьте водителя в карточке рейса на странице «Маршруты».
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />У машины нет водителя. Рейс создастся,
+                  но водитель его не увидит — назначьте водителя в карточке рейса на странице «Маршруты».
                 </p>
               )}
               <div className="flex justify-end gap-2">
@@ -3869,23 +3532,16 @@ export function OrdersSandbox() {
             <SheetHeader className="text-left">
               <SheetTitle>Согласование заказа</SheetTitle>
               <SheetDescription>
-                Переговоры, торг по цене и лента записей. Полная карточка — по
-                ссылке ниже.
+                Переговоры, торг по цене и лента записей. Полная карточка — по ссылке ниже.
               </SheetDescription>
             </SheetHeader>
 
             {negotiationOrderId && (
               <div className="mt-4 space-y-3">
                 <Button type="button" size="sm" variant="outline" asChild>
-                  <Link href={`/orders/${negotiationOrderId}`}>
-                    Открыть полную карточку заказа
-                  </Link>
+                  <Link href={`/orders/${negotiationOrderId}`}>Открыть полную карточку заказа</Link>
                 </Button>
-                <OrderProcess
-                  orderId={negotiationOrderId}
-                  compact
-                  onChanged={() => void loadAtiOrders()}
-                />
+                <OrderProcess orderId={negotiationOrderId} compact onChanged={() => void loadAtiOrders()} />
               </div>
             )}
           </SheetContent>
@@ -3896,13 +3552,7 @@ export function OrdersSandbox() {
 }
 
 // ==================== ВСПОМОГАТЕЛЬНЫЕ КОМПОНЕНТЫ ====================
-function SendDocumentsDialog({
-  order,
-  onClose,
-}: {
-  order: OrderItem | null
-  onClose: () => void
-}) {
+function SendDocumentsDialog({ order, onClose }: { order: OrderItem | null; onClose: () => void }) {
   const [selectedDocs, setSelectedDocs] = useState<string[]>(["tn", "contract"])
   const [isSending, setIsSending] = useState(false)
 
@@ -3928,18 +3578,14 @@ function SendDocumentsDialog({
               key={doc.id}
               className={cn(
                 "flex items-center gap-3 p-3 rounded-lg border cursor-pointer",
-                selectedDocs.includes(doc.id)
-                  ? "bg-blue-500/10 border-blue-500/50"
-                  : "border-slate-700",
+                selectedDocs.includes(doc.id) ? "bg-blue-500/10 border-blue-500/50" : "border-slate-700"
               )}
             >
               <Checkbox
                 checked={selectedDocs.includes(doc.id)}
                 onCheckedChange={() =>
                   setSelectedDocs((prev) =>
-                    prev.includes(doc.id)
-                      ? prev.filter((i: any) => i !== doc.id)
-                      : [...prev, doc.id],
+                    prev.includes(doc.id) ? prev.filter((i: any) => i !== doc.id) : [...prev, doc.id]
                   )
                 }
               />
@@ -3954,15 +3600,8 @@ function SendDocumentsDialog({
           <Button variant="ghost" onClick={onClose}>
             Отмена
           </Button>
-          <Button
-            onClick={() => void handleSend()}
-            disabled={selectedDocs.length === 0 || isSending}
-          >
-            {isSending ? (
-              <Loader2 className="h-4 w-4 animate-spin mr-2" />
-            ) : (
-              <Send className="h-4 w-4 mr-2" />
-            )}
+          <Button onClick={() => void handleSend()} disabled={selectedDocs.length === 0 || isSending}>
+            {isSending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
             Отправить
           </Button>
         </DialogFooter>
@@ -3985,10 +3624,7 @@ function OrderEditForm({
 }) {
   const [formData, setFormData] = useState<OrderItem>(order)
 
-  const handleChange = <K extends keyof OrderItem>(
-    field: K,
-    value: OrderItem[K],
-  ): void => {
+  const handleChange = <K extends keyof OrderItem>(field: K, value: OrderItem[K]): void => {
     setFormData((prev) => ({
       ...prev,
       [field]: value,
@@ -3997,8 +3633,7 @@ function OrderEditForm({
 
   const parsedDistance = formData.distance || 0
   const parsedPrice = formData.price || 0
-  const effectivePricePerKm =
-    parsedDistance > 0 ? Math.round(parsedPrice / parsedDistance) : 0
+  const effectivePricePerKm = parsedDistance > 0 ? Math.round(parsedPrice / parsedDistance) : 0
 
   const displayPrice: number | "" = formData.price === 0 ? "" : formData.price
 
@@ -4065,12 +3700,7 @@ function OrderEditForm({
             type="number"
             value={formData.distance}
             onChange={(e) =>
-              handleChange(
-                "distance",
-                Number.isNaN(parseInt(e.target.value, 10))
-                  ? 0
-                  : parseInt(e.target.value, 10),
-              )
+              handleChange("distance", Number.isNaN(parseInt(e.target.value, 10)) ? 0 : parseInt(e.target.value, 10))
             }
             className="bg-slate-800 border-slate-600 mt-1"
           />
@@ -4094,8 +3724,8 @@ function OrderEditForm({
           />
           {formData.price === 0 && (
             <p className="mt-1 text-[11px] text-slate-500">
-              Сейчас считается договорной. Как только узнаете ставку — введите сумму,
-              и она пойдёт в расчёт рентабельности.
+              Сейчас считается договорной. Как только узнаете ставку — введите сумму, и она пойдёт в расчёт
+              рентабельности.
             </p>
           )}
         </div>
@@ -4105,12 +3735,7 @@ function OrderEditForm({
             type="number"
             value={formData.weight}
             onChange={(e) =>
-              handleChange(
-                "weight",
-                Number.isNaN(parseInt(e.target.value, 10))
-                  ? 0
-                  : parseInt(e.target.value, 10),
-              )
+              handleChange("weight", Number.isNaN(parseInt(e.target.value, 10)) ? 0 : parseInt(e.target.value, 10))
             }
             className="bg-slate-800 border-slate-600 mt-1"
           />
@@ -4127,7 +3752,7 @@ function OrderEditForm({
                   ? undefined
                   : Number.isNaN(parseFloat(e.target.value))
                     ? undefined
-                    : parseFloat(e.target.value),
+                    : parseFloat(e.target.value)
               )
             }
             className="bg-slate-800 border-slate-600 mt-1"
@@ -4138,18 +3763,14 @@ function OrderEditForm({
       {/* Окна погрузки / выгрузки */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-2">
-          <div className="font-semibold text-xs text-slate-400 uppercase tracking-wide">
-            Погрузка
-          </div>
+          <div className="font-semibold text-xs text-slate-400 uppercase tracking-wide">Погрузка</div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="text-xs text-slate-400">Дата</Label>
               <Input
                 type="date"
                 value={formData.loadingDate || ""}
-                onChange={(e) =>
-                  handleChange("loadingDate", e.target.value || undefined)
-                }
+                onChange={(e) => handleChange("loadingDate", e.target.value || undefined)}
                 className="bg-slate-800 border-slate-600 mt-1"
               />
             </div>
@@ -4158,9 +3779,7 @@ function OrderEditForm({
               <Input
                 type="time"
                 value={formData.loadingTime || ""}
-                onChange={(e) =>
-                  handleChange("loadingTime", e.target.value || undefined)
-                }
+                onChange={(e) => handleChange("loadingTime", e.target.value || undefined)}
                 className="bg-slate-800 border-slate-600 mt-1"
               />
             </div>
@@ -4168,18 +3787,14 @@ function OrderEditForm({
         </div>
 
         <div className="space-y-2">
-          <div className="font-semibold text-xs text-slate-400 uppercase tracking-wide">
-            Выгрузка
-          </div>
+          <div className="font-semibold text-xs text-slate-400 uppercase tracking-wide">Выгрузка</div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="text-xs text-slate-400">Дата</Label>
               <Input
                 type="date"
                 value={formData.unloadingDate || ""}
-                onChange={(e) =>
-                  handleChange("unloadingDate", e.target.value || undefined)
-                }
+                onChange={(e) => handleChange("unloadingDate", e.target.value || undefined)}
                 className="bg-slate-800 border-slate-600 mt-1"
               />
             </div>
@@ -4188,9 +3803,7 @@ function OrderEditForm({
               <Input
                 type="time"
                 value={formData.unloadingTime || ""}
-                onChange={(e) =>
-                  handleChange("unloadingTime", e.target.value || undefined)
-                }
+                onChange={(e) => handleChange("unloadingTime", e.target.value || undefined)}
                 className="bg-slate-800 border-slate-600 mt-1"
               />
             </div>
@@ -4217,28 +3830,19 @@ function OrderEditForm({
               className={cn(
                 "px-2 py-0.5",
                 formData.status === "search" && "border-sky-500/50 text-sky-300",
-                formData.status === "negotiation" &&
-                  "border-amber-500/50 text-amber-300",
-                formData.status === "agreed" &&
-                  "border-emerald-500/50 text-emerald-300",
-                formData.status === "in_route" &&
-                  "border-orange-500/50 text-orange-300",
-                formData.status === "documents" &&
-                  "border-violet-500/50 text-violet-300",
-                formData.status === "assigned" &&
-                  "border-emerald-500/50 text-emerald-300",
-                formData.status === "control" &&
-                  "border-orange-500/50 text-orange-300",
-                formData.status === "delivered" &&
-                  "border-slate-500/50 text-slate-300",
-                isOrderClosed(formData.status) && "border-red-500/50 text-red-300",
+                formData.status === "negotiation" && "border-amber-500/50 text-amber-300",
+                formData.status === "agreed" && "border-emerald-500/50 text-emerald-300",
+                formData.status === "in_route" && "border-orange-500/50 text-orange-300",
+                formData.status === "documents" && "border-violet-500/50 text-violet-300",
+                formData.status === "assigned" && "border-emerald-500/50 text-emerald-300",
+                formData.status === "control" && "border-orange-500/50 text-orange-300",
+                formData.status === "delivered" && "border-slate-500/50 text-slate-300",
+                isOrderClosed(formData.status) && "border-red-500/50 text-red-300"
               )}
             >
               {orderStatusLabel(formData.status)}
             </Badge>
-            <span className="text-slate-500">
-              (этап меняют согласование и оформление рейса)
-            </span>
+            <span className="text-slate-500">(этап меняют согласование и оформление рейса)</span>
           </div>
           {formData.orderId && (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -4252,13 +3856,7 @@ function OrderEditForm({
                 <MessagesSquare className="h-3.5 w-3.5 mr-1.5" />
                 Согласование
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 text-slate-300 hover:bg-slate-800"
-                asChild
-              >
+              <Button type="button" size="sm" variant="ghost" className="h-7 text-slate-300 hover:bg-slate-800" asChild>
                 <Link href={`/orders/${formData.orderId}`}>Полная карточка</Link>
               </Button>
             </div>
@@ -4280,28 +3878,16 @@ function OrderEditForm({
       <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-2 text-sm">
         <div className="flex flex-col text-xs text-slate-400">
           <span>
-            Дистанция:{" "}
-            <span className="text-slate-100">
-              {parsedDistance.toLocaleString()} км
-            </span>
+            Дистанция: <span className="text-slate-100">{parsedDistance.toLocaleString()} км</span>
           </span>
           <span>
-            Ставка:{" "}
-            <span className="text-slate-100">
-              {parsedPrice.toLocaleString()} ₽
-            </span>
+            Ставка: <span className="text-slate-100">{parsedPrice.toLocaleString()} ₽</span>
           </span>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-400">Цена за км</span>
           <Badge
-            variant={
-              effectivePricePerKm >= 45
-                ? "default"
-                : effectivePricePerKm >= 30
-                  ? "secondary"
-                  : "destructive"
-            }
+            variant={effectivePricePerKm >= 45 ? "default" : effectivePricePerKm >= 30 ? "secondary" : "destructive"}
           >
             {effectivePricePerKm} ₽/км
           </Badge>

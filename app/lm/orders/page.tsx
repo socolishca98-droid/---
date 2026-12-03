@@ -14,7 +14,7 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Package, Plus, Search, SlidersHorizontal, X } from "lucide-react"
+import { ArrowRight, Package, Plus, Search, SlidersHorizontal, X } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { OrderCard } from "@/components/logist-mobile/order-card"
@@ -38,7 +38,7 @@ const PAGE_LIMIT = 200
 export default function LogistOrdersPage() {
   const { user } = useStaffSession()
   const { data, error, loading, reload } = useJsonApi<{ orders: MobileOrder[]; total: number }>(
-    user ? `/api/orders?limit=${PAGE_LIMIT}` : null,
+    user ? `/api/orders?limit=${PAGE_LIMIT}` : null
   )
 
   const [query, setQuery] = useState("")
@@ -99,10 +99,7 @@ export default function LogistOrdersPage() {
   const counters = useMemo(() => stageCounters(byView), [byView])
   const counts = useMemo(() => viewCounts(orders), [orders])
 
-  const filtered = useMemo(
-    () => sortOrders(filterOrders(orders, { view, stage, query })),
-    [orders, view, stage, query],
-  )
+  const filtered = useMemo(() => sortOrders(filterOrders(orders, { view, stage, query })), [orders, view, stage, query])
 
   const filtersActive = view !== "active" || stage !== "all" || query.trim().length > 0
 
@@ -170,6 +167,25 @@ export default function LogistOrdersPage() {
         </div>
       </div>
 
+      {/* Биржа — кнопка на месте заказов: не уводя логиста со списка */}
+      <div className="px-4 pt-3">
+        <Link
+          href="/lm/search"
+          className="flex items-center gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 transition-opacity active:opacity-70"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15">
+            <Search className="h-5 w-5 text-amber-500 dark:text-amber-400" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold text-foreground">Посмотреть на АТИ.СУ</span>
+            <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">
+              Биржа грузов: своя база и живой запрос на ATI
+            </span>
+          </span>
+          <ArrowRight className="h-5 w-5 shrink-0 text-amber-500 dark:text-amber-400" />
+        </Link>
+      </div>
+
       <PullToRefresh onRefresh={reload} className="px-4 pt-3.5">
         {error ? (
           <ErrorState message={error} onRetry={reload} />
@@ -179,7 +195,7 @@ export default function LogistOrdersPage() {
           <EmptyState
             icon={<Package className="h-6 w-6" />}
             title="Заказов нет"
-            description="Создайте первый — или загрузите заказы из ATI в разделе «Поиск грузов»"
+            description="Создайте первый — или возьмите груз на бирже, кнопка «Посмотреть на АТИ.СУ» выше"
             action={
               <Link
                 href="/lm/orders/new"
