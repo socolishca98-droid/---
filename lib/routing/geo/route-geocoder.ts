@@ -225,7 +225,7 @@ async function readTwoGisAddress(raw: string, fetcher: Fetcher): Promise<Candida
     return items.flatMap((item): Candidate[] => {
       if (item?.type !== "building") return []
       const precision = item?.search_attributes?.dgis_address_details?.precision
-      if (precision != null && precision !== "exact") return []
+      if (precision !== "exact") return []
       const point = item?.point
       if (point?.lat == null || point?.lon == null) return []
       const lat = Number(point.lat),

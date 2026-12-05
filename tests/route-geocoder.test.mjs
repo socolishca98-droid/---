@@ -406,6 +406,24 @@ test("2ГИС не выдаёт похожий дом, другой город, 
   }
 })
 
+test("2ГИС без подтверждения точности не используется как точный дом", async () => {
+  const oldKey = process.env.TWOGIS_GEOCODER_API_KEY
+  process.env.TWOGIS_GEOCODER_API_KEY = "test-geocoder-key"
+  const raw = "Пермь, улица Ленина, дом 12, корпус 2, Пермский край"
+  try {
+    const result = await geocodeRoutePlaces([raw], async (url) => {
+      if (url.hostname !== "catalog.api.2gis.com") return { ok: false }
+      const item = twoGisBuilding()
+      delete item.search_attributes
+      return { ok: true, json: async () => ({ result: { items: [item] } }) }
+    })
+    assert.equal(result.has(raw), false)
+  } finally {
+    if (oldKey === undefined) delete process.env.TWOGIS_GEOCODER_API_KEY
+    else process.env.TWOGIS_GEOCODER_API_KEY = oldKey
+  }
+})
+
 test("при сбое Яндекса подключённый 2ГИС ищет адрес автоматически", async () => {
   const yandex = process.env.YANDEX_GEOCODER_API_KEY
   const gis = process.env.TWOGIS_GEOCODER_API_KEY
