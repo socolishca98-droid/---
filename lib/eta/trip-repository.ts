@@ -501,6 +501,7 @@ async function buildStagesForRoute(loaded: LoadedRoute, source: RouteTripSource)
             : { point: snapshot.start, address: snapshot.start.label }
           : originPoint(loaded),
         operations,
+        stopAtMissingPoint: Boolean(snapshot),
         returnToBase:
           source.returnToBase === false
             ? null

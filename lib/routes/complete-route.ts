@@ -193,6 +193,12 @@ export async function completeRoute(input: CompleteRouteInput): Promise<Complete
     if (!force && plan?.returnBase && organizationId) {
       const trip = await getRouteTripEta({ routeId, organizationId, ensureStages: true })
       if (!trip) return { ok: false, status: 404, error: "Маршрут не найден" }
+      if (trip.dataQuality.unlocatedOrders?.length)
+        return {
+          ok: false,
+          status: 409,
+          error: "Не определены координаты точек рейса. Уточните адреса или завершите рейс принудительно",
+        }
       if (trip.stages.some((stage) => stage.kind === "return_to_base" && !stage.completed)) {
         return {
           ok: false,

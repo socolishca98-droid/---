@@ -248,6 +248,8 @@ export interface TripEtaResult {
     weatherAvailable: boolean
     /** Предупреждения для человека */
     warnings: string[]
+    /** Заказы, для которых не удалось определить хотя бы одну точку. */
+    unlocatedOrders?: string[]
   }
   /** Откуда данные */
   sources: {
@@ -307,6 +309,7 @@ export function buildRouteStages(
   options: {
     origin?: { point: Coordinates; address?: string } | null
     operations?: ManualOperation[]
+    stopAtMissingPoint?: boolean
     returnToBase?: { point: Coordinates; address?: string } | null
     /** Фактические времена по этапам: ключ — orderId + вид операции */
     actuals?: Map<string, { startAt?: Date | null; endAt?: Date | null }>
@@ -340,12 +343,19 @@ export function buildRouteStages(
         ordered.map((order) => order.id)
       )) ||
     sequentialOperations(ordered.map((order) => order.id))
+  let missingPoint = false
   for (const operation of operations) {
     const order = orderById.get(operation.orderId)!
     const loading = operation.kind === "load"
     const point = loading ? order.from : order.to
     const address = loading ? order.routeFrom : order.routeTo
-    if (!point) continue
+    if (!point) {
+      if (options.stopAtMissingPoint) {
+        missingPoint = true
+        break
+      }
+      continue
+    }
     if (cursor && !samePoint(cursor, point)) {
       const legSequence = sequence
       push({
@@ -374,7 +384,7 @@ export function buildRouteStages(
   }
 
   // Возврат на базу
-  if (options.returnToBase?.point && cursor && !samePoint(cursor, options.returnToBase.point)) {
+  if (!missingPoint && options.returnToBase?.point && cursor && !samePoint(cursor, options.returnToBase.point)) {
     const legSequence = sequence
     push({
       kind: "return_to_base",
@@ -756,6 +766,7 @@ export function calculateTripEta(stages: readonly TripStageInput[], options: Tri
       hasActuals,
       weatherAvailable,
       warnings,
+      unlocatedOrders: [...unlocatedAddresses],
     },
     sources: {
       // Раньше здесь было зашито «fallback»: даже когда расстояния плеч

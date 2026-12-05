@@ -49,6 +49,13 @@ export interface ManualRouteSnapshot {
     to: string
     fromPoint: { lat: number; lng: number }
     toPoint: { lat: number; lng: number }
+    economicsInputs?: {
+      price: number | null
+      agreedPrice: number | null
+      priceStatus: string | null
+      weight: number | null
+      volume: number | null
+    }
   }>
 }
 
@@ -144,4 +151,34 @@ export function snapshotMatches(
     const saved = snapshot.orders[index]
     return saved && saved.id === order.id && saved.from === order.routeFrom && saved.to === order.routeTo
   })
+}
+
+/** The saved estimate must not outlive changes to the underlying cargo/price. */
+export function snapshotEconomicsMatches(
+  snapshot: ManualRouteSnapshot,
+  orders: readonly {
+    id: string
+    price: number | null
+    agreedPrice: number | null
+    priceStatus: string | null
+    weight: number | null
+    volume: number | null
+  }[]
+): boolean {
+  return (
+    orders.length === snapshot.orders.length &&
+    orders.every((order, index) => {
+      const saved = snapshot.orders[index]
+      const inputs = saved?.economicsInputs
+      return (
+        saved?.id === order.id &&
+        !!inputs &&
+        inputs.price === order.price &&
+        inputs.agreedPrice === order.agreedPrice &&
+        inputs.priceStatus === order.priceStatus &&
+        inputs.weight === order.weight &&
+        inputs.volume === order.volume
+      )
+    })
+  )
 }

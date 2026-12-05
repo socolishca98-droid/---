@@ -13,7 +13,12 @@ import { requireOrganization, scopedWhere } from "@/lib/org"
 import { findVehicleOccupant, linkDriverToVehicle } from "@/lib/fleet/assignment"
 import { notifyDriverRouteAssigned } from "@/lib/routes/notify-driver"
 import { deliverNotificationPush, type NotificationInput } from "@/lib/notifications/create"
-import { parseManualRouteSnapshot, reconcileManualOperations, snapshotMatches } from "@/lib/routing/manual-operations"
+import {
+  parseManualRouteSnapshot,
+  reconcileManualOperations,
+  snapshotMatches,
+  snapshotEconomicsMatches,
+} from "@/lib/routing/manual-operations"
 import { estimateFuelL } from "@/lib/fleet/fuel"
 import { fuelPriceRubPerL, routeEconomics } from "@/lib/routes/economics"
 import {
@@ -191,7 +196,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     })
 
     const economics =
-      planCurrent && plan && expenses.length === 0
+      planCurrent && plan && snapshotEconomicsMatches(plan, route.orders) && expenses.length === 0
         ? {
             ...calculatedEconomics,
             revenueRub: plan.economics.revenue,

@@ -168,7 +168,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         segments,
         bounds,
         eta: null,
-        problems: [],
+        problems: trip.dataQuality.unlocatedOrders ?? [],
         message: segments.length ? undefined : "Нет участков с координатами",
       })
     }

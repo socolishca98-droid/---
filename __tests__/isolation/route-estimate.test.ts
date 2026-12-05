@@ -21,6 +21,8 @@ import { POST as routesPost } from "@/app/api/routes/route"
 import { GET as routeGet } from "@/app/api/routes/[routeId]/route"
 import { GET as mapGet } from "@/app/api/routes/[routeId]/map/route"
 import { completeRoute } from "@/lib/routes/complete-route"
+import { markDeliveredOrders } from "@/lib/routes/stage-service"
+import { availableTripActions, checkTripCommand } from "@/lib/eta/trip-actions"
 import { getRouteTripEta } from "@/lib/eta/trip-repository"
 import { POST as estimatePost } from "@/app/api/routes/estimate/route"
 
@@ -426,6 +428,55 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect(map.segments[0].geometry[0]).toEqual([57.7, 39.9])
     expect(map.segments[map.segments.length - 1].geometry.at(-1)).toEqual([55.7558, 37.6173])
     expect(map.segments.length).toBe(2)
+    memoryDb.find("order", a)!.price = 90000
+    const changed = await routeGet(
+      makeRequest("GET", `/api/routes/${data.route.id}`, { cookie: cookieA }),
+      routeContext({ routeId: data.route.id })
+    )
+    const changedData = await jsonOf(changed)
+    expect(changedData.route.economics.revenueRub).toBe(150000)
+  })
+
+  it("не пропускает негеокодированную изменённую точку и не объявляет груз доставленным", async () => {
+    const a = seedOrder("missingAfterEdit")
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+    ]
+    const created = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: { orderIds: [a], vehicleId: world.vehicleA, manualRoute: { operations, returnToBase: true } },
+      })
+    )
+    const data = await jsonOf(created)
+    expect(created.status).toBe(200)
+    const order = memoryDb.find("order", a)!
+    order.routeTo = "Такого адреса точно не существует 73192"
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("[]", { status: 200 }))
+    )
+    const trip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
+    expect(trip?.dataQuality.unlocatedOrders?.join(" ")).toContain(order.routeTo)
+    expect(trip?.stages.some((stage) => stage.kind === "return_to_base")).toBe(false)
+    const mapped = await mapGet(
+      makeRequest("GET", "/api/routes/map", { cookie: cookieA }),
+      routeContext({ routeId: data.route.id })
+    )
+    expect((await jsonOf(mapped)).problems.join(" ")).toContain(order.routeTo)
+    const loading = memoryDb.rows("routeStage").find((row) => row.routeId === data.route.id && row.type === "loading")!
+    loading.status = "completed"
+    loading.startedAt = new Date()
+    loading.endedAt = new Date()
+    expect(await markDeliveredOrders(data.route.id, world.orgA, new Date())).toBe(0)
+    expect(order.status).not.toBe("delivered")
+    const complete = {
+      ...trip!,
+      stages: trip!.stages.map((stage) => ({ ...stage, completed: true, status: "completed" as const })),
+    }
+    expect(checkTripCommand(complete, true, "finish_trip").ok).toBe(false)
+    expect(availableTripActions(complete, true).finished).toBe(false)
   })
 
   it("выбранный возврат сохраняется и не позволяет завершить рейс до прибытия", async () => {

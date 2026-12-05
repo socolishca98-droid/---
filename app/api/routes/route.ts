@@ -501,6 +501,8 @@ export async function POST(request: NextRequest) {
               weight: true,
               volume: true,
               price: true,
+              agreedPrice: true,
+              priceStatus: true,
               isAdditionalLoad: true,
             },
           })
@@ -659,6 +661,13 @@ export async function POST(request: NextRequest) {
             to: order.routeTo,
             fromPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeFrom] : null!,
             toPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeTo] : null!,
+            economicsInputs: {
+              price: order.price,
+              agreedPrice: order.agreedPrice,
+              priceStatus: order.priceStatus,
+              weight: order.weight,
+              volume: order.volume,
+            },
           })),
         }
         await tx.manualRoutePlan.create({
