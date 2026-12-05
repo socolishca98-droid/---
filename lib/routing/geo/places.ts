@@ -10,6 +10,7 @@
 //     `geocodeLimit` адресов за расчёт.
 
 import { cityKey, parseAddress } from "./address"
+import { hasExplicitHouse } from "./house"
 import {
   buildPlaceIndex,
   isTrusted,
@@ -121,7 +122,7 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
       statuses.set(raw, { status: "user-selected", note: "Точка выбрана на карте логистом" })
       continue
     }
-    if (options.preciseAddresses && parsed.street) {
+    if (options.preciseAddresses && (parsed.street || hasExplicitHouse(raw))) {
       statuses.set(raw, { status: "missing", note: "Нужно определить координаты полного адреса" })
       pending.push(raw)
       continue
@@ -146,7 +147,7 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
       for (const raw of [...pending]) {
         // Old cached points may only describe a city; a full address requires
         // a provider result with matching street and building.
-        if (options.preciseAddresses && parseAddress(raw).street) continue
+        if (options.preciseAddresses && (parseAddress(raw).street || hasExplicitHouse(raw))) continue
         const row = byAddress.get(raw.trim().toLowerCase())
         if (!row) continue
         if (String(row.status ?? "").toLowerCase() !== "verified") {

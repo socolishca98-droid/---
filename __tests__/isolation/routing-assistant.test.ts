@@ -183,3 +183,115 @@ describe("геокодирование адреса старта", () => {
     expect((await jsonOf(response)).point).toEqual({ lat: 57.6, lng: 39.9 })
   })
 })
+
+describe("геокодирование выбранного пула", () => {
+  it("не ограничивается первыми двенадцатью адресами выбранных грузов", async () => {
+    const ids = Array.from({ length: 15 }, (_, i) =>
+      order(`poolGeo${i}`, world.orgA, {
+        routeFrom: `Ярославль, улица Тестовая, дом ${i + 101}`,
+        routeTo: "Москва",
+      })
+    )
+    const calls: number[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input))
+        if (url.hostname !== "photon.komoot.io") return new Response("", { status: 503 })
+        const house = (url.searchParams.get("q") ?? "").match(/дом\s+(\d+)/i)?.[1]
+        if (!house) return new Response(JSON.stringify({ features: [] }), { status: 200 })
+        calls.push(Number(house))
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                properties: {
+                  city: "Ярославль",
+                  street: "улица Тестовая",
+                  housenumber: house,
+                  state: "Ярославская область",
+                },
+                geometry: { coordinates: [39.8 + Number(house) / 100000, 57.6] },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      })
+    )
+    const result = await call({ selectedIds: ids, vehicleId: world.vehicleA, start, allowOneWay: true, poolLimit: 200 })
+    expect(result.status).toBe(200)
+    expect(new Set(calls).size).toBe(15)
+    expect(result.data.summary.geocoded).toHaveLength(15)
+  })
+
+  it("адрес старта с корпусом проходит проверку и получает точку провайдера", async () => {
+    const { POST } = await import("@/app/api/logist/routing/start-point/route")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              features: [
+                {
+                  properties: {
+                    city: "Ярославль",
+                    street: "улица Тестовая",
+                    housenumber: "17к2",
+                    state: "Ярославская область",
+                  },
+                  geometry: { coordinates: [39.9, 57.6] },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+      )
+    )
+    const response = await POST(
+      makeRequest("POST", "/api/logist/routing/start-point", {
+        cookie,
+        body: { address: "Ярославль, улица Тестовая, дом 17, корпус 2" },
+      })
+    )
+    expect(response.status).toBe(200)
+    expect((await jsonOf(response)).point).toEqual({ lat: 57.6, lng: 39.9 })
+  })
+})
+
+describe("адрес без слова улица", () => {
+  it("сам определяет адрес старта и не подставляет центр города", async () => {
+    const { POST } = await import("@/app/api/logist/routing/start-point/route")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              features: [
+                {
+                  properties: {
+                    city: "Ярославль",
+                    street: "улица Сосновая",
+                    housenumber: "28",
+                    state: "Ярославская область",
+                  },
+                  geometry: { coordinates: [39.81, 57.61] },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+      )
+    )
+    const response = await POST(
+      makeRequest("POST", "/api/logist/routing/start-point", {
+        cookie,
+        body: { address: "Ярославль Сосновая 28" },
+      })
+    )
+    expect(response.status).toBe(200)
+    expect((await jsonOf(response)).point).toEqual({ lat: 57.61, lng: 39.81 })
+  })
+})

@@ -1126,3 +1126,49 @@ describe("резервный выбор точки на карте", () => {
     expect(result.data.code).toBe("invalid_user_points")
   })
 })
+
+describe("автоматическое геокодирование через 2ГИС", () => {
+  it("вычисляет полный маршрут без ручной точки, если адрес вернул 2ГИС", async () => {
+    vi.stubEnv("YANDEX_GEOCODER_API_KEY", "")
+    vi.stubEnv("TWOGIS_GEOCODER_API_KEY", "test-geocoder-key")
+    const from = "Ярославль, Ярославская область, улица Тестовая 27"
+    const to = "Ярославль, Ярославская область, улица Тестовая 31"
+    const id = seedOrder("twoGisEstimate", { routeFrom: from, routeTo: to, price: 15000, agreedPrice: 15000 })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input))
+        if (url.hostname !== "catalog.api.2gis.com") return new Response("", { status: 503 })
+        const first = url.searchParams.get("q") === from
+        return new Response(
+          JSON.stringify({
+            result: {
+              items: [
+                {
+                  type: "building",
+                  point: { lat: first ? 57.61 : 57.59, lon: first ? 39.81 : 39.87 },
+                  address: { components: [{ street: "улица Тестовая", number: first ? "27" : "31" }] },
+                  adm_div: [
+                    { type: "region", name: "Ярославская область" },
+                    { type: "city", name: "Ярославль" },
+                  ],
+                  search_attributes: { dgis_address_details: { precision: "exact" } },
+                },
+              ],
+            },
+          }),
+          { status: 200 }
+        )
+      })
+    )
+    try {
+      const result = await callEstimate({ orderIds: [id], vehicleId: world.vehicleA }, cookieA)
+      expect(result.data.success).toBe(true)
+      expect(result.data.places[from]).toEqual({ lat: 57.61, lng: 39.81 })
+      expect(result.data.places[to]).toEqual({ lat: 57.59, lng: 39.87 })
+      expect(result.data.plan.economics.totalKm).toBeGreaterThan(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

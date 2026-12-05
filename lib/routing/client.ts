@@ -14,6 +14,7 @@
 
 import { buildRouteVariants, type BuildRouteOptions, type RouteVariant } from "../logist-mobile/route-builder"
 import { parseAddress } from "./geo/address"
+import { hasExplicitHouse } from "./geo/house"
 import { serverFailureReason, variantsFromServer, type ServerVehiclePlan } from "./view"
 
 export interface ServerPlanOutcome {
@@ -54,7 +55,9 @@ export async function requestServerPlan(
     const safeLoads = options.loads.filter(
       (load) =>
         !parseAddress(load.fromCity).street &&
+        !hasExplicitHouse(load.fromCity) &&
         !parseAddress(load.toCity).street &&
+        !hasExplicitHouse(load.toCity) &&
         validPoint(load.fromPoint) &&
         validPoint(load.toPoint)
     )
