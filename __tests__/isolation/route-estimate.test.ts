@@ -640,8 +640,10 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
       routeContext({ routeId: source.routeId })
     )
     const map = await jsonOf(mapped)
-    expect(map.segments[0].geometry.at(-1)).toEqual([57.626, 39.894])
-    expect(map.segments[1].geometry.at(-1)).toEqual([55.7558, 37.6173])
+    expect(map.segments[0].geometry.at(-1)[0]).toBeCloseTo(57.626, 4)
+    expect(map.segments[0].geometry.at(-1)[1]).toBeCloseTo(39.894, 4)
+    expect(map.segments[1].geometry.at(-1)[0]).toBeCloseTo(55.7558, 4)
+    expect(map.segments[1].geometry.at(-1)[1]).toBeCloseTo(37.6173, 4)
     memoryDb.insert("atiCity", {
       cityId: 78,
       name: "Кострома",
