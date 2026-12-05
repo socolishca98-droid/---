@@ -354,46 +354,68 @@ async function syncRouteStages(
   built: Awaited<ReturnType<typeof buildStagesForRoute>>,
   source: RouteTripSource
 ): Promise<number> {
-  const existing = new Set(loaded.stages.map(routeStageKey))
-
-  const builtKeys = new Set(built.stages.map(routeStageKey))
-
-  // Удаляем этапы, которых больше нет в модели рейса (например, после смены
-  // состава заказов). ТОЛЬКО те, где нет фактических отметок: отметка
-  // водителя — исторический факт, её нельзя удалять сверкой.
-  const stale = loaded.stages.filter(
-    (stage) => !builtKeys.has(routeStageKey(stage)) && stage.startedAt == null && stage.endedAt == null
-  )
-  if (stale.length > 0) {
-    await prisma.routeStage.deleteMany({
-      where: {
-        routeId: source.routeId,
-        organizationId: source.organizationId,
-        id: { in: stale.map((stage) => stage.id) },
-        startedAt: null,
-        endedAt: null,
-      },
-    })
-  }
-
-  let created = 0
+  // Pickup and delivery are unique per order in a manual plan. Their identity
+  // is the operation, not the transient position in the route. Reuse the
+  // original row (especially one with a driver's fact) when stops move.
+  const unused = new Set(loaded.stages.map((stage) => stage.id))
+  const resequenced: Array<{ id: string; sequence: number }> = []
+  const missing: TripStageInput[] = []
   for (const stage of built.stages) {
-    if (existing.has(routeStageKey(stage))) continue
-
-    await prisma.routeStage.create({
-      data: {
-        organizationId: source.organizationId,
-        routeId: source.routeId,
-        orderId: stage.orderId ?? null,
-        type: routeStageType(stage),
-        status: "planned",
-        sequence: stage.sequence,
-      },
-    })
-    created += 1
+    const type = routeStageType(stage)
+    const stableStop = Boolean(loaded.manualPlan && stage.orderId && (type === "loading" || type === "unloading"))
+    const candidates = loaded.stages.filter(
+      (row) =>
+        unused.has(row.id) &&
+        (stableStop ? row.orderId === stage.orderId && row.type === type : routeStageKey(row) === routeStageKey(stage))
+    )
+    // If an earlier sync left a duplicate, prefer the row with the actual fact.
+    candidates.sort((a, b) => Number(Boolean(b.startedAt || b.endedAt)) - Number(Boolean(a.startedAt || a.endedAt)))
+    const match = candidates[0]
+    if (!match) {
+      missing.push(stage)
+      continue
+    }
+    unused.delete(match.id)
+    if (stableStop && match.sequence !== stage.sequence) resequenced.push({ id: match.id, sequence: stage.sequence })
   }
 
-  return created
+  // Unused, unmarked rows are obsolete, but historical facts are never deleted.
+  const stale = loaded.stages.filter(
+    (stage) => unused.has(stage.id) && stage.startedAt == null && stage.endedAt == null
+  )
+  if (!stale.length && !resequenced.length && !missing.length) return 0
+  await prisma.$transaction(async (tx) => {
+    if (stale.length > 0) {
+      await tx.routeStage.deleteMany({
+        where: {
+          routeId: source.routeId,
+          organizationId: source.organizationId,
+          id: { in: stale.map((stage) => stage.id) },
+          startedAt: null,
+          endedAt: null,
+        },
+      })
+    }
+    for (const stage of resequenced) {
+      await tx.routeStage.updateMany({
+        where: { id: stage.id, routeId: source.routeId, organizationId: source.organizationId },
+        data: { sequence: stage.sequence },
+      })
+    }
+    for (const stage of missing) {
+      await tx.routeStage.create({
+        data: {
+          organizationId: source.organizationId,
+          routeId: source.routeId,
+          orderId: stage.orderId ?? null,
+          type: routeStageType(stage),
+          status: "planned",
+          sequence: stage.sequence,
+        },
+      })
+    }
+  })
+  return missing.length
 }
 
 /**

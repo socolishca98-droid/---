@@ -18,12 +18,12 @@ import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { POST as routesPost } from "@/app/api/routes/route"
-import { GET as routeGet } from "@/app/api/routes/[routeId]/route"
+import { GET as routeGet, PATCH as routePatch } from "@/app/api/routes/[routeId]/route"
 import { GET as mapGet } from "@/app/api/routes/[routeId]/map/route"
 import { completeRoute } from "@/lib/routes/complete-route"
-import { markDeliveredOrders } from "@/lib/routes/stage-service"
+import { applyMark, markDeliveredOrders } from "@/lib/routes/stage-service"
 import { availableTripActions, checkTripCommand } from "@/lib/eta/trip-actions"
-import { getRouteTripEta } from "@/lib/eta/trip-repository"
+import { getRouteTripEta, listRouteStageIds } from "@/lib/eta/trip-repository"
 import { POST as estimatePost } from "@/app/api/routes/estimate/route"
 
 process.env.OSRM_PUBLIC = "off"
@@ -478,6 +478,70 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     }
     expect(checkTripCommand(complete, true, "finish_trip").ok).toBe(false)
     expect(availableTripActions(complete, true).finished).toBe(false)
+  })
+
+  it("после перестановки сохраняет отметку погрузки и закрывает заказ без дубликата", async () => {
+    const a = seedOrder("reorderFactA", { weight: 8000, volume: 20 })
+    const b = seedOrder("reorderFactB", { weight: 8000, volume: 20 })
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "load", orderId: b },
+      { kind: "unload", orderId: a },
+      { kind: "unload", orderId: b },
+    ]
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: { orderIds: [a, b], vehicleId: world.vehicleA, manualRoute: { operations, returnToBase: false } },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    const source = { routeId: data.route.id, organizationId: world.orgA, ensureStages: true }
+    await getRouteTripEta(source)
+    const loading = memoryDb.find(
+      "routeStage",
+      (row) => row.routeId === source.routeId && row.orderId === a && row.type === "loading"
+    )!
+    const actualTime = new Date("2026-11-01T10:00:00.000Z")
+    loading.status = "completed"
+    loading.startedAt = actualTime
+    loading.endedAt = actualTime
+    const reordered = await routePatch(
+      makeRequest("PATCH", `/api/routes/${source.routeId}`, {
+        cookie: cookieA,
+        body: {
+          orderSequence: [
+            { orderId: b, sequence: 1 },
+            { orderId: a, sequence: 2 },
+          ],
+        },
+      }),
+      routeContext({ routeId: source.routeId })
+    )
+    expect(reordered.status).toBe(200)
+    let trip = await getRouteTripEta(source)
+    const rows = memoryDb
+      .rows("routeStage")
+      .filter((row) => row.routeId === source.routeId && row.orderId === a && row.type === "loading")
+    expect(rows).toHaveLength(1)
+    expect(rows[0].id).toBe(loading.id)
+    expect(rows[0].endedAt).toEqual(actualTime)
+    expect(trip!.stages.find((stage) => stage.orderId === a && stage.kind === "loading")?.completed).toBe(true)
+    // Execute each remaining stage and verify all orders really become delivered.
+    for (let n = 0; n < 20; n++) {
+      trip = await getRouteTripEta(source)
+      const index = trip!.stages.findIndex((stage) => !stage.completed)
+      if (index < 0) break
+      const ids = await listRouteStageIds(source)
+      const stage = trip!.stages[index]
+      const movement = stage.kind === "driving" || stage.kind === "return_to_base"
+      await applyMark(ids![index]!, movement ? "start_driving" : "start_operation", new Date(), world.orgA)
+      await applyMark(ids![index]!, movement ? "arrive_point" : "finish_operation", new Date(), world.orgA)
+      await markDeliveredOrders(source.routeId, world.orgA, new Date())
+    }
+    expect(memoryDb.find("order", a)?.status).toBe("delivered")
+    expect(memoryDb.find("order", b)?.status).toBe("delivered")
   })
 
   it("выбранный возврат сохраняется и не позволяет завершить рейс до прибытия", async () => {
