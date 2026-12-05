@@ -538,3 +538,40 @@ main.lm-deep .lm-home-hero .lm-kpi {
 .lm-deep .lm-tile-hint {
   opacity: 0.86;
 }
+
+/* The trips list gets its own visual rhythm without obscuring operational data. */
+.lm-routes-feature {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.lm-routes-feature::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: -10px;
+  top: -46px;
+  width: 150px;
+  height: 150px;
+  border: 1px solid rgb(240 195 145 / 0.15);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 20px rgb(240 195 145 / 0.025),
+    0 0 0 44px rgb(240 195 145 / 0.02);
+  pointer-events: none;
+}
+.lm-route-eyebrow {
+  color: #d5ae7d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+}
+main.lm-deep .lm-route-card {
+  border-color: rgb(220 230 240 / 0.14);
+  background: linear-gradient(145deg, rgb(28 35 45 / 0.97), rgb(14 20 29 / 0.98));
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.16);
+}
+.lm-route-details {
+  border-top: 1px solid rgb(255 255 255 / 0.07);
+  padding-top: 12px;
+}

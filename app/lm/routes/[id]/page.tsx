@@ -47,12 +47,7 @@ import {
   driverOfVehicle,
   sortDriversForAssignment,
 } from "@/lib/logist-mobile/route-assistant"
-import {
-  DRIVER_STATUS_META,
-  ROUTE_STATUS_META,
-  type MobileDriver,
-  type MobileRoute,
-} from "@/lib/logist-mobile/types"
+import { DRIVER_STATUS_META, ROUTE_STATUS_META, type MobileDriver, type MobileRoute } from "@/lib/logist-mobile/types"
 import {
   displayCity,
   formatCount,
@@ -116,9 +111,7 @@ export default function LogistRoutePage() {
   const routeId = params?.id
   const { user } = useStaffSession()
 
-  const { data, error, loading, reload } = useJsonApi<{ route: MobileRoute }>(
-    routeId ? `/api/routes/${routeId}` : null,
-  )
+  const { data, error, loading, reload } = useJsonApi<{ route: MobileRoute }>(routeId ? `/api/routes/${routeId}` : null)
   const driversState = useJsonApi<{ drivers: MobileDriver[] }>(user ? "/api/drivers" : null)
   const [busy, setBusy] = useState(false)
   const [changeDriver, setChangeDriver] = useState(false)
@@ -145,16 +138,15 @@ export default function LogistRoutePage() {
   /** Сколько точек ещё не закрыто — от этого зависит force при завершении. */
   const pendingPoints = Math.max(
     0,
-    (route?.orders?.length ?? 0) - (route?.orders ?? []).filter((order) => ["delivered", "cancelled", "rejected", "expired"].includes(order.status)).length,
+    (route?.orders?.length ?? 0) -
+      (route?.orders ?? []).filter((order) => ["delivered", "cancelled", "rejected", "expired"].includes(order.status))
+        .length
   )
 
   // Заказы, по которым согласие не достигнуто: переговоры проиграны или заказ
   // отклонён. Рейс с ними ехать не должен — рядом будет кнопка пересборки.
   const unagreedOrders = (route?.orders ?? []).filter(
-    (order) =>
-      order.negotiationStatus === "lost" ||
-      order.status === "rejected" ||
-      order.status === "cancelled",
+    (order) => order.negotiationStatus === "lost" || order.status === "rejected" || order.status === "cancelled"
   )
 
   /** Всё, что считает route-flow: шаг, маршрут, деньги, итоги. */
@@ -206,8 +198,14 @@ export default function LogistRoutePage() {
    */
   async function handOver(driver: MobileDriver) {
     if (!route) return
-    setBusy(true)
     const vehicleId = route.vehicle?.id ?? driver.vehicleId ?? null
+    if (driver.vehicleId && vehicleId && driver.vehicleId !== vehicleId) {
+      const confirmed = window.confirm(
+        `${driver.name} закреплён за ${driver.vehiclePlate || "другой машиной"}. Передача рейса изменит постоянное закрепление на ${route.vehicle?.plate || "машину рейса"}. Продолжить?`
+      )
+      if (!confirmed) return
+    }
+    setBusy(true)
     const result = await apiSend(`/api/routes/${route.id}`, "PATCH", {
       driverId: driver.id,
       ...(vehicleId ? { vehicleId } : {}),
@@ -243,7 +241,7 @@ export default function LogistRoutePage() {
     if (typeof window !== "undefined") {
       const names = unagreedOrders.map((order) => order.clientName || shortCity(order.routeFrom))
       const ok = window.confirm(
-        `Убрать из рейса заказы без согласия (${unagreedOrders.length})?\n${names.join("\n")}\n\nОни вернутся в общий список — можно будет пересобрать.`,
+        `Убрать из рейса заказы без согласия (${unagreedOrders.length})?\n${names.join("\n")}\n\nОни вернутся в общий список — можно будет пересобрать.`
       )
       if (!ok) return
     }
@@ -251,7 +249,7 @@ export default function LogistRoutePage() {
     const result = await apiSend<{ removed?: unknown[]; message?: string }>(
       `/api/routes/${route.id}/rebuild`,
       "POST",
-      {},
+      {}
     )
     setBusy(false)
 
@@ -275,16 +273,12 @@ export default function LogistRoutePage() {
       return
     }
     setExpenseBusy(true)
-    const result = await apiSend<{ message?: string }>(
-      `/api/routes/${route.id}/expenses`,
-      "POST",
-      {
-        type: expenseType,
-        amount,
-        ...(expenseNote.trim() ? { note: expenseNote.trim() } : {}),
-        source: "manual",
-      },
-    )
+    const result = await apiSend<{ message?: string }>(`/api/routes/${route.id}/expenses`, "POST", {
+      type: expenseType,
+      amount,
+      ...(expenseNote.trim() ? { note: expenseNote.trim() } : {}),
+      source: "manual",
+    })
     setExpenseBusy(false)
 
     if (!result.ok) {
@@ -323,9 +317,7 @@ export default function LogistRoutePage() {
     <>
       <LogistHeader
         title={flow?.waypoints.length ? flow.waypoints.join(" → ") : route?.name || "Рейс"}
-        subtitle={
-          route ? `${meta.label}${route.driver?.name ? ` · ${route.driver.name}` : ""}` : undefined
-        }
+        subtitle={route ? `${meta.label}${route.driver?.name ? ` · ${route.driver.name}` : ""}` : undefined}
         back
         userName={user?.name}
       />
@@ -341,9 +333,7 @@ export default function LogistRoutePage() {
             <Card>
               <div className="flex items-start justify-between gap-3">
                 <p className="min-w-0 flex-1 text-[16px] font-semibold leading-snug text-foreground">
-                  {flow.waypoints.length > 0
-                    ? flow.waypoints.join(" → ")
-                    : route.name || "Рейс"}
+                  {flow.waypoints.length > 0 ? flow.waypoints.join(" → ") : route.name || "Рейс"}
                 </p>
                 <span
                   className={`inline-flex shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${meta.style}`}
@@ -352,9 +342,7 @@ export default function LogistRoutePage() {
                 </span>
               </div>
 
-              {route.notes ? (
-                <p className="mt-2 text-[13px] text-muted-foreground">{route.notes}</p>
-              ) : null}
+              {route.notes ? <p className="mt-2 text-[13px] text-muted-foreground">{route.notes}</p> : null}
 
               <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                 <Metric
@@ -364,19 +352,20 @@ export default function LogistRoutePage() {
                 <Metric
                   label="км"
                   value={
-                    route.totalDistance ?? route.stats?.totalDistance
+                    (route.totalDistance ?? route.stats?.totalDistance)
                       ? String(route.totalDistance ?? route.stats?.totalDistance)
                       : "—"
                   }
                 />
                 <Metric label="вес" value={flow.load} />
               </div>
-
             </Card>
 
             {/* ── Дальше: единственный следующий шаг и кнопка для него ── */}
             <Card className={`mt-3 ${STEP_TONE[flow.step.tone]}`}>
-              <div className={`flex items-center gap-2 text-[12px] font-medium uppercase tracking-wide ${STEP_BADGE[flow.step.tone]}`}>
+              <div
+                className={`flex items-center gap-2 text-[12px] font-medium uppercase tracking-wide ${STEP_BADGE[flow.step.tone]}`}
+              >
                 <StepIcon tone={flow.step.tone} />
                 <span>Дальше</span>
               </div>
@@ -407,8 +396,7 @@ export default function LogistRoutePage() {
               >
                 <FileText className="h-4 w-4" /> Документы
                 <span className="text-muted-foreground">
-                  ({route.orders?.length ?? 0}{" "}
-                  {formatCount(route.orders?.length ?? 0, ["заказ", "заказа", "заказов"])})
+                  ({route.orders?.length ?? 0} {formatCount(route.orders?.length ?? 0, ["заказ", "заказа", "заказов"])})
                 </span>
                 {missingItems.length > 0 ? (
                   <span
@@ -534,9 +522,7 @@ export default function LogistRoutePage() {
                 <div className="flex items-center gap-2.5">
                   <User className="h-4 w-4 shrink-0 text-muted-foreground" />
                   <span className="text-muted-foreground">Водитель</span>
-                  <span className="ml-auto text-right text-foreground">
-                    {route.driver?.name || "не назначен"}
-                  </span>
+                  <span className="ml-auto text-right text-foreground">{route.driver?.name || "не назначен"}</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Truck className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -558,9 +544,7 @@ export default function LogistRoutePage() {
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                     <span className="text-muted-foreground">Закрыт</span>
-                    <span className="ml-auto text-right text-foreground">
-                      {formatDateTime(route.completedAt)}
-                    </span>
+                    <span className="ml-auto text-right text-foreground">{formatDateTime(route.completedAt)}</span>
                   </div>
                 ) : null}
               </div>
@@ -642,36 +626,23 @@ export default function LogistRoutePage() {
             ) : null}
 
             {/* ── Деньги: сколько принёс, сколько стоил, на чём посчитано ── */}
-            <Card
-              className={`mt-3 ${flow.money.unprofitable ? "border-destructive/40 bg-destructive/[0.06]" : ""}`}
-            >
+            <Card className={`mt-3 ${flow.money.unprofitable ? "border-destructive/40 bg-destructive/[0.06]" : ""}`}>
               <div className="flex items-center justify-between gap-2">
                 <p className="inline-flex items-center gap-2 text-[14px] font-semibold text-foreground">
                   <Wallet className="h-4 w-4 text-muted-foreground" /> Деньги рейса
                 </p>
                 {flow.money.basis ? (
-                  <span className="text-[11.5px] text-muted-foreground">
-                    {moneyBasisLabel(flow.money.basis)}
-                  </span>
+                  <span className="text-[11.5px] text-muted-foreground">{moneyBasisLabel(flow.money.basis)}</span>
                 ) : null}
               </div>
 
               <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2">
                 <MoneyRow label="Выручка" value={formatMoney(flow.money.revenue)} />
-                <MoneyRow
-                  label="Расходы"
-                  value={flow.money.cost === null ? "—" : formatMoney(flow.money.cost)}
-                />
+                <MoneyRow label="Расходы" value={flow.money.cost === null ? "—" : formatMoney(flow.money.cost)} />
                 <MoneyRow
                   label="Прибыль"
                   value={flow.money.profit === null ? "—" : formatMoney(flow.money.profit)}
-                  tone={
-                    flow.money.profit === null
-                      ? "muted"
-                      : flow.money.profit < 0
-                        ? "destructive"
-                        : "success"
-                  }
+                  tone={flow.money.profit === null ? "muted" : flow.money.profit < 0 ? "destructive" : "success"}
                 />
                 <MoneyRow
                   label="На километр"
@@ -694,8 +665,7 @@ export default function LogistRoutePage() {
 
               {flow.money.withoutPrice > 0 ? (
                 <p className="mt-2 text-[12.5px] text-warning">
-                  {formatCount(flow.money.withoutPrice, ["заказ", "заказа", "заказов"])} без цены — в
-                  выручку не попали
+                  {formatCount(flow.money.withoutPrice, ["заказ", "заказа", "заказов"])} без цены — в выручку не попали
                 </p>
               ) : null}
 
@@ -798,14 +768,14 @@ export default function LogistRoutePage() {
                   Без согласия: {unagreedOrders.length}
                 </p>
                 <p className="mt-1 text-[12.5px] leading-snug text-foreground/90">
-                  По этим заказам условия не согласованы. Рейс с ними ехать не должен —
-                  пересоберите без них, заказы вернутся в общий список.
+                  По этим заказам условия не согласованы. Рейс с ними ехать не должен — пересоберите без них, заказы
+                  вернутся в общий список.
                 </p>
                 <ul className="mt-2 space-y-1">
                   {unagreedOrders.map((order) => (
                     <li key={order.id} className="text-[12.5px] text-foreground/90">
-                      · {order.clientName || shortCity(order.routeFrom)} —{" "}
-                      {displayCity(order.routeFrom)} → {displayCity(order.routeTo)}
+                      · {order.clientName || shortCity(order.routeFrom)} — {displayCity(order.routeFrom)} →{" "}
+                      {displayCity(order.routeTo)}
                     </li>
                   ))}
                 </ul>
@@ -815,11 +785,7 @@ export default function LogistRoutePage() {
                   onClick={() => void rebuildWithoutUnagreed()}
                   className="mt-2.5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-warning text-[14px] font-semibold text-warning-foreground active:opacity-70 disabled:opacity-40"
                 >
-                  {busy ? (
-                    <Loader2 className="h-4.5 w-4.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-4.5 w-4.5" />
-                  )}
+                  {busy ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <RefreshCw className="h-4.5 w-4.5" />}
                   Пересобрать без несогласованных
                 </button>
               </div>

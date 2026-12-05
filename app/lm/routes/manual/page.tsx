@@ -37,6 +37,7 @@ import {
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { Card } from "@/components/logist-mobile/ui"
 import { normalizeOrderStatus } from "@/lib/orders/stages"
+import { changesFleetAssignment, driverForSelectedVehicle } from "@/lib/logist-mobile/vehicle-driver-selection"
 import { haversineKm } from "@/lib/logist-mobile/route-builder"
 import { normalizeCityKey } from "@/lib/logist-mobile/city-norm"
 import { displayCity, formatMoney, formatWeightKg, shortCity } from "@/lib/logist-mobile/format"
@@ -167,6 +168,7 @@ export default function ManualRouteBuilderPage() {
   const [driverId, setDriverId] = useState("")
   const [estimate, setEstimate] = useState<EstimateSuccess | null>(null)
   const [estimateError, setEstimateError] = useState<string | null>(null)
+  const [unresolvedPlaces, setUnresolvedPlaces] = useState<NonNullable<EstimateFailure["unresolved"]>>([])
   const [estimating, setEstimating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -263,6 +265,9 @@ export default function ManualRouteBuilderPage() {
 
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId)
   const selectedDriver = drivers.find((driver) => driver.id === driverId)
+  const willReassign = changesFleetAssignment(vehicleId, driverId, drivers)
+  const oldVehicle = vehicles.find((vehicle) => vehicle.id === selectedDriver?.vehicleId)
+  const vehicleOccupant = drivers.find((driver) => driver.vehicleId === vehicleId && driver.id !== driverId)
   const driverByVehicle = useMemo(() => {
     const map = new Map<string, DriverItem>()
     for (const driver of drivers) {
@@ -294,12 +299,15 @@ export default function ManualRouteBuilderPage() {
   useEffect(() => {
     if (!pickedOrders.length || !vehicleId) {
       setEstimate(null)
+      setUnresolvedPlaces([])
       setEstimateError(vehicleId ? null : "Выберите машину для расчёта")
       setEstimating(false)
       return
     }
     let cancelled = false
     setEstimating(true)
+    setEstimate(null)
+    setUnresolvedPlaces([])
     setEstimateError(null)
     const timer = window.setTimeout(() => {
       fetch("/api/routes/estimate", {
@@ -321,6 +329,7 @@ export default function ManualRouteBuilderPage() {
             return
           }
           const failure = data as EstimateFailure
+          setUnresolvedPlaces(failure.unresolved ?? [])
           setEstimate(null)
           setEstimateError(
             failure.error ??
@@ -411,6 +420,17 @@ export default function ManualRouteBuilderPage() {
       setError("Выберите хотя бы один заказ")
       return
     }
+    if (vehicleOccupant && driverId) {
+      setError(`Машина закреплена за ${vehicleOccupant.name}. Выберите закреплённого водителя или другую машину.`)
+      return
+    }
+    if (
+      willReassign &&
+      !window.confirm(
+        `${selectedDriver?.name ?? "Водитель"} закреплён за ${oldVehicle?.plate ?? "другой машиной"}. При создании рейса постоянное закрепление изменится на ${selectedVehicle?.plate ?? "выбранную машину"}. Продолжить?`
+      )
+    )
+      return
     setSaving(true)
     setError("")
     try {
@@ -510,7 +530,25 @@ export default function ManualRouteBuilderPage() {
               {estimateError && !estimating ? (
                 <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-snug text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{estimateError}</span>
+                  <div>
+                    <p>{estimateError}</p>
+                    {unresolvedPlaces.length > 0 ? (
+                      <>
+                        <ul className="mt-2 space-y-1">
+                          {unresolvedPlaces.map((place, index) => (
+                            <li key={`${place.raw}-${index}`}>
+                              <strong className="text-foreground">{place.raw}</strong>
+                              {place.note ? ` — ${place.note}` : ""}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="mt-2">
+                          Проверьте полный адрес и регион в заказе. Пока точка не подтверждена, пробег и расходы не
+                          рассчитываются.
+                        </p>
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
               {estimate && estimate.warnings.length > 0 ? (
@@ -586,6 +624,11 @@ export default function ManualRouteBuilderPage() {
                 <h2 className="mb-2 px-1 text-[14px] font-semibold text-foreground">Как едем</h2>
                 <Card>
                   <RouteChainMapLazy points={mapPoints} />
+                  {unresolvedPlaces.length > 0 ? (
+                    <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+                      Карта показывает ориентировочные точки. Для расчёта нужны подтверждённые координаты.
+                    </p>
+                  ) : null}
                 </Card>
               </section>
             ) : null}
@@ -718,8 +761,7 @@ export default function ManualRouteBuilderPage() {
                       type="button"
                       onClick={() => {
                         setVehicleId(vehicle.id)
-                        const linked = drivers.find((driver) => driver.vehicleId === vehicle.id)
-                        setDriverId(linked?.id ?? "")
+                        setDriverId((current) => driverForSelectedVehicle(vehicle.id, current, drivers))
                       }}
                       className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${
                         active ? "border-primary/40 bg-primary/10" : "border-border hover:border-border/80"
@@ -839,7 +881,11 @@ export default function ManualRouteBuilderPage() {
                         </span>
                         <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
                           {driver.phone ?? "телефон не указан"}
-                          {linkedToCurrent ? " · закреплён за этой машиной" : ""}
+                          {linkedToCurrent
+                            ? " · закреплён за этой машиной"
+                            : driver.vehicleId
+                              ? ` · закреплён за ${vehicles.find((vehicle) => vehicle.id === driver.vehicleId)?.plate ?? "другой машиной"}`
+                              : " · без закрепления"}
                         </span>
                       </span>
                       {active ? (
@@ -859,6 +905,18 @@ export default function ManualRouteBuilderPage() {
                     </button>
                   )
                 })}
+                {vehicleOccupant && driverId ? (
+                  <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[12px] leading-snug text-amber-300">
+                    {selectedVehicle?.plate} закреплена за {vehicleOccupant.name}. Для рейса выберите этого водителя или
+                    другую машину.
+                  </p>
+                ) : null}
+                {willReassign && !vehicleOccupant ? (
+                  <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-[12px] leading-snug text-amber-300">
+                    {selectedDriver?.name} закреплён за {oldVehicle?.plate ?? "другой машиной"}. При создании рейса
+                    постоянное закрепление изменится на {selectedVehicle?.plate} — потребуется подтверждение.
+                  </p>
+                ) : null}
                 {filteredDrivers.length === 0 ? (
                   <p className="rounded-xl border border-border bg-card px-3 py-3 text-[12px] text-muted-foreground">
                     По запросу «{driverQuery.trim()}» никого нет.

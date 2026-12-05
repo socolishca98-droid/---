@@ -131,17 +131,22 @@ export default function LogistRoutesPage() {
 
   return (
     <>
-      <LogistHeader title="Рейсы" subtitle={`${allRoutes.length} всего`} userName={user?.name} />
+      <LogistHeader
+        title="Рейсы"
+        subtitle={loading ? "Загружаем рейсы" : formatCount(allRoutes.length, ["рейс", "рейса", "рейсов"])}
+        userName={user?.name}
+      />
       <div className="px-4 pt-3.5">
         <Link
           href="/lm/routes/assistant"
-          className="lm-feature flex min-h-[76px] items-center gap-3 rounded-2xl px-4 py-3 active:opacity-80"
+          className="lm-feature lm-routes-feature flex min-h-[92px] items-center gap-3 rounded-2xl px-4 py-3 active:opacity-80"
         >
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-amber-400">
             <Sparkles className="h-4.5 w-4.5" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[14.5px] font-semibold text-foreground">Помощник сборки</span>
+            <span className="lm-route-eyebrow">ПЛАНИРОВАНИЕ</span>
+            <span className="mt-1 block text-[15.5px] font-semibold text-foreground">Помощник сборки</span>
             <span className="mt-0.5 block text-[12.5px] text-muted-foreground">
               {proposals.length > 0
                 ? `${proposalSummary(proposals, 0).routes} ${plural(proposals.length, ["рейс", "рейса", "рейсов"])} готовы к проверке`
@@ -190,7 +195,9 @@ export default function LogistRoutesPage() {
                 }`}
               >
                 {item.label}
-                <span className={active ? "text-amber-400/70" : "text-muted-foreground/70"}>{counts[item.id]}</span>
+                <span className={active ? "text-amber-400/70" : "text-muted-foreground/70"}>
+                  {loading ? "—" : counts[item.id]}
+                </span>
               </button>
             )
           })}
@@ -222,12 +229,15 @@ export default function LogistRoutesPage() {
             const revenue = route.stats?.revenue ?? route.economics?.revenueRub ?? 0
 
             return (
-              <div key={route.id} className="lm-order-card rounded-2xl border border-border bg-card p-4">
+              <div key={route.id} className="lm-order-card lm-route-card rounded-2xl border border-border bg-card p-4">
                 <Link href={`/lm/routes/${route.id}`} className="block active:opacity-80">
                   <div className="flex items-start justify-between gap-3">
-                    <p className="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-foreground">
-                      {waypointLine(points)}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <span className="lm-route-eyebrow">МАРШРУТ</span>
+                      <p className="mt-1 text-[16px] font-semibold leading-snug text-foreground">
+                        {waypointLine(points)}
+                      </p>
+                    </div>
                     <span
                       className={`inline-flex shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${meta.style}`}
                     >
@@ -235,7 +245,7 @@ export default function LogistRoutesPage() {
                     </span>
                   </div>
 
-                  <div className="mt-2 space-y-1.5 text-[13px] text-muted-foreground">
+                  <div className="lm-route-details mt-3 space-y-2 text-[13px] text-muted-foreground">
                     <p className="flex items-center gap-2">
                       <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="truncate">{route.driver?.name || "водитель не назначен"}</span>
@@ -260,7 +270,7 @@ export default function LogistRoutesPage() {
                     className={`mt-2.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] font-medium ${HINT_TONE[hint.tone]}`}
                   >
                     <HintIcon tone={hint.tone} />
-                    <span className="truncate">{hint.text}</span>
+                    <span className="leading-snug">{hint.text}</span>
                   </p>
                 </Link>
 

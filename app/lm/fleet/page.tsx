@@ -43,7 +43,9 @@ export default function LogistFleetPage() {
     totals: { vehicles: number; inMaintenance: number; expiredCount: number; soonCount: number }
     vehicles: MobileFleetVehicle[]
   }>(user ? "/api/maintenance" : null)
-  const drivers = useJsonApi<{ drivers: MobileDriver[] }>(user ? "/api/drivers" : null)
+  const drivers = useJsonApi<{ drivers: MobileDriver[]; pagination?: { hasMore: boolean } }>(
+    user ? "/api/drivers?limit=200" : null
+  )
   const [tab, setTab] = useState("vehicles")
   const [repairOpen, setRepairOpen] = useState(false)
   // Машина, которую правим: null — заводим новую
@@ -82,10 +84,10 @@ export default function LogistFleetPage() {
     return map
   }, [maintenance.data])
 
-  const driverByPlate = useMemo(() => {
+  const driverByVehicleId = useMemo(() => {
     const map = new Map<string, MobileDriver>()
     for (const driver of drivers.data?.drivers ?? []) {
-      if (driver.vehiclePlate) map.set(driver.vehiclePlate, driver)
+      if (driver.vehicleId) map.set(driver.vehicleId, driver)
     }
     return map
   }, [drivers.data])
@@ -203,7 +205,7 @@ export default function LogistFleetPage() {
               {tab === "vehicles" ? (
                 list.map((vehicle) => {
                   const meta = VEHICLE_STATUS_META[vehicle.status] ?? VEHICLE_STATUS_META.offline
-                  const driver = driverByPlate.get(vehicle.plate)
+                  const driver = driverByVehicleId.get(vehicle.id)
                   const tel = telHref(driver?.phone ?? null)
                   const maintenanceDeadline = deadlinesByVehicle.get(vehicle.id)?.maintenance
 
@@ -267,7 +269,13 @@ export default function LogistFleetPage() {
                           ) : null}
                         </div>
                       ) : (
-                        <p className="mt-2.5 text-[12.5px] text-muted-foreground/80">Водитель не закреплён</p>
+                        <p className="mt-2.5 text-[12.5px] text-muted-foreground/80">
+                          {drivers.loading
+                            ? "Загружаем данные водителя…"
+                            : drivers.error || drivers.data?.pagination?.hasMore
+                              ? "Данные о закреплении доступны не полностью"
+                              : "Водитель не закреплён"}
+                        </p>
                       )}
 
                       {/* Сняли доп. оборудование или поменяли тоннаж — правим
