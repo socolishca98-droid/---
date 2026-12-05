@@ -25,12 +25,11 @@ const NEAR_BEST_SHARE = 0.1 // «в пределах 10 % от лучшего» 
  * попавшийся, и более выгодная перестановка молча выпадала из выдачи.
  */
 function signature(plan: RoutePlan): string {
-  return `${plan.model}|${plan.orderIds.join(">")}|${plan.returned.kind}`
+  return `${plan.model}|${plan.stops.map((stop) => `${stop.kind}:${stop.orderId ?? ""}`).join(">")}|${plan.returned.kind}`
 }
 
 function byCriterion(criterion: RankingCriterion, bestNet: number) {
-  const floor =
-    bestNet > 0 ? bestNet * (1 - NEAR_BEST_SHARE) : bestNet + Math.abs(bestNet) * NEAR_BEST_SHARE
+  const floor = bestNet > 0 ? bestNet * (1 - NEAR_BEST_SHARE) : bestNet + Math.abs(bestNet) * NEAR_BEST_SHARE
   return (a: RoutePlan, b: RoutePlan): number => {
     switch (criterion) {
       case "profit":
@@ -71,6 +70,13 @@ function byCriterion(criterion: RankingCriterion, bestNet: number) {
 }
 
 export function rankVariants(plans: RoutePlan[], settings: Settings, limit = 5): RankOutput {
+  if (settings.minContributionPerKm > 0) {
+    plans = plans.filter(
+      (plan) =>
+        plan.economics.totalKm > 0 &&
+        plan.economics.netCommittedRub / plan.economics.totalKm >= settings.minContributionPerKm
+    )
+  }
   if (plans.length === 0) return { variants: [], recommended: null }
 
   // Убыточные не предлагаем ни при каком критерии: убыточный рейс не нужен.
@@ -79,10 +85,7 @@ export function rankVariants(plans: RoutePlan[], settings: Settings, limit = 5):
   const pool = allUnprofitable
     ? plans.map((plan) => ({
         ...plan,
-        warnings: [
-          ...plan.warnings,
-          "рейс убыточен: выручка не покрывает расходы — рекомендации нет, решайте сами",
-        ],
+        warnings: [...plan.warnings, "рейс убыточен: выручка не покрывает расходы — рекомендации нет, решайте сами"],
       }))
     : profitable
 
@@ -108,9 +111,7 @@ export function rankVariants(plans: RoutePlan[], settings: Settings, limit = 5):
   // Дополнительно: в вариантах обязательно должен быть самый денежный —
   // что бы ни выбрал логист критерием, «сколько можно заработать» он должен
   // видеть, а не догадываться.
-  const topByMoney = [...primary].sort(
-    (a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub,
-  )[0]
+  const topByMoney = [...primary].sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub)[0]
   const variants = sorted.slice(0, limit)
   if (topByMoney && !variants.some((plan) => signature(plan) === signature(topByMoney))) {
     variants.splice(Math.min(1, variants.length), 0, topByMoney)
@@ -155,9 +156,7 @@ export function explainRejections(
    * Без неё отказ звучит «не окупает пробег» — а логисту нужно, СКОЛЬКО не
    * хватает и на чём: возврат, порожний подъезд или низкая ставка.
    */
-  standalone?: (
-    orderId: string,
-  ) => { netRub: number; totalKm: number; emptyKm: number } | { reason: string } | null,
+  standalone?: (orderId: string) => { netRub: number; totalKm: number; emptyKm: number } | { reason: string } | null
 ): Array<{ orderId: string; reason: string }> {
   const used = new Set<string>()
   for (const plan of plans) for (const id of plan.orderIds) used.add(id)
@@ -183,14 +182,15 @@ export function explainRejections(
         `, остаток ${money < 0 ? "−" : ""}${Math.abs(money).toLocaleString("ru-RU")} ₽`
       out.push({
         orderId: order.id,
-        reason: single.netRub < 0
-          ? `не вошёл в лучшие цепочки: одиночный рейс убыточен (${tail})`
-          : plans.length === 0
-            // Правдивая причина, когда цепочек нет вообще: «даёт меньше
-            // других цепочек» — ложь, если сравнивать не с чем (всё отрезано
-            // радиусом, совместимостью или горизонтом).
-            ? `других цепочек не нашлось: груз не с чем совместить, одиночный рейс даёт ${tail}`
-            : `не вошёл в лучшие цепочки: одиночный рейс даёт меньше, чем другие цепочки (${tail})`,
+        reason:
+          single.netRub < 0
+            ? `не вошёл в лучшие цепочки: одиночный рейс убыточен (${tail})`
+            : plans.length === 0
+              ? // Правдивая причина, когда цепочек нет вообще: «даёт меньше
+                // других цепочек» — ложь, если сравнивать не с чем (всё отрезано
+                // радиусом, совместимостью или горизонтом).
+                `других цепочек не нашлось: груз не с чем совместить, одиночный рейс даёт ${tail}`
+              : `не вошёл в лучшие цепочки: одиночный рейс даёт меньше, чем другие цепочки (${tail})`,
       })
     } else {
       out.push({

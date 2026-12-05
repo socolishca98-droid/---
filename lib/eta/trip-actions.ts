@@ -127,7 +127,7 @@ export function availableTripActions(trip: TripEtaResult, routeStarted: boolean)
   const blocked: BlockedAction[] = []
 
   const currentIndex = actionStageIndex(trip)
-  const current = currentIndex == null ? null : trip.stages[currentIndex] ?? null
+  const current = currentIndex == null ? null : (trip.stages[currentIndex] ?? null)
 
   if (!routeStarted) {
     available.push({ command: "start_trip", label: LABELS.start_trip, primary: true })
@@ -135,6 +135,8 @@ export function availableTripActions(trip: TripEtaResult, routeStarted: boolean)
       command: "start_driving",
       reason: "Сначала начните рейс",
     })
+  } else if (!current && trip.dataQuality.unlocatedOrders?.length) {
+    blocked.push({ command: "finish_trip", reason: "Не определены координаты точек рейса. Обратитесь к логисту" })
   } else if (!current) {
     // Рейс начат и все этапы закрыты — остаётся только завершить рейс
     available.push({ command: "finish_trip", label: LABELS.finish_trip, danger: true, primary: true })
@@ -154,7 +156,9 @@ export function availableTripActions(trip: TripEtaResult, routeStarted: boolean)
     }
   } else {
     // Операция: погрузка, выгрузка, документы, ожидание
-    if (current.actualStartAt) {
+    if (current.kind === "loading" && !current.actualStartAt && current.loadingBlockReason) {
+      blocked.push({ command: "start_operation", reason: current.loadingBlockReason })
+    } else if (current.actualStartAt) {
       available.push({ command: "finish_operation", label: finishOperationLabel(current.kind), primary: true })
     } else {
       available.push({ command: "start_operation", label: operationLabel(current.kind), primary: true })
@@ -179,7 +183,8 @@ export function availableTripActions(trip: TripEtaResult, routeStarted: boolean)
     available,
     blocked,
     currentStageIndex: currentIndex,
-    finished: routeStarted && trip.stages.every((stage) => stage.completed),
+    finished:
+      routeStarted && !trip.dataQuality.unlocatedOrders?.length && trip.stages.every((stage) => stage.completed),
   }
 }
 
@@ -202,7 +207,7 @@ export function checkTripCommand(
   trip: TripEtaResult,
   routeStarted: boolean,
   command: TripCommand,
-  requestedStageIndex?: number | null,
+  requestedStageIndex?: number | null
 ): CommandCheck {
   if (!routeStarted && command !== "start_trip" && command !== "report_problem") {
     return { ok: false, reason: "Рейс не начат. Сначала нажмите «Начать рейс»" }
@@ -220,7 +225,7 @@ export function checkTripCommand(
   }
 
   const currentIndex = actionStageIndex(trip)
-  const current = currentIndex == null ? null : trip.stages[currentIndex] ?? null
+  const current = currentIndex == null ? null : (trip.stages[currentIndex] ?? null)
 
   if (requestedStageIndex != null && currentIndex != null && requestedStageIndex !== currentIndex) {
     return {
@@ -230,6 +235,8 @@ export function checkTripCommand(
   }
 
   if (command === "finish_trip") {
+    if (trip.dataQuality.unlocatedOrders?.length)
+      return { ok: false, reason: "Не определены координаты точек рейса. Обратитесь к логисту" }
     const pending = trip.stages.filter((stage) => !stage.completed)
     if (pending.length > 0) {
       return {
@@ -267,6 +274,8 @@ export function checkTripCommand(
       return { ok: true, stageIndex: currentIndex! }
 
     case "start_operation":
+      if (current.kind === "loading" && current.loadingBlockReason)
+        return { ok: false, reason: current.loadingBlockReason }
       if (current.kind === "driving" || current.kind === "return_to_base") {
         return { ok: false, reason: "Сейчас движение: операции ещё не начинались" }
       }

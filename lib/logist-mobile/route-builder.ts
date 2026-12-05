@@ -119,6 +119,8 @@ export interface BuilderVehicle {
 export interface BuildRouteOptions {
   /** Служебное: не проверять подсказку «поставьте срок N» повторной сборкой */
   skipGrowthCheck?: boolean
+  /** Newly fetched loads, to retain them when the server pool is capped. */
+  preferredIds?: readonly string[]
   /**
    * Стоимость работы машины без топлива, ₽/км: водитель, износ, ТО, шины,
    * платные дороги, стоянки. По умолчанию — DEFAULT_OPERATING_COST_PER_KM.
@@ -260,6 +262,10 @@ export interface BuiltRoute {
   /** Города по порядку: старт → точки выгрузки */
   path: string[]
   legs: RouteLeg[]
+  /** Ordered operations, with UI load ids (not ATI external ids). */
+  operations?: Array<{ kind: "load" | "unload"; loadId: string; point?: Point; label?: string }>
+  /** Whether the calculation includes returning to the selected start. */
+  returnToStart?: boolean
   vehicle: BuilderVehicle | null
   /** Дорога домой в конце маршрута, км. 0 — вернулись с грузом */
   returnDeadheadKm: number
@@ -474,9 +480,7 @@ function vehicleFeaturesText(features: unknown): string {
 function vehicleBodyClasses(vehicle: BuilderVehicle): Set<BodyClass> {
   // Тип из карточки плюс отмеченные особенности: «Рефрижератор», «Изотерм»,
   // «Тент» — любой из них делает кузов пригодным для такого груза.
-  const own = bodyClasses(
-    `${vehicle.type ?? " "} ${vehicleFeaturesText(vehicle.features)}`.trim(),
-  )
+  const own = bodyClasses(`${vehicle.type ?? " "} ${vehicleFeaturesText(vehicle.features)}`.trim())
   if (own.size === 0) return new Set<BodyClass>(["reefer", "insulated", "dry"])
   // Рефрижератор берёт и изотермический, и сухой груз.
   if (own.has("reefer")) return new Set<BodyClass>(["reefer", "insulated", "dry"])
@@ -541,10 +545,7 @@ export function loadFitsVehicle(load: BuilderLoad, vehicle: BuilderVehicle): boo
  * понимал, что мешает: дело в том, что фрахтователь просит рефрижератор, а у
  * нас изотерм. Это не приговор — такой груз берут, уточнив по телефону.
  */
-export function bodyMismatchText(
-  load: BuilderLoad,
-  vehicle: BuilderVehicle,
-): string | null {
+export function bodyMismatchText(load: BuilderLoad, vehicle: BuilderVehicle): string | null {
   if (load.bodyOverride) return null
   if (truckTypeMatches(load, vehicle)) return null
   const required = bodyClasses(load.truckType)
@@ -570,7 +571,7 @@ export function bodyMismatchText(
  */
 export function explainVehicleMismatch(
   loads: readonly BuilderLoad[],
-  vehicle: BuilderVehicle,
+  vehicle: BuilderVehicle
 ): { total: number; fits: number; overweight: number; oversize: number; body: number } {
   let fits = 0
   let overweight = 0
@@ -609,8 +610,7 @@ export function haversineKm(a: Point, b: Point): number {
   const dLng = ((b.lng - a.lng) * Math.PI) / 180
   const lat1 = (a.lat * Math.PI) / 180
   const lat2 = (b.lat * Math.PI) / 180
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
   return Math.round(2 * R * Math.asin(Math.sqrt(h)))
 }
 
@@ -722,7 +722,7 @@ export function driveHours(deadheadKm: number, loadedKm: number): number {
  */
 export function restForSegment(
   sinceRest: number,
-  segmentDriveHours: number,
+  segmentDriveHours: number
 ): { restHours: number; driveAfter: number } {
   let rest = 0
   let driven = Math.max(0, sinceRest)
@@ -780,12 +780,7 @@ function hoursBetween(from: Date, to: Date): number {
  * `weightKg` не назван — считаем как фуру (4 часа на погрузку и выгрузку):
  * это безопаснее, чем занизить и потом не успеть.
  */
-export function legHours(
-  deadheadKm: number,
-  loadedKm: number,
-  weightKg?: number | null,
-  sinceRest = 0,
-): number {
+export function legHours(deadheadKm: number, loadedKm: number, weightKg?: number | null, sinceRest = 0): number {
   const drive = driveHours(deadheadKm, loadedKm)
   const rest = sinceRest >= 0 ? restForSegment(sinceRest, drive).restHours : 0
   // Порожний ход (например возврат домой) не грузят и не выгружают: часы на
@@ -801,14 +796,12 @@ function legMoney(
   load: BuilderLoad,
   distanceKm: number,
   vehicle: BuilderVehicle,
-  fuelPrice: number | null,
+  fuelPrice: number | null
 ): { revenue: number; fuelLiters: number | null; fuelCostRub: number | null; profitRub: number | null } {
   const revenue = loadPrice(load)
   const fuelLiters = distanceKm > 0 ? estimateFuelL(vehicle, distanceKm, load.weightKg ?? 0) : null
   const fuelCostRub =
-    fuelLiters !== null && fuelPrice !== null && fuelPrice > 0
-      ? Math.round(fuelLiters * fuelPrice)
-      : null
+    fuelLiters !== null && fuelPrice !== null && fuelPrice > 0 ? Math.round(fuelLiters * fuelPrice) : null
   const profitRub = fuelCostRub !== null ? revenue - fuelCostRub : null
   return { revenue, fuelLiters, fuelCostRub, profitRub }
 }
@@ -894,8 +887,7 @@ function findBackHomeLeg(input: {
   // Живой замер: маршрут заканчивался в Липецке с 559 км порожняка, а груз
   // «Липецк → Ярославль» не брался, потому что детур 150 км. Машина проедет
   // эти 559 км в любом случае — question только в том, с грузом или пустой.
-  const homeKm =
-    startPoint && currentPoint ? roadKm(startPoint, currentPoint) : 0
+  const homeKm = startPoint && currentPoint ? roadKm(startPoint, currentPoint) : 0
   const pickupRadiusKm = Math.max(detourKm, homeKm)
 
   const candidates = pool.filter((load) => {
@@ -942,9 +934,7 @@ function findBackHomeLeg(input: {
   for (const load of ordered.slice(0, CANDIDATE_SCAN)) {
     const sameCity = normalizeCityKey(load.fromCity) === currentKey
     const deadheadKm =
-      sameCity || !currentPoint || !lastPoint || !load.fromPoint
-        ? 0
-        : roadKm(currentPoint, load.fromPoint)
+      sameCity || !currentPoint || !lastPoint || !load.fromPoint ? 0 : roadKm(currentPoint, load.fromPoint)
     const loadedKm = loadedDistanceKm(load)
     const totalKm = deadheadKm + loadedKm
     if (totalKm <= 0) continue
@@ -958,9 +948,7 @@ function findBackHomeLeg(input: {
     // плечо взяли «домой», а 15 км до базы в бюджет не положили.
     const backHome = samePlace(load.toCity, startCity)
     const backHours =
-      backHome || !startPoint || !load.toPoint
-        ? 0
-        : legHours(roadKm(startPoint, load.toPoint), 0, null, sinceRest)
+      backHome || !startPoint || !load.toPoint ? 0 : legHours(roadKm(startPoint, load.toPoint), 0, null, sinceRest)
     if (clock + hours + backHours > maxHours) continue
     const money = legMoney(load, totalKm, vehicle, fuelPrice)
     if (money.revenue <= 0) continue
@@ -988,9 +976,7 @@ function findBackHomeLeg(input: {
     // договорился и, возможно, предупредил фрахтователя.
     if (lateRisk && !keepIds.includes(load.id)) continue
     // Ждать дату загрузки обратки — такое же время маршрута
-    const waitHours = loadsAt
-      ? Math.max(0, hoursBetween(etaAt, loadsAt))
-      : 0
+    const waitHours = loadsAt ? Math.max(0, hoursBetween(etaAt, loadsAt)) : 0
     if (clock + waitHours + hours + backHours > maxHours) continue
 
     return {
@@ -1071,7 +1057,6 @@ const EMPTY_STOP: ChainStop = { kind: "none", load: null, waitHours: 0, hours: 0
 /** Сколько кандидатов перебираем на шаг: биржа большая, хвост не важен. */
 const CANDIDATE_SCAN = 60
 
-
 /**
  * Насколько далеко от машины до погрузки. Два разных радиуса — нарочно:
  * радиус от базы логист понимает «по карте» (300 км — это 300 км по прямой),
@@ -1086,12 +1071,7 @@ function reachKm(from: Point, to: Point, atStart: boolean): number {
  * 11 ч. Считает так же, как жадная цепочка, чтобы луч и готовый маршрут жили
  * в одном времени.
  */
-function driveAfterRestFor(
-  sinceRest: number,
-  deadheadKm: number,
-  loadedKm: number,
-  waitHours: number,
-): number {
+function driveAfterRestFor(sinceRest: number, deadheadKm: number, loadedKm: number, waitHours: number): number {
   const drive = driveHours(deadheadKm, loadedKm)
   if (waitHours >= 8) return drive
   return restForSegment(sinceRest, drive).driveAfter
@@ -1130,7 +1110,7 @@ function beamChains(
   keepIds: readonly string[],
   departAt: Date,
   freshAt: Date,
-  options: { width: number; branch: number; chains: number; operatingCostPerKm: number },
+  options: { width: number; branch: number; chains: number; operatingCostPerKm: number }
 ): RouteLeg[][] {
   const startKey = normalizeCityKey(startCity)
   const opRate = options.operatingCostPerKm
@@ -1195,8 +1175,7 @@ function beamChains(
         if (!(radius > 0 && st.currentPoint && load.fromPoint)) continue
         if (reachKm(st.currentPoint, load.fromPoint, st.legs.length === 0) > radius) continue
       }
-      const deadheadKm =
-        sameCity || !st.currentPoint || !load.fromPoint ? 0 : roadKm(st.currentPoint, load.fromPoint)
+      const deadheadKm = sameCity || !st.currentPoint || !load.fromPoint ? 0 : roadKm(st.currentPoint, load.fromPoint)
       const loadedKm = loadedDistanceKm(load)
       if (deadheadKm + loadedKm <= 0) continue
       const hours = legHours(deadheadKm, loadedKm, load.weightKg, st.driveSinceRest)
@@ -1257,18 +1236,20 @@ function beamChains(
     driveAfterRest: c.driveAfterRest,
   })
 
-  let beam: State[] = [{
-    legs: [],
-    currentPoint: startPoint,
-    currentKey: startKey,
-    clock: 0,
-    driveSinceRest: 0,
-    used: new Set<string>(),
-    usedFrom: new Set<string>(),
-    gainSum: 0,
-    score: 0,
-    keepHits: 0,
-  }]
+  let beam: State[] = [
+    {
+      legs: [],
+      currentPoint: startPoint,
+      currentKey: startKey,
+      clock: 0,
+      driveSinceRest: 0,
+      used: new Set<string>(),
+      usedFrom: new Set<string>(),
+      gainSum: 0,
+      score: 0,
+      keepHits: 0,
+    },
+  ]
   const finished: State[] = []
 
   for (let depth = 0; depth < maxLegs; depth += 1) {
@@ -1286,7 +1267,7 @@ function beamChains(
       const byRatio = [...list].sort(
         (a, b) =>
           (b.profitRub ?? b.revenue) / Math.max(1, b.deadheadKm + b.loadedKm) -
-          (a.profitRub ?? a.revenue) / Math.max(1, a.deadheadKm + a.loadedKm),
+          (a.profitRub ?? a.revenue) / Math.max(1, a.deadheadKm + a.loadedKm)
       )[0]
       const ordered = [...list].sort((a, b) => {
         if (a.keep !== b.keep) return a.keep ? -1 : 1
@@ -1359,7 +1340,7 @@ function buildChain(
   startRadiusKm: number,
   maxHours: number,
   keepIds: readonly string[],
-  departAt: Date,
+  departAt: Date
 ): { legs: RouteLeg[]; stop: ChainStop } {
   const legs: RouteLeg[] = []
   const used = new Set<string>()
@@ -1399,9 +1380,7 @@ function buildChain(
       return false
     })
     // Из городов, где уже забирали, не берём: это другая поездка, не цепочка
-    const candidates = nearby.filter(
-      (load) => !usedFromKeys.has(normalizeCityKey(load.fromCity)),
-    )
+    const candidates = nearby.filter((load) => !usedFromKeys.has(normalizeCityKey(load.fromCity)))
 
     // Порядок выбора — ровно как логист смотрит биржу, стоя в городе:
     //  1. согласованные звонком грузы — они в приоритете;
@@ -1517,18 +1496,13 @@ function buildChain(
     let byHours: ChainStop | null = null
     let byProfit: ChainStop | null = null
     const noStop: ChainStop | null =
-      candidates.length === 0
-        ? { ...EMPTY_STOP, kind: nearby.length > 0 ? "used-city" : "none" }
-        : null
+      candidates.length === 0 ? { ...EMPTY_STOP, kind: nearby.length > 0 ? "used-city" : "none" } : null
     let scanned = 0
     for (const load of ordered) {
       if (scanned >= CANDIDATE_SCAN) break
       scanned += 1
       const sameCity = normalizeCityKey(load.fromCity) === currentKey
-      const deadheadKm =
-        sameCity || !currentPoint || !load.fromPoint
-          ? 0
-          : roadKm(currentPoint, load.fromPoint)
+      const deadheadKm = sameCity || !currentPoint || !load.fromPoint ? 0 : roadKm(currentPoint, load.fromPoint)
       const loadedKm = loadedDistanceKm(load)
       const totalKm = deadheadKm + loadedKm
       // Часы плеча: дорога + погрузка/выгрузка по весу + отдых, если норма
@@ -1542,10 +1516,7 @@ function buildChain(
       // бюджета, и в итоге маршрута. Раньше проверка брала сутки «с
       // запасом», а итог — факт: маршрут вылезал за лимит (72.6 ч при
       // лимите 72), а «дома ≈» врало на сутки.
-      const waitHours = Math.max(
-        0,
-        hoursBetween(arriveAt(clock + deadheadKm / AVG_DEADHEAD_KMH), loadMoment(load)),
-      )
+      const waitHours = Math.max(0, hoursBetween(arriveAt(clock + deadheadKm / AVG_DEADHEAD_KMH), loadMoment(load)))
       // Плечо, к загрузке которого мы уже не успеваем, не берём — кроме
       // первого (машина может выехать прямо сейчас) и согласованного звонком.
       //
@@ -1571,8 +1542,7 @@ function buildChain(
         continue
       }
       const money = legMoney(load, totalKm, vehicle, fuelPrice)
-      const perKm =
-        totalKm > 0 ? (money.profitRub ?? money.revenue) / totalKm : money.revenue
+      const perKm = totalKm > 0 ? (money.profitRub ?? money.revenue) / totalKm : money.revenue
       const unprofitable =
         money.revenue <= 0 ||
         (money.profitRub !== null && money.profitRub <= 0) ||
@@ -1635,12 +1605,7 @@ function buildChain(
       loadsAt,
       lateRisk,
       waitHours: best.waitHours,
-      driveAfterRest: driveAfterRestFor(
-        driveSinceRest,
-        best.deadheadKm,
-        best.loadedKm,
-        best.waitHours,
-      ),
+      driveAfterRest: driveAfterRestFor(driveSinceRest, best.deadheadKm, best.loadedKm, best.waitHours),
     })
     // Машина пришла домой — маршрут закончен.
     //
@@ -1737,8 +1702,7 @@ function routeEmptyShareOf(legs: RouteLeg[], returnDeadheadKm: number, totalKm: 
 /** Доля порожнего пробега: подъезды к погрузкам + возврат домой. */
 function routeEmptyShare(route: BuiltRoute): number {
   if (route.totalDistanceKm <= 0) return 0
-  const deadhead =
-    route.legs.reduce((sum, leg) => sum + leg.deadheadKm, 0) + route.returnDeadheadKm
+  const deadhead = route.legs.reduce((sum, leg) => sum + leg.deadheadKm, 0) + route.returnDeadheadKm
   return deadhead / route.totalDistanceKm
 }
 
@@ -1774,11 +1738,7 @@ const EMPTY_SHARE_GAIN = 0.1
  * Пункт 4 — ответ на «не уводи так далеко»: рейс с 720 км пустого пробега
  * на 1 614 км логисту не нужен, даже если формально он прибыльный.
  */
-function pickRoute(
-  routes: BuiltRoute[],
-  keepIds: readonly string[] = [],
-  allowOneWay = false,
-): BuiltRoute | null {
+function pickRoute(routes: BuiltRoute[], keepIds: readonly string[] = [], allowOneWay = false): BuiltRoute | null {
   // Убыточные и «перегонные» варианты не показываем: убыточный рейс не нужен,
   // а рейс на 2 000 км с 7 000 ₽ остатка — это не заработок, а износ.
   //
@@ -1787,16 +1747,12 @@ function pickRoute(
   // не показываем всё равно — деньги после топлива и работы машины должны
   // остаться хотя бы в нуле.
   const live = routes.filter((item) =>
-    allowOneWay
-      ? routeMoney(item) > 0
-      : routeMoney(item) > 0 && routeNetPerKm(item) >= MIN_NET_PER_KM,
+    allowOneWay ? routeMoney(item) > 0 : routeMoney(item) > 0 && routeNetPerKm(item) >= MIN_NET_PER_KM
   )
   if (live.length === 0) return null
   const keepHits = (item: BuiltRoute): number =>
     item.legs.reduce((sum, leg) => sum + (keepIds.includes(leg.load.id) ? 1 : 0), 0)
-  const sorted = [...live].sort(
-    (a, b) => keepHits(b) - keepHits(a) || routeMoney(b) - routeMoney(a),
-  )
+  const sorted = [...live].sort((a, b) => keepHits(b) - keepHits(a) || routeMoney(b) - routeMoney(a))
   const best = sorted[0]
   const bestShare = routeEmptyShare(best)
   if (bestShare <= EMPTY_SHARE_LIMIT) return best
@@ -1805,7 +1761,7 @@ function pickRoute(
     (item) =>
       routeMoney(item) >= floor &&
       routeEmptyShare(item) <= bestShare - EMPTY_SHARE_GAIN &&
-      keepHits(item) >= keepHits(best),
+      keepHits(item) >= keepHits(best)
   )
   if (!closer) return best
   const lost = Math.round(routeMoney(best) - routeMoney(closer))
@@ -1824,7 +1780,7 @@ export function routeMapPoints(route: BuiltRoute): RouteMapPoint[] {
     label: string,
     index?: number,
     home?: boolean,
-    kind?: "load" | "unload",
+    kind?: "load" | "unload"
   ) => {
     if (!point) return
     const last = points[points.length - 1]
@@ -1832,7 +1788,30 @@ export function routeMapPoints(route: BuiltRoute): RouteMapPoint[] {
     points.push({ lat: point.lat, lng: point.lng, label, index, home, kind })
   }
 
-  push(route.startPoint, `База: ${route.path[0]}`, undefined, true)
+  push(route.startPoint, `${route.operations ? "Старт" : "База"}: ${route.path[0]}`, undefined, true)
+  if (route.operations) {
+    for (const [index, operation] of route.operations.entries()) {
+      const load = route.legs.find((leg) => leg.load.id === operation.loadId)?.load
+      const point = operation.point ?? (operation.kind === "load" ? load?.fromPoint : load?.toPoint)
+      if (!point) return [] // never draw a shortcut over an unknown stop
+      const last = points[points.length - 1]
+      if (!last || last.lat !== point.lat || last.lng !== point.lng) {
+        points.push({
+          lat: point.lat,
+          lng: point.lng,
+          label: `${index + 1}. ${operation.kind === "load" ? "Погрузка" : "Выгрузка"}: ${operation.label ?? ""}`,
+          index: index + 1,
+          kind: operation.kind,
+        })
+      }
+    }
+    if (route.returnToStart && route.startPoint) {
+      const last = points[points.length - 1]
+      if (!last || last.lat !== route.startPoint.lat || last.lng !== route.startPoint.lng)
+        points.push({ ...route.startPoint, label: `Возврат: ${route.path[0]}`, home: true })
+    }
+    return points
+  }
   route.legs.forEach((leg, index) => {
     // kind нужен карте: погрузка и выгрузка различаются цветом кружка —
     // «откуда забрали» и «куда везём» считываются без чтения подписей.
@@ -1901,32 +1880,22 @@ function stopReasons(stop: ChainStop, maxHours: number, detourKm: number, legs: 
       const date = load?.loadingDate ? formatDateShort(load.loadingDate) : null
       if (stop.waitHours >= 12) {
         const ready = date ? `, готов к загрузке ${date}` : ""
-        return [
-          `${where}${ready}: ждать ${hoursSpan(stop.waitHours)} — с ним выезд вышел бы за ${limitText}`,
-        ]
+        return [`${where}${ready}: ждать ${hoursSpan(stop.waitHours)} — с ним выезд вышел бы за ${limitText}`]
       }
-      return [
-        `${where}, но плечо ${hoursSpan(stop.hours)} плюс дорога домой — в ${limitText} уже не влезало`,
-      ]
+      return [`${where}, но плечо ${hoursSpan(stop.hours)} плюс дорога домой — в ${limitText} уже не влезало`]
     }
     case "late": {
       // Груз уже ушёл: к его дате загрузки машина не успевает. Это НЕ «не
       // хватило срока маршрута» — увеличение лимита тут не поможет.
       const load = stop.load
-      const where = load
-        ? `${shortCity(load.fromCity)} → ${shortCity(load.toCity)}`
-        : "Следующий груз"
+      const where = load ? `${shortCity(load.fromCity)} → ${shortCity(load.toCity)}` : "Следующий груз"
       const date = load?.loadingDate ? formatDateShort(load.loadingDate) : null
-      return [
-        `${where} грузится${date ? ` ${date}` : ""} — машина приедет позже: этот груз уже не взять`,
-      ]
+      return [`${where} грузится${date ? ` ${date}` : ""} — машина приедет позже: этот груз уже не взять`]
     }
     case "profit":
       return ["Дальше по пути были грузы, но ставка не покрывала пробег и топливо"]
     case "used-city":
-      return [
-        "Дальше грузы были только из городов, где мы уже забирали: с одной точки берём один груз",
-      ]
+      return ["Дальше грузы были только из городов, где мы уже забирали: с одной точки берём один груз"]
     case "legs":
       return [`Маршрут уже ${legs} ${pluralLegs(legs)} — столько хватает на один выезд`]
     case "none":
@@ -2093,7 +2062,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
       startRadiusKm,
       maxHours,
       keepIds,
-      departAt,
+      departAt
     )
     /**
      * Довести цепочку до готового маршрута.
@@ -2119,9 +2088,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
         // Домой = тот же город или тот же городской округ
         const backHome = samePlace(last.load.toCity, effectiveStart)
         const back =
-          backHome || !options.startPoint || !last.load.toPoint
-            ? 0
-            : roadKm(options.startPoint, last.load.toPoint)
+          backHome || !options.startPoint || !last.load.toPoint ? 0 : roadKm(options.startPoint, last.load.toPoint)
         // Возврат считается ТЕМ ЖЕ legHours, что и плечи: после длинной
         // смены водителю нужен отдых, иначе часы маршрута занижаются.
         const withReturn =
@@ -2174,9 +2141,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
           samePlace(leg.load.toCity, effectiveStart) || !options.startPoint || !leg.load.toPoint
             ? 0
             : roadKm(options.startPoint, leg.load.toPoint)
-        let bestValue =
-          legs.reduce((sum, leg) => sum + legValue(leg), 0) -
-          fuelFor(deadHomeFrom(legs[legs.length - 1]))
+        let bestValue = legs.reduce((sum, leg) => sum + legValue(leg), 0) - fuelFor(deadHomeFrom(legs[legs.length - 1]))
         let bestLegs: RouteLeg[] | null = null
         for (let cut = legs.length - 1; cut >= 1; cut -= 1) {
           const head = legs.slice(0, cut)
@@ -2200,10 +2165,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
             departAt,
           })
           if (!alt) continue
-          const value =
-            head.reduce((sum, leg) => sum + legValue(leg), 0) +
-            legValue(alt) -
-            fuelFor(deadHomeFrom(alt))
+          const value = head.reduce((sum, leg) => sum + legValue(leg), 0) + legValue(alt) - fuelFor(deadHomeFrom(alt))
           // Гружёный возврат выигрывает, если проигрывает не больше 15%.
           if (value * 1.15 >= bestValue) {
             bestValue = value
@@ -2289,10 +2251,8 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
               branch: options.beam?.branch ?? BEAM_BRANCH,
               chains: options.beam?.chains ?? BEAM_CHAINS,
               operatingCostPerKm:
-                vehicle.operatingCostPerKm ??
-                options.operatingCostPerKmRub ??
-                DEFAULT_OPERATING_COST_PER_KM,
-            },
+                vehicle.operatingCostPerKm ?? options.operatingCostPerKmRub ?? DEFAULT_OPERATING_COST_PER_KM,
+            }
           )
     for (const candidateLegs of beamLegs) {
       const built = finish(candidateLegs, chain.stop)
@@ -2314,11 +2274,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
     // «₽/км» и «₽/час» остались показателями на экране — по ним логист
     // смотрит на плотность рейса, но выбор идёт по прибыли поездки.
     const money = (item: BuiltRoute): number | null =>
-      item.totalProfitRub !== null
-        ? item.totalProfitRub
-        : item.totalRevenue > 0
-          ? item.totalRevenue
-          : null
+      item.totalProfitRub !== null ? item.totalProfitRub : item.totalRevenue > 0 ? item.totalRevenue : null
     if (
       bestRoute === null ||
       money(route) === null ||
@@ -2345,10 +2301,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
   if (bestRoute && bestRoute.growthHours && !options.skipGrowthCheck) {
     const longerHours = bestRoute.growthHours
     const promisedId = bestRoute.growthLoadId
-    const longer = buildRouteFor(
-      { ...options, maxHours: longerHours, skipGrowthCheck: true },
-      longerHours,
-    )
+    const longer = buildRouteFor({ ...options, maxHours: longerHours, skipGrowthCheck: true }, longerHours)
     const promisedIncluded =
       promisedId !== null && longer !== null && longer.legs.some((leg) => leg.load.id === promisedId)
     if (!promisedIncluded) {
@@ -2403,7 +2356,6 @@ interface FinalizeInput {
   trimmedByHours: boolean
 }
 
-
 /**
  * Почему груз остался на бирже — причина словами, а не «другое направление».
  *
@@ -2422,7 +2374,14 @@ function leftoverReason(
   legs: RouteLeg[],
   vehicle: BuilderVehicle,
   fuelPrice: number | null,
-  input: { startPoint: Point | null; detourKm: number; maxHours: number; minProfitPerKm: number; excludeIds: Set<string>; effectiveStart: string },
+  input: {
+    startPoint: Point | null
+    detourKm: number
+    maxHours: number
+    minProfitPerKm: number
+    excludeIds: Set<string>
+    effectiveStart: string
+  }
 ): string {
   if (input.excludeIds.has(load.id)) return "исключён вами"
   if (loadPrice(load) <= 0) return "ставка не озвучена"
@@ -2503,17 +2462,10 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
   // и это честная оценка «не меньше чем». В подписи называем её оценкой.
   const returnEstimated = !atHome && Boolean(startPoint) && !lastPoint
   const returnDeadheadKm =
-    atHome || !startPoint
-      ? 0
-      : lastPoint
-        ? roadKm(startPoint, lastPoint)
-        : Math.round(loadedDistanceKm(lastLeg.load))
-  const returnFuelLiters =
-    returnDeadheadKm > 0 ? estimateFuelL(vehicle, returnDeadheadKm, 0) : null
+    atHome || !startPoint ? 0 : lastPoint ? roadKm(startPoint, lastPoint) : Math.round(loadedDistanceKm(lastLeg.load))
+  const returnFuelLiters = returnDeadheadKm > 0 ? estimateFuelL(vehicle, returnDeadheadKm, 0) : null
   const returnFuelCostRub =
-    returnFuelLiters !== null && fuelPrice !== null && fuelPrice > 0
-      ? Math.round(returnFuelLiters * fuelPrice)
-      : null
+    returnFuelLiters !== null && fuelPrice !== null && fuelPrice > 0 ? Math.round(returnFuelLiters * fuelPrice) : null
 
   // «Домой с грузом» — не только точное совпадение города. Живой замер
   // (Е774ОР750, 120 ч): маршрут кончался выгрузкой в Корюково д. — это 8 км от
@@ -2538,40 +2490,29 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
   // Возврат домой — тоже дорога с нормами вождения: после длинной смены
   // водителю нужен отдых 11 ч. Без этого часы маршрута занижались.
   const returnHours =
-    returnDeadheadKm > 0
-      ? legHours(returnDeadheadKm, 0, null, legs[legs.length - 1]?.driveAfterRest ?? 0)
-      : 0
+    returnDeadheadKm > 0 ? legHours(returnDeadheadKm, 0, null, legs[legs.length - 1]?.driveAfterRest ?? 0) : 0
   const totalHours = Math.round((legsHours + returnHours) * 10) / 10
   // Домой — конец того же таймлайна: выезд + все часы маршрута
   const homeAt = new Date(departAt.getTime() + totalHours * 3600000)
   const lateRiskLegs = legs.filter((leg) => leg.lateRisk).length
   const hasFuel =
-    legs.every((leg) => leg.fuelCostRub !== null) &&
-    (returnDeadheadKm === 0 || returnFuelCostRub !== null)
+    legs.every((leg) => leg.fuelCostRub !== null) && (returnDeadheadKm === 0 || returnFuelCostRub !== null)
   const legsFuel = legs.reduce((sum, leg) => sum + (leg.fuelCostRub ?? 0), 0)
   const totalFuelCostRub = hasFuel ? legsFuel + (returnFuelCostRub ?? 0) : null
   const totalProfitRub = totalFuelCostRub !== null ? totalRevenue - totalFuelCostRub : null
   const profitPerKm =
     totalProfitRub !== null && totalDistanceKm > 0 ? Math.round(totalProfitRub / totalDistanceKm) : null
-  const profitPerHour =
-    totalProfitRub !== null && totalHours > 0 ? Math.round(totalProfitRub / totalHours) : null
+  const profitPerHour = totalProfitRub !== null && totalHours > 0 ? Math.round(totalProfitRub / totalHours) : null
   // Работа машины: водитель, износ, ТО, шины, платные дороги. Считаем на весь
   // пробег рейса, включая порожний возврат: он тоже жжёт ресурс и оплачивается.
   // Ставка работы машины: своя у машины, иначе — организации, иначе ориентир.
-  const operatingCostPerKm =
-    vehicle.operatingCostPerKm ?? input.operatingCostPerKmRub ?? DEFAULT_OPERATING_COST_PER_KM
+  const operatingCostPerKm = vehicle.operatingCostPerKm ?? input.operatingCostPerKmRub ?? DEFAULT_OPERATING_COST_PER_KM
   const operatingCostRub =
-    operatingCostPerKm > 0 && totalDistanceKm > 0
-      ? Math.round(operatingCostPerKm * totalDistanceKm)
-      : null
-  const netProfitRub =
-    totalProfitRub !== null ? totalProfitRub - (operatingCostRub ?? 0) : null
+    operatingCostPerKm > 0 && totalDistanceKm > 0 ? Math.round(operatingCostPerKm * totalDistanceKm) : null
+  const netProfitRub = totalProfitRub !== null ? totalProfitRub - (operatingCostRub ?? 0) : null
   const netProfitPerKm =
-    netProfitRub !== null && totalDistanceKm > 0
-      ? Math.round(netProfitRub / totalDistanceKm)
-      : null
-  const netProfitPerHour =
-    netProfitRub !== null && totalHours > 0 ? Math.round(netProfitRub / totalHours) : null
+    netProfitRub !== null && totalDistanceKm > 0 ? Math.round(netProfitRub / totalDistanceKm) : null
+  const netProfitPerHour = netProfitRub !== null && totalHours > 0 ? Math.round(netProfitRub / totalHours) : null
   const needsFuelSetup = vehicle.fuelConsumptionPer100 == null || vehicle.fuelConsumptionPer100 <= 0
 
   // Что осталось за бортом — с причинами. Сначала отсеянные до цепочки
@@ -2590,15 +2531,18 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
   // из пула, а причины — из финального списка.
   const notUsed = pool.filter((load) => !usedIds.has(load.id))
   const usable = notUsed.filter((load) => loadFitsVehicle(load, vehicle)).length
-  const countReason = (pattern: RegExp) =>
-    excluded.filter((item) => pattern.test(item.reason)).length
+  const countReason = (pattern: RegExp) => excluded.filter((item) => pattern.test(item.reason)).length
   const leftover: LeftoverCounts = {
     usable,
     noRate: countReason(/ставка не озвучена/),
     pastDate: countReason(/дата загрузки прошла/),
     notFit: notUsed.length - usable,
     other:
-      excluded.length - usable - (notUsed.length - usable) - countReason(/ставка не озвучена/) - countReason(/дата загрузки прошла/),
+      excluded.length -
+      usable -
+      (notUsed.length - usable) -
+      countReason(/ставка не озвучена/) -
+      countReason(/дата загрузки прошла/),
   }
 
   const reasons: string[] = []
@@ -2606,18 +2550,14 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
     reasons.push(`Город старта не указан — начали от самого выгодного груза в ${shortCity(effectiveStart)}`)
   }
   if (legs.length > 1) {
-    reasons.push(
-      `Цепочка из ${legs.length} плеч: ${shortCity(effectiveStart)} → ${lastCity}`,
-    )
+    reasons.push(`Цепочка из ${legs.length} плеч: ${shortCity(effectiveStart)} → ${lastCity}`)
   }
   if (legs.length > 1 && legs.some((leg) => leg.loadsAt)) {
     reasons.push("Грузы набирались по датам загрузки: ближайший к нашему приезду — первым")
   }
   const firstLeg = legs[0]
   if (firstLeg && firstLeg.byTheWay && firstLeg.deadheadKm > 0) {
-    reasons.push(
-      `Первый груз в ${firstLeg.deadheadKm} км от базы — порожний выезд учтён в прибыли`,
-    )
+    reasons.push(`Первый груз в ${firstLeg.deadheadKm} км от базы — порожний выезд учтён в прибыли`)
   }
   // «По пути» и «по дороге домой» — разные правила, и врать между ними нельзя:
   // обратку берём с погрузкой дальше детура, потому что машина всё равно едет
@@ -2628,7 +2568,7 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
     reasons.push(
       `${formatCount(byTheWay, ["груз", "груза", "грузов"])} ${
         byTheWay === 1 ? "взят" : "взяты"
-      } «по пути» — в пределах ${input.detourKm} км от маршрута`,
+      } «по пути» — в пределах ${input.detourKm} км от маршрута`
     )
   }
   const homeLegs = legs.filter((leg) => leg.homeLeg)
@@ -2637,7 +2577,7 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
     reasons.push(
       `${formatCount(homeLegs.length, ["груз", "груза", "грузов"])} закрыл${
         homeLegs.length === 1 ? "" : "и"
-      } выезд — погрузка по дороге домой, до ${farKm} км: машина всё равно ехала в эту сторону`,
+      } выезд — погрузка по дороге домой, до ${farKm} км: машина всё равно ехала в эту сторону`
     )
   }
   // Честно про пустой ход: если больше трети пробега машина едет порожней,
@@ -2649,7 +2589,7 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
     const tailCity = legs[legs.length - 1].load.toCity
     const usedIds = new Set(legs.map((leg) => leg.load.id))
     const there = pool.filter(
-      (load) => !usedIds.has(load.id) && samePlace(load.fromCity, tailCity) && loadPrice(load) > 0,
+      (load) => !usedIds.has(load.id) && samePlace(load.fromCity, tailCity) && loadPrice(load) > 0
     )
     const tooHeavy = there.filter((load) => !loadFitsVehicle(load, vehicle))
     let why = "обратки в эту сторону на бирже нет"
@@ -2675,8 +2615,7 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
         `${formatCount(there.length, ["груз", "груза", "грузов"])}, но не подошли по ставке или сроку`
     }
     reasons.push(
-      `Порожним ${Math.round((dead / Math.max(1, totalDistanceKm)) * 100)}% пробега ` +
-        `(${dead} км): ${why}.`,
+      `Порожним ${Math.round((dead / Math.max(1, totalDistanceKm)) * 100)}% пробега ` + `(${dead} км): ${why}.`
     )
   }
   if (totalDeadhead > 0) {
@@ -2689,16 +2628,12 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
     // выдаёт оценку по длине плеча за измеренное расстояние.
     reasons.push(
       `Обратно в ${shortCity(effectiveStart)} — порожним, ${returnDeadheadKm} км по длине гружёного ` +
-        "плеча (координат выгрузки нет, точное расстояние посчитает навигатор) — учтено в прибыли",
+        "плеча (координат выгрузки нет, точное расстояние посчитает навигатор) — учтено в прибыли"
     )
   } else if (returnDeadheadKm > 0) {
-    reasons.push(
-      `Обратно в ${shortCity(effectiveStart)}: ${returnDeadheadKm} км порожнем — учтено в прибыли`,
-    )
+    reasons.push(`Обратно в ${shortCity(effectiveStart)}: ${returnDeadheadKm} км порожнем — учтено в прибыли`)
   } else if (!atHome) {
-    reasons.push(
-      `Обратно в ${shortCity(effectiveStart)} — порожним пробегом; точное расстояние посчитает навигатор`,
-    )
+    reasons.push(`Обратно в ${shortCity(effectiveStart)} — порожним пробегом; точное расстояние посчитает навигатор`)
   }
   // Время — честно: сколько заняли и сколько осталось. «В лимит уложились»
   // на маршруте из 11 ч при лимите 48 ч звучит как насмешка над логистом.
@@ -2708,9 +2643,7 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
   if (input.trimmedByHours) {
     reasons.push(`Маршрут занял ${busyText} при ${limitText}: лимит исчерпан, хвост сняли`)
   } else if (restHours > 0) {
-    reasons.push(
-      `Маршрут занял ${busyText} при ${limitText} — осталось ${hoursSpan(restHours)}`,
-    )
+    reasons.push(`Маршрут занял ${busyText} при ${limitText} — осталось ${hoursSpan(restHours)}`)
   } else {
     reasons.push(`Маршрут занял ${busyText} при ${limitText} — лимит выбран полностью`)
   }
@@ -2720,13 +2653,11 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
     reasons.push(DISTANCE_NOTE)
   }
   if (waitHoursTotal >= 12) {
-    reasons.push(
-      `Ожидание дат загрузки: ${Math.round(waitHoursTotal)} ч — грузы готовы к разным числам`,
-    )
+    reasons.push(`Ожидание дат загрузки: ${Math.round(waitHoursTotal)} ч — грузы готовы к разным числам`)
   }
   if (lateRiskLegs > 0) {
     reasons.push(
-      `По датам: ${formatCount(lateRiskLegs, ["плечо", "плеча", "плеч"])} с риском не успеть к загрузке — уточните дату при звонке`,
+      `По датам: ${formatCount(lateRiskLegs, ["плечо", "плеча", "плеч"])} с риском не успеть к загрузке — уточните дату при звонке`
     )
   }
   if (input.trimmedByHours) {
@@ -2815,7 +2746,7 @@ function finalize(input: FinalizeInput): BuiltRoute | null {
           "груз",
           "груза",
           "грузов",
-        ])} без озвученной ставки — позвоните фрахтователю: цена может закрыть обратный ход`,
+        ])} без озвученной ставки — позвоните фрахтователю: цена может закрыть обратный ход`
       )
     }
   }
@@ -2956,7 +2887,7 @@ export function explainFailure(options: {
           (load) =>
             load.status === "new" &&
             load.fromPoint &&
-            haversineKm(options.startPoint as Point, load.fromPoint) <= radiusKm,
+            haversineKm(options.startPoint as Point, load.fromPoint) <= radiusKm
         )
       : []
   const nearbyPriced = nearby.filter((load) => loadPrice(load) > 0).length
@@ -2973,14 +2904,7 @@ export function explainFailure(options: {
   // два из них просто загружаются через два дня. Логист шёл искать «сломанную»
   // машину вместо того, чтобы увеличить срок.
   type Reject =
-    | "noPrice"
-    | "overdue"
-    | "tooHeavy"
-    | "tooVolumetric"
-    | "tooBody"
-    | "tooLong"
-    | "waitingLate"
-    | "unprofitable"
+    "noPrice" | "overdue" | "tooHeavy" | "tooVolumetric" | "tooBody" | "tooLong" | "waitingLate" | "unprofitable"
 
   const buckets: Record<Reject, number> = {
     noPrice: 0,
@@ -2998,8 +2922,7 @@ export function explainFailure(options: {
   // Почему не влезает: вес, объём или кузов. Считаем по САМОЙ БОЛЬШОЙ машине
   // парка — если груз не влезает даже в неё, причина в самом грузе.
   const biggest = [...vehicles].sort(
-    (a, b) =>
-      (b.capacity ?? 0) - (a.capacity ?? 0) || (b.volume ?? 0) - (a.volume ?? 0),
+    (a, b) => (b.capacity ?? 0) - (a.capacity ?? 0) || (b.volume ?? 0) - (a.volume ?? 0)
   )[0]
   const classifyUnfit = (load: BuilderLoad): "tooHeavy" | "tooVolumetric" | "tooBody" => {
     if (!biggest) return "tooHeavy"
@@ -3058,8 +2981,7 @@ export function explainFailure(options: {
     fitting += 1
   }
 
-  const { noPrice, overdue, tooHeavy, tooVolumetric, tooBody, tooLong, waitingLate, unprofitable } =
-    buckets
+  const { noPrice, overdue, tooHeavy, tooVolumetric, tooBody, tooLong, waitingLate, unprofitable } = buckets
   const cityShort = shortCity(city)
   // В фразах «грузов из «Ярославля»» город стоит в родительном падеже: без
   // него экран писал «из «Ярославль»» — машинный текст, который логист
@@ -3196,7 +3118,7 @@ export function explainFailure(options: {
  */
 export function suggestVehicleFor(
   loads: readonly BuilderLoad[],
-  vehicles: readonly BuilderVehicle[],
+  vehicles: readonly BuilderVehicle[]
 ): { vehicle: BuilderVehicle; fits: number; total: number } | null {
   const usable = usableVehicles([...vehicles])
   if (usable.length === 0) return null
@@ -3206,9 +3128,7 @@ export function suggestVehicleFor(
     const fits = loads.filter((load) => loadFitsVehicle(load, vehicle)).length
     // При равенстве берём машину поменьше: незачем гонять фуру под 2 тонны
     const better =
-      !best ||
-      fits > best.fits ||
-      (fits === best.fits && (vehicle.capacity ?? 0) < (best.vehicle.capacity ?? 0))
+      !best || fits > best.fits || (fits === best.fits && (vehicle.capacity ?? 0) < (best.vehicle.capacity ?? 0))
     if (better) best = { vehicle, fits, total }
   }
   return best && best.fits > 0 ? best : null

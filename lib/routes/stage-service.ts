@@ -147,15 +147,16 @@ export async function markDeliveredOrders(routeId: string, organizationId: strin
       routeId,
       orderId: { in: open.map((o) => o.id) },
     }),
-    select: { orderId: true, status: true },
+    select: { orderId: true, status: true, type: true },
   })
 
-  const closedByOrder = new Map<string, { done: number; total: number }>()
+  const closedByOrder = new Map<string, { done: number; total: number; unloaded: boolean }>()
   for (const stage of stages) {
     if (!stage.orderId) continue
-    const bucket = closedByOrder.get(stage.orderId) ?? { done: 0, total: 0 }
+    const bucket = closedByOrder.get(stage.orderId) ?? { done: 0, total: 0, unloaded: false }
     bucket.total += 1
     if (stage.status === "completed" || stage.status === "cancelled") bucket.done += 1
+    if (stage.type === "unloading" && stage.status === "completed") bucket.unloaded = true
     closedByOrder.set(stage.orderId, bucket)
   }
 
@@ -163,7 +164,7 @@ export async function markDeliveredOrders(routeId: string, organizationId: strin
   const ready = open
     .filter((o) => {
       const bucket = closedByOrder.get(o.id)
-      return bucket && bucket.total > 0 && bucket.done === bucket.total
+      return bucket && bucket.unloaded && bucket.total > 0 && bucket.done === bucket.total
     })
     .map((o) => o.id)
 

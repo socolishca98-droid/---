@@ -37,16 +37,29 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}))
     const input = parsePlanRequest(body)
+    if (body && typeof body === "object" && "start" in body && !input.start) {
+      return NextResponse.json({ ok: false, message: "Не удалось определить выбранную точку старта" }, { status: 400 })
+    }
+    if (body && typeof body === "object" && "selectedIds" in body && !Array.isArray(body.selectedIds)) {
+      return NextResponse.json({ ok: false, message: "Некорректный список грузов" }, { status: 400 })
+    }
 
     const result = await planForOrganisation({
       organisationId: org.organizationId,
       poolLimit: input.poolLimit,
       horizonHours: input.horizonHours,
       source: input.source,
+      geocodeMissing: true,
       now: input.now,
       excludeIds: input.excludeIds,
       keepIds: input.keepIds,
       vehicleId: input.vehicleId,
+      selectedIds: input.selectedIds,
+      bodyOverrideIds: input.bodyOverrideIds,
+      start: input.start,
+      startRadiusKm: input.startRadiusKm,
+      detourKm: input.detourKm,
+      allowOneWay: input.allowOneWay,
     })
 
     // Нет плана — объясняем, почему. Пустой ответ без причины не отдаём.
@@ -55,7 +68,7 @@ export async function POST(request: NextRequest) {
     captureRouteError("logist/routing/plan", error)
     return NextResponse.json(
       { ok: false, message: "не удалось рассчитать маршрут — ошибка на сервере" },
-      { status: 500 },
+      { status: 500 }
     )
   }
 }

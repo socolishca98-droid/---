@@ -14,7 +14,7 @@
 
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
-import { geocodeAddresses } from "@/lib/geo/geocode"
+import { geocodeRoutePlaces } from "./geo/route-geocoder"
 
 import {
   baseFromSettings,
@@ -32,7 +32,7 @@ import {
 import { planFleet, type FleetPlan, type PlanInput } from "./index"
 import { loadPlaces as loadPlacesGeo, regionOfCity as regionOfCityFromSource, type GeoSource } from "./geo/places"
 import type { DistanceCacheStore } from "./distance"
-import { cityLookupKey, parseAddress } from "./geo/address"
+import { cityKey, cityLookupKey, parseAddress } from "./geo/address"
 import type { LoadOrder, Place, Vehicle } from "./types"
 import { rateStatus } from "@/lib/pricing/status"
 import { quoteMany } from "@/lib/pricing/service"
@@ -67,6 +67,12 @@ export interface OptimizerInput {
   keepIds?: string[]
   /** Считать только под эту машину (выбор логиста). Чужая машина игнорируется. */
   vehicleId?: string
+  selectedIds?: string[]
+  bodyOverrideIds?: string[]
+  start?: { city: string; point: { lat: number; lng: number } }
+  startRadiusKm?: number
+  detourKm?: number
+  allowOneWay?: boolean
 }
 
 export interface OptimizerOutput {
@@ -152,7 +158,7 @@ export const geoSource: GeoSource = {
 async function geocodeMissingPlaces(cities: string[]): Promise<Map<string, { lat: number; lng: number }>> {
   const result = new Map<string, { lat: number; lng: number }>()
   try {
-    const found = await geocodeAddresses(cities)
+    const found = await geocodeRoutePlaces(cities)
     for (const [city, point] of found) {
       if (!point) continue
       result.set(city, point)
@@ -282,7 +288,8 @@ async function loadPool(
   horizonHours: number,
   now: Date,
   geocodeMissing: boolean,
-  preferredRegion: string | null
+  preferredRegion: string | null,
+  selectedIds?: string[]
 ): Promise<LoadedPool> {
   const orders: LoadOrder[] = []
   const skipped: Array<{ id: string; problems: string[] }> = []
@@ -322,6 +329,7 @@ async function loadPool(
       where: {
         ...scopedWhere(organisationId),
         status: { notIn: ["rejected", "taken", "expired"] },
+        ...(selectedIds ? { atiLoadId: { in: selectedIds } } : {}),
         OR: [{ loadingDate: null }, { loadingDate: { lte: horizonEnd } }],
       },
       orderBy: { scannedAt: "desc" },
@@ -349,6 +357,7 @@ async function loadPool(
       where: {
         ...scopedWhere(organisationId),
         archivedAt: null,
+        ...(selectedIds ? { id: { in: selectedIds } } : {}),
         routeId: null,
         status: { notIn: ["delivered", "cancelled", "rejected", "expired"] },
       },
@@ -374,6 +383,7 @@ async function loadPool(
   const located = await loadPlacesGeo(cities, geoSource, {
     geocode: geocodeMissing ? (batch) => geocodeMissingPlaces(batch) : undefined,
     geocodeLimit: MAX_GEOCODE_CITIES,
+    preciseAddresses: true,
     preferredRegion,
   })
   const places = located.places
@@ -533,7 +543,19 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   if (settingsRow && !settingsRow.baseRegion) {
     baseRegionHint = await regionOfCity(parseAddress(settingsRow.baseAddress).city)
   }
-  const base = baseFromSettings(settingsRow, { region: baseRegionHint })
+  const configuredBase = baseFromSettings(settingsRow, { region: baseRegionHint })
+  let base = configuredBase
+  if (input.start) {
+    const lookup = await loadPlacesGeo([input.start.city], geoSource)
+    const known = lookup.places.get(cityKey(input.start.city))
+    base = {
+      id: `point:${input.start.point.lat.toFixed(6)},${input.start.point.lng.toFixed(6)}`,
+      city: input.start.city,
+      point: input.start.point,
+      region: known?.region ?? null,
+      timeZone: known?.timeZone ?? null,
+    }
+  }
 
   const pool = await loadPool(
     input.organisationId,
@@ -541,18 +563,22 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     horizonHours,
     now,
     input.geocodeMissing ?? false,
-    baseRegionHint
+    baseRegionHint,
+    input.selectedIds
   )
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
   if (input.vehicleId) {
     const chosen = vehicles.filter((vehicle) => vehicle.id === input.vehicleId)
-    // Чужой или неизвестный идентификатор — не повод молча считать весь парк.
-    if (chosen.length > 0) vehicles = chosen
+    // Не подменять выбранную машину другой.
+    vehicles = chosen
   }
 
   const excludeIds = new Set((input.excludeIds ?? []).filter((id) => typeof id === "string"))
   const keepIds = new Set((input.keepIds ?? []).filter((id) => typeof id === "string"))
-  const usableOrders = excludeIds.size > 0 ? pool.orders.filter((order) => !excludeIds.has(order.id)) : pool.orders
+  const overrideIds = new Set(input.bodyOverrideIds ?? [])
+  const usableOrders = pool.orders
+    .filter((order) => !excludeIds.has(order.id))
+    .map((order) => (overrideIds.has(order.id) ? { ...order, bodyRequired: null } : order))
 
   // Цена: где её нет в источнике — считаем ориентир по аналогам и кладём в
   // заказ со статусом ESTIMATED. Дальше сборщик работает с этой суммой как с
@@ -635,7 +661,13 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     return { readiness: check, plan: null, summary: { ...summary, elapsedMs: Date.now() - startedAt } }
   }
 
-  const settings = settingsFromOrg(settingsRow)
+  const settings = {
+    ...settingsFromOrg(settingsRow),
+    maxRouteHours: horizonHours,
+    ...(input.startRadiusKm !== undefined ? { startRadiusKm: input.startRadiusKm } : {}),
+    ...(input.detourKm !== undefined ? { pickupDetourKm: input.detourKm } : {}),
+    ...(input.allowOneWay !== undefined ? { minContributionPerKm: input.allowOneWay ? 0 : 12 } : {}),
+  }
   const regions = regionsFromRows([
     base.region,
     ...pool.orders.flatMap((order) => [order.pickup.region, order.delivery.region]),
@@ -649,7 +681,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     now,
     osrmUrl: process.env.OSRM_URL ?? null,
     fallbackEndpoints: routerFallbacks(),
-    store: distanceStore,
+    store: input.start ? null : distanceStore,
     requestBudget: Number(process.env.OSRM_REQUEST_BUDGET ?? 200) || 200,
   }
 
@@ -671,6 +703,18 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         if (!item.recommended) continue
         if (!item.recommended.warnings.includes(text)) item.recommended.warnings.push(text)
       }
+    }
+  }
+
+  // Never publish a plan rejected by the independent validator or one which
+  // loses an agreed order. Selection must happen before API truncation.
+  const invalidPlans = new Set(plan.validations.filter((item) => !item.result.ok).map((item) => item.planId))
+  for (const item of plan.perVehicle) {
+    item.variants = item.variants.filter(
+      (variant) => !invalidPlans.has(variant.id) && [...keepIds].every((id) => variant.orderIds.includes(id))
+    )
+    if (!item.recommended || !item.variants.some((variant) => variant.id === item.recommended?.id)) {
+      item.recommended = item.variants.find((variant) => variant.economics.netCommittedRub > 0) ?? null
     }
   }
 

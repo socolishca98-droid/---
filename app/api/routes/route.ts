@@ -1,3 +1,5 @@
+import { estimateManualRoute } from "@/lib/routing/manual"
+import type { ManualRouteSnapshot } from "@/lib/routing/manual-operations"
 // app/api/routes/route.ts
 // Рейсы (задача 2: Route — настоящая модель в БД, а не «виртуальная» группа заказов)
 //
@@ -6,25 +8,11 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import {
-  backhaulCandidates,
-  emptyReturnKm,
-  routeEndpointCity,
-  showBackhaulWarning,
-} from "@/lib/routes/backhaul"
+import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
 import { normalizeCity } from "@/lib/routes/optimizer"
-import {
-  factFuelLiters,
-  fuelAuditDiffPct,
-  fuelAuditFlag,
-} from "@/lib/fleet/fuel-audit"
+import { factFuelLiters, fuelAuditDiffPct, fuelAuditFlag } from "@/lib/fleet/fuel-audit"
 import { estimateFuelL } from "@/lib/fleet/fuel"
-import {
-  fuelPriceRubPerL,
-  legEconomics,
-  routeEconomics,
-} from "@/lib/routes/economics"
-
+import { fuelPriceRubPerL, legEconomics, routeEconomics } from "@/lib/routes/economics"
 
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -80,6 +68,12 @@ type CreateRouteBody = {
   orderIds?: string[]
   name?: string | null
   notes?: string | null
+  manualRoute?: {
+    operations: unknown
+    returnToBase: boolean
+    maxHours?: number
+    start?: { label: string; point: { lat: number; lng: number } }
+  }
   totalPrice?: number
   totalDistance?: number
   totalWeight?: number
@@ -133,14 +127,14 @@ export async function GET(request: NextRequest) {
           success: false,
           error: `Неизвестные статусы рейса: ${invalid.join(", ")}. Доступно: ${ROUTE_STATUSES.join(", ")}`,
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
     const includeClosed = searchParams.get("includeClosed") === "1"
     const limit = Math.min(
       MAX_PAGE_SIZE,
-      Math.max(1, Number.parseInt(searchParams.get("limit") || "", 10) || DEFAULT_PAGE_SIZE),
+      Math.max(1, Number.parseInt(searchParams.get("limit") || "", 10) || DEFAULT_PAGE_SIZE)
     )
     const offset = Math.max(0, Number.parseInt(searchParams.get("offset") || "", 10) || 0)
 
@@ -170,14 +164,14 @@ export async function GET(request: NextRequest) {
     if (!fromParam.ok) {
       return NextResponse.json(
         { success: false, error: "Неверная дата начала периода — ожидается YYYY-MM-DD" },
-        { status: 400 },
+        { status: 400 }
       )
     }
     const toParam = parseDateParam(searchParams.get("dateTo"), true)
     if (!toParam.ok) {
       return NextResponse.json(
         { success: false, error: "Неверная дата окончания периода — ожидается YYYY-MM-DD" },
-        { status: 400 },
+        { status: 400 }
       )
     }
     const periodWhere = routePeriodWhere(fromParam.value, toParam.value)
@@ -206,9 +200,7 @@ export async function GET(request: NextRequest) {
     ])
     const baseCity = normalizeCity(settings?.baseAddress ?? "")
     const basePoint =
-      settings?.baseLat != null && settings?.baseLng != null
-        ? { lat: settings.baseLat, lng: settings.baseLng }
-        : null
+      settings?.baseLat != null && settings?.baseLng != null ? { lat: settings.baseLat, lng: settings.baseLng } : null
 
     const [total, rows] = await Promise.all([
       prisma.route.count({ where: scopedWhere(org.organizationId, where) }),
@@ -300,12 +292,8 @@ export async function GET(request: NextRequest) {
       // ── Сверка топлива: чеки водителя против оценочного расхода ──
       const factL = factFuelLiters(route.expenses ?? [])
       const plannedKm =
-        route.totalDistance ??
-        route.orders.reduce((sum: number, order: any) => sum + (Number(order.distance) || 0), 0)
-      const cargoKg = route.orders.reduce(
-        (sum: number, order: any) => sum + (Number(order.weight) || 0),
-        0,
-      )
+        route.totalDistance ?? route.orders.reduce((sum: number, order: any) => sum + (Number(order.distance) || 0), 0)
+      const cargoKg = route.orders.reduce((sum: number, order: any) => sum + (Number(order.weight) || 0), 0)
       const estimatedL = route.vehicle
         ? estimateFuelL(
             {
@@ -313,7 +301,7 @@ export async function GET(request: NextRequest) {
               fuelConsumptionPer100: route.vehicle.fuelConsumptionPer100,
             },
             plannedKm,
-            cargoKg,
+            cargoKg
           )
         : null
       const diffPct = fuelAuditDiffPct(factL, estimatedL)
@@ -322,14 +310,13 @@ export async function GET(request: NextRequest) {
       const stats = summarizeRoute(route.orders)
       const factCostRub = (route.expenses ?? []).reduce(
         (sum: number, expense: any) => sum + (Number(expense.amount) || 0),
-        0,
+        0
       )
       const pricePerL = fuelPriceRubPerL(route.expenses ?? [])
       const economics = routeEconomics({
         revenueRub: stats.revenue,
         distanceKm:
-          route.totalDistance ??
-          route.orders.reduce((sum: any, order: any) => sum + (Number(order.distance) || 0), 0),
+          route.totalDistance ?? route.orders.reduce((sum: any, order: any) => sum + (Number(order.distance) || 0), 0),
         factCostRub: (route.expenses ?? []).length > 0 ? factCostRub : null,
         estimatedLiters: estimatedL,
         fuelPriceRubPerL: pricePerL,
@@ -422,14 +409,42 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Передайте orderIds[] (существующие заказы) или orders[] (новые грузы)",
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
     if (linkIds.length > MAX_ROUTE_ORDERS) {
       return NextResponse.json(
         { success: false, error: `В одном рейсе максимум ${MAX_ROUTE_ORDERS} заказов` },
-        { status: 400 },
+        { status: 400 }
       )
+    }
+
+    let manualEstimate: Awaited<ReturnType<typeof estimateManualRoute>> | null = null
+    if (body.manualRoute !== undefined) {
+      if (
+        !body.manualRoute ||
+        typeof body.manualRoute !== "object" ||
+        typeof body.manualRoute.returnToBase !== "boolean" ||
+        !Array.isArray(body.manualRoute.operations) ||
+        payloads.length ||
+        !vehicleId
+      ) {
+        return NextResponse.json(
+          { success: false, error: "Для ручного маршрута выберите машину, водителя и порядок точек" },
+          { status: 400 }
+        )
+      }
+      manualEstimate = await estimateManualRoute({
+        organizationId: org.organizationId,
+        orderIds: linkIds,
+        vehicleId,
+        driverId,
+        returnToBase: body.manualRoute.returnToBase,
+        operations: body.manualRoute.operations,
+        maxHours: body.manualRoute.maxHours,
+        start: body.manualRoute.start,
+      })
+      if (!manualEstimate.ok) return NextResponse.json({ success: false, ...manualEstimate }, { status: 422 })
     }
 
     // ── Машина и водитель: необязательны ──
@@ -472,7 +487,7 @@ export async function POST(request: NextRequest) {
               success: false,
               error: `Машина уже закреплена за ${occupant.name || "другим водителем"}`,
             },
-            { status: 409 },
+            { status: 409 }
           )
         }
       }
@@ -493,17 +508,18 @@ export async function POST(request: NextRequest) {
               weight: true,
               volume: true,
               price: true,
+              agreedPrice: true,
+              priceStatus: true,
               isAdditionalLoad: true,
             },
           })
         : []
 
+    // Prisma does not guarantee the order of an IN query.
+    linked.sort((a, b) => linkIds.indexOf(a.id) - linkIds.indexOf(b.id))
     const notFound = linkIds.filter((id) => !linked.some((order) => order.id === id))
     if (notFound.length > 0) {
-      return NextResponse.json(
-        { success: false, error: `Заказы не найдены: ${notFound.join(", ")}` },
-        { status: 404 },
-      )
+      return NextResponse.json({ success: false, error: `Заказы не найдены: ${notFound.join(", ")}` }, { status: 404 })
     }
 
     // На холст и в рейс попадают только согласованные заказы
@@ -518,7 +534,7 @@ export async function POST(request: NextRequest) {
           code: "orders_not_agreed",
           orderIds: notAgreed.map((order) => order.id),
         },
-        { status: 409 },
+        { status: 409 }
       )
     }
 
@@ -533,7 +549,7 @@ export async function POST(request: NextRequest) {
           code: "orders_already_in_route",
           orderIds: alreadyInRoute.map((order) => order.id),
         },
-        { status: 409 },
+        { status: 409 }
       )
     }
 
@@ -541,14 +557,9 @@ export async function POST(request: NextRequest) {
     const payloadCacheIds = payloads
       .map((o) => o.atiCacheId)
       .filter((value): value is string => typeof value === "string" && value.length > 0)
-    const duplicatePayloads = payloadCacheIds.filter(
-      (value, index) => payloadCacheIds.indexOf(value) !== index,
-    )
+    const duplicatePayloads = payloadCacheIds.filter((value, index) => payloadCacheIds.indexOf(value) !== index)
     if (duplicatePayloads.length > 0) {
-      return NextResponse.json(
-        { success: false, error: "Один и тот же груз передан в рейс дважды" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Один и тот же груз передан в рейс дважды" }, { status: 400 })
     }
 
     const existingByCache =
@@ -582,7 +593,7 @@ export async function POST(request: NextRequest) {
           code: "orders_already_in_route",
           orderIds: conflicting.map((order) => order.id),
         },
-        { status: 409 },
+        { status: 409 }
       )
     }
 
@@ -591,9 +602,7 @@ export async function POST(request: NextRequest) {
     // Перегруз — конкретный заказ тяжелее машины; такой не пропускаем.
     const routeOrdersAll = [...payloads, ...linked]
     const overweight =
-      vehicle && vehicle.capacity > 0
-        ? routeOrdersAll.filter((o) => (o.weight || 0) > vehicle.capacity)
-        : []
+      vehicle && vehicle.capacity > 0 ? routeOrdersAll.filter((o) => (o.weight || 0) > vehicle.capacity) : []
     if (vehicle && overweight.length > 0) {
       return NextResponse.json(
         {
@@ -607,7 +616,7 @@ export async function POST(request: NextRequest) {
             })),
           },
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
     // Совместную загрузку нескольких заказов здесь проверить нельзя: профиль
@@ -632,18 +641,59 @@ export async function POST(request: NextRequest) {
         },
       })
 
+      if (manualEstimate?.ok) {
+        const snapshot: ManualRouteSnapshot = {
+          version: 1,
+          operations: manualEstimate.operations,
+          driverId: driverId || null,
+          vehicleId: vehicle!.id,
+          start: { ...manualEstimate.start.point, label: manualEstimate.start.label, kind: manualEstimate.start.kind },
+          returnBase: manualEstimate.endBase
+            ? {
+                ...manualEstimate.endBase,
+                label: manualEstimate.start.kind === "selected" ? manualEstimate.start.label : "База",
+              }
+            : null,
+          legs: manualEstimate.plan.segments.map((segment) => ({
+            from: segment.fromPoint,
+            to: segment.toPoint,
+            km: segment.km,
+            source: segment.source,
+          })),
+          economics: {
+            revenue: manualEstimate.plan.economics.revenue,
+            knownCostRub: manualEstimate.plan.economics.knownCostRub,
+            netRub: manualEstimate.plan.economics.netRub,
+            totalKm: manualEstimate.plan.economics.totalKm,
+            status: manualEstimate.plan.economics.status,
+          },
+          orders: linked.map((order) => ({
+            id: order.id,
+            from: order.routeFrom,
+            to: order.routeTo,
+            fromPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeFrom] : null!,
+            toPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeTo] : null!,
+            economicsInputs: {
+              price: order.price,
+              agreedPrice: order.agreedPrice,
+              priceStatus: order.priceStatus,
+              weight: order.weight,
+              volume: order.volume,
+            },
+          })),
+        }
+        await tx.manualRoutePlan.create({
+          data: { routeId: route.id, organizationId: org.organizationId, payload: JSON.stringify(snapshot) },
+        })
+      }
+
       const actorName = auth.value.user?.name ?? auth.value.user?.email ?? null
       const routeOrders: RouteOrderLike[] = []
       const takenOrderIds = new Set<string>(linkIds)
       let sequence = 0
 
       /** Запись в ленту согласования: статус заказа изменился сервером. */
-      const logStatusChange = async (
-        orderId: string,
-        from: string,
-        to: string,
-        reason: string,
-      ) => {
+      const logStatusChange = async (orderId: string, from: string, to: string, reason: string) => {
         await tx.orderNegotiation.create({
           data: {
             organizationId: org.organizationId,
@@ -663,8 +713,8 @@ export async function POST(request: NextRequest) {
         const current = normalizeOrderStatus(order.status)
         const next = canChangeOrderStatus(order.status, "in_route") ? "in_route" : current
 
-        await tx.order.updateMany({
-          where: scopedWhere(org.organizationId, { id: order.id, routeId: null }),
+        const claimed = await tx.order.updateMany({
+          where: scopedWhere(org.organizationId, { id: order.id, routeId: null, status: order.status }),
           data: {
             routeId: route.id,
             routeSequence: sequence,
@@ -674,6 +724,8 @@ export async function POST(request: NextRequest) {
             ...(driverId && { assignedDriverId: driverId }),
           },
         })
+
+        if (claimed.count !== 1) throw new Error("route_order_changed")
 
         if (next && current && next !== current) {
           await logStatusChange(order.id, order.status, next, "включён в рейс")
@@ -795,7 +847,7 @@ export async function POST(request: NextRequest) {
         data: {
           name: name?.trim() || buildRouteName(routeOrders) || null,
           status: deriveRouteStatus(routeOrders.map((o) => o.status)),
-          totalDistance: summary.totalDistance || null,
+          totalDistance: manualEstimate?.ok ? manualEstimate.plan.economics.totalKm : summary.totalDistance || null,
           cargoWeight: summary.cargoWeight || null,
           cargoVolume: summary.cargoVolume || null,
         },
@@ -816,11 +868,21 @@ export async function POST(request: NextRequest) {
       ordersCount: created.orders.length,
       route: serializeRoute(created.route),
       stats: summarizeRoute(created.orders),
-      warnings: jointLoadWarning ? [jointLoadWarning] : [],
+      warnings: jointLoadWarning && !manualEstimate?.ok ? [jointLoadWarning] : [],
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Route creation error"
     console.error("[Routes API] POST /api/routes error:", message, error)
+    if (message === "route_order_changed")
+      return NextResponse.json(
+        { success: false, error: "Заказ изменился или уже включён в рейс. Обновите список и повторите расчёт." },
+        { status: 409 }
+      )
+    if ((error as { code?: string })?.code === "P2021")
+      return NextResponse.json(
+        { success: false, error: "Не применена миграция хранения ручных маршрутов" },
+        { status: 503 }
+      )
     captureRouteError("api/routes", error)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }

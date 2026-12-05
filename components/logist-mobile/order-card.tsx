@@ -6,26 +6,18 @@
 "use client"
 
 import Link from "next/link"
-import { AlertTriangle, ArrowRight, CircleDollarSign, Clock, CornerDownRight } from "lucide-react"
+import { AlertTriangle, ArrowRight, Clock, CornerDownRight } from "lucide-react"
 import { orderStatusLabel } from "@/lib/orders/stages"
 import { listHint } from "@/lib/logist-mobile/order-flow"
 import { paymentTypeLabel } from "@/lib/payments/summary"
-import {
-  ORDER_STATUS_STYLES,
-  type MobileOrder,
-} from "@/lib/logist-mobile/types"
-import {
-  formatDeadline,
-  formatMoney,
-  formatWeightKg,
-  orderTitle,
-  routeTitle,
-  shortCity,
-} from "@/lib/logist-mobile/format"
+import { ORDER_STATUS_STYLES, type MobileOrder } from "@/lib/logist-mobile/types"
+import { formatDeadline, formatMoney, formatWeightKg, orderTitle, shortCity } from "@/lib/logist-mobile/format"
 
 /** Цветной чип статуса заказа. */
 export function OrderStatusChip({ status, className = "" }: { status: string; className?: string }) {
-  const style = ORDER_STATUS_STYLES[status] ?? ORDER_STATUS_STYLES.search
+  const style = ["in_route", "control"].includes(status)
+    ? "border-sky-300/20 bg-sky-300/10 text-sky-200"
+    : (ORDER_STATUS_STYLES[status] ?? ORDER_STATUS_STYLES.search)
   return (
     <span
       className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${style} ${className}`}
@@ -46,25 +38,25 @@ export function OrderCard({ order }: { order: MobileOrder }) {
   return (
     <Link
       href={`/lm/orders/${order.id}`}
-      className="block rounded-xl border border-border bg-card shadow-sm p-4 active:opacity-70"
+      className="lm-order-card block rounded-2xl border border-border bg-card p-4 active:opacity-80"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className={`truncate text-[15px] font-semibold ${isClosed ? "text-muted-foreground" : "text-foreground"}`}>
-            {orderTitle(order)}
-          </p>
-          <p className="mt-0.5 flex items-center gap-1 truncate text-[13px] text-muted-foreground">
-            {shortCity(order.routeFrom)}
-            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/80" />
-            {shortCity(order.routeTo)}
-          </p>
-        </div>
+        <p
+          className={`min-w-0 truncate text-[13px] font-medium ${isClosed ? "text-muted-foreground" : "text-slate-300"}`}
+        >
+          {orderTitle(order)}
+        </p>
         <OrderStatusChip status={order.status} />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <CircleDollarSign className="h-3.5 w-3.5 text-muted-foreground" />
+      <p className="mt-2 flex min-w-0 items-center gap-2 text-[16px] font-semibold leading-snug tracking-[-0.02em] text-foreground">
+        <span className="truncate">{shortCity(order.routeFrom)}</span>
+        <ArrowRight className="h-4 w-4 shrink-0 text-[#dcb98f]" />
+        <span className="truncate">{shortCity(order.routeTo)}</span>
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+        <span className="font-semibold tabular-nums text-foreground">
           {price ? formatMoney(price) : "цена не задана"}
         </span>
         <span>{order.cargoType || "груз"}</span>
@@ -73,29 +65,33 @@ export function OrderCard({ order }: { order: MobileOrder }) {
       </div>
 
       {!isClosed ? (
-        <div
-          className={`mt-2.5 inline-flex items-center gap-1.5 text-[12px] ${
-            deadline.overdue ? "text-destructive" : deadline.soon ? "text-warning" : "text-muted-foreground"
-          }`}
-        >
-          {deadline.overdue ? <AlertTriangle className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-          {deadline.text}
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[0.07] pt-2.5 text-[12.5px]">
+          <span
+            className={`inline-flex items-center gap-1.5 ${deadline.overdue ? "text-rose-300" : deadline.soon ? "text-amber-300" : "text-muted-foreground"}`}
+          >
+            {deadline.overdue ? (
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+            )}
+            {deadline.text}
+          </span>
           {order.paymentType ? (
-            <span className="text-muted-foreground/80">· {paymentTypeLabel(order.paymentType)}</span>
-          ) : null}
-          {hint && hint.tone === "info" ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground">
-              <CornerDownRight className="h-3.5 w-3.5" />
-              {hint.text}
-            </span>
+            <span className="text-muted-foreground">{paymentTypeLabel(order.paymentType)}</span>
           ) : null}
         </div>
       ) : null}
 
-      {!isClosed && hint && hint.tone === "warn" ? (
-        <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-warning/10 px-2 py-1 text-[12px] text-warning">
-          <AlertTriangle className="h-3.5 w-3.5" />
-          {hint.text}
+      {!isClosed && hint ? (
+        <div
+          className={`mt-2 flex items-start gap-1.5 text-[12.5px] leading-snug ${hint.tone === "warn" ? "text-amber-300" : "text-muted-foreground"}`}
+        >
+          {hint.tone === "warn" ? (
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          ) : (
+            <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          )}
+          <span>{hint.text}</span>
         </div>
       ) : null}
     </Link>

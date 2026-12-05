@@ -402,6 +402,7 @@ model Route {
   expenses      RouteExpense[]
   photos        Photo[]
   etaForecasts  EtaForecast[]
+  manualPlan    ManualRoutePlan?
 
   @@index([status])
   @@index([driverId])
@@ -1480,4 +1481,16 @@ model DutySeen {
 
   @@unique([organizationId, atiLoadId])
   @@index([organizationId, firstSeenAt])
+}
+
+/// Зафиксированный план ручной сборки: порядок операций и координаты расчёта.
+/// Хранится отдельно, чтобы старые рейсы работали до применения миграции.
+model ManualRoutePlan {
+  routeId        String   @id
+  route          Route    @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  organizationId String
+  payload        String
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
 }

@@ -10,14 +10,14 @@
 //     домой, а не лишнее плечо;
 //   · отсутствие данных остаётся null, а не превращается в ноль;
 //   · «что осталось на бирже» считается по причинам отказа без двойного счёта;
-//   · если сервер недоступен или отказал — экран получает упрощённый расчёт и
-//     честную подпись, а не пустоту.
+//   · при недоступности сервера упрощённый расчёт помечен, а отказ по данным не обходится.
 
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 import { makeCase } from "./routing-fixtures.mjs"
+import { makeConsolidatedCase, REGIONS } from "./consolidated-fixtures.mjs"
 
 const require = createRequire(import.meta.url)
 const R = require("../.test-build/lib/routing/index.js")
@@ -78,7 +78,7 @@ async function planFor(seed) {
       regions: [],
       now: NOW,
     },
-    tile.vehicle,
+    tile.vehicle
   )
   return { tile, result }
 }
@@ -88,14 +88,22 @@ test("view: километры, деньги и плечи на экране с�
   assert.ok(result.variants.length > 0, "ядро должно было собрать хотя бы одну цепочку")
 
   const variants = VIEW.variantsFromServer(
-    { perVehicle: [{ ...result, variants: result.variants.map(serialize), recommended: result.recommended ? serialize(result.recommended) : null }] },
+    {
+      perVehicle: [
+        {
+          ...result,
+          variants: result.variants.map(serialize),
+          recommended: result.recommended ? serialize(result.recommended) : null,
+        },
+      ],
+    },
     {
       loads: builderLoads(tile.orders),
       vehicles: [tile.vehicle],
       startCity: tile.vehicle.homeBase.city,
       startPoint: tile.vehicle.homeBase.point,
       maxHours: 72,
-    },
+    }
   )
 
   assert.ok(variants.length > 0)
@@ -111,7 +119,7 @@ test("view: километры, деньги и плечи на экране с�
   const loadedKm = route.legs.reduce((sum, leg) => sum + leg.loadedKm, 0)
   assert.ok(
     Math.abs(loadedKm - Math.round(plan.economics.loadedKm)) <= route.legs.length,
-    `гружёный пробег плеч ${loadedKm} против ${plan.economics.loadedKm} у сервера`,
+    `гружёный пробег плеч ${loadedKm} против ${plan.economics.loadedKm} у сервера`
   )
 })
 
@@ -126,42 +134,34 @@ test("view: хвост порожних — это возврат домой, а
       startCity: tile.vehicle.homeBase.city,
       startPoint: tile.vehicle.homeBase.point,
       maxHours: 72,
-    },
+    }
   )
   const route = variants[0].route
   const deadheadOnLegs = route.legs.reduce((sum, leg) => sum + leg.deadheadKm, 0)
   const totalDeadhead = deadheadOnLegs + route.returnDeadheadKm
   assert.ok(
     Math.abs(totalDeadhead - Math.round(plan.economics.emptyKm)) <= route.legs.length + 1,
-    `порожний пробег ${totalDeadhead} против ${plan.economics.emptyKm} у сервера`,
+    `порожний пробег ${totalDeadhead} против ${plan.economics.emptyKm} у сервера`
   )
   if (plan.returned.kind === "none") {
     assert.equal(route.returnsHomeWithLoad, false)
   }
 })
 
-test("view: неизвестное остаётся неизвестным, а не нулём", async () => {
+test("view: вариант с неизвестным экрану грузом нельзя отправить как другой заказ", async () => {
   const { tile, result } = await planFor(7)
   const plan = result.recommended ?? result.variants[0]
   const variants = VIEW.variantsFromServer(
     { perVehicle: [{ ...result, variants: [serialize(plan)], recommended: serialize(plan) }] },
     {
-      // Пустой список грузов: сервер знает заказ, экран — нет.
       loads: [],
       vehicles: [tile.vehicle],
       startCity: tile.vehicle.homeBase.city,
       startPoint: tile.vehicle.homeBase.point,
       maxHours: 72,
-    },
+    }
   )
-  const route = variants[0].route
-  assert.equal(route.legs.length, plan.orderIds.length, "плечи не должны исчезнуть из-за подписей")
-  // Города известны из плана — их и показываем.
-  assert.ok(route.legs.every((leg) => leg.load.fromCity && leg.load.toCity))
-  // Прибыль на плече не выдумывается: сервер считает по цепочке, не по плечу.
-  assert.ok(route.legs.every((leg) => leg.profitRub === null))
-  // Масса неизвестна — именно неизвестна.
-  assert.ok(route.legs.every((leg) => leg.load.weightKg === null))
+  assert.equal(variants.length, 0)
 })
 
 test("view: груз стыкуется с планом по биржевому номеру, а не только по строке базы", async () => {
@@ -183,18 +183,18 @@ test("view: груз стыкуется с планом по биржевому 
       startCity: tile.vehicle.homeBase.city,
       startPoint: tile.vehicle.homeBase.point,
       maxHours: 72,
-    },
+    }
   )
 
   const route = variants[0].route
   for (const leg of route.legs) {
-    assert.ok(
-      plan.orderIds.includes(leg.load.loadId),
-      `плечо ${leg.load.id} не стыкуется ни с одним заказом плана`,
-    )
+    assert.ok(plan.orderIds.includes(leg.load.loadId), `плечо ${leg.load.id} не стыкуется ни с одним заказом плана`)
     assert.equal(leg.load.firmName, "ООО «Фрахтователь»", "подпись груза должна прийти с экрана, а не быть пустой")
   }
-  assert.ok(route.legs.every((leg) => leg.revenue > 0), "ставка не должна обнуляться при стыковке")
+  assert.ok(
+    route.legs.every((leg) => leg.revenue > 0),
+    "ставка не должна обнуляться при стыковке"
+  )
 })
 
 test("client: биржевые номера уходят на сервер вместо строк базы", async () => {
@@ -217,7 +217,7 @@ test("client: биржевые номера уходят на сервер вм�
       excludeIds: ["cuid-2"],
       keepIds: ["cuid-1"],
     },
-    fakeFetch,
+    fakeFetch
   )
 
   assert.deepEqual(sent.excludeIds, [loads[1].loadId], "запрет должен уйти биржевым номером")
@@ -241,13 +241,16 @@ test("view: «что осталось на бирже» разложено по 
       ],
     },
   ]
-  const variants = VIEW.variantsFromServer({ perVehicle }, {
-    loads: [],
-    vehicles: [],
-    startCity: "Ярославль",
-    startPoint: null,
-    maxHours: 72,
-  })
+  const variants = VIEW.variantsFromServer(
+    { perVehicle },
+    {
+      loads: [],
+      vehicles: [],
+      startCity: "Ярославль",
+      startPoint: null,
+      maxHours: 72,
+    }
+  )
   // Плана нет — вариантов нет. Это не ошибка: рекомендации не выдумываем.
   assert.equal(variants.length, 0)
   const reason = VIEW.serverFailureReason(perVehicle)
@@ -272,14 +275,14 @@ test("client: ответ сервера показывается как есть
       fuelPriceRubPerL: tile.vehicle.cost.fuelPricePerL,
       maxHours: 72,
     },
-    fakeFetch,
+    fakeFetch
   )
 
   assert.equal(outcome.origin, "server")
   assert.ok(outcome.variants.length > 0)
   assert.ok(
     outcome.variants[0].route.reasons.some((reason) => reason.includes("посчитан на сервере")),
-    "происхождение цифр должно быть видно в «Почему собрал так»",
+    "происхождение цифр должно быть видно в «Почему собрал так»"
   )
   assert.equal(outcome.variants[0].route.totalProfitRub, Math.round(plan.economics.netRub))
 })
@@ -299,7 +302,7 @@ test("client: сервер недоступен — экран получает 
       fuelPriceRubPerL: tile.vehicle.cost.fuelPricePerL,
       maxHours: 72,
     },
-    failingFetch,
+    failingFetch
   )
 
   assert.equal(outcome.origin, "local")
@@ -327,13 +330,14 @@ test("client: отказ сервера по данным объясняется
       fuelPriceRubPerL: tile.vehicle.cost.fuelPricePerL,
       maxHours: 72,
     },
-    fakeFetch,
+    fakeFetch
   )
 
-  assert.equal(outcome.origin, "local")
+  assert.equal(outcome.origin, "server")
+  assert.deepEqual(outcome.variants, [])
   assert.ok(
     outcome.note.includes("адрес базы"),
-    `причина отказа должна дойти до экрана словами, получено: ${outcome.note}`,
+    `причина отказа должна дойти до экрана словами, получено: ${outcome.note}`
   )
 })
 
@@ -358,16 +362,14 @@ test("view: экран говорит, сколько вариантов наш�
       startCity: tile.vehicle.homeBase.city,
       startPoint: tile.vehicle.homeBase.point,
       maxHours: 72,
-    },
+    }
   )
   assert.match(shown[0].hint, /найдено 7/, `в подписи нет полноты поиска: ${shown[0].hint}`)
 
   // Если найдено столько же, сколько показано, лишняя цифра не нужна.
   const exact = VIEW.variantsFromServer(
     {
-      perVehicle: [
-        { ...result, variants: [serialize(plan)], recommended: serialize(plan), variantsTotal: 1 },
-      ],
+      perVehicle: [{ ...result, variants: [serialize(plan)], recommended: serialize(plan), variantsTotal: 1 }],
     },
     {
       loads: builderLoads(tile.orders),
@@ -375,7 +377,142 @@ test("view: экран говорит, сколько вариантов наш�
       startCity: tile.vehicle.homeBase.city,
       startPoint: tile.vehicle.homeBase.point,
       maxHours: 72,
-    },
+    }
   )
   assert.ok(!/найдено/.test(exact[0].hint), `лишняя цифра при полном совпадении: ${exact[0].hint}`)
+})
+
+test("view: сборный план сохраняет каждый груз один раз и точный порядок операций и карты", async () => {
+  const tile = makeConsolidatedCase(3, "same-origin")
+  const result = await R.planVehicle(
+    { orders: tile.orders, vehicle: tile.vehicle, settings: tile.settings, regions: REGIONS, now: NOW },
+    tile.vehicle
+  )
+  const plan = result.variants.find((p) => p.model === "consolidated")
+  assert.ok(plan)
+  const loads = builderLoads(tile.orders).map((load) => ({ ...load, loadId: load.id, id: `cache-${load.id}` }))
+  const route = VIEW.variantsFromServer(
+    { perVehicle: [{ ...result, recommended: serialize(plan), variants: [] }] },
+    {
+      loads,
+      vehicles: [tile.vehicle],
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      maxHours: 72,
+    }
+  )[0].route
+  assert.deepEqual(
+    route.legs.map((leg) => leg.load.loadId),
+    plan.stops.filter((s) => s.kind === "load").map((s) => s.orderId)
+  )
+  assert.equal(new Set(route.legs.map((leg) => leg.load.id)).size, plan.orderIds.length)
+  assert.deepEqual(
+    route.operations.map((op) => [op.kind, op.loadId]),
+    plan.stops.filter((s) => s.orderId).map((s) => [s.kind, `cache-${s.orderId}`])
+  )
+  assert.equal(
+    route.legs.reduce((sum, leg) => sum + leg.revenue, 0),
+    plan.economics.revenue
+  )
+  const send = require("../.test-build/lib/routing/assistant-send.js")
+  const mapped = send.assistantOperations(
+    route,
+    route.legs.map((leg) => `order-${leg.load.loadId}`)
+  )
+  assert.deepEqual(
+    mapped,
+    plan.stops.filter((s) => s.orderId).map((s) => ({ kind: s.kind, orderId: `order-${s.orderId}` }))
+  )
+  assert.equal(
+    send.assistantOperations(
+      route,
+      route.legs.map(() => "duplicate")
+    ),
+    null
+  )
+  const { routeMapPoints } = require("../.test-build/lib/logist-mobile/route-builder.js")
+  const map = routeMapPoints(route)
+  const expected = [tile.vehicle.homeBase.point, ...plan.stops.map((stop) => stop.place.point)].filter(
+    (point, i, points) => i === 0 || point.lat !== points[i - 1].lat || point.lng !== points[i - 1].lng
+  )
+  assert.deepEqual(
+    map.map(({ lat, lng }) => ({ lat, lng })),
+    expected
+  )
+})
+
+test("client: передаёт выбранный набор, старт, радиусы, режим, машину и явные исключения кузова", async () => {
+  const { tile } = await planFor(23)
+  const loads = builderLoads(tile.orders).map((load, i) => ({ ...load, id: `cache-${i}`, bodyOverride: i === 1 }))
+  let sent
+  await CLIENT.requestServerPlan(
+    {
+      startCity: "Москва",
+      startPoint: { lat: 55.75, lng: 37.61 },
+      loads: loads.slice(0, 2),
+      vehicles: [tile.vehicle],
+      vehicleId: tile.vehicle.id,
+      fuelPriceRubPerL: 60,
+      maxHours: 48,
+      startRadiusKm: 90,
+      detourKm: 33,
+      allowOneWay: true,
+      keepIds: [loads[0].id],
+      excludeIds: [loads[1].id],
+    },
+    async (_, init) => {
+      sent = JSON.parse(init.body)
+      return { ok: true, json: async () => ({ ok: true, perVehicle: [] }) }
+    }
+  )
+  assert.deepEqual(
+    sent.selectedIds,
+    loads.slice(0, 2).map((l) => l.loadId)
+  )
+  assert.deepEqual(sent.bodyOverrideIds, [loads[1].loadId])
+  assert.deepEqual(sent.start, { city: "Москва", point: { lat: 55.75, lng: 37.61 } })
+  assert.deepEqual(
+    [sent.startRadiusKm, sent.detourKm, sent.horizonHours, sent.allowOneWay, sent.vehicleId],
+    [90, 33, 48, true, tile.vehicle.id]
+  )
+  assert.deepEqual(sent.keepIds, [loads[0].loadId])
+  assert.deepEqual(sent.excludeIds, [loads[1].loadId])
+})
+
+test("client: без координат старта не строит маршрут и не обращается к серверу", async () => {
+  const { tile } = await planFor(3)
+  let called = false
+  const result = await CLIENT.requestServerPlan(
+    {
+      startCity: "Москва, ул. Тверская 1",
+      startPoint: null,
+      loads: builderLoads(tile.orders),
+      vehicles: [tile.vehicle],
+      fuelPriceRubPerL: 60,
+    },
+    async () => {
+      called = true
+      throw Error()
+    }
+  )
+  assert.equal(called, false)
+  assert.deepEqual(result.variants, [])
+  assert.match(result.note, /координат/i)
+})
+
+test("client: отказ авторизации не обходится локальной сборкой", async () => {
+  const { tile } = await planFor(3)
+  const outcome = await CLIENT.requestServerPlan(
+    {
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      loads: builderLoads(tile.orders),
+      vehicles: [tile.vehicle],
+      fuelPriceRubPerL: 60,
+    },
+    async () => ({ ok: false, status: 403, json: async () => ({ error: "Нет доступа" }) })
+  )
+  assert.equal(outcome.origin, "server")
+  assert.deepEqual(outcome.variants, [])
+  assert.match(outcome.note, /Нет доступа/)
 })

@@ -8,7 +8,18 @@
 
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { AlertTriangle, Bell, CheckCheck, Trash2 } from "lucide-react"
+import {
+  AlertTriangle,
+  Bell,
+  Camera,
+  CheckCheck,
+  Clock,
+  Package,
+  Trash2,
+  Truck,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ActionButton, EmptyState, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
@@ -17,14 +28,19 @@ import { useStaffSession } from "@/hooks/use-staff-session"
 import type { MobileNotification } from "@/lib/logist-mobile/types"
 import { formatRelative } from "@/lib/logist-mobile/format"
 
-const TYPE_ICONS: Record<string, string> = {
-  sos: "🚨",
-  sos_status: "🚨",
-  delivery_soon: "⏰",
-  payment_overdue: "💰",
-  photo: "📷",
-  new_load: "📦",
-  route_assigned: "🚚",
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  sos: AlertTriangle,
+  sos_status: AlertTriangle,
+  delivery_soon: Clock,
+  payment_overdue: Wallet,
+  photo: Camera,
+  new_load: Package,
+  route_assigned: Truck,
+}
+
+function NotificationIcon({ type, priority }: { type: string; priority: string | null }) {
+  const Icon = TYPE_ICONS[type] ?? (priority === "high" ? AlertTriangle : Bell)
+  return <Icon className="h-4 w-4" aria-hidden="true" />
 }
 
 export default function LogistNotificationsPage() {
@@ -109,25 +125,29 @@ export default function LogistNotificationsPage() {
                 key={item.id}
                 type="button"
                 onClick={() => void open(item)}
-                className={`block w-full rounded-xl border p-4 text-left active:opacity-70 ${
-                  item.isRead
-                    ? "border-border bg-card shadow-sm/60"
-                    : "border-primary/25 bg-primary/[0.07]"
+                className={`block w-full rounded-2xl border p-4 text-left active:opacity-70 ${
+                  item.isRead ? "border-border bg-card shadow-sm/60" : "border-primary/25 bg-primary/[0.07]"
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  <span className="text-[18px] leading-none">
-                    {TYPE_ICONS[item.type] ?? (item.priority === "high" ? "⚠️" : "🔔")}
+                  <span className="lm-notification-icon">
+                    <NotificationIcon type={item.type} priority={item.priority} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-start justify-between gap-2">
-                      <span className={`text-[14.5px] font-medium ${item.isRead ? "text-foreground/90" : "text-foreground"}`}>
+                      <span
+                        className={`text-[14.5px] font-medium ${item.isRead ? "text-foreground/90" : "text-foreground"}`}
+                      >
                         {item.title}
                       </span>
-                      <span className="shrink-0 text-[11.5px] text-muted-foreground">{formatRelative(item.createdAt)}</span>
+                      <span className="shrink-0 text-[11.5px] text-muted-foreground">
+                        {formatRelative(item.createdAt)}
+                      </span>
                     </span>
                     {item.message ? (
-                      <span className="mt-1 block text-[13px] leading-relaxed text-muted-foreground">{item.message}</span>
+                      <span className="mt-1 block text-[13px] leading-relaxed text-muted-foreground">
+                        {item.message}
+                      </span>
                     ) : null}
                     {item.priority === "high" && !item.isRead ? (
                       <span className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] text-warning">

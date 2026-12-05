@@ -23,6 +23,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/logist-mobile
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import type { MobileOrder } from "@/lib/logist-mobile/types"
+import { formatCount } from "@/lib/logist-mobile/format"
 import {
   ORDER_VIEWS,
   filterOrders,
@@ -119,9 +120,18 @@ export default function LogistOrdersPage() {
             : `${counts.active} в работе · ${counts.today} со сроком сегодня`
         }
         userName={user?.name}
+        action={
+          <Link
+            href="/lm/orders/new"
+            aria-label="Новый заказ"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-zinc-950 active:opacity-70"
+          >
+            <Plus className="h-5 w-5" />
+          </Link>
+        }
       />
 
-      <div className="sticky top-[calc(57px+env(safe-area-inset-top))] z-20 border-b border-border surface-glass px-4 pb-2.5 pt-3 backdrop-blur">
+      <div className="px-4 pt-4">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -129,7 +139,7 @@ export default function LogistOrdersPage() {
             onChange={(event) => setQuery(event.target.value)}
             inputMode="search"
             placeholder="Поиск по заказам"
-            className="h-11 w-full rounded-xl border border-border bg-secondary pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+            className="lm-search-field h-12 w-full rounded-2xl border border-border pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
           {query ? (
             <button
@@ -143,7 +153,7 @@ export default function LogistOrdersPage() {
           ) : null}
         </div>
 
-        <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+        <div className="lm-segmented mt-3 grid grid-cols-4 gap-1 rounded-2xl p-1">
           {ORDER_VIEWS.map((item) => {
             const active = view === item.id
             const count = counts[item.id]
@@ -153,10 +163,8 @@ export default function LogistOrdersPage() {
                 type="button"
                 onClick={() => setView(item.id)}
                 aria-pressed={active}
-                className={`flex min-h-[46px] flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-[12.5px] font-medium transition-colors ${
-                  active
-                    ? "border-primary/40 bg-primary/15 text-primary"
-                    : "border-border bg-card shadow-sm text-muted-foreground"
+                className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[12px] font-medium transition-colors ${
+                  active ? "bg-amber-500/15 text-amber-400" : "text-muted-foreground"
                 }`}
               >
                 <span className="text-[15px] font-semibold leading-none">{count}</span>
@@ -171,16 +179,13 @@ export default function LogistOrdersPage() {
       <div className="px-4 pt-3">
         <Link
           href="/lm/search"
-          className="flex items-center gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 transition-opacity active:opacity-70"
+          className="lm-feature flex min-h-[62px] items-center gap-3 rounded-2xl px-4 py-2.5 active:opacity-80"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/10">
             <Search className="h-5 w-5 text-amber-500 dark:text-amber-400" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-semibold text-foreground">Посмотреть на АТИ.СУ</span>
-            <span className="mt-0.5 block text-[11.5px] leading-snug text-muted-foreground">
-              Биржа грузов: своя база и живой запрос на ATI
-            </span>
           </span>
           <ArrowRight className="h-5 w-5 shrink-0 text-amber-500 dark:text-amber-400" />
         </Link>
@@ -195,7 +200,7 @@ export default function LogistOrdersPage() {
           <EmptyState
             icon={<Package className="h-6 w-6" />}
             title="Заказов нет"
-            description="Создайте первый — или возьмите груз на бирже, кнопка «Посмотреть на АТИ.СУ» выше"
+            description="Создайте заказ или найдите груз на бирже"
             action={
               <Link
                 href="/lm/orders/new"
@@ -237,7 +242,7 @@ export default function LogistOrdersPage() {
             ) : (
               <div className="space-y-2.5">
                 <p className="px-1 text-[12px] text-muted-foreground">
-                  {filtered.length === 1 ? "1 заказ" : `${filtered.length} заказов`}
+                  {formatCount(filtered.length, ["заказ", "заказа", "заказов"])}
                   {stage !== "all" ? " в этом этапе" : ""}
                 </p>
                 {filtered.map((order) => (
@@ -253,14 +258,6 @@ export default function LogistOrdersPage() {
           </>
         )}
       </PullToRefresh>
-
-      <Link
-        href="/lm/orders/new"
-        aria-label="Новый заказ"
-        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-[max(1rem,calc(50%-13rem))] z-30 flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-zinc-950 shadow-lg shadow-orange-500/20 active:opacity-70"
-      >
-        <Plus className="h-6 w-6" />
-      </Link>
     </>
   )
 }
@@ -291,14 +288,14 @@ function StageStrip({
             type="button"
             onClick={() => onSelect(item.stage)}
             aria-pressed={active}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium transition-colors ${
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium transition-colors ${
               active
                 ? "border-primary/40 bg-primary/15 text-primary"
                 : "border-border bg-card shadow-sm text-muted-foreground"
             }`}
           >
             {item.title}
-            <span className={active ? "text-primary/80" : "text-foreground0"}>{item.count}</span>
+            <span className={active ? "text-primary/80" : "text-muted-foreground"}>{item.count}</span>
           </button>
         )
       })}

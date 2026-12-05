@@ -18,18 +18,12 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/logist-mobile
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import { formatRelative, plural } from "@/lib/logist-mobile/format"
-import {
-  DRIVER_STATUS_META,
-  type MobileChatThread,
-  type MobileDriver,
-} from "@/lib/logist-mobile/types"
+import { DRIVER_STATUS_META, type MobileChatThread, type MobileDriver } from "@/lib/logist-mobile/types"
 
 export default function LogistChatPage() {
   const { user } = useStaffSession()
   const drivers = useJsonApi<{ drivers: MobileDriver[] }>(user ? "/api/drivers" : null)
-  const threads = useJsonApi<{ threads: MobileChatThread[] }>(
-    user ? "/api/lm/chat-threads" : null,
-  )
+  const threads = useJsonApi<{ threads: MobileChatThread[] }>(user ? "/api/lm/chat-threads" : null)
   const [query, setQuery] = useState("")
 
   const threadByDriver = useMemo(() => {
@@ -61,13 +55,13 @@ export default function LogistChatPage() {
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
-        .includes(needle),
+        .includes(needle)
     )
   }, [drivers.data, threadByDriver, query])
 
   const unreadTotal = useMemo(
     () => (threads.data?.threads ?? []).reduce((sum, thread) => sum + thread.unreadCount, 0),
-    [threads.data],
+    [threads.data]
   )
 
   const error = drivers.error || threads.error
@@ -98,7 +92,7 @@ export default function LogistChatPage() {
             onChange={(event) => setQuery(event.target.value)}
             inputMode="search"
             placeholder="Поиск по водителям"
-            className="h-11 w-full rounded-xl border border-border bg-secondary pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+            className="lm-search-field h-12 w-full rounded-2xl pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
           {query ? (
             <button
@@ -133,13 +127,11 @@ export default function LogistChatPage() {
                 <Link
                   key={driver.id}
                   href={`/lm/chat/${driver.id}`}
-                  className={`flex items-center gap-3 rounded-xl border p-4 active:opacity-70 ${
-                    unread > 0
-                      ? "border-primary/40 bg-primary/[0.08]"
-                      : "border-border bg-card shadow-sm"
+                  className={`flex items-center gap-3 rounded-2xl border p-4 active:opacity-70 ${
+                    unread > 0 ? "border-primary/40 bg-primary/[0.08]" : "border-border bg-card shadow-sm"
                   }`}
                 >
-                  <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-secondary text-[15px] font-semibold text-foreground">
+                  <span className="lm-person-avatar relative h-11 w-11 text-[15px]">
                     {driver.name
                       .trim()
                       .split(/\s+/)

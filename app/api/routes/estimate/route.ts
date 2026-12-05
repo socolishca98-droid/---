@@ -27,7 +27,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Некорректное тело запроса" }, { status: 400 })
   }
 
-  const unknown = Object.keys(body).filter((key) => key !== "orderIds" && key !== "vehicleId")
+  const unknown = Object.keys(body).filter(
+    (key) =>
+      key !== "orderIds" && key !== "vehicleId" && key !== "driverId" && key !== "returnToBase" && key !== "operations"
+  )
   if (unknown.length > 0) {
     return NextResponse.json(
       { success: false, error: `Неизвестные поля расчёта: ${unknown.join(", ")}` },
@@ -38,11 +41,22 @@ export async function POST(request: NextRequest) {
   const orderIds = Array.isArray(body.orderIds) ? body.orderIds : null
   const vehicleId = typeof body.vehicleId === "string" && body.vehicleId.trim() ? body.vehicleId.trim() : null
 
+  if (body.returnToBase !== undefined && typeof body.returnToBase !== "boolean") {
+    return NextResponse.json({ success: false, error: "Некорректный параметр возврата" }, { status: 400 })
+  }
+  if (body.driverId !== undefined && body.driverId !== null && typeof body.driverId !== "string") {
+    return NextResponse.json({ success: false, error: "Некорректный водитель" }, { status: 400 })
+  }
+  const driverId = typeof body.driverId === "string" && body.driverId.trim() ? body.driverId.trim() : null
+
   try {
     const result = await estimateManualRoute({
       organizationId: org.organizationId,
       orderIds: orderIds ?? [],
       vehicleId,
+      driverId,
+      returnToBase: body.returnToBase === true,
+      operations: body.operations,
     })
 
     if (result.ok) {
@@ -55,10 +69,14 @@ export async function POST(request: NextRequest) {
     if (result.code === "orders_not_routeable") {
       return NextResponse.json({ success: false, ...result }, { status: 409 })
     }
-    if (result.code === "vehicle_not_found") {
+    if (result.code === "vehicle_not_found" || result.code === "driver_not_found") {
       return NextResponse.json({ success: false, ...result }, { status: 404 })
     }
-    if (result.code === "vehicle_required" || result.code === "invalid_order_ids") {
+    if (
+      result.code === "vehicle_required" ||
+      result.code === "invalid_order_ids" ||
+      result.code === "invalid_operations"
+    ) {
       return NextResponse.json({ success: false, ...result }, { status: 400 })
     }
     return NextResponse.json({ success: false, ...result }, { status: 200 })

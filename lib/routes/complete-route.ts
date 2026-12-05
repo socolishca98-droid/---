@@ -23,10 +23,12 @@
 // фиксация факта.
 
 import { prisma } from "@/lib/prisma"
+import { parseManualRouteSnapshot } from "@/lib/routing/manual-operations"
+import { getRouteTripEta } from "@/lib/eta/trip-repository"
 import type { NotificationInput } from "@/lib/notifications/create"
 import { createNotification } from "@/lib/notifications/create"
 import { estimateFuelL, fuelAfterRoute } from "@/lib/fleet/fuel"
-import { requireOrganization, scopedWhere } from "@/lib/org"
+import { scopedWhere } from "@/lib/org"
 import { OCCUPYING_ORDER_STATUSES, type RouteOrderLike } from "@/lib/routes/model"
 import { decideRouteCompletion } from "@/lib/routes/complete-policy"
 import {
@@ -89,9 +91,7 @@ export interface CompleteRouteResult {
  *
  * Никогда не бросает исключение: любая ошибка возвращается результатом.
  */
-export async function completeRoute(
-  input: CompleteRouteInput,
-): Promise<CompleteRouteResult> {
+export async function completeRoute(input: CompleteRouteInput): Promise<CompleteRouteResult> {
   const { routeId, organizationId, force = false, actorName } = input
 
   try {
@@ -161,7 +161,7 @@ export async function completeRoute(
     const assignedVehicleId = route.vehicleId
 
     const pendingOrders = (orders as (RouteOrderLike & { id: string })[]).filter(
-      (o) => !["delivered", "cancelled", "rejected"].includes(o.status),
+      (o) => !["delivered", "cancelled", "rejected"].includes(o.status)
     )
 
     if (pendingOrders.length > 0 && !force) {
@@ -178,6 +178,36 @@ export async function completeRoute(
       }
     }
 
+    // Resolve before starting the transaction: on PostgreSQL a missing optional
+    // table aborts the entire transaction even if its error is caught.
+    const planRow = organizationId
+      ? await prisma.manualRoutePlan
+          .findFirst({ where: { routeId, organizationId }, select: { payload: true } })
+          .catch((error: unknown) => {
+            if ((error as { code?: string })?.code === "P2021") return null
+            throw error
+          })
+      : null
+    const plan = parseManualRouteSnapshot(planRow?.payload)
+    if (planRow && !plan) throw new Error("Сохранённый план рейса повреждён")
+    if (!force && plan?.returnBase && organizationId) {
+      const trip = await getRouteTripEta({ routeId, organizationId, ensureStages: true })
+      if (!trip) return { ok: false, status: 404, error: "Маршрут не найден" }
+      if (trip.dataQuality.unlocatedOrders?.length)
+        return {
+          ok: false,
+          status: 409,
+          error: "Не определены координаты точек рейса. Уточните адреса или завершите рейс принудительно",
+        }
+      if (trip.stages.some((stage) => stage.kind === "return_to_base" && !stage.completed)) {
+        return {
+          ok: false,
+          status: 409,
+          error: "Рейс включает возврат на базу: сначала отметьте прибытие или завершите рейс принудительно",
+        }
+      }
+    }
+
     const now = new Date()
 
     // Интерактивная транзакция делает десяток записей (точки, статус, топливо,
@@ -185,146 +215,139 @@ export async function completeRoute(
     // умолчанию не хватает, и завершение рейса падало с «Transaction not found».
     let completionPush: NotificationInput | undefined
     try {
-    await prisma.$transaction(
-      async (tx) => {
-        // Захват: условное обновление отметки времени. Если между проверкой
-        // выше и этой транзакцией другой запрос уже завершил рейс, строк не
-        // тронется (count === 0) — и мы обязаны ничего не делать.
-        const claim = await tx.route.updateMany({
-          where: scopedWhere(organizationId, {
-            id: routeId,
-            status: { not: "completed" },
-          }),
-          data: { updatedAt: new Date() },
-        })
-        if (claim.count === 0) {
-          throw new Error("ROUTE_ALREADY_COMPLETED")
-        }
-
-        if (pendingOrders.length > 0) {
-          await tx.order.updateMany({
+      await prisma.$transaction(
+        async (tx) => {
+          // Захват: условное обновление отметки времени. Если между проверкой
+          // выше и этой транзакцией другой запрос уже завершил рейс, строк не
+          // тронется (count === 0) — и мы обязаны ничего не делать.
+          const claim = await tx.route.updateMany({
             where: scopedWhere(organizationId, {
-              id: { in: pendingOrders.map((o) => o.id) },
+              id: routeId,
+              status: { not: "completed" },
             }),
-            data: { status: "delivered", deliveredAt: now, updatedAt: now },
+            data: { updatedAt: new Date() },
           })
-        }
+          if (claim.count === 0) {
+            throw new Error("ROUTE_ALREADY_COMPLETED")
+          }
 
-        // статус + время финиша + событие в таймлайн
-        const transition = await changeRouteStatus(
-          tx,
-          routeId,
-          {
-            status: "completed",
-            completedAt: now,
-            reason:
-              force && pendingOrders.length > 0
-                ? "Завершён принудительно"
-                : "Рейс завершён",
-            actorName,
-          },
-          organizationId,
-        )
-        if (!transition.ok) throw new Error(transition.error)
+          if (pendingOrders.length > 0) {
+            await tx.order.updateMany({
+              where: scopedWhere(organizationId, {
+                id: { in: pendingOrders.map((o) => o.id) },
+              }),
+              data: { status: "delivered", deliveredAt: now, updatedAt: now },
+            })
+          }
 
-        // пересчёт итогов рейса по заказам
-        const summary = await recalcRoute(tx, routeId, organizationId)
-
-        // Топливо: завершённый рейс списывает оценочный расход из бака машины.
-        // Расстояние — сумма плеч заказов, загрузка — их суммарный вес: гружёная
-        // машина ест больше (lib/fleet/fuel.ts).
-        if (assignedVehicleId) {
-          const vehicle = await tx.vehicle.findFirst({
-            where: scopedWhere(organizationId, { id: assignedVehicleId }),
-            select: {
-              id: true,
-              capacity: true,
-              fuelTankL: true,
-              fuelConsumptionPer100: true,
-              fuelLevelL: true,
+          // статус + время финиша + событие в таймлайн
+          const transition = await changeRouteStatus(
+            tx,
+            routeId,
+            {
+              status: "completed",
+              completedAt: now,
+              reason: force && pendingOrders.length > 0 ? "Завершён принудительно" : "Рейс завершён",
+              actorName,
             },
-          })
-          if (
-            vehicle &&
-            vehicle.fuelLevelL !== null &&
-            vehicle.fuelConsumptionPer100 !== null
-          ) {
-            const distanceKm = orders.reduce((sum, order) => sum + (order.distance || 0), 0)
-            const loadKg = orders.reduce((sum, order) => sum + (order.weight || 0), 0)
-            const used = estimateFuelL(vehicle, distanceKm, loadKg)
-            const level = fuelAfterRoute(vehicle, used)
-            if (level !== null && level !== vehicle.fuelLevelL) {
-              await tx.vehicle.update({
-                // защита в глубину: машина уже найдена по scopedWhere, но
-                // обновление тоже не выходит за пределы организации
-                where: { id: vehicle.id, organizationId },
-                data: { fuelLevelL: level },
+            organizationId
+          )
+          if (!transition.ok) throw new Error(transition.error)
+
+          // пересчёт итогов рейса по заказам
+          const summary = await recalcRoute(tx, routeId, organizationId, planRow)
+
+          // Топливо: завершённый рейс списывает оценочный расход из бака машины.
+          // Расстояние — сумма плеч заказов, загрузка — их суммарный вес: гружёная
+          // машина ест больше (lib/fleet/fuel.ts).
+          if (assignedVehicleId) {
+            const vehicle = await tx.vehicle.findFirst({
+              where: scopedWhere(organizationId, { id: assignedVehicleId }),
+              select: {
+                id: true,
+                capacity: true,
+                fuelTankL: true,
+                fuelConsumptionPer100: true,
+                fuelLevelL: true,
+              },
+            })
+            if (vehicle && vehicle.fuelLevelL !== null && vehicle.fuelConsumptionPer100 !== null) {
+              const distanceKm = orders.reduce((sum, order) => sum + (order.distance || 0), 0)
+              const loadKg = orders.reduce((sum, order) => sum + (order.weight || 0), 0)
+              const used = estimateFuelL(vehicle, distanceKm, loadKg)
+              const level = fuelAfterRoute(vehicle, used)
+              if (level !== null && level !== vehicle.fuelLevelL) {
+                await tx.vehicle.update({
+                  // защита в глубину: машина уже найдена по scopedWhere, но
+                  // обновление тоже не выходит за пределы организации
+                  where: { id: vehicle.id, organizationId },
+                  data: { fuelLevelL: level },
+                })
+              }
+            }
+          }
+
+          if (assignedDriverId) {
+            const otherActiveOrders = await tx.order.count({
+              where: scopedWhere(organizationId, {
+                assignedDriverId,
+                routeId: { not: routeId },
+                status: { in: [...OCCUPYING_ORDER_STATUSES] },
+              }),
+            })
+
+            if (otherActiveOrders === 0) {
+              await tx.driver.updateMany({
+                where: scopedWhere(organizationId, { id: assignedDriverId }),
+                data: { status: "available" },
+              })
+            }
+
+            await tx.driverShift.updateMany({
+              where: scopedWhere(organizationId, {
+                driverId: assignedDriverId,
+                endedAt: null,
+              }),
+              data: { endedAt: now, status: "completed" },
+            })
+
+            completionPush = {
+              organizationId,
+              userId: assignedDriverId,
+              userRole: "driver",
+              type: "route_completed",
+              title: "Рейс завершён",
+              message: `Маршрут из ${orders.length} точек успешно завершён`,
+              routeId,
+              priority: "normal",
+            } as NotificationInput
+            await createNotification(tx, completionPush, { push: false }) // пуш — после коммита
+
+            await tx.driver.updateMany({
+              where: scopedWhere(organizationId, { id: assignedDriverId }),
+              data: { ordersCompleted: { increment: summary.deliveredOrders } },
+            })
+          }
+
+          if (assignedVehicleId) {
+            const otherActiveOrders = await tx.order.count({
+              where: scopedWhere(organizationId, {
+                assignedVehicleId,
+                routeId: { not: routeId },
+                status: { in: [...OCCUPYING_ORDER_STATUSES] },
+              }),
+            })
+
+            if (otherActiveOrders === 0) {
+              await tx.vehicle.updateMany({
+                where: scopedWhere(organizationId, { id: assignedVehicleId }),
+                data: { status: "available" },
               })
             }
           }
-        }
-
-        if (assignedDriverId) {
-          const otherActiveOrders = await tx.order.count({
-            where: scopedWhere(organizationId, {
-              assignedDriverId,
-              routeId: { not: routeId },
-              status: { in: [...OCCUPYING_ORDER_STATUSES] },
-            }),
-          })
-
-          if (otherActiveOrders === 0) {
-            await tx.driver.updateMany({
-              where: scopedWhere(organizationId, { id: assignedDriverId }),
-              data: { status: "available" },
-            })
-          }
-
-          await tx.driverShift.updateMany({
-            where: scopedWhere(organizationId, {
-              driverId: assignedDriverId,
-              endedAt: null,
-            }),
-            data: { endedAt: now, status: "completed" },
-          })
-
-          completionPush = {
-            organizationId,
-            userId: assignedDriverId,
-            userRole: "driver",
-            type: "route_completed",
-            title: "Рейс завершён",
-            message: `Маршрут из ${orders.length} точек успешно завершён`,
-            routeId,
-            priority: "normal",
-          } as NotificationInput
-          await createNotification(tx, completionPush, { push: false }) // пуш — после коммита
-
-          await tx.driver.updateMany({
-            where: scopedWhere(organizationId, { id: assignedDriverId }),
-            data: { ordersCompleted: { increment: summary.deliveredOrders } },
-          })
-        }
-
-        if (assignedVehicleId) {
-          const otherActiveOrders = await tx.order.count({
-            where: scopedWhere(organizationId, {
-              assignedVehicleId,
-              routeId: { not: routeId },
-              status: { in: [...OCCUPYING_ORDER_STATUSES] },
-            }),
-          })
-
-          if (otherActiveOrders === 0) {
-            await tx.vehicle.updateMany({
-              where: scopedWhere(organizationId, { id: assignedVehicleId }),
-              data: { status: "available" },
-            })
-          }
-        }
-      },
-      { maxWait: 10_000, timeout: 30_000 },
-    )
+        },
+        { maxWait: 10_000, timeout: 30_000 }
+      )
     } catch (txError) {
       // Параллельный запрос успел раньше: транзакция откатилась (захват не
       // изменял данные), возвращаем тот же no-op, что и при быстрой проверке.
@@ -332,9 +355,7 @@ export async function completeRoute(
       // На SQLite два одновременных завершения одного рейса упираются в лок
       // базы («database is locked» / таймаут Prisma). Если победивший запрос
       // уже зафиксировал completed — это тоже no-op, а не сбой.
-      const dbLocked =
-        txError instanceof Error &&
-        /locked|timed out|SQLITE_BUSY|P2034/i.test(txError.message)
+      const dbLocked = txError instanceof Error && /locked|timed out|SQLITE_BUSY|P2034/i.test(txError.message)
       if (lostRace || dbLocked) {
         const already = await prisma.route.findFirst({
           where: scopedWhere(organizationId, { id: routeId }),

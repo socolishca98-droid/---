@@ -8,7 +8,7 @@
 // Регион организации (`preferredRegion`) используется ТОЛЬКО как разрешение
 // ничьей и всегда оставляет пометку.
 
-import { cityKey, cityLookupKey, districtKey, regionLookupKey, splitSegments } from "./address"
+import { cityKey, cityLookupKey, districtKey, normalizedRegionKey, regionLookupKey, splitSegments } from "./address"
 
 export type PlaceStatus =
   | "reference-exact"
@@ -133,9 +133,11 @@ const FEDERAL_CITY_REGION_ALIASES: Record<string, readonly string[]> = {
 
 /** Кандидат подходит под регион адреса? Федеральные города — с алиасами. */
 function regionMatches(item: Indexed, regionKey: string): boolean {
-  if (item.keyRegion === regionKey) return true
-  const aliases = FEDERAL_CITY_REGION_ALIASES[item.keyRegion]
-  return aliases !== undefined && aliases.includes(regionKey)
+  const actual = normalizedRegionKey(item.keyRegion)
+  const expected = normalizedRegionKey(regionKey)
+  if (actual && actual === expected) return true
+  const aliases = FEDERAL_CITY_REGION_ALIASES[actual]
+  return aliases !== undefined && aliases.some((alias) => normalizedRegionKey(alias) === expected)
 }
 
 /**
@@ -145,9 +147,16 @@ function regionMatches(item: Indexed, regionKey: string): boolean {
 function pick(
   list: Indexed[],
   parsed: { region: string | null; district: string | null },
-  preferredRegion: string | null,
+  preferredRegion: string | null
 ): { item: Indexed | null; note: string | null; ambiguous: number } {
   if (list.length === 0) return { item: null, note: null, ambiguous: 0 }
+  // An explicitly stated region is a constraint, never a hint that may be
+  // ignored when the only dictionary match is in a different region.
+  if (parsed.region) {
+    const inRegion = list.filter((item) => regionMatches(item, regionLookupKey(parsed.region)))
+    if (inRegion.length === 0) return { item: null, note: null, ambiguous: 0 }
+    list = inRegion
+  }
   if (list.length === 1) return { item: list[0], note: null, ambiguous: 0 }
 
   if (parsed.district) {
@@ -185,7 +194,7 @@ export function resolvePlace(
   raw: string,
   parsed: { city: string | null; region: string | null; district: string | null; type: string },
   index: PlaceIndex,
-  options: { preferredRegion?: string | null } = {},
+  options: { preferredRegion?: string | null } = {}
 ): Resolution {
   const preferredRegion = options.preferredRegion ?? null
   const headName = cityLookupKey(parsed.city ?? raw)
@@ -193,7 +202,7 @@ export function resolvePlace(
   const exactKey = headName + (inside ? `|${districtKey(inside)}` : "")
 
   const exactList = index.exact.get(exactKey) ?? []
-  if (exactList.length === 1) {
+  if (exactList.length === 1 && (!parsed.region || regionMatches(exactList[0], regionLookupKey(parsed.region)))) {
     return { point: exactList[0], status: "reference-exact", note: null, candidates: 1 }
   }
 
@@ -202,11 +211,7 @@ export function resolvePlace(
     const chosen = pick(headList, { region: parsed.region, district: inside }, preferredRegion)
     if (chosen.item) {
       const status: PlaceStatus =
-        chosen.ambiguous > 1
-          ? "reference-head"
-          : headList.length === 1
-            ? "reference-head"
-            : "reference-district"
+        chosen.ambiguous > 1 ? "reference-head" : headList.length === 1 ? "reference-head" : "reference-district"
       return { point: chosen.item, status, note: chosen.note, candidates: headList.length }
     }
     if (chosen.ambiguous > 1) {

@@ -39,6 +39,12 @@ export interface PlanRequest {
   excludeIds?: string[]
   keepIds?: string[]
   vehicleId?: string
+  selectedIds?: string[]
+  bodyOverrideIds?: string[]
+  start?: { city: string; point: { lat: number; lng: number } }
+  startRadiusKm?: number
+  detourKm?: number
+  allowOneWay?: boolean
 }
 
 /**
@@ -74,12 +80,35 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
 
   const idList = (value: unknown): string[] | undefined => {
     if (!Array.isArray(value)) return undefined
-    return value
-      .filter((item): item is string => typeof item === "string" && item.length > 0)
-      .slice(0, IDS_MAX)
+    return value.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, IDS_MAX)
   }
 
+  const point = raw.start && typeof raw.start === "object" ? (raw.start as Record<string, unknown>) : null
+  const coords = point?.point && typeof point.point === "object" ? (point.point as Record<string, unknown>) : null
+  const lat = coords?.lat,
+    lng = coords?.lng
+  const start =
+    typeof point?.city === "string" &&
+    point.city.trim() &&
+    point.city.length <= 200 &&
+    typeof lat === "number" &&
+    Number.isFinite(lat) &&
+    Math.abs(lat) <= 90 &&
+    typeof lng === "number" &&
+    Number.isFinite(lng) &&
+    Math.abs(lng) <= 180 &&
+    (lat !== 0 || lng !== 0)
+      ? { city: point.city.trim(), point: { lat, lng } }
+      : undefined
+  const optionalRadius = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 5000 ? v : undefined
   return {
+    selectedIds: idList(raw.selectedIds),
+    bodyOverrideIds: idList(raw.bodyOverrideIds),
+    start,
+    startRadiusKm: optionalRadius(raw.startRadiusKm),
+    detourKm: optionalRadius(raw.detourKm),
+    allowOneWay: typeof raw.allowOneWay === "boolean" ? raw.allowOneWay : undefined,
     poolLimit: number(raw.poolLimit, POOL_LIMIT_DEFAULT, 1, POOL_LIMIT_MAX),
     horizonHours: number(raw.horizonHours, HORIZON_DEFAULT_HOURS, 1, HORIZON_MAX_HOURS),
     source,

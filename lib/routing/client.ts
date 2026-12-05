@@ -9,10 +9,11 @@
 // один медленный.
 //
 // Старый браузерный сборщик остаётся в проекте и работает как аварийный путь:
-// если сервер недоступен или ответил отказом по данным, экран честно пишет
-// «собрано упрощённо» и показывает результат, а не пустой экран.
+// только если сервер недоступен, экран честно пишет «собрано упрощённо».
+// Отказ сервера по данным нельзя обходить локальным расчётом.
 
 import { buildRouteVariants, type BuildRouteOptions, type RouteVariant } from "../logist-mobile/route-builder"
+import { parseAddress } from "./geo/address"
 import { serverFailureReason, variantsFromServer, type ServerVehiclePlan } from "./view"
 
 export interface ServerPlanOutcome {
@@ -30,7 +31,7 @@ interface ServerPlanResponse {
   perVehicle?: ServerVehiclePlan[]
 }
 
-const SERVER_NOTE = "план посчитан на сервере: цепочки перебраны целиком, километры и деньги — по правилам организации"
+const SERVER_NOTE = "план посчитан на сервере по правилам организации; точность поиска указана у варианта"
 
 /**
  * Серверный план → варианты для экрана.
@@ -40,11 +41,31 @@ const SERVER_NOTE = "план посчитан на сервере: цепочк
  */
 export async function requestServerPlan(
   options: BuildRouteOptions & { vehicleId?: string | null },
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = fetch
 ): Promise<ServerPlanOutcome> {
   const fallback = (reason: string): ServerPlanOutcome => {
-    const built = buildRouteVariants(options)
-    for (const variant of built) variant.route.reasons.unshift(reason)
+    const validPoint = (point: { lat: number; lng: number } | null | undefined) =>
+      !!point &&
+      Number.isFinite(point.lat) &&
+      Number.isFinite(point.lng) &&
+      Math.abs(point.lat) <= 90 &&
+      Math.abs(point.lng) <= 180 &&
+      (point.lat !== 0 || point.lng !== 0)
+    const safeLoads = options.loads.filter(
+      (load) =>
+        !parseAddress(load.fromCity).street &&
+        !parseAddress(load.toCity).street &&
+        validPoint(load.fromPoint) &&
+        validPoint(load.toPoint)
+    )
+    const built = buildRouteVariants({ ...options, loads: safeLoads }).filter((variant) =>
+      (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id))
+    )
+    for (const variant of built) {
+      variant.route.reasons.unshift(reason)
+      if (safeLoads.length < options.loads.length)
+        variant.route.reasons.push(`Без точных координат исключено грузов: ${options.loads.length - safeLoads.length}`)
+    }
     return { variants: built, origin: "local", note: reason }
   }
 
@@ -56,7 +77,32 @@ export async function requestServerPlan(
     return load?.loadId || id
   }
 
+  if (!options.startPoint) {
+    return { variants: [], origin: "local", note: "Нет координат выбранного старта — маршрут не построен" }
+  }
+  if (options.vehicleId && !options.vehicles.some((vehicle) => vehicle.id === options.vehicleId)) {
+    return { variants: [], origin: "local", note: "Выбранная машина недоступна — выберите машину заново" }
+  }
+  // At most 200 scoped IDs: do not silently replace the chosen set with a
+  // different database pool. Prioritise the agreed loads when truncating.
+  const orderedLoads = [...options.loads]
+    .sort(
+      (a, b) =>
+        Number((options.keepIds ?? []).includes(b.id)) * 4 +
+        Number((options.preferredIds ?? []).includes(b.id)) * 2 +
+        Number(b.isOwnOrder === true) -
+        (Number((options.keepIds ?? []).includes(a.id)) * 4 +
+          Number((options.preferredIds ?? []).includes(a.id)) * 2 +
+          Number(a.isOwnOrder === true))
+    )
+    .slice(0, 200)
   const body = {
+    selectedIds: orderedLoads.map((load) => load.loadId || load.id),
+    bodyOverrideIds: orderedLoads.filter((load) => load.bodyOverride).map((load) => load.loadId || load.id),
+    start: { city: options.startCity, point: options.startPoint },
+    startRadiusKm: options.startRadiusKm ?? 300,
+    detourKm: options.detourKm ?? 150,
+    allowOneWay: options.allowOneWay === true,
     source: "both" as const,
     poolLimit: Math.min(Math.max(options.loads.length, 1), 200),
     horizonHours: Math.min(Math.max(Math.round(options.maxHours ?? 72), 1), 24 * 14),
@@ -77,9 +123,15 @@ export async function requestServerPlan(
   }
 
   if (!response.ok) {
-    return fallback(
-      `серверный расчёт ответил ошибкой ${response.status} — цепочка собрана упрощённо в браузере`,
-    )
+    if (response.status >= 500) {
+      return fallback(`серверный расчёт ответил ошибкой ${response.status} — цепочка собрана упрощённо в браузере`)
+    }
+    const failure = (await response.json().catch(() => null)) as { message?: string; error?: string } | null
+    return {
+      variants: [],
+      origin: "server",
+      note: failure?.message ?? failure?.error ?? `Расчёт отклонён сервером (${response.status})`,
+    }
   }
 
   const payload = (await response.json().catch(() => null)) as ServerPlanResponse | null
@@ -90,7 +142,9 @@ export async function requestServerPlan(
   if (!payload.ok) {
     const blockers = payload.readiness?.blockers ?? []
     const reason = blockers[0] ?? payload.message ?? "сервер не смог построить план по данным организации"
-    return fallback(`${reason} — цепочка собрана упрощённо в браузере`)
+    // A server refusal is not a network outage. Falling back here could
+    // silently bypass a missing vehicle, address, or a failed validation.
+    return { variants: [], origin: "server", note: reason }
   }
 
   const vehicles = options.vehicles.map((vehicle) => vehicle)
@@ -102,17 +156,25 @@ export async function requestServerPlan(
       startCity: options.startCity,
       startPoint: options.startPoint ?? null,
       maxHours: options.maxHours ?? 72,
-    },
-  )
+    }
+  ).filter((variant) => (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id)))
 
   if (variants.length === 0) {
     const reason = serverFailureReason(payload.perVehicle ?? [])
-    return fallback(
-      `на сервере цепочка не собралась${reason ? ` (${reason})` : ""} — показываю упрощённый расчёт`,
-    )
+    return {
+      variants: [],
+      origin: "server",
+      note: `На сервере цепочка не собралась${reason ? ` (${reason})` : ""}. Проверьте согласованные грузы и ограничения.`,
+    }
   }
 
   // Происхождение цифр — на видном месте в «Почему собрал так».
-  for (const variant of variants) if (!variant.route.reasons.includes(SERVER_NOTE)) variant.route.reasons.push(SERVER_NOTE)
+  for (const variant of variants) {
+    if (!variant.route.reasons.includes(SERVER_NOTE)) variant.route.reasons.push(SERVER_NOTE)
+    if (options.loads.length > orderedLoads.length)
+      variant.route.reasons.push(
+        `Для серверного расчёта взято ${orderedLoads.length} из ${options.loads.length} грузов`
+      )
+  }
   return { variants, origin: "server", note: SERVER_NOTE }
 }

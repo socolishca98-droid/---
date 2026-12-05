@@ -128,6 +128,7 @@ export interface MobileRoute {
   createdAt: string
   notes: string | null
   orders: MobileRouteOrder[]
+  manualWaypoints?: Array<{ label: string; kind: "start" | "load" | "unload" | "return" }> | null
   stats: {
     totalOrders?: number
     totalDistance?: number
@@ -194,7 +195,11 @@ export const ORDER_STATUS_STYLES: Record<string, string> = {
 
 /** Группы для фильтров списка заказов. */
 export const ORDER_FILTERS: { id: string; label: string; statuses: string[] }[] = [
-  { id: "active", label: "В работе", statuses: ["search", "negotiation", "agreed", "in_route", "documents", "assigned", "control"] },
+  {
+    id: "active",
+    label: "В работе",
+    statuses: ["search", "negotiation", "agreed", "in_route", "documents", "assigned", "control"],
+  },
   { id: "negotiation", label: "Согласование", statuses: ["search", "negotiation", "agreed"] },
   { id: "route", label: "Маршрут", statuses: ["in_route"] },
   { id: "documents", label: "Документы", statuses: ["documents"] },

@@ -25,7 +25,7 @@ function orderForms(count: number): [string, string, string] {
 export default function LogistClientsPage() {
   const { user } = useStaffSession()
   const { data, error, loading, reload } = useJsonApi<{ clients: MobileClient[]; total: number }>(
-    user ? "/api/clients" : null,
+    user ? "/api/clients" : null
   )
   const [query, setQuery] = useState("")
 
@@ -38,7 +38,7 @@ export default function LogistClientsPage() {
             .filter(Boolean)
             .join(" ")
             .toLowerCase()
-            .includes(needle),
+            .includes(needle)
         )
       : list
 
@@ -64,7 +64,7 @@ export default function LogistClientsPage() {
             inputMode="search"
             placeholder="Поиск: название, ИНН, телефон, контакт"
             aria-label="Поиск клиентов"
-            className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.03] pl-10 pr-10 text-[14px] text-foreground placeholder:text-muted-foreground transition-colors focus:border-amber-500/40 focus:bg-white/[0.05] focus:outline-none"
+            className="lm-search-field h-12 w-full rounded-2xl pl-10 pr-10 text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
           {query ? (
             <button
@@ -104,7 +104,7 @@ export default function LogistClientsPage() {
               return (
                 <div
                   key={client.id}
-                  className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03] transition-colors hover:bg-white/[0.05]"
+                  className="lm-person-card overflow-hidden rounded-2xl border border-border bg-card"
                 >
                   {/* Кто и сколько везёт — как строка вывода в «Отчётах» */}
                   <Link href={`/lm/clients/${client.id}`} className="block p-4 pb-3 active:opacity-80">

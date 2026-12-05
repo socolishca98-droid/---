@@ -11,15 +11,7 @@
 // Правило разбора: запятая внутри скобок не режет. «Коромыслово д.
 // (Гаврилов-Ямский р-н), Ярославская область» — два сегмента, а не три.
 
-export type CityType =
-  | "city"
-  | "town"
-  | "urban"
-  | "settlement"
-  | "village"
-  | "rural"
-  | "station"
-  | "unknown"
+export type CityType = "city" | "town" | "urban" | "settlement" | "village" | "rural" | "station" | "unknown"
 
 export interface ParsedAddress {
   raw: string
@@ -30,12 +22,11 @@ export interface ParsedAddress {
   type: CityType
 }
 
-const REGION_RE =
-  /(область|обл\.|край|республик|респ\.|автономн|авт\.?\s*округ|\bао\b|\(регион\)|регион\b)/i
+const REGION_RE = /(область|обл\.|край|республик|респ\.|автономн|авт\.?\s*округ|\bао\b|\(регион\)|регион\b)/i
 const DISTRICT_RE = /(\bрайон\b|\bр-н\b|\bм\.?\s*о\.\b)/i
 /** «д.» считается улицей только перед числом: «Шарапово д.» — деревня. */
 const STREET_RE =
-  /(\bул\.?\s|\bулиц|\bпроспект|\bпр-?т\b|\bпр\.\s|\bпереулок|\bпер\.\s|\bшоссе|\bш\.\s|\bнабережн|\bнаб\.\s|\bбульвар|\bб-р\b|\bплощад|\bпл\.\s|\bпроезд|\bтупик|\bмкр\b|\bмикрорайон|\bквартал|\bдом\b|\bд\.\s*\d|\bкв\.\s*\d|\bкорп\b|\bстр\.\s*\d|\bвладение\b|\bздание\b)/i
+  /(^|[\s,])(ул\.?|улица|улицы|проспект|пр-?т\.?|переулок|пер\.?|шоссе|набережная|наб\.?|бульвар|проезд|тупик|мкр\.?|микрорайон|квартал|дом|д\.|корпус|корп\.|строение|стр\.|владение|здание)(?=\s|\d|$)/i
 
 const TYPE_TOKENS: Array<{ re: RegExp; type: CityType }> = [
   { re: /(^|\s)(г\.|город)$/i, type: "city" },
@@ -126,9 +117,20 @@ export function regionLookupKey(region: string | null | undefined): string {
   value = normalize(value)
   if (!value) return ""
   value = value
-    .replace(/\b(область|обл|край|республика|респ|автономный округ|автономная область|ао|округ|район|р-н|регион)\b\.?/g, " ")
+    .replace(
+      /\b(область|обл|край|республика|респ|автономный округ|автономная область|ао|округ|район|р-н|регион)\b\.?/g,
+      " "
+    )
     .replace(/[.,;:()"«»]/g, " ")
   return value.replace(/\s+/g, " ").trim()
+}
+
+/** Сравнение регионов с разным порядком и сокращениями типа региона. */
+export function normalizedRegionKey(region: string | null | undefined): string {
+  return regionLookupKey(region)
+    .replace(/(^|\s)(республика|респ|область|обл|край|автономный|автономная|округ)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 /** Ключ сравнения районов. */
@@ -138,7 +140,10 @@ export function districtKey(district: string | null | undefined): string {
   if (!value) return ""
   value = value.replace(/\b(муниципальный|городской|административный)\b/g, " ")
   value = value.replace(/\b(район|р-н|округ|м\.?\s*о)\b\.?/g, " ")
-  return value.replace(/[.,;:()"«»]/g, " ").replace(/\s+/g, " ").trim()
+  return value
+    .replace(/[.,;:()"«»]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 function isStreet(value: string): boolean {
@@ -177,8 +182,14 @@ export function parseAddress(address: string | null | undefined): ParsedAddress 
   // «Ярославль. Ул. Докучалова 12» — город отделён точкой, а не запятой.
   if (segments.length === 1) {
     const dot = raw.match(/^([^.,()]+?)\.\s+(.+)$/)
-    if (dot && !isStreet(dot[1]) && !isRegion(dot[1]) && dot[1].trim().split(/\s+/).length <= 2) {
+    if (dot && !isStreet(dot[1]) && !isRegion(dot[1]) && isStreet(dot[2]) && dot[1].trim().length > 2) {
       segments = [dot[1].trim(), dot[2].trim()]
+    } else {
+      // «Ярославль улица Свободы 1» — адрес без запятых.
+      const inline = raw.match(
+        /^(.+?)\s+((?:ул\.?|улица|проспект|пр-?т\.?|переулок|пер\.?|шоссе|набережная|наб\.?|бульвар|проезд|микрорайон|мкр\.?)\s+.+)$/i
+      )
+      if (inline) segments = [inline[1].trim(), inline[2].trim()]
     }
   }
 
@@ -200,6 +211,7 @@ export function parseAddress(address: string | null | undefined): ParsedAddress 
       continue
     }
     if (!out.street) out.street = segment
+    else if (isStreet(segment) || /^\d/.test(segment)) out.street += `, ${segment}`
   }
 
   if (out.city && /^[\d\s\-/]+$/.test(out.city)) out.city = null
