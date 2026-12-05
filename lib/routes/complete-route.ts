@@ -28,7 +28,7 @@ import { getRouteTripEta } from "@/lib/eta/trip-repository"
 import type { NotificationInput } from "@/lib/notifications/create"
 import { createNotification } from "@/lib/notifications/create"
 import { estimateFuelL, fuelAfterRoute } from "@/lib/fleet/fuel"
-import { requireOrganization, scopedWhere } from "@/lib/org"
+import { scopedWhere } from "@/lib/org"
 import { OCCUPYING_ORDER_STATUSES, type RouteOrderLike } from "@/lib/routes/model"
 import { decideRouteCompletion } from "@/lib/routes/complete-policy"
 import {
@@ -180,16 +180,18 @@ export async function completeRoute(input: CompleteRouteInput): Promise<Complete
 
     // Resolve before starting the transaction: on PostgreSQL a missing optional
     // table aborts the entire transaction even if its error is caught.
-    const planRow = await prisma.manualRoutePlan
-      .findFirst({ where: { routeId, organizationId }, select: { payload: true } })
-      .catch((error: unknown) => {
-        if ((error as { code?: string })?.code === "P2021") return null
-        throw error
-      })
+    const planRow = organizationId
+      ? await prisma.manualRoutePlan
+          .findFirst({ where: { routeId, organizationId }, select: { payload: true } })
+          .catch((error: unknown) => {
+            if ((error as { code?: string })?.code === "P2021") return null
+            throw error
+          })
+      : null
     const plan = parseManualRouteSnapshot(planRow?.payload)
     if (planRow && !plan) throw new Error("Сохранённый план рейса повреждён")
-    if (!force && plan?.returnBase) {
-      const trip = await getRouteTripEta({ routeId, organizationId: organizationId!, ensureStages: true })
+    if (!force && plan?.returnBase && organizationId) {
+      const trip = await getRouteTripEta({ routeId, organizationId, ensureStages: true })
       if (!trip) return { ok: false, status: 404, error: "Маршрут не найден" }
       if (trip.stages.some((stage) => stage.kind === "return_to_base" && !stage.completed)) {
         return {
