@@ -107,12 +107,12 @@ export default function PaymentsPage() {
   const paidPercent = stats.total > 0 ? Math.round((stats.paid / stats.total) * 100) : 0
 
   return (
-    <div className="min-h-screen bg-background pb-28 text-foreground">
+    <div className="min-h-screen pb-28 text-foreground">
       <LogistHeader title="Оплаты" subtitle="Контроль расчётов с клиентами" userName={user?.name} back />
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
         {/* Период как в Отчётах */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-card p-1">
+        <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
           {(
             [
               ["7d", "7 дн"],
@@ -124,6 +124,7 @@ export default function PaymentsPage() {
               key={key}
               type="button"
               onClick={() => setPeriod(key)}
+              aria-pressed={period === key}
               className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
                 period === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
               }`}
@@ -134,7 +135,7 @@ export default function PaymentsPage() {
         </div>
 
         {/* Главная карточка как в Отчётах */}
-        <div className="rounded-2xl border border-border bg-card p-4">
+        <div className="lm-finance-hero rounded-2xl border p-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
             <span className="text-xs font-semibold text-amber-400">{paidPercent}% собрано</span>
@@ -161,7 +162,7 @@ export default function PaymentsPage() {
         </div>
 
         {/* 3 строгие вкладки */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-card p-1">
+        <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
           {(
             [
               ["pending", "Ожидают"],
@@ -173,6 +174,7 @@ export default function PaymentsPage() {
               key={key}
               type="button"
               onClick={() => setTab(key)}
+              aria-pressed={tab === key}
               className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
                 tab === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
               }`}
@@ -187,7 +189,7 @@ export default function PaymentsPage() {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Поиск по клиенту, городу, грузу или заказу..."
-          className="min-h-[40px] w-full rounded-xl border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-amber-400"
+          className="lm-search-field min-h-[44px] w-full rounded-xl px-3 text-[13px] text-foreground outline-none"
         />
 
         {/* Список */}

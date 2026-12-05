@@ -12,7 +12,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
-import { ArrowLeft, Bell } from "lucide-react"
+import { ArrowLeft, Bell, UserRound } from "lucide-react"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { mobileParentPath } from "@/lib/logist-mobile/routing"
 import { panelWidth } from "./chrome"
@@ -41,10 +41,7 @@ export function LogistHeader({
   const pathname = usePathname() ?? "/lm"
 
   return (
-    <header
-      className="panel-rise sticky top-0 z-30 border-b border-cyan-500/20 bg-[#060911]/90 backdrop-blur-xl transition-colors duration-200"
-      style={{ paddingTop: "env(safe-area-inset-top)" }}
-    >
+    <header className="lm-header sticky top-0 z-30" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <div
         className={`mx-auto flex max-w-md items-center gap-2 px-4 py-3 lg:px-6 lg:py-3.5 ${panelWidth(pathname)} lg:pl-[calc(250px+24px)]`}
       >
@@ -81,9 +78,9 @@ export function LogistHeader({
         <Link
           href="/lm/more"
           aria-label="Профиль"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[12px] font-semibold text-primary"
+          className="lm-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold"
         >
-          {userName ? initials(userName) : "?"}
+          {userName ? initials(userName) : <UserRound className="h-4 w-4" aria-hidden="true" />}
         </Link>
       </div>
     </header>

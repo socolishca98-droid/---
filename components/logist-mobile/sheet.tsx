@@ -46,12 +46,9 @@ export function Sheet({
         type="button"
         aria-label="Закрыть"
         onClick={onClose}
-        className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+        className="lm-sheet-backdrop absolute inset-0 bg-black/60 backdrop-blur-[2px]"
       />
-      <div
-        className="relative w-full max-w-md rounded-t-3xl border-t border-border bg-card pb-[calc(16px+env(safe-area-inset-bottom))] shadow-2xl"
-        style={{ animation: "sheet-up 180ms ease-out" }}
-      >
+      <div className="lm-sheet relative w-full max-w-md rounded-t-3xl border-t border-border bg-card pb-[calc(16px+env(safe-area-inset-bottom))] shadow-2xl">
         <div className="flex items-start gap-3 px-4 pt-4">
           <div className="min-w-0 flex-1">
             <p className="text-[16px] font-semibold leading-snug text-foreground">{title}</p>
@@ -72,7 +69,7 @@ export function Sheet({
         <div className="px-4 pb-1 pt-3.5">{children}</div>
       </div>
     </div>,
-    document.body,
+    document.body
   )
 }
 

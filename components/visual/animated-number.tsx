@@ -19,24 +19,25 @@ function easeOutCubic(t: number): number {
 }
 
 function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
-  )
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
 }
 
 export function AnimatedNumber({
   value,
   format,
   className,
+  startFromValue = false,
 }: {
   value: number
   /** Как превратить промежуточное число в показываемый текст */
   format?: (value: number) => string
   className?: string
+  /** Для рабочих показателей: сразу показать актуальное число, анимируя только изменения. */
+  startFromValue?: boolean
 }) {
-  const [display, setDisplay] = useState(0)
-  const fromRef = useRef(0)
+  const initial = startFromValue && Number.isFinite(value) ? value : 0
+  const [display, setDisplay] = useState(initial)
+  const fromRef = useRef(initial)
   const rafRef = useRef(0)
 
   useEffect(() => {

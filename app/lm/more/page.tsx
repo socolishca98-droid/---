@@ -29,6 +29,7 @@ import {
   Users,
   Wallet,
   UserCog,
+  UserRound,
   ChevronRight,
 } from "lucide-react"
 
@@ -166,36 +167,20 @@ export default function LogistMorePage() {
       <LogistHeader title="Ещё" subtitle="Разделы и профиль" userName={user?.name} />
 
       <div className="px-4 pt-4">
-        <Card>
-          <div className="flex items-start justify-between gap-3">
+        <Card className="lm-profile">
+          <div className="flex items-start gap-3.5">
+            <span
+              className="lm-avatar flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+              aria-hidden="true"
+            >
+              <UserRound className="h-5 w-5" />
+            </span>
             <div className="min-w-0">
               <p className="truncate text-[16px] font-semibold text-foreground">{user?.name || "—"}</p>
               <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{user?.email || "email не указан"}</p>
               <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
                 {user?.phone ? formatPhone(user.phone) : "телефон не указан"}
               </p>
-            </div>
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setProfileOpen((value) => !value)
-                  setPasswordOpen(false)
-                }}
-                className="rounded-xl bg-secondary px-3 py-2 text-[12.5px] font-medium text-foreground active:opacity-70"
-              >
-                {profileOpen ? "Отмена" : "Изменить данные"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPasswordOpen((value) => !value)
-                  setProfileOpen(false)
-                }}
-                className="rounded-xl bg-secondary px-3 py-2 text-[12.5px] font-medium text-foreground active:opacity-70"
-              >
-                {passwordOpen ? "Отмена" : "Сменить пароль"}
-              </button>
             </div>
           </div>
 
@@ -210,6 +195,28 @@ export default function LogistMorePage() {
                 {organization.name}
               </span>
             ) : null}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen((value) => !value)
+                setPasswordOpen(false)
+              }}
+              className="min-h-[40px] rounded-lg bg-secondary px-3 text-[13px] font-medium text-foreground active:opacity-70"
+            >
+              {profileOpen ? "Отмена" : "Изменить данные"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordOpen((value) => !value)
+                setProfileOpen(false)
+              }}
+              className="min-h-[40px] rounded-lg bg-secondary px-3 text-[13px] font-medium text-foreground active:opacity-70"
+            >
+              {passwordOpen ? "Отмена" : "Сменить пароль"}
+            </button>
           </div>
         </Card>
 
@@ -330,7 +337,6 @@ export default function LogistMorePage() {
               Документация
             </Link>
           </p>
-          <p className="text-[12px] text-muted-foreground/80">Мобильная панель · админ и логист</p>
         </div>
       </div>
     </>

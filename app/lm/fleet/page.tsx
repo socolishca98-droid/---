@@ -118,7 +118,13 @@ export default function LogistFleetPage() {
 
       <div className="px-4 pt-4">
         {error ? (
-          <ErrorState message={error} onRetry={() => { vehicles.reload(); maintenance.reload() }} />
+          <ErrorState
+            message={error}
+            onRetry={() => {
+              vehicles.reload()
+              maintenance.reload()
+            }}
+          />
         ) : loading && list.length === 0 ? (
           <ListSkeleton rows={4} />
         ) : (
@@ -138,7 +144,11 @@ export default function LogistFleetPage() {
               <KpiCard
                 label="Сроки подходят"
                 value={maintenance.data?.totals.soonCount ?? 0}
-                hint={maintenance.data?.totals.expiredCount ? `просрочено: ${maintenance.data.totals.expiredCount}` : undefined}
+                hint={
+                  maintenance.data?.totals.expiredCount
+                    ? `просрочено: ${maintenance.data.totals.expiredCount}`
+                    : undefined
+                }
                 tone={maintenance.data?.totals.soonCount ? "warn" : "default"}
               />
             </div>
@@ -154,7 +164,8 @@ export default function LogistFleetPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className={`shrink-0 rounded-md border px-3.5 py-2 text-[13px] font-medium ${
+                  aria-pressed={tab === item.id}
+                  className={`min-h-[44px] shrink-0 rounded-xl border px-3.5 py-2 text-[13px] font-medium ${
                     tab === item.id
                       ? "border-primary/40 bg-primary/15 text-amber-400"
                       : "border-border bg-card shadow-sm text-muted-foreground"
@@ -172,7 +183,7 @@ export default function LogistFleetPage() {
                   setEditing(null)
                   setVehicleDialogOpen(true)
                 }}
-                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-medium text-zinc-950 active:opacity-70"
+                className="lm-hero-primary mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl text-[14px] font-semibold active:opacity-80"
               >
                 <Plus className="h-4 w-4" /> Добавить машину
               </button>
@@ -182,132 +193,138 @@ export default function LogistFleetPage() {
               <button
                 type="button"
                 onClick={() => setRepairOpen(true)}
-                className="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-medium text-zinc-950 active:opacity-70"
+                className="lm-hero-primary mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl text-[14px] font-semibold active:opacity-80"
               >
                 <Wrench className="h-4 w-4" /> Записать ремонт
               </button>
             ) : null}
 
             <div className="mt-3 space-y-2.5">
-              {tab === "vehicles"
-                ? list.map((vehicle) => {
-                    const meta = VEHICLE_STATUS_META[vehicle.status] ?? VEHICLE_STATUS_META.offline
-                    const driver = driverByPlate.get(vehicle.plate)
-                    const tel = telHref(driver?.phone ?? null)
-                    const maintenanceDeadline = deadlinesByVehicle.get(vehicle.id)?.maintenance
+              {tab === "vehicles" ? (
+                list.map((vehicle) => {
+                  const meta = VEHICLE_STATUS_META[vehicle.status] ?? VEHICLE_STATUS_META.offline
+                  const driver = driverByPlate.get(vehicle.plate)
+                  const tel = telHref(driver?.phone ?? null)
+                  const maintenanceDeadline = deadlinesByVehicle.get(vehicle.id)?.maintenance
 
-                    return (
-                      <div key={vehicle.id} className="rounded-xl border border-border bg-card shadow-sm p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="text-[15px] font-semibold text-foreground">{vehicle.plate}</p>
-                            <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
-                              {[vehicle.brand, vehicle.model].filter(Boolean).join(" ") || vehicle.type || "—"}
-                              {vehicle.year ? ` · ${vehicle.year}` : ""}
-                            </p>
-                          </div>
-                          <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11.5px] ${meta.style}`}>
-                            {meta.label}
-                          </span>
+                  return (
+                    <div key={vehicle.id} className="lm-person-card rounded-2xl border border-border bg-card p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold text-foreground">{vehicle.plate}</p>
+                          <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
+                            {[vehicle.brand, vehicle.model].filter(Boolean).join(" ") || vehicle.type || "—"}
+                            {vehicle.year ? ` · ${vehicle.year}` : ""}
+                          </p>
                         </div>
+                        <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11.5px] ${meta.style}`}>
+                          {meta.label}
+                        </span>
+                      </div>
 
-                        <p className="mt-2 text-[12.5px] text-muted-foreground">
-                          {[
-                            vehicle.type,
-                            vehicle.capacity ? `до ${(vehicle.capacity / 1000).toFixed(1).replace(".0", "")} т` : null,
-                            vehicle.volume ? `${vehicle.volume} м³` : null,
-                            vehicle.mileage ? `пробег ${formatMileage(vehicle.mileage)}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
+                      <p className="mt-2 text-[12.5px] text-muted-foreground">
+                        {[
+                          vehicle.type,
+                          vehicle.capacity ? `до ${(vehicle.capacity / 1000).toFixed(1).replace(".0", "")} т` : null,
+                          vehicle.volume ? `${vehicle.volume} м³` : null,
+                          vehicle.mileage ? `пробег ${formatMileage(vehicle.mileage)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+
+                      {maintenanceDeadline ? (
+                        <p
+                          className={`mt-1.5 text-[12.5px] ${DEADLINE_STATUS_META[maintenanceDeadline.status]?.style ?? "text-muted-foreground"}`}
+                        >
+                          ТО {formatDateShort(maintenanceDeadline.date)}
+                          {maintenanceDeadline.daysLeft >= 0
+                            ? ` · через ${maintenanceDeadline.daysLeft} дн.`
+                            : ` · просрочено на ${Math.abs(maintenanceDeadline.daysLeft)} дн.`}
                         </p>
+                      ) : null}
 
-                        {maintenanceDeadline ? (
-                          <p className={`mt-1.5 text-[12.5px] ${DEADLINE_STATUS_META[maintenanceDeadline.status]?.style ?? "text-muted-foreground"}`}>
-                            ТО {formatDateShort(maintenanceDeadline.date)}
-                            {maintenanceDeadline.daysLeft >= 0
-                              ? ` · через ${maintenanceDeadline.daysLeft} дн.`
-                              : ` · просрочено на ${Math.abs(maintenanceDeadline.daysLeft)} дн.`}
-                          </p>
-                        ) : null}
+                      {vehicleFeatureLabels(vehicle.features).length ? (
+                        <p className="mt-1 text-[12.5px] text-muted-foreground">
+                          {vehicleFeatureLabels(vehicle.features).join(" · ")}
+                        </p>
+                      ) : null}
+                      <VehicleDocsPanel vehicleId={vehicle.id} vehicleLabel={vehicle.plate} />
 
-                        {vehicleFeatureLabels(vehicle.features).length ? (
-                          <p className="mt-1 text-[12.5px] text-muted-foreground">
-                            {vehicleFeatureLabels(vehicle.features).join(" · ")}
-                          </p>
-                        ) : null}
-                        <VehicleDocsPanel vehicleId={vehicle.id} vehicleLabel={vehicle.plate} />
+                      {driver ? (
+                        <div className="mt-3 flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+                            <Truck className="mr-1.5 inline h-3.5 w-3.5 text-muted-foreground" />
+                            {driver.name}
+                          </span>
+                          {tel ? (
+                            <a
+                              href={tel}
+                              className="flex min-h-[40px] items-center gap-2 rounded-xl bg-success/15 px-3.5 text-[13px] font-medium text-success active:opacity-70"
+                            >
+                              <Phone className="h-4 w-4" /> Позвонить
+                            </a>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="mt-2.5 text-[12.5px] text-muted-foreground/80">Водитель не закреплён</p>
+                      )}
 
-                        {driver ? (
-                          <div className="mt-3 flex items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
-                              <Truck className="mr-1.5 inline h-3.5 w-3.5 text-muted-foreground" />
-                              {driver.name}
-                            </span>
-                            {tel ? (
-                              <a
-                                href={tel}
-                                className="flex min-h-[40px] items-center gap-2 rounded-xl bg-success/15 px-3.5 text-[13px] font-medium text-success active:opacity-70"
-                              >
-                                <Phone className="h-4 w-4" /> Позвонить
-                              </a>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <p className="mt-2.5 text-[12.5px] text-muted-foreground/80">Водитель не закреплён</p>
-                        )}
-
-                        {/* Сняли доп. оборудование или поменяли тоннаж — правим
+                      {/* Сняли доп. оборудование или поменяли тоннаж — правим
                             карточку, а не заводим машину заново: иначе пропадут
                             история рейсов, ТО и документы */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditing(vehicle)
-                            setVehicleDialogOpen(true)
-                          }}
-                          className="mt-3 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-border text-[13px] font-medium text-foreground active:opacity-70"
-                        >
-                          <Pencil className="h-4 w-4" /> Изменить машину
-                        </button>
-                      </div>
-                    )
-                  })
-                : serviceRows.length === 0
-                  ? (
-                      <EmptyState
-                        icon={<Wrench className="h-6 w-6" />}
-                        title="Сроков на ближайшее время нет"
-                        description="Здесь появятся машины, у которых подходит ТО или страховка"
-                      />
-                    )
-                  : serviceRows.map((row) => {
-                      const meta = DEADLINE_STATUS_META[row.deadline.status] ?? DEADLINE_STATUS_META.ok
-                      const late = row.deadline.daysLeft < 0
-                      const soon = !late && row.deadline.daysLeft <= 14
-                      return (
-                        <div
-                          key={`${row.vehicle.id}-${row.kind}`}
-                          className={`rounded-xl border p-4 ${
-                            late ? "border-destructive/25 bg-destructive/[0.06]" : soon ? "border-warning/40 bg-warning/10" : "border-border bg-card shadow-sm"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="text-[15px] font-semibold text-foreground">{row.vehicle.plate}</p>
-                              <p className="mt-0.5 text-[13px] text-muted-foreground">
-                                {row.label} · {formatDateShort(row.deadline.date)}
-                              </p>
-                            </div>
-                            <span className={`shrink-0 text-[13px] font-medium ${meta.style}`}>
-                              {late
-                                ? `просрочено на ${Math.abs(row.deadline.daysLeft)} дн.`
-                                : `через ${row.deadline.daysLeft} дн.`}
-                            </span>
-                          </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditing(vehicle)
+                          setVehicleDialogOpen(true)
+                        }}
+                        className="mt-3 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-border text-[13px] font-medium text-foreground active:opacity-70"
+                      >
+                        <Pencil className="h-4 w-4" /> Изменить машину
+                      </button>
+                    </div>
+                  )
+                })
+              ) : serviceRows.length === 0 ? (
+                <EmptyState
+                  icon={<Wrench className="h-6 w-6" />}
+                  title="Сроков на ближайшее время нет"
+                  description="Здесь появятся машины, у которых подходит ТО или страховка"
+                />
+              ) : (
+                serviceRows.map((row) => {
+                  const meta = DEADLINE_STATUS_META[row.deadline.status] ?? DEADLINE_STATUS_META.ok
+                  const late = row.deadline.daysLeft < 0
+                  const soon = !late && row.deadline.daysLeft <= 14
+                  return (
+                    <div
+                      key={`${row.vehicle.id}-${row.kind}`}
+                      className={`rounded-xl border p-4 ${
+                        late
+                          ? "border-destructive/25 bg-destructive/[0.06]"
+                          : soon
+                            ? "border-warning/40 bg-warning/10"
+                            : "border-border bg-card shadow-sm"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold text-foreground">{row.vehicle.plate}</p>
+                          <p className="mt-0.5 text-[13px] text-muted-foreground">
+                            {row.label} · {formatDateShort(row.deadline.date)}
+                          </p>
                         </div>
-                      )
-                    })}
+                        <span className={`shrink-0 text-[13px] font-medium ${meta.style}`}>
+                          {late
+                            ? `просрочено на ${Math.abs(row.deadline.daysLeft)} дн.`
+                            : `через ${row.deadline.daysLeft} дн.`}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })
+              )}
             </div>
           </>
         )}
@@ -325,10 +342,12 @@ export default function LogistFleetPage() {
         <RepairForm
           open={repairOpen}
           onOpenChange={setRepairOpen}
-          vehicles={(vehicles.data?.vehicles ?? []).map((vehicle) => ({
-            id: vehicle.id,
-            plate: vehicle.plate,
-          })) as RepairFormVehicle[]}
+          vehicles={
+            (vehicles.data?.vehicles ?? []).map((vehicle) => ({
+              id: vehicle.id,
+              plate: vehicle.plate,
+            })) as RepairFormVehicle[]
+          }
           onSaved={() => vehicles.reload()}
         />
       </div>

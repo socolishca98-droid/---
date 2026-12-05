@@ -31,9 +31,9 @@ interface GeoCity {
 }
 
 const HARVEST_MODES = [
-  { id: "fast", label: "⚡ Быстрый" },
-  { id: "normal", label: "🚂 Обычный" },
-  { id: "deep", label: "🔥 Глубокий" },
+  { id: "fast", label: "Быстрый" },
+  { id: "normal", label: "Обычный" },
+  { id: "deep", label: "Глубокий" },
 ]
 
 export default function LogistSearchPage() {
@@ -128,7 +128,7 @@ export default function LogistSearchPage() {
         // автоматический сбор контактных данных. Телефон фрахтователя
         // добирается отдельной кнопкой «Узнать телефон», когда логист сам
         // решает звонить.
-      },
+      }
     )
     setTaking(null)
 
@@ -178,7 +178,7 @@ export default function LogistSearchPage() {
       })
       const data = await res.json()
       if (data?.success) {
-        const incoming = ((data.loads ?? []) as MobileAtiLoad[])
+        const incoming = (data.loads ?? []) as MobileAtiLoad[]
         setResults((prev) => {
           if (!pageStart) return incoming
           const seen = new Set(prev.map((item) => item.id))
@@ -193,12 +193,12 @@ export default function LogistSearchPage() {
         const promised = data.totalItems ?? searchMeta?.totalItems ?? null
         if (ended) {
           setDeepEnd(
-            `Биржа отдала всё, что показывает по этому фильтру. Обещанные ${promised ?? "?"} — её оценка, дальше страницы не отдаёт.`,
+            `Биржа отдала всё, что показывает по этому фильтру. Обещанные ${promised ?? "?"} — её оценка, дальше страницы не отдаёт.`
           )
         }
         setSearchMeta((prev) => ({
           totalItems: promised ?? prev?.totalItems ?? null,
-          nextPageStart: ended ? null : data.nextPageStart ?? null,
+          nextPageStart: ended ? null : (data.nextPageStart ?? null),
         }))
         // Источники независимы: если общая биржа не ответила, молчать нельзя
         const errs = (data.errors ?? []).filter(Boolean)
@@ -241,7 +241,7 @@ export default function LogistSearchPage() {
         toast.success(
           added > 0
             ? `Собрано: найдено ${found}, новых ${added}, обновлено ${refreshed}`
-            : `Новых грузов нет: проверено ${found}, всё уже в базе`,
+            : `Новых грузов нет: проверено ${found}, всё уже в базе`
         )
         void loadBase()
       } else if (data?.code === "ati_not_connected") {
@@ -279,8 +279,7 @@ export default function LogistSearchPage() {
         <div className="px-4 pt-3.5">
           {lastScanAt ? (
             <p className="mb-2 text-center text-[11px] text-muted-foreground">
-              Биржа обновлена{" "}
-              {new Date(lastScanAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} — открытие экрана само подтягивает свежие грузы
+              Биржа обновлена {new Date(lastScanAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
             </p>
           ) : null}
           <div className="relative">
@@ -290,7 +289,7 @@ export default function LogistSearchPage() {
               onChange={(event) => setQuery(event.target.value)}
               inputMode="search"
               placeholder="Поиск по бирже"
-              className="h-11 w-full rounded-xl border border-border bg-secondary pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+              className="lm-search-field h-12 w-full rounded-2xl pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             {query ? (
               <button
@@ -376,6 +375,7 @@ export default function LogistSearchPage() {
                     key={value}
                     type="button"
                     onClick={() => setSource(value)}
+                    aria-pressed={source === value}
                     className={`min-h-[36px] flex-1 rounded-lg border text-[12.5px] active:opacity-70 ${
                       source === value
                         ? "border-primary/40 bg-primary/15 text-primary"
@@ -387,8 +387,8 @@ export default function LogistSearchPage() {
                 ))}
               </div>
               <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
-                «Площадки» — организации, где мы участник. «Общая биржа» — все грузы ATI, как на
-                сайте. «Всё» — оба источника, дубли убираются.
+                «Площадки» — организации, где мы участник. «Общая биржа» — все грузы ATI, как на сайте. «Всё» — оба
+                источника, дубли убираются.
               </p>
             </div>
 
@@ -437,9 +437,7 @@ export default function LogistSearchPage() {
                   />
                 ))}
               </div>
-              {deepEnd ? (
-                <p className="px-1 text-[12px] leading-snug text-muted-foreground">{deepEnd}</p>
-              ) : null}
+              {deepEnd ? <p className="px-1 text-[12px] leading-snug text-muted-foreground">{deepEnd}</p> : null}
               {searchMeta?.nextPageStart && searchMeta.totalItems && results.length < searchMeta.totalItems ? (
                 <ActionButton
                   tone="default"
@@ -461,9 +459,7 @@ export default function LogistSearchPage() {
             сопоставимым данным и честно говорит, что это ЕЁ оценка, а не
             найденная заявка.
           */}
-          {searched && !scanning && results.length === 0 ? (
-            <DirectionEstimate from={from} to={to} />
-          ) : null}
+          {searched && !scanning && results.length === 0 ? <DirectionEstimate from={from} to={to} /> : null}
         </div>
       )}
     </>
@@ -485,8 +481,11 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border text-[13.5px] font-medium ${
-        active ? "border-primary/40 bg-primary/15 text-primary" : "border-border bg-card shadow-sm text-muted-foreground"
+        active
+          ? "border-primary/40 bg-primary/15 text-primary"
+          : "border-border bg-card shadow-sm text-muted-foreground"
       }`}
     >
       {icon}
@@ -543,8 +542,7 @@ function DirectionEstimate({ from, to }: { from: GeoCity | null; to: GeoCity | n
       <Card className="mt-2 space-y-2">
         <p className="text-[13px] font-medium text-foreground">Предложений нет</p>
         <p className="text-[12px] leading-snug text-muted-foreground">
-          Чтобы оценить стоимость направления, укажите город назначения: без него это не направление,
-          а «куда-нибудь».
+          Чтобы оценить стоимость направления, укажите город назначения: без него это не направление, а «куда-нибудь».
         </p>
       </Card>
     )
@@ -556,8 +554,8 @@ function DirectionEstimate({ from, to }: { from: GeoCity | null; to: GeoCity | n
         Предложений {shortCity(from.name)} → {shortCity(to.name)} нет
       </p>
       <p className="text-[12px] leading-snug text-muted-foreground">
-        Проверено по вашим фильтрам и обоим источникам ATI. Стоимость можно оценить по сопоставимым
-        перевозкам — это будет расчёт Loginex, а не найденная заявка.
+        Проверено по вашим фильтрам и обоим источникам ATI. Стоимость можно оценить по сопоставимым перевозкам — это
+        будет расчёт Loginex, а не найденная заявка.
       </p>
 
       {!result ? (
@@ -590,15 +588,11 @@ function DirectionEstimate({ from, to }: { from: GeoCity | null; to: GeoCity | n
           {!result.ok && result.reason ? (
             <p className="text-[11.5px] text-muted-foreground">Причина: {result.reason}</p>
           ) : null}
-          {result.kmNote ? (
-            <p className="text-[11.5px] text-muted-foreground">{result.kmNote}</p>
-          ) : null}
+          {result.kmNote ? <p className="text-[11.5px] text-muted-foreground">{result.kmNote}</p> : null}
           {result.source ? (
             <p className="text-[11px] uppercase tracking-wide text-muted-foreground/80">{result.source}</p>
           ) : null}
-          {result.contact?.note ? (
-            <p className="text-[11.5px] text-muted-foreground">{result.contact.note}</p>
-          ) : null}
+          {result.contact?.note ? <p className="text-[11.5px] text-muted-foreground">{result.contact.note}</p> : null}
         </div>
       )}
     </Card>
@@ -624,7 +618,7 @@ function LoadCard({
   // нажимает кнопку — уходит один запрос, ровно как на сайте ATI.
   const [contactBusy, setContactBusy] = useState(false)
   const [contact, setContact] = useState<{ phone: string | null; name: string | null; email: string | null } | null>(
-    load.contactPhone ? { phone: load.contactPhone, name: load.contactName, email: null } : null,
+    load.contactPhone ? { phone: load.contactPhone, name: load.contactName, email: null } : null
   )
 
   // Результат звонка. Программа не звонит: логист звонит и выбирает, чем
@@ -645,7 +639,7 @@ function LoadCard({
       const result = await apiSend<{ phone: string | null; name: string | null; email: string | null }>(
         "/api/ati/loads/contacts",
         "POST",
-        { cacheId: load.id },
+        { cacheId: load.id }
       )
       if (result.ok && result.data?.phone) {
         setContact({ phone: result.data.phone, name: result.data.name, email: result.data.email })
@@ -687,7 +681,7 @@ function LoadCard({
         setCallNote(
           result.data?.confirmedOrder
             ? "Стоимость записана как согласованная цена заказа"
-            : (result.data?.note ?? "Результат звонка записан"),
+            : (result.data?.note ?? "Результат звонка записан")
         )
         toast.success("Результат звонка записан")
         onPriced?.()
@@ -707,7 +701,7 @@ function LoadCard({
       const result = await apiSend<{ phone: string | null; name: string | null; email: string | null }>(
         "/api/ati/loads/contacts",
         "POST",
-        { cacheId: load.id },
+        { cacheId: load.id }
       )
       if (result.ok && result.data?.phone) {
         setContact({ phone: result.data.phone, name: result.data.name, email: result.data.email })
@@ -733,13 +727,12 @@ function LoadCard({
     load.priceDisplay ??
     describePrice({
       status:
-        load.priceStatus ??
-        (typeof load.price === "number" && load.price > 0 ? "CONFIRMED" : "NEGOTIATION_REQUIRED"),
+        load.priceStatus ?? (typeof load.price === "number" && load.price > 0 ? "CONFIRMED" : "NEGOTIATION_REQUIRED"),
       amountRub: typeof load.price === "number" ? load.price : null,
     })
 
   return (
-    <div className="rounded-xl border border-border bg-card shadow-sm p-4">
+    <div className="lm-order-card rounded-2xl border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
         <p className="min-w-0 text-[15px] font-semibold text-foreground">
           {shortCity(load.routeFrom)} → {shortCity(load.routeTo)}
@@ -848,8 +841,8 @@ function LoadCard({
                 className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-[12.5px]"
               />
               <p className="text-[11px] text-muted-foreground">
-                Сумма нужна для «подтверждена» и «предложена другая». Она заменит расчёт в экономике,
-                а расчёт останется в истории.
+                Сумма нужна для «подтверждена» и «предложена другая». Она заменит расчёт в экономике, а расчёт останется
+                в истории.
               </p>
             </div>
           ) : null}
@@ -995,9 +988,9 @@ function CityField({
           надо сказать прямо и показать, где груз всё равно можно взять. */}
       {!value && text.trim().length >= 3 && suggestions.length === 0 && !loadingSuggest ? (
         <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
-          «{text.trim()}» нет в справочнике ATI для живого поиска — биржа принимает только
-          id своего словаря населённых пунктов и по названию город не ищет. Найдите груз во
-          вкладке «Своя база»: там поиск по любому названию, и брать груз можно так же.
+          «{text.trim()}» нет в справочнике ATI для живого поиска — биржа принимает только id своего словаря населённых
+          пунктов и по названию город не ищет. Найдите груз во вкладке «Своя база»: там поиск по любому названию, и
+          брать груз можно так же.
         </p>
       ) : null}
     </div>

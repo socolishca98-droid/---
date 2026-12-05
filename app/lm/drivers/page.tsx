@@ -25,9 +25,7 @@ const FILTERS = [
 
 export default function LogistDriversPage() {
   const { user } = useStaffSession()
-  const { data, error, loading, reload } = useJsonApi<{ drivers: MobileDriver[] }>(
-    user ? "/api/drivers" : null,
-  )
+  const { data, error, loading, reload } = useJsonApi<{ drivers: MobileDriver[] }>(user ? "/api/drivers" : null)
   const [filter, setFilter] = useState("all")
   const [query, setQuery] = useState("")
 
@@ -63,7 +61,7 @@ export default function LogistDriversPage() {
             onChange={(event) => setQuery(event.target.value)}
             inputMode="search"
             placeholder="Имя, телефон, машина"
-            className="h-11 w-full rounded-xl border border-border bg-secondary pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+            className="lm-search-field h-12 w-full rounded-2xl pl-9 pr-9 text-[15px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           />
           {query ? (
             <button
@@ -83,7 +81,8 @@ export default function LogistDriversPage() {
               key={item.id}
               type="button"
               onClick={() => setFilter(item.id)}
-              className={`rounded-md border px-3 py-1.5 text-[13px] font-medium ${
+              aria-pressed={filter === item.id}
+              className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-[13px] font-medium ${
                 filter === item.id
                   ? "border-primary/40 bg-primary/15 text-amber-400"
                   : "border-border bg-card shadow-sm text-muted-foreground"
@@ -108,21 +107,25 @@ export default function LogistDriversPage() {
             const tel = telHref(driver.phone)
             const wa = whatsappHref(driver.phone)
             const expirySoon =
-              driver.medicalExpiry &&
-              new Date(driver.medicalExpiry).getTime() - Date.now() < 30 * 86400000
+              driver.medicalExpiry && new Date(driver.medicalExpiry).getTime() - Date.now() < 30 * 86400000
 
             return (
-              <div key={driver.id} className="rounded-xl border border-border bg-card shadow-sm p-4">
+              <div key={driver.id} className="lm-person-card rounded-2xl border border-border bg-card p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-[15px] font-semibold text-foreground">{driver.name}</p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-[13px]">
-                      <span className={`inline-block h-2 w-2 rounded-full ${meta.dot}`} />
-                      <span className={meta.text}>{meta.label}</span>
-                      {driver.lastGpsUpdate ? (
-                        <span className="text-muted-foreground/80">· {formatRelative(driver.lastGpsUpdate)}</span>
-                      ) : null}
-                    </p>
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="lm-person-avatar" aria-hidden="true">
+                      {driver.name.trim().charAt(0).toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-[15px] font-semibold text-foreground">{driver.name}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-[13px]">
+                        <span className={`inline-block h-2 w-2 rounded-full ${meta.dot}`} />
+                        <span className={meta.text}>{meta.label}</span>
+                        {driver.lastGpsUpdate ? (
+                          <span className="text-muted-foreground/80">· {formatRelative(driver.lastGpsUpdate)}</span>
+                        ) : null}
+                      </p>
+                    </div>
                   </div>
                   <span className="shrink-0 text-right text-[12px] text-muted-foreground">
                     {driver.ordersCompleted != null
@@ -146,9 +149,7 @@ export default function LogistDriversPage() {
                     </p>
                   ) : null}
                   {expirySoon ? (
-                    <p className="text-warning">
-                      Медосмотр истекает {formatDateShort(driver.medicalExpiry)}
-                    </p>
+                    <p className="text-warning">Медосмотр истекает {formatDateShort(driver.medicalExpiry)}</p>
                   ) : null}
                 </div>
 
@@ -156,7 +157,7 @@ export default function LogistDriversPage() {
                   {tel ? (
                     <a
                       href={tel}
-                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-success/15 text-[13.5px] font-medium text-success active:opacity-70"
+                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.07] text-[13.5px] font-medium text-foreground active:opacity-70"
                     >
                       <Phone className="h-4 w-4" /> Позвонить
                     </a>
@@ -170,7 +171,7 @@ export default function LogistDriversPage() {
                       href={wa}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-secondary text-[13.5px] font-medium text-foreground active:opacity-70"
+                      className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] text-[13.5px] font-medium text-foreground active:opacity-70"
                     >
                       <MessageCircle className="h-4 w-4" /> WhatsApp
                     </a>

@@ -24,25 +24,35 @@ const TABS = [
 
 export function LogistBottomNav() {
   const pathname = usePathname()
+  const activeIndex = TABS.findIndex((tab) =>
+    tab.exact ? pathname === tab.href : pathname === tab.href || pathname?.startsWith(`${tab.href}/`)
+  )
 
   return (
     <nav
+      aria-label="Основная навигация"
       data-lm-bottom-nav
-      className="fixed bottom-4 left-3 right-3 z-40 mx-auto max-w-md rounded-2xl border border-amber-500/25 bg-[#0e0c0a]/92 shadow-[0_12px_40px_rgba(0,0,0,0.55)] backdrop-blur-xl lg:hidden"
+      className="lm-dock fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 z-40 mx-auto max-w-md lg:hidden"
     >
-      <div className="flex items-stretch justify-between px-1.5 py-1">
-        {TABS.map((tab) => {
-          const active = tab.exact ? pathname === tab.href : pathname.startsWith(tab.href)
+      <div className="relative flex items-stretch justify-between p-1.5">
+        {activeIndex >= 0 ? (
+          <span
+            className="lm-dock-indicator"
+            style={{ transform: `translateX(${activeIndex * 100}%)` }}
+            aria-hidden="true"
+          />
+        ) : null}
+        {TABS.map((tab, index) => {
+          const active = index === activeIndex
           const Icon = tab.icon
           return (
             <Link
               key={tab.href}
               href={tab.href}
               data-active={active ? "true" : undefined}
-              className={`flex flex-1 flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium transition-all duration-200 ${
-                active
-                  ? "bg-amber-500/15 text-amber-400 shadow-[inset_0_0_12px_rgba(245,158,11,0.15)]"
-                  : "text-slate-400 hover:text-slate-200"
+              aria-current={active ? "page" : undefined}
+              className={`relative z-10 flex min-w-0 flex-1 flex-col items-center gap-1 rounded-2xl py-2 text-[11px] font-medium transition-colors duration-300 ${
+                active ? "text-[#ffe0aa]" : "text-slate-400 hover:text-slate-100"
               }`}
             >
               <span className="relative flex">
@@ -101,9 +111,7 @@ export function LogistSideNav() {
       </nav>
 
       <div className="mt-auto px-5 py-4">
-        <p className="text-[11px] leading-snug text-muted-foreground">
-          Грузы ATI → маршрут → машина в пути
-        </p>
+        <p className="text-[11px] leading-snug text-muted-foreground">Грузы ATI → маршрут → машина в пути</p>
       </div>
     </aside>
   )

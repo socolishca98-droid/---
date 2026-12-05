@@ -450,7 +450,7 @@ export default function ManualRouteBuilderPage() {
   }, [drivers, driverQuery])
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen text-foreground">
       <LogistHeader title="Сборка маршрута" subtitle="Ручной режим" back />
 
       <div className="px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
