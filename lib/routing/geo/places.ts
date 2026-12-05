@@ -32,6 +32,8 @@ export interface GeoOptions {
   geocode?: (names: string[]) => Promise<Map<string, { lat: number; lng: number }>>
   geocodeLimit?: number
   preferredRegion?: string | null
+  /** Full street addresses must be resolved as addresses, not city centres. */
+  preciseAddresses?: boolean
 }
 
 export interface GeoStats {
@@ -53,12 +55,16 @@ export interface GeoResult {
   geocoded: string[]
 }
 
-function toPlace(raw: string, point: { name?: string; region: string | null; lat: number; lon: number }): Place {
+function toPlace(
+  raw: string,
+  point: { name?: string; region: string | null; lat: number; lon: number },
+  preciseIds = false
+): Place {
   const parsed = parseAddress(raw)
   const city = parsed.city ?? point.name ?? raw
   const region = point.region?.trim() ? point.region.trim() : parsed.region
   return {
-    id: cityKey(city),
+    id: preciseIds ? `point:${point.lat.toFixed(6)},${point.lon.toFixed(6)}` : cityKey(city),
     city: point.name && point.name.trim() ? point.name.trim() : city,
     region,
     point: { lat: point.lat, lng: point.lon },
@@ -104,9 +110,14 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
   const pending: string[] = []
   for (const raw of raws) {
     const parsed = parseAddress(raw)
+    if (options.preciseAddresses && parsed.street) {
+      statuses.set(raw, { status: "missing", note: "Нужно определить координаты полного адреса" })
+      pending.push(raw)
+      continue
+    }
     const resolved = resolvePlace(raw, parsed, index, { preferredRegion })
     if (resolved.point) {
-      places.set(cityKey(raw), toPlace(raw, resolved.point))
+      places.set(cityKey(raw), toPlace(raw, resolved.point, options.preciseAddresses))
       statuses.set(raw, { status: resolved.status, note: resolved.note })
       stats.fromReference += 1
       continue
@@ -122,6 +133,9 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
       const rows = await source.cache(pending)
       const byAddress = new Map(rows.map((row) => [row.address.trim().toLowerCase(), row]))
       for (const raw of [...pending]) {
+        // Old cached points may only describe a city; a full address requires
+        // a provider result with matching street and building.
+        if (options.preciseAddresses && parseAddress(raw).street) continue
         const row = byAddress.get(raw.trim().toLowerCase())
         if (!row) continue
         if (String(row.status ?? "").toLowerCase() !== "verified") {
@@ -131,7 +145,10 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
           })
           continue
         }
-        places.set(cityKey(raw), toPlace(raw, { region: row.region, lat: row.lat, lon: row.lng }))
+        places.set(
+          cityKey(raw),
+          toPlace(raw, { region: row.region, lat: row.lat, lon: row.lng }, options.preciseAddresses)
+        )
         statuses.set(raw, { status: "cache-verified", note: null })
         stats.fromCache += 1
         pending.splice(pending.indexOf(raw), 1)
@@ -150,7 +167,10 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
         for (const raw of batch) {
           const point = found.get(raw)
           if (!point) continue
-          places.set(cityKey(raw), toPlace(raw, { region: null, lat: point.lat, lon: point.lng }))
+          places.set(
+            cityKey(raw),
+            toPlace(raw, { region: null, lat: point.lat, lon: point.lng }, options.preciseAddresses)
+          )
           statuses.set(raw, {
             status: "geocoder-unverified",
             note: "координаты от геокодера — расчёт предварительный",

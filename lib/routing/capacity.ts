@@ -64,11 +64,7 @@ export interface CapacityLimits {
  * проверяется, можно ли дойти до конца, не превысив вместимость. Если путь
  * найден — он же служит доказательством (порядок возвращается в `order`).
  */
-export function canCarryTogether(
-  orders: LoadOrder[],
-  vehicle: Vehicle,
-  limits: CapacityLimits = {},
-): CapacityCheck {
+export function canCarryTogether(orders: LoadOrder[], vehicle: Vehicle, limits: CapacityLimits = {}): CapacityCheck {
   const n = orders.length
   const unknown: string[] = []
   for (const order of orders) {
@@ -203,13 +199,12 @@ export function canCarryTogether(
 function overReason(
   use: { kg: number; m3: number; count: number },
   vehicle: Vehicle,
-  maxConcurrent: number | null,
+  maxConcurrent: number | null
 ): string {
   const parts: string[] = []
   if (use.kg > vehicle.capacityKg + 1e-6) {
     parts.push(
-      `масса ${Math.round(use.kg / 100) / 10} т при вместимости ` +
-        `${Math.round(vehicle.capacityKg / 100) / 10} т`,
+      `масса ${Math.round(use.kg / 100) / 10} т при вместимости ` + `${Math.round(vehicle.capacityKg / 100) / 10} т`
     )
   }
   if (vehicle.capacityM3 > 0 && use.m3 > vehicle.capacityM3 + 1e-6) {
@@ -222,7 +217,6 @@ function overReason(
     ? `все грузы набора не перевезти за один рейс: ${parts.join(", ")}`
     : "все грузы набора не перевезти за один рейс"
 }
-
 
 export interface CapacityMove {
   kind: "load" | "unload"
@@ -273,7 +267,7 @@ export function capacityProfile(moves: CapacityMove[], vehicle: Vehicle): Capaci
         `на участке ${index + 1} в кузове ${Math.round(use.kg / 1000)} т ` +
         `при вместимости ${Math.round(vehicle.capacityKg / 1000)} т`
     }
-    if (violation === null && use.m3 > vehicle.capacityM3 + 1e-6) {
+    if (violation === null && vehicle.capacityM3 > 0 && use.m3 > vehicle.capacityM3 + 1e-6) {
       violation =
         `на участке ${index + 1} в кузове ${Math.round(use.m3)} м³ ` +
         `при вместимости ${Math.round(vehicle.capacityM3)} м³`

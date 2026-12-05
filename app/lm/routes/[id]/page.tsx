@@ -159,7 +159,9 @@ export default function LogistRoutePage() {
     }
     // displayCity: в адресах с карт округ стоит в скобках, и точка маршрута
     // читалась как «Бугровское с.п.)»
-    const waypoints = routeWaypoints(route.orders ?? [], displayCity)
+    const waypoints = route.manualWaypoints
+      ? route.manualWaypoints.map((point) => point.label)
+      : routeWaypoints(route.orders ?? [], displayCity)
     return {
       step: routeNextStep(input),
       progress: routeOrderProgress(route.orders ?? []),
@@ -456,7 +458,7 @@ export default function LogistRoutePage() {
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[14px] font-semibold text-foreground">Маршрут</p>
                   <span className="text-[12px] text-muted-foreground">
-                    {formatCount(flow.progress.total, ["точка", "точки", "точек"])}
+                    {formatCount(route.manualWaypoints?.length ?? flow.progress.total, ["точка", "точки", "точек"])}
                   </span>
                 </div>
 
@@ -479,13 +481,17 @@ export default function LogistRoutePage() {
                         <span className="min-w-0 flex-1 text-[13.5px] text-foreground">
                           {point}
                           <span className="ml-1.5 text-[12px] text-muted-foreground">
-                            {flow.waypoints.length === 1
-                              ? "погрузка и выгрузка"
-                              : index === 0
-                                ? "погрузка"
-                                : last
-                                  ? "выгрузка"
-                                  : "заезд"}
+                            {route.manualWaypoints
+                              ? ({ start: "старт", load: "погрузка", unload: "выгрузка", return: "возврат на базу" }[
+                                  route.manualWaypoints[index]?.kind
+                                ] ?? "точка")
+                              : flow.waypoints.length === 1
+                                ? "погрузка и выгрузка"
+                                : index === 0
+                                  ? "погрузка"
+                                  : last
+                                    ? "выгрузка"
+                                    : "заезд"}
                           </span>
                         </span>
                       </li>

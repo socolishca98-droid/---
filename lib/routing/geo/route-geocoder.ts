@@ -3,7 +3,16 @@
 import { cityLookupKey, normalizedRegionKey, parseAddress } from "./address"
 
 export type GeocodedPoint = { lat: number; lng: number }
-type Candidate = { name: string; region: string; lat: number; lng: number; kind: string }
+type Candidate = {
+  name: string
+  region: string
+  lat: number
+  lng: number
+  kind: string
+  city?: string
+  street?: string
+  house?: string
+}
 type Fetcher = typeof fetch
 
 function parseCandidate(value: unknown, provider: "photon" | "nominatim"): Candidate | null {
@@ -17,17 +26,38 @@ function parseCandidate(value: unknown, provider: "photon" | "nominatim"): Candi
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null
   const kind = String(provider === "photon" ? (props.osm_value ?? "") : (item.type ?? "")).toLowerCase()
   // A street or country with a matching name is not a transport destination.
-  if (
-    ["country", "state", "region", "road", "residential", "street", "motorway", "primary", "secondary"].includes(kind)
-  )
-    return null
+  if (["country", "state", "region", "motorway", "primary", "secondary"].includes(kind)) return null
   const name = String(
     provider === "photon"
       ? (props.name ?? "")
       : (item.name ?? props.city ?? props.town ?? props.village ?? props.hamlet ?? "")
   )
   const region = String(provider === "photon" ? (props.state ?? "") : (props.state ?? props.region ?? ""))
-  return { name, region, lat, lng, kind }
+  const city = String(props.city ?? props.town ?? props.village ?? props.hamlet ?? props.municipality ?? "")
+  const street = String(props.street ?? props.road ?? "")
+  const house = String(props.housenumber ?? props.house_number ?? "")
+  return { name, region, lat, lng, kind, city, street, house }
+}
+
+function normalizeStreet(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(
+      /(^|\s)(улица|улицы|ул|проспект|пр-т|пр|переулок|пер|шоссе|набережная|наб|бульвар|проезд|дом|д)(?=\s|\.|$)\.?/g,
+      " "
+    )
+    .replace(/[^a-zа-я0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function addressParts(street: string): { street: string; house: string | null } {
+  const found = street.match(/(?:^|[\s,])(?:дом\s*|д\.?\s*)?(\d+[а-яa-z]?(?:[/-]\d+[а-яa-z]?)?)\s*$/i)
+  return {
+    street: normalizeStreet(found ? street.slice(0, found.index).trim() : street),
+    house: found?.[1]?.toLowerCase() ?? null,
+  }
 }
 
 /** Accept explicit region only when it matches. A bare name is accepted if
@@ -37,8 +67,17 @@ export function chooseRouteGeocode(raw: string, candidates: Candidate[]): Geocod
   const wanted = cityLookupKey(parsed.city ?? raw)
   if (!wanted) return null
   const expectedRegion = parsed.region ? normalizedRegionKey(parsed.region) : ""
+  const wantedAddress = parsed.street ? addressParts(parsed.street) : null
   const matches = candidates.filter((candidate) => {
-    if (cityLookupKey(candidate.name) !== wanted) return false
+    if (wantedAddress) {
+      if (cityLookupKey(candidate.city) !== wanted) return false
+      if (!wantedAddress.street || normalizeStreet(candidate.street ?? "") !== wantedAddress.street) return false
+      if (wantedAddress.house && (candidate.house ?? "").toLowerCase().replace(/\s/g, "") !== wantedAddress.house)
+        return false
+    } else {
+      if (cityLookupKey(candidate.name) !== wanted) return false
+      if (["road", "residential", "street"].includes(candidate.kind)) return false
+    }
     if (!expectedRegion) return true
     const actualRegion = normalizedRegionKey(candidate.region)
     if (actualRegion === expectedRegion) return true
@@ -54,11 +93,13 @@ export function chooseRouteGeocode(raw: string, candidates: Candidate[]): Geocod
   const distinct = matches.filter(
     (candidate, index) =>
       matches.findIndex(
-        (other) => Math.abs(other.lat - candidate.lat) < 0.01 && Math.abs(other.lng - candidate.lng) < 0.01
+        (other) =>
+          Math.abs(other.lat - candidate.lat) < (wantedAddress ? 0.0001 : 0.01) &&
+          Math.abs(other.lng - candidate.lng) < (wantedAddress ? 0.0001 : 0.01)
       ) === index
   )
   if (distinct.length === 1) return { lat: distinct[0].lat, lng: distinct[0].lng }
-  if (!expectedRegion) {
+  if (!expectedRegion && !wantedAddress) {
     const cities = distinct.filter((candidate) => candidate.kind === "city")
     if (cities.length === 1) return { lat: cities[0].lat, lng: cities[0].lng }
   }
@@ -91,7 +132,7 @@ async function resolveOne(raw: string, fetcher: Fetcher, deadline: number): Prom
   if (!parsed.city) return null
   // ATI often adds a locality type and district in parentheses, which
   // providers do not understand as part of the name.
-  const query = [cityLookupKey(parsed.city), parsed.region].filter(Boolean).join(", ")
+  const query = [cityLookupKey(parsed.city), parsed.street, parsed.region].filter(Boolean).join(", ")
   const photon = new URL("https://photon.komoot.io/api/")
   photon.searchParams.set("q", query)
   photon.searchParams.set("limit", "10")

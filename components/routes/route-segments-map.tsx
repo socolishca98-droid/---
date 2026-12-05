@@ -22,19 +22,10 @@ import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 
 /** Палитра сегментов: сервер отдаёт только номер цвета в этом списке. */
-export const SEGMENT_COLORS = [
-  "#22c55e",
-  "#3b82f6",
-  "#f59e0b",
-  "#a855f7",
-  "#ef4444",
-  "#06b6d4",
-  "#84cc16",
-  "#f97316",
-]
+export const SEGMENT_COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#a855f7", "#ef4444", "#06b6d4", "#84cc16", "#f97316"]
 
 type Segment = {
-  orderId: string
+  orderId: string | null
   sequence: number
   from: string
   to: string
@@ -93,7 +84,7 @@ function FitBounds({ bounds }: { bounds: MapPayload["bounds"] }) {
         [minLat, minLng],
         [maxLat, maxLng],
       ],
-      { padding: [32, 32] },
+      { padding: [32, 32] }
     )
   }, [bounds, map])
 
@@ -249,9 +240,13 @@ function EtaTimer({ eta }: { eta: { deadline: string; city: string } }) {
     >
       <Clock className="h-3.5 w-3.5" />
       {late ? (
-        <>опоздание к выгрузке в {short}: {spanLabel(left)}</>
+        <>
+          опоздание к выгрузке в {short}: {spanLabel(left)}
+        </>
       ) : (
-        <>до выгрузки в {short}: {spanLabel(left)}</>
+        <>
+          до выгрузки в {short}: {spanLabel(left)}
+        </>
       )}
     </span>
   )
@@ -288,10 +283,7 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
     }
   }, [routeId])
 
-  const segments = useMemo(
-    () => (data?.segments ?? []).filter((segment) => segment.geometry.length >= 2),
-    [data],
-  )
+  const segments = useMemo(() => (data?.segments ?? []).filter((segment) => segment.geometry.length >= 2), [data])
 
   if (loading) {
     return (
@@ -322,9 +314,7 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
           <MapPin className="h-5 w-5" />
           {data?.message || "Нет точек с координатами"}
           {data && data.problems.length > 0 && (
-            <span className="text-xs">
-              Не удалось определить координаты: {data.problems.join(", ")}
-            </span>
+            <span className="text-xs">Не удалось определить координаты: {data.problems.join(", ")}</span>
           )}
         </div>
       </div>
@@ -335,11 +325,8 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
   // «муравьями». Рейс назначен (погрузка): точка погрузки пульсирует.
   const routeStatus = data?.route?.status ?? ""
   const activeSegment =
-    routeStatus === "in_transit"
-      ? segments.find((segment) => segment.status === "in_route") ?? null
-      : null
-  const loadingNow =
-    routeStatus === "active" && segments.length > 0 ? segments[0] : null
+    routeStatus === "in_transit" ? (segments.find((segment) => segment.status === "in_route") ?? null) : null
+  const loadingNow = routeStatus === "active" && segments.length > 0 ? segments[0] : null
 
   return (
     <div className={className}>
@@ -362,16 +349,13 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
           scrollWheelZoom={false}
           style={{ height: "100%", width: "100%" }}
         >
-          <TileLayer
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            attribution="© OpenStreetMap"
-          />
+          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="© OpenStreetMap" />
           <FitBounds bounds={data?.bounds ?? null} />
 
           {segments.map((segment) => {
             const color = SEGMENT_COLORS[segment.colorIndex % SEGMENT_COLORS.length]
             return (
-              <Fragment key={`group-${segment.orderId}`}>
+              <Fragment key={`group-${segment.sequence}-${segment.orderId}`}>
                 {/* Кант: линия читается поверх любой застройки и в тёмной теме */}
                 <Polyline
                   positions={segment.geometry}
@@ -399,7 +383,7 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
                   </Tooltip>
                 </Polyline>
                 {/* Активное плечо: «муравьи» показывают направление движения */}
-                {activeSegment?.orderId === segment.orderId ? (
+                {activeSegment?.sequence === segment.sequence ? (
                   <Polyline
                     positions={segment.geometry}
                     pathOptions={{
@@ -427,7 +411,7 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
             const start = segment.geometry[0]
             return (
               <Marker
-                key={`marker-${segment.orderId}`}
+                key={`marker-${segment.sequence}-${segment.orderId}`}
                 position={start}
                 icon={numberIcon(segment.sequence, color)}
               >
@@ -442,12 +426,11 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
                       {segment.distanceKm ? ` · ${segment.distanceKm} км` : ""}
                       {segment.durationMin ? ` · ~${Math.round(segment.durationMin / 60)} ч` : ""}
                     </div>
-                    <Link
-                      href={`/orders/${segment.orderId}`}
-                      className="text-primary underline underline-offset-2"
-                    >
-                      Карточка заказа
-                    </Link>
+                    {segment.orderId ? (
+                      <Link href={`/orders/${segment.orderId}`} className="text-primary underline underline-offset-2">
+                        Карточка заказа
+                      </Link>
+                    ) : null}
                   </div>
                 </Popup>
               </Marker>
@@ -459,7 +442,7 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
       {/* Легенда: какой цвет какому заказу соответствует */}
       <ul className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
         {segments.map((segment) => (
-          <li key={`legend-${segment.orderId}`} className="flex items-center gap-2">
+          <li key={`legend-${segment.sequence}-${segment.orderId}`} className="flex items-center gap-2">
             <span
               className="inline-block h-2.5 w-6 rounded-full"
               style={{ background: SEGMENT_COLORS[segment.colorIndex % SEGMENT_COLORS.length] }}
@@ -474,14 +457,13 @@ export function RouteSegmentsMap({ routeId, className }: { routeId: string; clas
 
       {segments.some((segment) => segment.source === "line") && (
         <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-          Пунктиром показаны сегменты, для которых дорогу получить не удалось —
-          линия проведена по прямой между городами.
+          Пунктиром показаны сегменты, для которых дорогу получить не удалось — линия проведена по прямой между
+          городами.
         </p>
       )}
       {data && data.problems.length > 0 && (
         <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-          Не удалось определить координаты: {data.problems.join(", ")}. Проверьте
-          название города в заказе.
+          Не удалось определить координаты: {data.problems.join(", ")}. Проверьте название города в заказе.
         </p>
       )}
     </div>

@@ -97,3 +97,41 @@ test("сокращённый регион и перестановка слова
     lng: 52.1,
   })
 })
+
+test("полные адреса внутри одного города не сводятся к центру города", async () => {
+  const pickup = "Ярославль улица свободы 1"
+  const delivery = "Ярославль улица громова 45"
+  assert.equal(parseAddress(pickup).city, "Ярославль")
+  assert.equal(parseAddress(pickup).street, "улица свободы 1")
+  assert.equal(parseAddress("Ярославль, ул. Свободы, д. 1").street, "ул. Свободы, д. 1")
+  const source = {
+    cities: async () => [{ name: "Ярославль", region: "Ярославская область", lat: 57.63, lon: 39.87 }],
+    cache: async () => [],
+  }
+  const found = await loadPlaces([pickup, delivery], source, {
+    preciseAddresses: true,
+    geocode: async (raws) =>
+      new Map(
+        raws.map((raw) => [raw, raw === pickup ? { lat: 57.6281, lng: 39.8921 } : { lat: 57.6001, lng: 39.8401 }])
+      ),
+  })
+  const a = found.places.get(pickup.toLowerCase()),
+    b = found.places.get(delivery.toLowerCase())
+  assert.notEqual(a.id, b.id)
+  assert.notDeepEqual(a.point, b.point)
+  assert.equal(found.stats.fromReference, 0)
+})
+
+test("полный адрес требует совпадения города, улицы и номера дома", () => {
+  const raw = "Ярославль улица свободы 1"
+  const address = (city, street, house) => ({
+    ...candidate(house, "Ярославская область", 57.62, 39.88, "house"),
+    city,
+    street,
+    house,
+  })
+  assert.ok(chooseRouteGeocode(raw, [address("Ярославль", "улица Свободы", "1")]))
+  assert.equal(chooseRouteGeocode(raw, [address("Ярославль", "улица Свободы", "45")]), null)
+  assert.equal(chooseRouteGeocode(raw, [address("Кострома", "улица Свободы", "1")]), null)
+  assert.equal(chooseRouteGeocode(raw, [candidate("Ярославль", "Ярославская область", 57.62, 39.88, "city")]), null)
+})

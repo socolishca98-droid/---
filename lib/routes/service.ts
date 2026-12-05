@@ -8,6 +8,7 @@
 
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
+import { parseManualRouteSnapshot, snapshotMatches } from "@/lib/routing/manual-operations"
 
 import {
   buildRouteName,
@@ -22,15 +23,12 @@ import {
 
 export type RoutesDb = Pick<
   typeof prisma,
-  "route" | "order" | "driver" | "vehicle" | "routeEvent" | "routeExpense"
+  "route" | "order" | "driver" | "vehicle" | "routeEvent" | "routeExpense" | "manualRoutePlan"
 >
 
 export const db: RoutesDb = prisma
 
-export const routeOrdersOrderBy = [
-  { routeSequence: "asc" as const },
-  { createdAt: "asc" as const },
-]
+export const routeOrdersOrderBy = [{ routeSequence: "asc" as const }, { createdAt: "asc" as const }]
 
 export type RouteWithOrders = {
   id: string
@@ -54,11 +52,7 @@ export type RouteWithOrders = {
 type RouteOrderRow = Awaited<ReturnType<typeof prisma.order.findMany>>[number]
 
 /** Заказы рейса в порядке точек маршрута (только своей организации). */
-export function listRouteOrders(
-  client: RoutesDb,
-  routeId: string,
-  organizationId: string | null,
-) {
+export function listRouteOrders(client: RoutesDb, routeId: string, organizationId: string | null) {
   return client.order.findMany({
     where: scopedWhere(organizationId, { routeId }),
     orderBy: routeOrdersOrderBy,
@@ -69,7 +63,7 @@ export function listRouteOrders(
 export async function getRouteWithOrders(
   client: RoutesDb,
   routeId: string,
-  organizationId: string | null,
+  organizationId: string | null
 ): Promise<RouteWithOrders | null> {
   const route = await client.route.findFirst({
     where: scopedWhere(organizationId, { id: routeId }),
@@ -92,24 +86,42 @@ export async function recalcRoute(
   client: RoutesDb,
   routeId: string,
   organizationId: string | null,
+  preloadedManualPlan?: { payload: string } | null
 ): Promise<RouteSummary & { status: RouteStatus; name: string }> {
   const orders = await listRouteOrders(client, routeId, organizationId)
   const route = await client.route.findFirst({
     where: scopedWhere(organizationId, { id: routeId }),
-    select: { id: true, startedAt: true, completedAt: true, status: true },
+    select: { id: true, startedAt: true, completedAt: true, status: true, driverId: true, vehicleId: true },
   })
   if (!route) throw new Error("Рейс не найден")
 
   const summary = summarizeRoute(orders)
+  const row =
+    preloadedManualPlan !== undefined
+      ? preloadedManualPlan
+      : await client.manualRoutePlan
+          .findFirst({ where: scopedWhere(organizationId, { routeId }), select: { payload: true } })
+          .catch((error: unknown) => {
+            if ((error as { code?: string })?.code === "P2021") return null
+            throw error
+          })
+  const plan = parseManualRouteSnapshot(row?.payload)
+  if (row && !plan) throw new Error("Сохранённый план рейса повреждён")
+  const planCurrent = plan && snapshotMatches(plan, orders, route.driverId, route.vehicleId)
+  if (planCurrent && plan) summary.totalDistance = plan.economics.totalKm
   // Отмена — решение диспетчера: пересчёт по заказам не должен «оживлять»
   // отменённый рейс, поэтому статус cancelled сохраняется.
-  const status: RouteStatus =
+  let status: RouteStatus =
     normalizeRouteStatus(route.status) === "cancelled"
       ? "cancelled"
       : deriveRouteStatus(
           orders.map((o: { status: string }) => o.status),
-          { startedAt: route.startedAt, completedAt: route.completedAt },
+          { startedAt: route.startedAt, completedAt: route.completedAt }
         )
+  // A manual trip is not completed merely because the last order was marked
+  // delivered: the driver may still have an explicit return leg to perform.
+  if (plan && status === "completed" && !route.completedAt && summary.deliveredOrders > 0)
+    status = route.startedAt ? "in_transit" : "active"
   const name = buildRouteName(orders)
 
   await client.route.updateMany({
@@ -117,7 +129,7 @@ export async function recalcRoute(
     data: {
       status,
       name: name || null,
-      totalDistance: summary.totalDistance,
+      totalDistance: plan && !planCurrent ? null : summary.totalDistance,
       cargoWeight: summary.cargoWeight,
       cargoVolume: summary.cargoVolume || null,
     },
@@ -148,7 +160,7 @@ export type RouteCostSummary = {
 export async function refreshRouteCosts(
   client: RoutesDb,
   routeId: string,
-  organizationId: string | null,
+  organizationId: string | null
 ): Promise<RouteCostSummary> {
   const expenses = (await client.routeExpense.findMany({
     where: scopedWhere(organizationId, { routeId }),
@@ -185,7 +197,7 @@ export async function changeRouteStatus(
   client: RoutesDb,
   routeId: string,
   change: RouteStatusChange,
-  organizationId: string | null,
+  organizationId: string | null
 ): Promise<{ ok: true; status: RouteStatus } | { ok: false; error: string }> {
   const next = normalizeRouteStatus(change.status)
   if (!next) return { ok: false, error: "Неизвестный статус рейса" }
@@ -270,7 +282,7 @@ export async function ensureRouteRow(
     name?: string | null
     status?: string | null
     notes?: string | null
-  },
+  }
 ): Promise<{ id: string; created: boolean }> {
   const organizationId = input.organizationId
   // быстрый путь: рейс уже есть — ничего не делаем (важно для точек GPS,
@@ -283,15 +295,12 @@ export async function ensureRouteRow(
     if (existing) return { id: existing.id, created: false }
   }
 
-  const orders = input.routeId
-    ? await listRouteOrders(client, input.routeId, organizationId)
-    : []
+  const orders = input.routeId ? await listRouteOrders(client, input.routeId, organizationId) : []
 
   const driverId = input.driverId ?? orders[0]?.assignedDriverId ?? null
   const vehicleId = input.vehicleId ?? orders[0]?.assignedVehicleId ?? null
   const status =
-    normalizeRouteStatus(input.status) ??
-    deriveRouteStatus(orders.map((o: { status: string }) => o.status))
+    normalizeRouteStatus(input.status) ?? deriveRouteStatus(orders.map((o: { status: string }) => o.status))
 
   const created = await client.route.create({
     data: {

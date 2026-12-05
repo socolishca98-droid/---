@@ -27,6 +27,8 @@ import { requireOrganization, scopedWhere } from "@/lib/org"
 import { geocodeAddresses, type Coordinates } from "@/lib/geo/geocode"
 import { decodePolyline, fetchOSRMRoute } from "@/lib/eta/osrm-client"
 import { normalizeOrderStatus, orderStatusLabel } from "@/lib/orders/stages"
+import { getRouteTripEta } from "@/lib/eta/trip-repository"
+import { parseManualRouteSnapshot } from "@/lib/routing/manual-operations"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -34,7 +36,7 @@ export const maxDuration = 60
 type RouteParams = { params: Promise<{ routeId: string }> }
 
 type Segment = {
-  orderId: string
+  orderId: string | null
   sequence: number
   from: string
   to: string
@@ -107,10 +109,72 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       })
     }
 
+    const manualRow = await prisma.manualRoutePlan
+      .findFirst({ where: { routeId: route.id, organizationId: org.organizationId }, select: { payload: true } })
+      .catch((error: unknown) => {
+        if ((error as { code?: string })?.code === "P2021") return null
+        throw error
+      })
+    if (manualRow) {
+      if (!parseManualRouteSnapshot(manualRow.payload)) throw new Error("Сохранённый план рейса повреждён")
+      const trip = await getRouteTripEta({ routeId: route.id, organizationId: org.organizationId })
+      if (!trip) throw new Error("Рейс не найден")
+      const movements = trip.stages.filter(
+        (stage) => (stage.kind === "driving" || stage.kind === "return_to_base") && stage.from && stage.to
+      )
+      const segments: Segment[] = await Promise.all(
+        movements.map(async (stage, index) => {
+          const order = orders.find((item) => item.id === stage.orderId)
+          const [from, to] = (stage.address ?? "").split(" → ")
+          let geometry: [number, number][] = [toLatLng(stage.from!), toLatLng(stage.to!)]
+          let source: Segment["source"] = "line"
+          try {
+            const osrm = await fetchOSRMRoute(stage.from!, stage.to!, [], { overview: "full" })
+            const road = decodePolyline(osrm.routes[0].geometry).map(toLatLng)
+            if (road.length >= 2) {
+              geometry = road
+              source = "osrm"
+            }
+          } catch {
+            /* Show the true endpoints with a dashed line if the router fails. */
+          }
+          const status = order ? (normalizeOrderStatus(order.status) ?? "search") : "in_route"
+          return {
+            orderId: order?.id ?? null,
+            sequence: index + 1,
+            from: from || "Текущая точка",
+            to: to || "Следующая точка",
+            status,
+            statusLabel: order ? orderStatusLabel(order.status) : "Возврат",
+            colorIndex: index,
+            isAdditionalLoad: Boolean(order?.isAdditionalLoad),
+            distanceKm: stage.distanceM != null ? Math.round(stage.distanceM / 100) / 10 : null,
+            durationMin: stage.durationSec != null ? Math.round(stage.durationSec / 60) : null,
+            geometry,
+            source,
+          }
+        })
+      )
+      const allPoints = segments.flatMap((segment) => segment.geometry)
+      const bounds = allPoints.length
+        ? [
+            [Math.min(...allPoints.map((p) => p[0])), Math.min(...allPoints.map((p) => p[1]))],
+            [Math.max(...allPoints.map((p) => p[0])), Math.max(...allPoints.map((p) => p[1]))],
+          ]
+        : null
+      return NextResponse.json({
+        success: true,
+        route: { id: route.id, name: route.name, status: route.status },
+        segments,
+        bounds,
+        eta: null,
+        problems: [],
+        message: segments.length ? undefined : "Нет участков с координатами",
+      })
+    }
+
     // Координаты городов: сначала постоянный кэш, потом Nominatim
-    const coords = await geocodeAddresses(
-      orders.flatMap((order) => [order.routeFrom, order.routeTo]),
-    )
+    const coords = await geocodeAddresses(orders.flatMap((order) => [order.routeFrom, order.routeTo]))
 
     const problems: string[] = []
     const segments: Segment[] = []
@@ -183,9 +247,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     // Ближайший дедлайн невыполненных заказов: карта показывает живой таймер
     // «сколько ещё машине в рейсе» — до выгрузки, которой ещё не было.
-    const OPEN_STATUSES = new Set([
-      "search", "negotiation", "agreed", "in_route", "documents", "assigned", "control",
-    ])
+    const OPEN_STATUSES = new Set(["search", "negotiation", "agreed", "in_route", "documents", "assigned", "control"])
     const upcoming = orders
       .filter((order) => order.deadline && OPEN_STATUSES.has(order.status))
       .map((order) => ({ deadline: order.deadline as Date, city: order.routeTo }))
@@ -204,9 +266,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "route map error"
     console.error("[routes/map] GET error:", message)
-    return NextResponse.json(
-      { success: false, error: "Не удалось построить маршрут на карте" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось построить маршрут на карте" }, { status: 500 })
   }
 }

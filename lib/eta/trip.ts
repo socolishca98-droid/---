@@ -1,3 +1,4 @@
+import { sequentialOperations, validateManualOperations, type ManualOperation } from "../routing/manual-operations"
 // lib/eta/trip.ts
 //
 // ЕДИНЫЙ расчёт ETA рейса: временная шкала этапов вместо независимых оценок.
@@ -25,13 +26,7 @@
 // Модуль ЧИСТЫЙ: координаты, машина и факты приходят параметрами.
 // Загрузка из базы — в app/api/*, сети здесь нет.
 
-import {
-  forecastSegments,
-  type Correction,
-  type ForecastResult,
-  type Scenario,
-  type SegmentForecast,
-} from "./forecast"
+import { forecastSegments, type Correction, type ForecastResult, type Scenario, type SegmentForecast } from "./forecast"
 import { buildSegmentsFromSteps, type RouteSegment } from "./segments"
 import { decodePolyline } from "./segments"
 import { haversineDistance } from "./osrm-client"
@@ -43,14 +38,7 @@ import type { RestRules } from "./driver-rest"
 import type { HourlyWeather } from "./weather/model"
 
 /** Тип этапа рейса. */
-export type TripStageKind =
-  | "driving"
-  | "loading"
-  | "unloading"
-  | "documents"
-  | "waiting"
-  | "rest"
-  | "return_to_base"
+export type TripStageKind = "driving" | "loading" | "unloading" | "documents" | "waiting" | "rest" | "return_to_base"
 
 export const TRIP_STAGE_LABELS: Record<TripStageKind, string> = {
   driving: "Движение",
@@ -104,7 +92,9 @@ export interface TripEtaOptions {
   now: Date
   timeZone?: string
   vehicle?: VehicleInput
-  restrictions?: Parameters<typeof forecastSegments>[1] extends never ? never : import("./vehicle-profile").RouteRestriction[]
+  restrictions?: Parameters<typeof forecastSegments>[1] extends never
+    ? never
+    : import("./vehicle-profile").RouteRestriction[]
   events?: RoadEvent[]
   restRules?: Partial<RestRules>
   priorDrivingMinutes?: number
@@ -236,7 +226,10 @@ export interface TripEtaResult {
   totalRemainingSec: number
   /** Ожидаемое время завершения рейса (с возвратом на базу) */
   completionAt: Date
-  scenarios: Record<Scenario, { drivingSec: number; stopsSec: number; restSec: number; totalSec: number; arrivalAt: Date }>
+  scenarios: Record<
+    Scenario,
+    { drivingSec: number; stopsSec: number; restSec: number; totalSec: number; arrivalAt: Date }
+  >
   confidence: ForecastResult["confidence"]
   /** Факторы, повлиявшие на прогноз */
   factors: Array<{ kind: string; label: string; factor: number; detail: string }>
@@ -313,12 +306,13 @@ export function buildRouteStages(
   }>,
   options: {
     origin?: { point: Coordinates; address?: string } | null
+    operations?: ManualOperation[]
     returnToBase?: { point: Coordinates; address?: string } | null
     /** Фактические времена по этапам: ключ — orderId + вид операции */
     actuals?: Map<string, { startAt?: Date | null; endAt?: Date | null }>
     /** Длительность операций: если у склада есть своя норма (дополняет вид операции) */
     stopDurations?: Map<string, Omit<Partial<StopRequest>, "kind">>
-  } = {},
+  } = {}
 ): TripStageInput[] {
   const ordered = [...orders].sort((a, b) => {
     const sa = a.routeSequence
@@ -338,81 +332,45 @@ export function buildRouteStages(
     stages.push({ ...stage, sequence: sequence++ })
   }
 
-  for (const order of ordered) {
-    // Плечо до точки погрузки — ПЕРВЫМ. Иначе этап «погрузка» стоял бы в
-    // шкале раньше приезда на склад, и водителю предлагалось бы грузить
-    // до того, как он туда доехал.
-    if (order.from && cursor && !samePoint(cursor, order.from)) {
+  const orderById = new Map(ordered.map((order) => [order.id, order]))
+  const operations =
+    (options.operations &&
+      validateManualOperations(
+        options.operations,
+        ordered.map((order) => order.id)
+      )) ||
+    sequentialOperations(ordered.map((order) => order.id))
+  for (const operation of operations) {
+    const order = orderById.get(operation.orderId)!
+    const loading = operation.kind === "load"
+    const point = loading ? order.from : order.to
+    const address = loading ? order.routeFrom : order.routeTo
+    if (!point) continue
+    if (cursor && !samePoint(cursor, point)) {
       const legSequence = sequence
       push({
         kind: "driving",
         orderId: order.id,
-        address: `${cursorAddress ?? "текущая точка"} → ${order.routeFrom}`,
+        address: `${cursorAddress ?? "текущая точка"} → ${address}`,
         from: cursor,
-        to: order.from,
-        leg: "to_pickup",
-        // Фактические отметки движения — из RouteStage. Ключ включает номер
-        // этапа: у заказа может быть несколько плеч, и путать их нельзя.
-        actualStartAt:
-          options.actuals?.get(`${order.id}:driving:${legSequence}`)?.startAt ?? null,
-        actualEndAt:
-          options.actuals?.get(`${order.id}:driving:${legSequence}`)?.endAt ?? null,
-      })
-      cursor = order.from
-      cursorAddress = order.routeFrom
-    }
-
-    // Погрузка в точке отправления заказа
-    if (order.from) {
-      push({
-        kind: "loading",
-        orderId: order.id,
-        address: order.routeFrom,
-        point: order.from,
-        stop: { kind: "loading", ...(options.stopDurations?.get(order.id) ?? {}) },
-        actualStartAt: options.actuals?.get(`${order.id}:loading`)?.startAt ?? null,
-        actualEndAt: options.actuals?.get(`${order.id}:loading`)?.endAt ?? null,
+        to: point,
+        leg: loading ? "to_pickup" : "to_dropoff",
+        actualStartAt: options.actuals?.get(`${order.id}:driving:${legSequence}`)?.startAt ?? null,
+        actualEndAt: options.actuals?.get(`${order.id}:driving:${legSequence}`)?.endAt ?? null,
       })
     }
-
-    // Плечо до точки назначения
-    if (order.from && order.to && !samePoint(order.from, order.to)) {
-      const legSequence = sequence
-      push({
-        kind: "driving",
-        orderId: order.id,
-        address: `${order.routeFrom} → ${order.routeTo}`,
-        from: order.from,
-        to: order.to,
-        leg: "to_dropoff",
-        actualStartAt:
-          options.actuals?.get(`${order.id}:driving:${legSequence}`)?.startAt ?? null,
-        actualEndAt:
-          options.actuals?.get(`${order.id}:driving:${legSequence}`)?.endAt ?? null,
-      })
-    }
-
-    // Выгрузка в точке назначения
-    if (order.to) {
-      push({
-        kind: "unloading",
-        orderId: order.id,
-        address: order.routeTo,
-        point: order.to,
-        stop: { kind: "unloading", ...(options.stopDurations?.get(order.id) ?? {}) },
-        actualStartAt: options.actuals?.get(`${order.id}:unloading`)?.startAt ?? null,
-        actualEndAt: options.actuals?.get(`${order.id}:unloading`)?.endAt ?? null,
-      })
-    }
-
-    // Курсор двигается ТОЛЬКО когда точка реально известна. Раньше адрес
-    // курсора обновлялся безусловно, и после заказа с негеокодированной
-    // выгрузкой подпись плеча утверждала «Такогогороданет → база», а
-    // координаты плеча оставались в Воронеже: подпись и точка врали друг другу.
-    if (order.to) {
-      cursor = order.to
-      cursorAddress = order.routeTo
-    }
+    const kind = loading ? "loading" : "unloading"
+    push({
+      kind,
+      orderId: order.id,
+      address,
+      point,
+      stop: { kind, ...(options.stopDurations?.get(order.id) ?? {}) },
+      actualStartAt: options.actuals?.get(`${order.id}:${kind}`)?.startAt ?? null,
+      actualEndAt: options.actuals?.get(`${order.id}:${kind}`)?.endAt ?? null,
+    })
+    cursor = point
+    cursorAddress = address
   }
 
   // Возврат на базу
@@ -423,10 +381,8 @@ export function buildRouteStages(
       address: `${cursorAddress ?? "текущая точка"} → ${options.returnToBase.address ?? "база"}`,
       from: cursor,
       to: options.returnToBase.point,
-      actualStartAt:
-        options.actuals?.get(`route:driving:${legSequence}`)?.startAt ?? null,
-      actualEndAt:
-        options.actuals?.get(`route:driving:${legSequence}`)?.endAt ?? null,
+      actualStartAt: options.actuals?.get(`route:driving:${legSequence}`)?.startAt ?? null,
+      actualEndAt: options.actuals?.get(`route:driving:${legSequence}`)?.endAt ?? null,
     })
   }
 
@@ -450,10 +406,7 @@ function samePoint(a: Coordinates, b: Coordinates): boolean {
  *   4. Операции передаются движку как остановки, поэтому не смешиваются
  *      со временем движения и не дублируются при пересчёте.
  */
-export function calculateTripEta(
-  stages: readonly TripStageInput[],
-  options: TripEtaOptions,
-): TripEtaResult {
+export function calculateTripEta(stages: readonly TripStageInput[], options: TripEtaOptions): TripEtaResult {
   const timeZone = options.timeZone || "Europe/Moscow"
   const now = options.now
 
@@ -470,11 +423,7 @@ export function calculateTripEta(
       index,
       kind: stage.kind,
       label: TRIP_STAGE_LABELS[stage.kind],
-      status: (stage.actualEndAt
-        ? "completed"
-        : stage.actualStartAt
-          ? "active"
-          : "planned") as TripStageStatus,
+      status: (stage.actualEndAt ? "completed" : stage.actualStartAt ? "active" : "planned") as TripStageStatus,
       sequence: stage.sequence,
       orderId: stage.orderId ?? null,
       address: stage.address,
@@ -604,8 +553,7 @@ export function calculateTripEta(
     weatherBySegment: options.weatherBySegment,
   }
 
-  const forecast: ForecastResult | null =
-    segments.length > 0 ? forecastSegments(segments, engineOptions) : null
+  const forecast: ForecastResult | null = segments.length > 0 ? forecastSegments(segments, engineOptions) : null
 
   // Плановые времена по этапам берём У ДВИЖКА, а не считаем сами.
   //
@@ -654,9 +602,7 @@ export function calculateTripEta(
 
   // Движок считает от «сейчас», поэтому его arrivalAt и есть ответ.
   // elapsedSec здесь не добавляем: он уже учтён в остатках остановок.
-  const remainingArrivalAt = forecast
-    ? forecast.scenarios.base.arrivalAt
-    : new Date(now.getTime())
+  const remainingArrivalAt = forecast ? forecast.scenarios.base.arrivalAt : new Date(now.getTime())
 
   // Следующая точка: первый незавершённый этап
   const nextStage = nextStageIndex === null ? null : prepared[nextStageIndex]
@@ -718,17 +664,14 @@ export function calculateTripEta(
   const estimatedLegs = legs.filter((leg) => leg.distanceEstimated).length
   // Были ли в рейсе этапы движения: без этого непонятно, почему плеч ноль —
   // рейс завершён или точки не геокодировались.
-  const hasAnyDrivingStage = prepared.some(
-    (stage) => stage.kind === "driving" || stage.kind === "return_to_base",
-  )
+  const hasAnyDrivingStage = prepared.some((stage) => stage.kind === "driving" || stage.kind === "return_to_base")
   // Две разные проверки, которые нельзя путать:
   //   legsHaveDistance — у каждого ПОСТРОЕННОГО плеча есть расстояние;
   //   allLegsGeocoded  — то же плюс «ни один заказ рейса не остался без
   //                      координат». Заказ без координат не даёт этапа, поэтому
   //                      «все построенные плеча с расстоянием» ещё не значит
   //                      «весь рейс геокодировался».
-  const legsHaveDistance =
-    legs.length > 0 && legs.every((leg) => leg.distanceM != null && leg.distanceM > 0)
+  const legsHaveDistance = legs.length > 0 && legs.every((leg) => leg.distanceM != null && leg.distanceM > 0)
   const allLegsGeocoded = (options.unlocatedOrders?.length ?? 0) === 0 && legsHaveDistance
   const vehicleKnown = Boolean(options.vehicle && (options.vehicle.type || options.vehicle.capacity))
   const hasActuals = prepared.some((stage) => stage.actualStartAt || stage.actualEndAt)
@@ -737,7 +680,7 @@ export function calculateTripEta(
   const warnings: string[] = []
   if (estimatedLegs > 0) {
     warnings.push(
-      `у ${estimatedLegs} плеч(а) расстояние оценено по прямой ×1.3: маршрутизатор не построил геометрию, прогноз грубее`,
+      `у ${estimatedLegs} плеч(а) расстояние оценено по прямой ×1.3: маршрутизатор не построил геометрию, прогноз грубее`
     )
   }
   if (legs.length > 0 && !legsHaveDistance) {
@@ -765,7 +708,7 @@ export function calculateTripEta(
     warnings.push(
       `не определены координаты ${unlocatedAddresses.length} заказ(а) из ${total}: ${shown}` +
         (hidden > 0 ? ` и ещё ${hidden}` : "") +
-        ". Этапы этих заказов не строятся, поэтому время по рейсу не рассчитано полностью",
+        ". Этапы этих заказов не строятся, поэтому время по рейсу не рассчитано полностью"
     )
   }
   if (legs.length === 0 && unlocatedAddresses.length === 0) {
@@ -835,24 +778,21 @@ export function calculateTripEta(
     // называется словами. Если forecast нет (нечего прогнозировать — рейс
     // завершён), надёжного ориентира тоже нет: прежнее `true` было неверным.
     reliable: forecast ? forecast.reliable && allLegsGeocoded : false,
-    reliabilityNote:
-      !forecast
-        ? "нечего прогнозировать: рейс завершён или точек движения не осталось"
-        : !forecast.reliable
-          ? forecast.reliabilityNote
-          : !allLegsGeocoded
-            ? `прогноз неполный: не определены координаты ${unlocatedAddresses.length} заказ(а) из ${options.totalOrders ?? unlocatedAddresses.length}, эти этапы не построены — время по рейсу рассчитано не полностью`
-            : forecast.reliabilityNote,
+    reliabilityNote: !forecast
+      ? "нечего прогнозировать: рейс завершён или точек движения не осталось"
+      : !forecast.reliable
+        ? forecast.reliabilityNote
+        : !allLegsGeocoded
+          ? `прогноз неполный: не определены координаты ${unlocatedAddresses.length} заказ(а) из ${options.totalOrders ?? unlocatedAddresses.length}, эти этапы не построены — время по рейсу рассчитано не полностью`
+          : forecast.reliabilityNote,
   }
 }
 
 /** Суммарное время остановок по сценарию — для сверки с движком. */
 export function tripStopsSec(
   stages: readonly TripStageForecast[],
-  scenario: "optimistic" | "base" | "conservative" = "base",
+  scenario: "optimistic" | "base" | "conservative" = "base"
 ): number {
-  const stops = stages
-    .map((stage) => stage.stop)
-    .filter((stop): stop is ResolvedStop => Boolean(stop))
+  const stops = stages.map((stage) => stage.stop).filter((stop): stop is ResolvedStop => Boolean(stop))
   return totalStopMinutes(stops, scenario) * 60
 }

@@ -15,8 +15,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
+import { POST as routesPost } from "@/app/api/routes/route"
+import { GET as routeGet } from "@/app/api/routes/[routeId]/route"
+import { GET as mapGet } from "@/app/api/routes/[routeId]/map/route"
+import { completeRoute } from "@/lib/routes/complete-route"
+import { getRouteTripEta } from "@/lib/eta/trip-repository"
 import { POST as estimatePost } from "@/app/api/routes/estimate/route"
 
 process.env.OSRM_PUBLIC = "off"
@@ -229,9 +234,278 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect(result.data.plan.economics.totalKm).toBeGreaterThan(0)
     expect(result.data.plan.economics.fuelRub).toBeGreaterThan(0)
     expect(Number.isFinite(result.data.plan.economics.netCommittedRub)).toBe(true)
-    expect(result.data.baseIncluded).toBe(true)
-    expect(result.data.returnIncluded).toBe(true)
+    expect(result.data.baseIncluded).toBe(false)
+    expect(result.data.returnIncluded).toBe(false)
+    expect(result.data.start.kind).toBe("pickup")
+    expect(result.data.warnings.join(" ")).toContain("подъезд к погрузке не включён")
     expect(result.data.vehicle.plate).toBe("А001АА77")
+  })
+
+  it("два адреса одного города: свежий GPS водителя → погрузка → выгрузка, без возврата", async () => {
+    const pickup = "Ярославль улица свободы 1"
+    const delivery = "Ярославль улица громова 45"
+    const orderId = seedOrder("exactSameCity", {
+      routeFrom: pickup,
+      routeTo: delivery,
+      distance: 999,
+      price: 15000,
+      agreedPrice: 15000,
+    })
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.66
+    driver.longitude = 39.92
+    driver.lastGpsUpdate = new Date()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL | string) => {
+        const target = new URL(String(url))
+        if (target.hostname !== "photon.komoot.io") return new Response("[]", { status: 200 })
+        const query = target.searchParams.get("q") ?? ""
+        const first = query.includes("свободы")
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                properties: {
+                  name: first ? "1" : "45",
+                  city: "Ярославль",
+                  state: "Ярославская область",
+                  street: first ? "улица Свободы" : "улица Громова",
+                  housenumber: first ? "1" : "45",
+                  osm_value: "house",
+                },
+                geometry: { coordinates: first ? [39.8921, 57.6281] : [39.8401, 57.6001] },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      })
+    )
+    const result = await callEstimate(
+      { orderIds: [orderId], vehicleId: world.vehicleA, driverId: world.driverA },
+      cookieA
+    )
+    expect(result.data.success).toBe(true)
+    expect(result.data.start.kind).toBe("driver")
+    expect(result.data.start.point).toEqual({ lat: 57.66, lng: 39.92 })
+    expect(result.data.places[pickup]).toEqual({ lat: 57.6281, lng: 39.8921 })
+    expect(result.data.places[delivery]).toEqual({ lat: 57.6001, lng: 39.8401 })
+    expect(result.data.returnIncluded).toBe(false)
+    expect(result.data.plan.segments.map((segment: { kind: string }) => segment.kind)).toEqual(["deadhead", "loaded"])
+    expect(result.data.plan.economics.totalKm).toBeGreaterThan(0)
+    expect(result.data.plan.economics.totalKm).toBeLessThan(100)
+    expect(result.data.plan.economics.netCommittedRub).toBe(result.data.plan.economics.netRub)
+    expect(result.data.plan.economics.revenue).toBe(15000)
+  })
+
+  it("несколько заказов: карта и расчёт сохраняют порядок последовательных плеч", async () => {
+    const first = seedOrder("firstChain")
+    const second = seedOrder("secondChain", {
+      routeFrom: "Москва",
+      routeTo: "Ярославль",
+      price: 30000,
+      agreedPrice: 30000,
+    })
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date()
+    const { data } = await callEstimate(
+      { orderIds: [first, second], vehicleId: world.vehicleA, driverId: world.driverA },
+      cookieA
+    )
+    expect(data.success).toBe(true)
+    expect(data.plan.orderIds).toEqual([first, second])
+    expect(data.plan.segments.map((segment: { kind: string }) => segment.kind)).toEqual([
+      "deadhead",
+      "loaded",
+      "loaded",
+    ])
+    expect(data.plan.stopsCount).toBe(4)
+    expect(data.plan.economics.revenue).toBe(90000)
+  })
+
+  it("возврат на базу включается только по выбору и не подменяет GPS водителя", async () => {
+    const orderId = seedOrder("returnChoice")
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date()
+    const open = await callEstimate(
+      { orderIds: [orderId], vehicleId: world.vehicleA, driverId: world.driverA },
+      cookieA
+    )
+    const closed = await callEstimate(
+      { orderIds: [orderId], vehicleId: world.vehicleA, driverId: world.driverA, returnToBase: true },
+      cookieA
+    )
+    expect(open.data.success).toBe(true)
+    expect(closed.data.success).toBe(true)
+    expect(open.data.start.point).toEqual(closed.data.start.point)
+    expect(open.data.returnIncluded).toBe(false)
+    expect(closed.data.returnIncluded).toBe(true)
+    expect(closed.data.endBase).toEqual({ lat: 57.626, lng: 39.894 })
+    expect(closed.data.plan.economics.totalKm).toBeGreaterThan(open.data.plan.economics.totalKm)
+  })
+
+  it("созданный рейс сохраняет догруз и выбранный свободный финиш для водителя", async () => {
+    const a = seedOrder("savedA", { routeFrom: "Ярославль", routeTo: "Москва", weight: 8000, volume: 20 })
+    const b = seedOrder("savedB", { routeFrom: "Ярославль", routeTo: "Москва", weight: 8000, volume: 20 })
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date()
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "load", orderId: b },
+      { kind: "unload", orderId: a },
+      { kind: "unload", orderId: b },
+    ]
+    const estimate = await callEstimate(
+      { orderIds: [a, b], vehicleId: world.vehicleA, driverId: world.driverA, operations },
+      cookieA
+    )
+    expect(estimate.data.success).toBe(true)
+    expect(estimate.data.plan.model).toBe("consolidated")
+    expect(estimate.data.plan.capacity.some((p: { kg: number }) => p.kg === 16000)).toBe(true)
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [a, b],
+          vehicleId: world.vehicleA,
+          driverId: world.driverA,
+          manualRoute: { operations, returnToBase: false },
+        },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    const saved = memoryDb.rows("manualRoutePlan").find((row) => row.routeId === data.route.id)
+    expect(saved).toBeTruthy()
+    expect(JSON.parse(saved!.payload).operations).toEqual(operations)
+    const trip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
+    expect(trip).toBeTruthy()
+    expect(
+      trip!.stages.filter((s) => s.kind === "loading" || s.kind === "unloading").map((s) => [s.kind, s.orderId])
+    ).toEqual([
+      ["loading", a],
+      ["loading", b],
+      ["unloading", a],
+      ["unloading", b],
+    ])
+    expect(trip!.stages[0].from).toMatchObject({ lat: 57.7, lng: 39.9, label: "Местоположение водителя Водитель А" })
+    expect(trip!.returnToBase).toBeNull()
+    const total = trip!.stages.reduce((sum, stage) => sum + (stage.distanceM ?? 0), 0) / 1000
+    expect(Math.round(total)).toBe(data.route.totalDistance)
+    const details = await routeGet(
+      makeRequest("GET", `/api/routes/${data.route.id}`, { cookie: cookieA }),
+      routeContext({ routeId: data.route.id })
+    )
+    const detailData = await jsonOf(details)
+    expect(details.status).toBe(200)
+    expect(detailData.route.manualWaypoints.map((point: { kind: string }) => point.kind)).toEqual([
+      "start",
+      "load",
+      "load",
+      "unload",
+      "unload",
+    ])
+    expect(detailData.route.economics.estimatedCostRub).toBe(estimate.data.plan.economics.knownCostRub)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 500 }))
+    )
+    const mapped = await mapGet(
+      makeRequest("GET", `/api/routes/${data.route.id}/map`, { cookie: cookieA }),
+      routeContext({ routeId: data.route.id })
+    )
+    const map = await jsonOf(mapped)
+    expect(mapped.status).toBe(200)
+    expect(map.segments[0].geometry[0]).toEqual([57.7, 39.9])
+    expect(map.segments[map.segments.length - 1].geometry.at(-1)).toEqual([55.7558, 37.6173])
+    expect(map.segments.length).toBe(2)
+  })
+
+  it("выбранный возврат сохраняется и не позволяет завершить рейс до прибытия", async () => {
+    const a = seedOrder("savedReturn")
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date()
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+    ]
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [a],
+          vehicleId: world.vehicleA,
+          driverId: world.driverA,
+          manualRoute: { operations, returnToBase: true },
+        },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    memoryDb.find("order", a)!.status = "delivered"
+    const trip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
+    expect(trip!.returnToBase).not.toBeNull()
+    const blocked = await completeRoute({ routeId: data.route.id, organizationId: world.orgA, actorName: "Логист" })
+    expect(blocked.ok).toBe(false)
+    expect(blocked.error).toContain("возврат на базу")
+    const returnStage = memoryDb
+      .rows("routeStage")
+      .find((stage) => stage.routeId === data.route.id && stage.type === "return_to_base")
+    expect(returnStage).toBeTruthy()
+    const row = memoryDb.find("routeStage", returnStage!.id)!
+    row.startedAt = new Date()
+    row.endedAt = new Date()
+    const result = await completeRoute({ routeId: data.route.id, organizationId: world.orgA, actorName: "Логист" })
+    expect(result.ok).toBe(true)
+    expect(memoryDb.find("route", data.route.id)!.status).toBe("completed")
+  })
+
+  it("совместный догруз не проходит проверку веса и неверный порядок не принимается", async () => {
+    const a = seedOrder("heavyA", { weight: 12000 })
+    const b = seedOrder("heavyB", { weight: 12000 })
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "load", orderId: b },
+      { kind: "unload", orderId: a },
+      { kind: "unload", orderId: b },
+    ]
+    const result = await callEstimate({ orderIds: [a, b], vehicleId: world.vehicleA, operations }, cookieA)
+    expect(result.data.success).toBe(false)
+    expect(result.data.code).toBe("infeasible")
+    const invalid = await callEstimate(
+      { orderIds: [a, b], vehicleId: world.vehicleA, operations: [...operations].reverse() },
+      cookieA
+    )
+    expect(invalid.response.status).toBe(400)
+    expect(invalid.data.code).toBe("invalid_operations")
+  })
+
+  it("устаревшая геопозиция и водитель чужой организации не выдаются за текущую машину", async () => {
+    const orderId = seedOrder("staleGps")
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date(Date.now() - 86_400_000)
+    const stale = await callEstimate(
+      { orderIds: [orderId], vehicleId: world.vehicleA, driverId: world.driverA },
+      cookieA
+    )
+    expect(stale.data.start.kind).toBe("pickup")
+    expect(stale.data.warnings.join(" ")).toContain("подъезд к погрузке не включён")
+    const foreign = await callEstimate(
+      { orderIds: [orderId], vehicleId: world.vehicleA, driverId: world.driverB },
+      cookieA
+    )
+    expect(foreign.response.status).toBe(404)
   })
 
   it("легас-статус «confirmed» читается как «согласован»", async () => {

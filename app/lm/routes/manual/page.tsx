@@ -38,10 +38,9 @@ import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { Card } from "@/components/logist-mobile/ui"
 import { normalizeOrderStatus } from "@/lib/orders/stages"
 import { changesFleetAssignment, driverForSelectedVehicle } from "@/lib/logist-mobile/vehicle-driver-selection"
-import { haversineKm } from "@/lib/logist-mobile/route-builder"
-import { normalizeCityKey } from "@/lib/logist-mobile/city-norm"
-import { displayCity, formatMoney, formatWeightKg, shortCity } from "@/lib/logist-mobile/format"
+import { displayCity, formatMoney, formatWeightKg } from "@/lib/logist-mobile/format"
 import { DRIVER_STATUS_META, VEHICLE_STATUS_META } from "@/lib/logist-mobile/types"
+import { sequentialOperations, validateManualOperations, type ManualOperation } from "@/lib/routing/manual-operations"
 import type { RouteMapPoint } from "@/components/logist-mobile/route-chain-map"
 
 interface OrderItem {
@@ -112,6 +111,9 @@ type EstimateSuccess = {
   }
   baseIncluded: boolean
   returnIncluded: boolean
+  operations: ManualOperation[]
+  start: { kind: "driver" | "pickup"; point: { lat: number; lng: number }; label: string; gpsUpdatedAt: string | null }
+  endBase: { lat: number; lng: number } | null
   places?: Record<string, { lat: number; lng: number }>
   vehicle: {
     consumptionEstimated: boolean
@@ -162,11 +164,13 @@ export default function ManualRouteBuilderPage() {
   const [vehicles, setVehicles] = useState<VehicleItem[]>([])
   const [drivers, setDrivers] = useState<DriverItem[]>([])
   const [selectedOrders, setSelectedOrders] = useState<string[]>([])
+  const [operations, setOperations] = useState<ManualOperation[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [orderQuery, setOrderQuery] = useState("")
   const [driverQuery, setDriverQuery] = useState("")
   const [vehicleId, setVehicleId] = useState("")
   const [driverId, setDriverId] = useState("")
+  const [returnToBase, setReturnToBase] = useState(false)
   const [estimate, setEstimate] = useState<EstimateSuccess | null>(null)
   const [estimateError, setEstimateError] = useState<string | null>(null)
   const [estimateAttempt, setEstimateAttempt] = useState(0)
@@ -174,11 +178,6 @@ export default function ManualRouteBuilderPage() {
   const [estimating, setEstimating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
-  // Точки городов для карты: те же координаты, что и в помощнике
-  const [cityPoints, setCityPoints] = useState<Record<string, { lat: number; lng: number } | null>>({})
-  // База организации из настроек автопарка — на карте она первая точка
-  const [basePoint, setBasePoint] = useState<{ lat: number; lng: number } | null>(null)
-  const [baseCity, setBaseCity] = useState("")
 
   useEffect(() => {
     Promise.all([
@@ -187,11 +186,7 @@ export default function ManualRouteBuilderPage() {
       fetch("/api/orders?status=agreed,confirmed&limit=200").then((r) => (r.ok ? r.json() : { orders: [] })),
       fetch("/api/vehicles").then((r) => (r.ok ? r.json() : { vehicles: [] })),
       fetch("/api/drivers?status=all&limit=200").then((r) => (r.ok ? r.json() : { drivers: [] })),
-      // База организации: без неё карта рисует просто цепочку между заказами
-      fetch("/api/fleet/settings")
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-    ]).then(([oData, vData, dData, settingsData]) => {
+    ]).then(([oData, vData, dData]) => {
       const list: OrderItem[] = (oData?.orders ?? []).filter((order: OrderItem) => {
         if (order.routeId) return false
         return normalizeOrderStatus(order.status) === "agreed"
@@ -207,19 +202,13 @@ export default function ManualRouteBuilderPage() {
         if (linked?.id) setDriverId(linked.id)
       }
 
-      const address = String(settingsData?.settings?.baseAddress ?? "").trim()
-      if (address) setBaseCity(address)
-      const lat = Number(settingsData?.settings?.baseLat)
-      const lng = Number(settingsData?.settings?.baseLng)
-      if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
-        setBasePoint({ lat, lng })
-      }
-
       const preOrder = new URLSearchParams(window.location.search).get("orderId")
       if (preOrder && list.some((order) => order.id === preOrder)) {
         setSelectedOrders([preOrder])
+        setOperations(sequentialOperations([preOrder]))
       } else if (list[0]?.id) {
         setSelectedOrders([list[0].id])
+        setOperations(sequentialOperations([list[0].id]))
       }
     })
   }, [])
@@ -228,42 +217,6 @@ export default function ManualRouteBuilderPage() {
     () => selectedOrders.map((id) => orders.find((order) => order.id === id)).filter(Boolean) as OrderItem[],
     [orders, selectedOrders]
   )
-
-  // Адреса из выбранных плеч для геокодера: только они нужны карте, поэтому
-  // не тащим точки всего списка заказов. Ключ ответа — normalizeCityKey.
-  const placeList = useMemo(() => {
-    const places = new Set<string>()
-    for (const order of pickedOrders) {
-      if (order.routeFrom?.trim()) places.add(order.routeFrom.trim())
-      if (order.routeTo?.trim()) places.add(order.routeTo.trim())
-    }
-    return [...places]
-  }, [pickedOrders])
-
-  useEffect(() => {
-    if (placeList.length === 0) {
-      setCityPoints({})
-      return
-    }
-    let alive = true
-    const controller = new AbortController()
-    fetch(`/api/ati/cities/points?places=${encodeURIComponent(placeList.join("|"))}`, {
-      credentials: "include",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (alive && data?.points) setCityPoints(data.points as Record<string, { lat: number; lng: number } | null>)
-      })
-      .catch(() => {
-        /* точки не загрузились — карта просто не покажется */
-      })
-    return () => {
-      alive = false
-      controller.abort()
-    }
-  }, [placeList])
 
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId)
   const selectedDriver = drivers.find((driver) => driver.id === driverId)
@@ -286,7 +239,7 @@ export default function ManualRouteBuilderPage() {
     : null
   const totalKm = estimate?.plan.economics.totalKm ?? null
   const estimateNote = estimate
-    ? `серверный расчёт · ${estimate.returnIncluded ? "с возвратом на базу" : estimate.baseIncluded ? "без возврата по настройкам" : "база не задана — только цепь"}`
+    ? `${estimate.start.kind === "driver" ? "от местоположения водителя" : "от погрузки, без подъезда"} · ${estimate.returnIncluded ? "с возвратом на базу" : "без возврата на базу"}`
     : null
   const estimateStatus = estimate ? STATUS_LABEL[estimate.plan.economics.status] : null
 
@@ -315,7 +268,13 @@ export default function ManualRouteBuilderPage() {
       fetch("/api/routes/estimate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderIds: pickedOrders.map((order) => order.id), vehicleId }),
+        body: JSON.stringify({
+          orderIds: pickedOrders.map((order) => order.id),
+          vehicleId,
+          driverId: driverId || null,
+          returnToBase,
+          operations,
+        }),
       })
         .then(async (res) => {
           const data = (await res.json().catch(() => null)) as EstimateResponse | null
@@ -355,66 +314,48 @@ export default function ManualRouteBuilderPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [pickedOrders, vehicleId, estimateAttempt])
+  }, [pickedOrders, vehicleId, driverId, returnToBase, operations, estimateAttempt])
 
+  // Never draw a partial route from a different geocoder or merge stops merely
+  // because they are close together: the map must show the calculated chain.
   const mapPoints = useMemo<RouteMapPoint[]>(() => {
-    if (pickedOrders.length === 0) return []
+    if (!estimate?.places) return []
     const points: RouteMapPoint[] = []
-    const push = (
-      address: string | null | undefined,
-      label: string,
-      index?: number,
-      home?: boolean,
-      kind?: "load" | "unload"
-    ) => {
-      const key = normalizeCityKey(shortCity(address))
-      const point = estimate?.places ? estimate.places[address ?? ""] : key ? cityPoints[key] : null
-      if (!point) return
-      const last = points[points.length - 1]
-      if (last && haversineKm(last, point) < 5) return
-      points.push({ lat: point.lat, lng: point.lng, label, index, home, kind })
+    if (estimate.start.kind === "driver") {
+      points.push({ ...estimate.start.point, label: estimate.start.label, home: true })
     }
-    // База — первая точка, если расчёт её включает (или он ещё не пришёл, но база задана)
-    const withBase = estimate ? estimate.baseIncluded : Boolean(basePoint)
-    if (withBase && basePoint) {
-      points.push({
-        lat: basePoint.lat,
-        lng: basePoint.lng,
-        label: `База: ${shortCity(baseCity)}`,
-        home: true,
-      })
-    }
-    pickedOrders.forEach((order, index) => {
-      push(order.routeFrom, `${index + 1}. Погрузка: ${displayCity(order.routeFrom)}`, index + 1, false, "load")
-      push(order.routeTo, `${index + 1}. Выгрузка: ${displayCity(order.routeTo)}`, index + 1, false, "unload")
-    })
-    if (estimate?.returnIncluded && basePoint) {
-      const last = points[points.length - 1]
-      if (!last || haversineKm(last, basePoint) >= 5) {
+    estimate.operations.forEach((operation, index) => {
+      const order = pickedOrders.find((item) => item.id === operation.orderId)
+      if (!order) return
+      const address = operation.kind === "load" ? order.routeFrom : order.routeTo
+      const point = estimate.places?.[address]
+      if (point)
         points.push({
-          lat: basePoint.lat,
-          lng: basePoint.lng,
-          label: `База: ${shortCity(baseCity)}`,
-          home: true,
+          ...point,
+          label: `${index + 1}. ${operation.kind === "load" ? "Погрузка" : "Выгрузка"}: ${address}`,
+          index: index + 1,
+          kind: operation.kind,
         })
-      }
+    })
+    if (estimate.returnIncluded && estimate.endBase) {
+      points.push({ ...estimate.endBase, label: "Возврат на базу", home: true })
     }
     return points
-  }, [pickedOrders, cityPoints, basePoint, baseCity, estimate])
+  }, [pickedOrders, estimate])
 
   function moveOrder(id: string, direction: -1 | 1) {
-    setSelectedOrders((prev) => {
-      const index = prev.indexOf(id)
-      const target = index + direction
-      if (index < 0 || target < 0 || target >= prev.length) return prev
-      const next = [...prev]
-      ;[next[index], next[target]] = [next[target], next[index]]
-      return next
-    })
+    const index = selectedOrders.indexOf(id)
+    const target = index + direction
+    if (index < 0 || target < 0 || target >= selectedOrders.length) return
+    const next = [...selectedOrders]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    setSelectedOrders(next)
+    setOperations(sequentialOperations(next))
   }
 
   function removeOrder(id: string) {
     setSelectedOrders((prev) => prev.filter((item) => item !== id))
+    setOperations((prev) => prev.filter((item) => item.orderId !== id))
   }
 
   async function createRoute() {
@@ -422,6 +363,17 @@ export default function ManualRouteBuilderPage() {
       setError("Выберите хотя бы один заказ")
       return
     }
+    if (!estimate || estimating) {
+      setError("Дождитесь расчёта маршрута")
+      return
+    }
+    if (
+      estimate.start.kind === "pickup" &&
+      !window.confirm(
+        "Свежая геопозиция водителя с выбранной машиной недоступна. Рейс будет сохранён от первой погрузки, без пробега и расходов на подъезд. Продолжить?"
+      )
+    )
+      return
     if (vehicleOccupant && driverId) {
       setError(`Машина закреплена за ${vehicleOccupant.name}. Выберите закреплённого водителя или другую машину.`)
       return
@@ -445,6 +397,7 @@ export default function ManualRouteBuilderPage() {
           orderIds: selectedOrders,
           vehicleId: vehicleId || null,
           driverId: driverId || null,
+          manualRoute: { operations, returnToBase },
           name: first && last ? `Маршрут: ${first.routeFrom} → ${last.routeTo}` : "Маршрут",
         }),
       })
@@ -494,6 +447,15 @@ export default function ManualRouteBuilderPage() {
         <div className="mt-4 space-y-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)] lg:items-start lg:gap-6 lg:space-y-0">
           {/* ═══════════════ Левая колонка: деньги, карта, плечи ═══════════════ */}
           <div className="space-y-4">
+            <label className="flex min-h-12 items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-[13px] text-foreground">
+              <input
+                type="checkbox"
+                checked={returnToBase}
+                onChange={(event) => setReturnToBase(event.target.checked)}
+                className="h-4 w-4 accent-amber-500"
+              />
+              <span>Включить возврат на базу в расчёт</span>
+            </label>
             {/* Итог: остаток после расходов — главное число экрана */}
             <Card className="border-amber-500/25 bg-amber-500/[0.07]">
               <p className="text-[12px] text-muted-foreground">
@@ -640,6 +602,71 @@ export default function ManualRouteBuilderPage() {
                       Карта показывает ориентировочные точки. Для расчёта нужны подтверждённые координаты.
                     </p>
                   ) : null}
+                </Card>
+              </section>
+            ) : null}
+
+            {operations.length > 0 ? (
+              <section>
+                <h2 className="mb-2 px-1 text-[14px] font-semibold">Порядок погрузок и выгрузок</h2>
+                <Card className="space-y-2">
+                  <p className="text-[12px] text-muted-foreground">
+                    Перемещайте точки, чтобы добавить груз до выгрузки предыдущего. Вместимость проверяется на каждом
+                    участке.
+                  </p>
+                  {operations.map((operation, index) => {
+                    const order = pickedOrders.find((item) => item.id === operation.orderId)
+                    if (!order) return null
+                    const canMove = (direction: -1 | 1) => {
+                      const target = index + direction
+                      if (target < 0 || target >= operations.length) return false
+                      const next = [...operations]
+                      ;[next[index], next[target]] = [next[target], next[index]]
+                      return Boolean(validateManualOperations(next, selectedOrders))
+                    }
+                    const move = (direction: -1 | 1) => {
+                      if (!canMove(direction)) return
+                      const next = [...operations]
+                      ;[next[index], next[index + direction]] = [next[index + direction], next[index]]
+                      setOperations(next)
+                    }
+                    return (
+                      <div
+                        key={`${operation.orderId}:${operation.kind}`}
+                        className="flex items-center gap-2 rounded-xl border border-border bg-background/60 px-3 py-2"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-[12px] font-semibold text-amber-500">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12px] font-semibold">
+                            {operation.kind === "load" ? "Погрузка" : "Выгрузка"} · {order.cargoType || "Груз"}
+                          </p>
+                          <p className="break-words text-[11px] text-muted-foreground">
+                            {operation.kind === "load" ? order.routeFrom : order.routeTo}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => move(-1)}
+                          disabled={!canMove(-1)}
+                          aria-label="Переместить точку раньше"
+                          className="rounded-lg p-1.5 disabled:opacity-25"
+                        >
+                          <ChevronUp className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => move(1)}
+                          disabled={!canMove(1)}
+                          aria-label="Переместить точку позже"
+                          className="rounded-lg p-1.5 disabled:opacity-25"
+                        >
+                          <ChevronDown className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )
+                  })}
                 </Card>
               </section>
             ) : null}
@@ -957,7 +984,7 @@ export default function ManualRouteBuilderPage() {
                     : "Создать рейс"}
             </button>
             <p className="px-1 text-center text-[10.5px] leading-snug text-muted-foreground">
-              Рейс соберётся по выбранным заказам в этом порядке.
+              Рейс сохранит порядок точек и выбранное завершение.
               {selectedDriver ? " Водителю уйдёт уведомление." : " Водителя можно назначить позже."}
             </p>
           </aside>
@@ -1005,6 +1032,7 @@ export default function ManualRouteBuilderPage() {
                     type="button"
                     onClick={() => {
                       setSelectedOrders((prev) => [...prev, order.id])
+                      setOperations((prev) => [...prev, ...sequentialOperations([order.id])])
                       setSheetOpen(false)
                       setOrderQuery("")
                     }}

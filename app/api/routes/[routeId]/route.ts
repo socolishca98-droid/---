@@ -13,6 +13,7 @@ import { requireOrganization, scopedWhere } from "@/lib/org"
 import { findVehicleOccupant, linkDriverToVehicle } from "@/lib/fleet/assignment"
 import { notifyDriverRouteAssigned } from "@/lib/routes/notify-driver"
 import { deliverNotificationPush, type NotificationInput } from "@/lib/notifications/create"
+import { parseManualRouteSnapshot, reconcileManualOperations, snapshotMatches } from "@/lib/routing/manual-operations"
 import { estimateFuelL } from "@/lib/fleet/fuel"
 import { fuelPriceRubPerL, routeEconomics } from "@/lib/routes/economics"
 import {
@@ -87,10 +88,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const { routeId } = await params
     if (!routeId) {
-      return NextResponse.json(
-        { success: false, error: "Route ID is required" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Route ID is required" }, { status: 400 })
     }
 
     let route = await prisma.route.findFirst({
@@ -114,10 +112,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         where: scopedWhere(org.organizationId, { routeId }),
       })
       if (legacyOrders === 0) {
-        return NextResponse.json(
-          { success: false, error: "Маршрут не найден" },
-          { status: 404 },
-        )
+        return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
       }
       await ensureRouteRow(prisma, { organizationId: org.organizationId, routeId })
       route = await prisma.route.findFirst({
@@ -135,13 +130,41 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     if (!route) {
-      return NextResponse.json(
-        { success: false, error: "Маршрут не найден" },
-        { status: 404 },
-      )
+      return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
     }
 
+    const manualRow = await prisma.manualRoutePlan
+      .findFirst({ where: { routeId, organizationId: org.organizationId }, select: { payload: true } })
+      .catch((error: unknown) => {
+        if ((error as { code?: string })?.code === "P2021") return null
+        throw error
+      })
+    const plan = parseManualRouteSnapshot(manualRow?.payload)
+    if (manualRow && !plan) throw new Error("Сохранённый план рейса повреждён")
+    const operations = plan
+      ? reconcileManualOperations(
+          plan,
+          route.orders.map((order) => order.id)
+        )
+      : []
+    const byId = new Map(route.orders.map((order) => [order.id, order]))
+    const manualWaypoints = plan
+      ? [
+          ...(plan.start.kind === "driver" && plan.driverId === route.driverId && plan.vehicleId === route.vehicleId
+            ? [{ label: plan.start.label, kind: "start" }]
+            : []),
+          ...operations.flatMap((operation) => {
+            const order = byId.get(operation.orderId)
+            return order
+              ? [{ label: operation.kind === "load" ? order.routeFrom : order.routeTo, kind: operation.kind }]
+              : []
+          }),
+          ...(plan.returnBase ? [{ label: plan.returnBase.label, kind: "return" }] : []),
+        ]
+      : null
+    const planCurrent = plan && snapshotMatches(plan, route.orders, route.driverId, route.vehicleId)
     const stats = buildStats(route.orders)
+    if (planCurrent && plan) stats.totalDistance = plan.economics.totalKm
 
     // ── Деньги рейса: та же арифметика, что в списке рейсов и на борде «Деньги» ──
     const expenses = (route.expenses ?? []) as {
@@ -150,10 +173,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       amount: number | null
     }[]
     const distanceKm =
-      route.totalDistance ??
-      route.orders.reduce((sum, order) => sum + (Number(order.distance) || 0), 0)
+      route.totalDistance ?? route.orders.reduce((sum, order) => sum + (Number(order.distance) || 0), 0)
     const factCostRub = expenses.reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0)
-    const economics = routeEconomics({
+    const calculatedEconomics = routeEconomics({
       revenueRub: stats.totalPrice,
       distanceKm,
       factCostRub: expenses.length > 0 ? factCostRub : null,
@@ -163,10 +185,28 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           fuelConsumptionPer100: route.vehicle?.fuelConsumptionPer100 ?? null,
         },
         distanceKm,
-        stats.totalWeight,
+        stats.totalWeight
       ),
       fuelPriceRubPerL: fuelPriceRubPerL(expenses),
     })
+
+    const economics =
+      planCurrent && plan && expenses.length === 0
+        ? {
+            ...calculatedEconomics,
+            revenueRub: plan.economics.revenue,
+            distanceKm: plan.economics.totalKm,
+            estimatedCostRub: plan.economics.knownCostRub,
+            profitRub: plan.economics.netRub,
+            rubPerKmRevenue:
+              plan.economics.totalKm > 0 ? Math.round(plan.economics.revenue / plan.economics.totalKm) : null,
+            costPerKm:
+              plan.economics.totalKm > 0 ? Math.round(plan.economics.knownCostRub / plan.economics.totalKm) : null,
+            basis: "estimate" as const,
+            unprofitable: plan.economics.netRub < 0,
+            calculationStatus: plan.economics.status,
+          }
+        : calculatedEconomics
 
     return NextResponse.json({
       success: true,
@@ -176,6 +216,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         driver: route.driver,
         vehicle: route.vehicle,
         orders: route.orders,
+        manualWaypoints,
         stats,
         economics,
         expenses: expenses.map((expense) => ({
@@ -203,10 +244,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const { routeId } = await params
     if (!routeId) {
-      return NextResponse.json(
-        { success: false, error: "Route ID is required" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Route ID is required" }, { status: 400 })
     }
 
     const body = (await request.json().catch(() => ({}))) as PatchBody
@@ -226,7 +264,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           success: false,
           error: "Нечего обновлять: передайте orderSequence[], status, name, notes, driverId или vehicleId",
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -235,19 +273,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       select: { id: true, status: true, driverId: true, vehicleId: true },
     })
     if (!route) {
-      return NextResponse.json(
-        { success: false, error: "Маршрут не найден" },
-        { status: 404 },
-      )
+      return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
     }
 
     // ---------- 1. порядок точек ----------
     if (hasOrderSequence) {
       if (!orderSequence || orderSequence.length === 0) {
-        return NextResponse.json(
-          { success: false, error: "orderSequence[] required" },
-          { status: 400 },
-        )
+        return NextResponse.json({ success: false, error: "orderSequence[] required" }, { status: 400 })
       }
 
       const normalized = (orderSequence as { orderId?: unknown; sequence?: unknown }[])
@@ -259,18 +291,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         .filter((x) => x.orderId.length > 0 && Number.isFinite(x.sequence) && x.sequence >= 1)
 
       if (normalized.length !== orderSequence.length) {
-        return NextResponse.json(
-          { success: false, error: "Invalid orderSequence payload" },
-          { status: 400 },
-        )
+        return NextResponse.json({ success: false, error: "Invalid orderSequence payload" }, { status: 400 })
       }
 
       const ids = normalized.map((x) => x.orderId)
       if (new Set(ids).size !== ids.length) {
-        return NextResponse.json(
-          { success: false, error: "Duplicate orderId in orderSequence" },
-          { status: 400 },
-        )
+        return NextResponse.json({ success: false, error: "Duplicate orderId in orderSequence" }, { status: 400 })
       }
 
       const existing = await prisma.order.findMany({
@@ -278,10 +304,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         select: { id: true },
       })
       if (existing.length !== ids.length) {
-        return NextResponse.json(
-          { success: false, error: "Some orders do not belong to this route" },
-          { status: 400 },
-        )
+        return NextResponse.json({ success: false, error: "Some orders do not belong to this route" }, { status: 400 })
       }
 
       await prisma.$transaction(
@@ -289,8 +312,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           prisma.order.updateMany({
             where: scopedWhere(org.organizationId, { id: orderId, routeId }),
             data: { routeSequence: sequence },
-          }),
-        ),
+          })
+        )
       )
     }
 
@@ -305,10 +328,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           select: { id: true, name: true },
         })
         if (!driver) {
-          return NextResponse.json(
-            { success: false, error: "Водитель не найден" },
-            { status: 404 },
-          )
+          return NextResponse.json({ success: false, error: "Водитель не найден" }, { status: 404 })
         }
       }
 
@@ -318,25 +338,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           select: { id: true, plate: true },
         })
         if (!vehicle) {
-          return NextResponse.json(
-            { success: false, error: "Машина не найдена" },
-            { status: 404 },
-          )
+          return NextResponse.json({ success: false, error: "Машина не найдена" }, { status: 404 })
         }
 
-        const occupant = await findVehicleOccupant(
-          prisma,
-          nextVehicleId,
-          nextDriverId,
-          org.organizationId,
-        )
+        const occupant = await findVehicleOccupant(prisma, nextVehicleId, nextDriverId, org.organizationId)
         if (occupant) {
           return NextResponse.json(
             {
               success: false,
               error: `Машина уже закреплена за ${occupant.name || "другим водителем"}`,
             },
-            { status: 409 },
+            { status: 409 }
           )
         }
       }
@@ -399,17 +411,22 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             success: false,
             error: `Неизвестный статус рейса: ${status}. Доступно: ${ROUTE_STATUSES.join(", ")}`,
           },
-          { status: 400 },
+          { status: 400 }
         )
       }
 
-      const result = await changeRouteStatus(prisma, routeId, {
-        status,
-        reason: typeof body.notes === "string" ? body.notes : undefined,
-        actorName: auth.value.kind === "staff" ? auth.value.user.name : undefined,
-        startedAt: parseDate(body.startedAt),
-        completedAt: parseDate(body.completedAt),
-      }, org.organizationId)
+      const result = await changeRouteStatus(
+        prisma,
+        routeId,
+        {
+          status,
+          reason: typeof body.notes === "string" ? body.notes : undefined,
+          actorName: auth.value.kind === "staff" ? auth.value.user.name : undefined,
+          startedAt: parseDate(body.startedAt),
+          completedAt: parseDate(body.completedAt),
+        },
+        org.organizationId
+      )
 
       if (!result.ok) {
         return NextResponse.json({ success: false, error: result.error }, { status: 409 })
@@ -478,10 +495,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const { routeId } = await params
     if (!routeId) {
-      return NextResponse.json(
-        { success: false, error: "Route ID is required" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Route ID is required" }, { status: 400 })
     }
 
     const route = await prisma.route.findFirst({
@@ -494,19 +508,21 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         where: scopedWhere(org.organizationId, { routeId }),
       })
       if (ordersCount === 0) {
-        return NextResponse.json(
-          { success: false, error: "Маршрут не найден" },
-          { status: 404 },
-        )
+        return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
       }
       await ensureRouteRow(prisma, { organizationId: org.organizationId, routeId })
     }
 
-    const cancelled = await changeRouteStatus(prisma, routeId, {
-      status: "cancelled",
-      reason: "Отмена рейса диспетчером",
-      actorName: auth.value.kind === "staff" ? auth.value.user.name : undefined,
-    }, org.organizationId)
+    const cancelled = await changeRouteStatus(
+      prisma,
+      routeId,
+      {
+        status: "cancelled",
+        reason: "Отмена рейса диспетчером",
+        actorName: auth.value.kind === "staff" ? auth.value.user.name : undefined,
+      },
+      org.organizationId
+    )
 
     if (!cancelled.ok) {
       return NextResponse.json({ success: false, error: cancelled.error }, { status: 409 })
@@ -571,8 +587,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       success: true,
       message: "Рейс отменён",
       cancelledOrders: orders.filter(
-        (o: { status: string }) =>
-          !["delivered", "cancelled", "rejected"].includes(o.status),
+        (o: { status: string }) => !["delivered", "cancelled", "rejected"].includes(o.status)
       ).length,
     })
   } catch (error) {
