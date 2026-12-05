@@ -130,6 +130,8 @@ function takeOrder(context: BuildContext, label: Label, orderIndex: number): Ste
   // жёсткий порог «дальше N км не смотреть» и стоил старому сборщику целых
   // цепочек: следующий груз в 400 км бывает выгоднее, чем отсутствие груза.
   if (label.last < 0 && deadhead.km > settings.startRadiusKm + 1e-6) return null
+  if (label.last >= 0 && settings.pickupDetourKm !== undefined && deadhead.km > settings.pickupDetourKm + 1e-6)
+    return null
 
   // Приезд на погрузку
   const driveToPickup = driveSegment(new Date(label.time), deadhead.hours, label.state, settings)
@@ -1548,6 +1550,13 @@ function bestConsolidatedOrder(
           const carrying = node.kg > 0 || node.m3 > 0
           const legKm = kmMatrix[herePoint][target]
           const legHours = carrying ? loadedHours[herePoint][target] : emptyHours[herePoint][target]
+          if (kind === "load") {
+            const radius = node.pickedMask === 0 ? settings.startRadiusKm : settings.pickupDetourKm
+            if (radius !== undefined && legKm > radius + 1e-6) {
+              context.stats.prunedStates += 1
+              continue
+            }
+          }
 
           // Отсечение по границе: если даже при самом коротком продолжении
           // путь выйдет не короче уже найденного — ветку не развиваем.

@@ -35,7 +35,7 @@ export function validatePlan(
   plan: RoutePlan,
   orders: LoadOrder[],
   vehicle: Vehicle,
-  settings: Settings,
+  settings: Settings
 ): ValidationResult {
   const issues: ValidationIssue[] = []
   const byId = new Map(orders.map((order) => [order.id, order]))
@@ -65,7 +65,7 @@ export function validatePlan(
         issues.push({
           rule: "вместимость",
           message: `после погрузки ${order.id} в кузове ${Math.round(kg / 1000)} т при ${Math.round(
-            vehicle.capacityKg / 1000,
+            vehicle.capacityKg / 1000
           )} т`,
         })
       }
@@ -99,7 +99,9 @@ export function validatePlan(
     }
     if (window.to) {
       const to = new Date(window.to)
-      const noted = plan.warnings.some((warning) => warning.includes(order.delivery.city))
+      const noted = plan.warnings.some((warning) =>
+        warning.includes(stop.kind === "load" ? order.pickup.city : order.delivery.city)
+      )
       if (!Number.isNaN(to.getTime()) && stop.startAt.getTime() > to.getTime() + 60_000 && !noted) {
         issues.push({
           rule: "окна",
@@ -149,8 +151,7 @@ export function validatePlan(
   // Тождества проверяются независимо от того, как их посчитала модель: если
   // статьи не складываются в остаток, значит где-то двойной учёт или потеря.
   const e = plan.economics
-  const sum =
-    e.fuelRub + e.driverRub + e.maintenanceRub + e.tiresRub + (e.tollsRub ?? 0) + e.otherRub
+  const sum = e.fuelRub + e.driverRub + e.maintenanceRub + e.tiresRub + (e.tollsRub ?? 0) + e.otherRub
   if (Math.abs(e.revenue - sum - e.netRub) > 1) {
     issues.push({
       rule: "экономика",
@@ -176,8 +177,7 @@ export function validatePlan(
   if (Math.abs(commitment - expected) > 1) {
     issues.push({
       rule: "экономика",
-      message:
-        `скидка за обязательство вернуться ${commitment} ₽ не равна цене возврата ${expected} ₽`,
+      message: `скидка за обязательство вернуться ${commitment} ₽ не равна цене возврата ${expected} ₽`,
     })
   }
   // Неполный расчёт нельзя выдавать за прибыль — но и прятать его в предупреждение

@@ -882,4 +882,106 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     )
     expect(withExtra.response.status).toBe(400)
   })
+
+  it("старт помощника и сборные операции сохраняются в рейсе и этапах, без подмены GPS или базы", async () => {
+    const a = seedOrder("assistantA", { weight: 8000, volume: 20 })
+    const b = seedOrder("assistantB", { weight: 8000, volume: 20 })
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "load", orderId: b },
+      { kind: "unload", orderId: b },
+      { kind: "unload", orderId: a },
+    ]
+    const start = { label: "Москва", point: { lat: 55.7, lng: 37.6 } }
+    const res = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: { orderIds: [a, b], vehicleId: world.vehicleA, manualRoute: { operations, returnToBase: true, start } },
+      })
+    )
+    const data = await jsonOf(res)
+    expect(res.status).toBe(200)
+    const saved = memoryDb.rows("manualRoutePlan").find((row) => row.routeId === data.route.id)!
+    const snapshot = JSON.parse(saved.payload)
+    expect(snapshot.operations).toEqual(operations)
+    expect(snapshot.start).toEqual({ ...start.point, label: start.label, kind: "selected" })
+    expect(snapshot.returnBase).toEqual({ ...start.point, label: start.label })
+    const trip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
+    expect(
+      trip!.stages
+        .filter((stage) => stage.kind === "loading" || stage.kind === "unloading")
+        .map((stage) => [stage.kind, stage.orderId])
+    ).toEqual([
+      ["loading", a],
+      ["loading", b],
+      ["unloading", b],
+      ["unloading", a],
+    ])
+    expect(trip!.stages[0].from).toMatchObject(start.point)
+    expect(trip!.stages.find((stage) => stage.kind === "return_to_base")?.to).toMatchObject(start.point)
+    const detail = await jsonOf(
+      await routeGet(
+        makeRequest("GET", `/api/routes/${data.route.id}`, { cookie: cookieA }),
+        routeContext({ routeId: data.route.id })
+      )
+    )
+    expect(detail.route.manualWaypoints.map((p: { kind: string }) => p.kind)).toEqual([
+      "start",
+      "load",
+      "load",
+      "unload",
+      "unload",
+      "return",
+    ])
+  })
+
+  it("помощник не создаёт рейс при некорректном старте или нарушенном порядке", async () => {
+    const a = seedOrder("assistantInvalid")
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+    ]
+    for (const manualRoute of [
+      { operations, returnToBase: false, start: { label: "Москва", point: { lat: 999, lng: 37 } } },
+      {
+        operations: [...operations].reverse(),
+        returnToBase: false,
+        start: { label: "Москва", point: { lat: 55.7, lng: 37.6 } },
+      },
+    ]) {
+      const res = await routesPost(
+        makeRequest("POST", "/api/routes", {
+          cookie: cookieA,
+          body: { orderIds: [a], vehicleId: world.vehicleA, manualRoute },
+        })
+      )
+      expect(res.status).toBe(422)
+      expect(memoryDb.find("order", a)?.routeId).toBeNull()
+    }
+  })
+
+  it("создание рейса соблюдает выбранный лимит времени помощника", async () => {
+    const a = seedOrder("assistantHours")
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+    ]
+    const start = { label: "Ярославль", point: { lat: 57.626, lng: 39.894 } }
+    const request = (maxHours: number) =>
+      routesPost(
+        makeRequest("POST", "/api/routes", {
+          cookie: cookieA,
+          body: {
+            orderIds: [a],
+            vehicleId: world.vehicleA,
+            manualRoute: { operations, returnToBase: false, start, maxHours },
+          },
+        })
+      )
+    expect((await request(1)).status).toBe(422)
+    expect(memoryDb.find("order", a)?.routeId).toBeNull()
+    expect((await request(337)).status).toBe(422)
+    expect(memoryDb.find("order", a)?.routeId).toBeNull()
+    expect((await request(168)).status).toBe(200)
+  })
 })

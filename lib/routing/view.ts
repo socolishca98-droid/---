@@ -13,7 +13,14 @@
 // в поле остаётся null, а не ноль: «прибыль 0 ₽» и «прибыль неизвестна» на
 // экране должны выглядеть по-разному.
 
-import type { BuilderLoad, BuiltRoute, ExcludedLoad, LeftoverCounts, RouteLeg, RouteVariant } from "../logist-mobile/route-builder"
+import type {
+  BuilderLoad,
+  BuiltRoute,
+  ExcludedLoad,
+  LeftoverCounts,
+  RouteLeg,
+  RouteVariant,
+} from "../logist-mobile/route-builder"
 import { loadPrice } from "../logist-mobile/route-builder"
 
 // ---------------------------------------------------------------------------
@@ -23,7 +30,7 @@ import { loadPrice } from "../logist-mobile/route-builder"
 export interface ServerStop {
   kind: "load" | "unload" | "return"
   orderId: string | null
-  place: { city: string; region: string | null; point: { lat: number; lng: number } }
+  place: { id?: string; city: string; region: string | null; point: { lat: number; lng: number } }
   arriveAt: string
   startAt: string
   endAt: string
@@ -32,8 +39,8 @@ export interface ServerStop {
 }
 
 export interface ServerSegment {
-  from: { city: string }
-  to: { city: string }
+  from: { id?: string; city: string }
+  to: { id?: string; city: string }
   kind: "deadhead" | "loaded"
   orderId: string | null
   km: number
@@ -119,74 +126,70 @@ const MS_HOUR = 3600000
  */
 function legsFromPlan(plan: ServerPlan, loadsById: Map<string, BuilderLoad>): { legs: RouteLeg[]; returnKm: number } {
   const legs: RouteLeg[] = []
+  const active = new Set<string>()
+  const byId = new Map<string, RouteLeg>()
   let pendingDeadhead = 0
-  let previousEnd: Date | null = plan.schedule.startAt ? new Date(plan.schedule.startAt) : null
+  let segmentIndex = 0
+  let current = plan.segments[0]?.from.id ?? plan.stops[0]?.place.id
 
-  for (const segment of plan.segments) {
-    if (segment.kind === "deadhead") {
-      pendingDeadhead += segment.km
-      continue
+  // A segment leads to the next stop; several stops may share one location.
+  // Attribute every travelled kilometre to the orders actually on board,
+  // rather than treating the segment's destination orderId as its cargo.
+  for (const stop of plan.stops) {
+    const segment = plan.segments[segmentIndex]
+    if (segment && segment.to.id === stop.place.id && (current === undefined || segment.from.id === current)) {
+      if (segment.kind === "loaded") {
+        for (const id of active) {
+          const leg = byId.get(id)
+          if (leg) leg.loadedKm += segment.km
+        }
+      } else pendingDeadhead += segment.km
+      current = segment.to.id
+      segmentIndex += 1
     }
-    const orderId = segment.orderId
-    if (!orderId) continue
-    const load = loadsById.get(orderId) ?? null
-    const loadStop = plan.stops.find((stop) => stop.kind === "load" && stop.orderId === orderId) ?? null
-    const unloadStop = plan.stops.find((stop) => stop.kind === "unload" && stop.orderId === orderId) ?? null
-    const legStart = loadStop ? new Date(loadStop.arriveAt) : previousEnd
-    const legEnd = unloadStop ? new Date(unloadStop.endAt) : null
-    const hours = legStart && legEnd ? Math.max(0, (legEnd.getTime() - legStart.getTime()) / MS_HOUR) : 0
-    const revenue = load ? loadPrice(load) : 0
-
-    legs.push({
-      load:
-        load ??
-        // Сервер знает заказ, а экран — нет (например, заказ взяли в работу и он
-        // ушёл из накопительной базы). Показываем хотя бы города и ставку.
-        ({
-          id: orderId,
-          loadId: orderId,
-          fromCity: segment.from.city,
-          toCity: segment.to.city,
-          weightKg: null,
-          volumeM3: null,
-          cargoType: null,
-          priceRub: Math.round(revenue),
-          priceWithNds: null,
-          distanceKm: Math.round(segment.km),
-          firmName: null,
-          firmUrl: null,
-          contactPhone: null,
-          loadingDate: null,
-          status: "new",
-          fromPoint: null,
-          toPoint: null,
-        } as BuilderLoad),
-      deadheadKm: Math.round(pendingDeadhead),
-      loadedKm: Math.round(segment.km),
-      hours: Math.round(hours * 10) / 10,
-      waitHours: loadStop ? Math.round(loadStop.waitingHours * 10) / 10 : 0,
-      revenue,
-      fuelLiters: null,
-      fuelCostRub: null,
-      profitRub: null,
-      profitPerKm: null,
-      returnsHome: false,
-      byTheWay: pendingDeadhead > 0,
-      etaAt: loadStop ? new Date(loadStop.arriveAt) : new Date(plan.schedule.startAt),
-      loadsAt: load?.loadingDate ? new Date(load.loadingDate) : null,
-      lateRisk: false,
-    })
-    pendingDeadhead = 0
-    if (legEnd) previousEnd = legEnd
+    if (stop.kind === "return" || !stop.orderId) continue
+    const orderId = stop.orderId
+    if (stop.kind === "load") {
+      const load = loadsById.get(orderId)
+      if (!load) continue
+      const unload = plan.stops.find((item) => item.kind === "unload" && item.orderId === orderId)
+      const hours = unload
+        ? Math.max(0, (new Date(unload.endAt).getTime() - new Date(stop.arriveAt).getTime()) / MS_HOUR)
+        : 0
+      const leg: RouteLeg = {
+        load,
+        deadheadKm: Math.round(pendingDeadhead),
+        loadedKm: 0,
+        hours: Math.round(hours * 10) / 10,
+        waitHours: Math.round(stop.waitingHours * 10) / 10,
+        revenue: loadPrice(load),
+        fuelLiters: null,
+        fuelCostRub: null,
+        profitRub: null,
+        profitPerKm: null,
+        returnsHome: false,
+        byTheWay: pendingDeadhead > 0,
+        etaAt: new Date(stop.arriveAt),
+        loadsAt: load.loadingDate ? new Date(load.loadingDate) : null,
+        lateRisk: false,
+      }
+      pendingDeadhead = 0
+      legs.push(leg)
+      byId.set(orderId, leg)
+      active.add(orderId)
+    } else active.delete(orderId)
   }
-
-  const returnKm = Math.round(pendingDeadhead)
+  for (const leg of legs) leg.loadedKm = Math.round(leg.loadedKm)
   const last = legs[legs.length - 1]
   if (last && plan.returned.kind === "loaded") {
-    last.returnsHome = true
-    last.homeLeg = true
+    const finalUnload = [...plan.stops].reverse().find((stop) => stop.kind === "unload")
+    const homeLeg = finalUnload?.orderId ? byId.get(finalUnload.orderId) : last
+    if (homeLeg) {
+      homeLeg.returnsHome = true
+      homeLeg.homeLeg = true
+    }
   }
-  return { legs, returnKm }
+  return { legs, returnKm: Math.round(pendingDeadhead) }
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +227,7 @@ function toBuiltRoute(
     startPoint: { lat: number; lng: number } | null
     maxHours: number
     rejections: Array<{ orderId: string; reason: string }>
-  },
+  }
 ): BuiltRoute {
   const { legs, returnKm } = legsFromPlan(plan, params.loadsById)
   const departAt = new Date(plan.schedule.startAt)
@@ -256,7 +259,7 @@ function toBuiltRoute(
     reasons.push(
       plan.economics.profitDependsOnEstimate
         ? `прибыль зависит от расчётной цены: подтверждено ${confirmed} ₽, расчёт ${estimated} ₽ — нужен звонок перевозчику`
-        : `доход по рейсу расчётный: подтверждено ${confirmed} ₽, расчёт ${estimated} ₽ — это не гарантированные деньги`,
+        : `доход по рейсу расчётный: подтверждено ${confirmed} ₽, расчёт ${estimated} ₽ — это не гарантированные деньги`
     )
   }
 
@@ -264,7 +267,7 @@ function toBuiltRoute(
     reasons.push(
       plan.confidence === "estimated"
         ? "часть данных оценена (расход топлива или километры) — цифры приблизительные"
-        : "данные предположительные — перед рейсом уточните",
+        : "данные предположительные — перед рейсом уточните"
     )
   }
 
@@ -274,6 +277,13 @@ function toBuiltRoute(
     startPoint: params.startPoint,
     path,
     legs,
+    operations: plan.stops.flatMap((stop) => {
+      const load = stop.orderId ? params.loadsById.get(stop.orderId) : null
+      return load && (stop.kind === "load" || stop.kind === "unload")
+        ? [{ kind: stop.kind, loadId: load.id, point: stop.place.point, label: stop.place.city }]
+        : []
+    }),
+    returnToStart: plan.returned.kind !== "none",
     vehicle: params.vehicle,
     returnDeadheadKm: plan.returned.kind === "empty" ? Math.round(plan.returned.deadheadKm) : returnKm,
     returnsHomeWithLoad: plan.returned.kind === "loaded",
@@ -284,10 +294,10 @@ function toBuiltRoute(
      * замер этапа 6 показал ошибку оценки до −32 % (Краснодар → Сочи).
      */
     measuredKm: Math.round(
-      plan.segments.filter((segment) => segment.source !== "estimate").reduce((sum, segment) => sum + segment.km, 0),
+      plan.segments.filter((segment) => segment.source !== "estimate").reduce((sum, segment) => sum + segment.km, 0)
     ),
     estimatedKm: Math.round(
-      plan.segments.filter((segment) => segment.source === "estimate").reduce((sum, segment) => sum + segment.km, 0),
+      plan.segments.filter((segment) => segment.source === "estimate").reduce((sum, segment) => sum + segment.km, 0)
     ),
     distanceProviders: [...new Set(plan.segments.map((segment) => segment.provider).filter(Boolean))] as string[],
     totalHours: Math.round(hours),
@@ -354,11 +364,7 @@ function toBuiltRoute(
 function operatingRub(plan: ServerPlan): number {
   const economics = plan.economics
   return (
-    economics.driverRub +
-    economics.maintenanceRub +
-    economics.tiresRub +
-    (economics.tollsRub ?? 0) +
-    economics.otherRub
+    economics.driverRub + economics.maintenanceRub + economics.tiresRub + (economics.tollsRub ?? 0) + economics.otherRub
   )
 }
 
@@ -409,16 +415,19 @@ function pickVehiclePlan(perVehicle: ServerVehiclePlan[]): ServerVehiclePlan | n
  * Подписи честные: «Рекомендация», «Сборная перевозка», «Другой порядок» —
  * логист должен понимать, чем варианты отличаются, а не гадать по цифрам.
  */
-export function variantsFromServer(response: {
-  perVehicle: ServerVehiclePlan[]
-  ok?: boolean
-}, params: {
-  loads: BuilderLoad[]
-  vehicles: Array<BuiltRoute["vehicle"]>
-  startCity: string
-  startPoint: { lat: number; lng: number } | null
-  maxHours: number
-}): RouteVariant[] {
+export function variantsFromServer(
+  response: {
+    perVehicle: ServerVehiclePlan[]
+    ok?: boolean
+  },
+  params: {
+    loads: BuilderLoad[]
+    vehicles: Array<BuiltRoute["vehicle"]>
+    startCity: string
+    startPoint: { lat: number; lng: number } | null
+    maxHours: number
+  }
+): RouteVariant[] {
   const loadsById = indexLoads(params.loads)
   const entry = pickVehiclePlan(response.perVehicle ?? [])
   if (!entry) return []
@@ -431,6 +440,24 @@ export function variantsFromServer(response: {
   const variants: RouteVariant[] = []
   for (let index = 0; index < ordered.length && variants.length < 3; index += 1) {
     const plan = ordered[index]
+    // Never create a route from a partial or unmapped response.
+    const ids = new Set(plan.orderIds)
+    const loads = plan.stops.filter((s) => s.kind === "load" && s.orderId)
+    const unloads = plan.stops.filter((s) => s.kind === "unload" && s.orderId)
+    if (
+      ids.size !== plan.orderIds.length ||
+      loads.length !== ids.size ||
+      unloads.length !== ids.size ||
+      [...ids].some(
+        (id) =>
+          !loadsById.has(id) ||
+          loads.filter((s) => s.orderId === id).length !== 1 ||
+          unloads.filter((s) => s.orderId === id).length !== 1 ||
+          plan.stops.findIndex((s) => s.kind === "load" && s.orderId === id) >=
+            plan.stops.findIndex((s) => s.kind === "unload" && s.orderId === id)
+      )
+    )
+      continue
     const route = toBuiltRoute(plan, {
       loadsById,
       vehicle,
@@ -441,9 +468,14 @@ export function variantsFromServer(response: {
     })
     variants.push({
       kind: index === 0 && entry.recommended ? "chosen" : index === 1 ? "money" : "fast",
-      label: index === 0 && entry.recommended ? "Рекомендация" : plan.model === "consolidated" ? "Сборная перевозка" : "Другой порядок",
+      label:
+        index === 0 && entry.recommended
+          ? "Рекомендация"
+          : plan.model === "consolidated"
+            ? "Сборная перевозка"
+            : "Другой порядок",
       hint:
-        `${route.legs.length} плеч, ${route.totalDistanceKm} км, ${Math.round(route.totalHours / 24 * 10) / 10} сут` +
+        `${route.legs.length} плеч, ${route.totalDistanceKm} км, ${Math.round((route.totalHours / 24) * 10) / 10} сут` +
         (plan.exact ? " · оптимум доказан" : " · эвристика") +
         // Честность о полноте: экран показывает три варианта из найденных, и
         // логист должен видеть, что поиск был шире, а не «всего три».

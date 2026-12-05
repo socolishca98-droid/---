@@ -155,7 +155,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const byId = new Map(route.orders.map((order) => [order.id, order]))
     const manualWaypoints = plan
       ? [
-          ...(plan.start.kind === "driver" && plan.driverId === route.driverId && plan.vehicleId === route.vehicleId
+          ...(plan.start.kind === "selected" ||
+          (plan.start.kind === "driver" && plan.driverId === route.driverId && plan.vehicleId === route.vehicleId)
             ? [{ label: plan.start.label, kind: "start" }]
             : []),
           ...operations.flatMap((operation) => {

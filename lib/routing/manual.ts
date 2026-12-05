@@ -42,10 +42,14 @@ export interface ManualEstimateRequest {
   driverId?: string | null
   returnToBase?: boolean
   operations?: unknown
+  maxHours?: number
+  start?: { label: string; point: { lat: number; lng: number } }
   now?: Date
 }
 
 type FailureCode =
+  | "invalid_start"
+  | "invalid_max_hours"
   | "invalid_order_ids"
   | "invalid_operations"
   | "orders_not_found"
@@ -101,7 +105,12 @@ export type ManualEstimateSuccess = {
   /** Возврат на базу включён в пробег и остаток, если база задана. */
   returnIncluded: boolean
   operations: ManualOperation[]
-  start: { kind: "driver" | "pickup"; point: { lat: number; lng: number }; label: string; gpsUpdatedAt: string | null }
+  start: {
+    kind: "driver" | "pickup" | "selected"
+    point: { lat: number; lng: number }
+    label: string
+    gpsUpdatedAt: string | null
+  }
   endBase: { lat: number; lng: number } | null
   places: Record<string, { lat: number; lng: number }>
   vehicle: {
@@ -167,6 +176,33 @@ function measuredStats(plan: RoutePlan, engine: DistanceEngine) {
 }
 
 export async function estimateManualRoute(input: ManualEstimateRequest): Promise<ManualEstimateResult> {
+  if (
+    input.maxHours !== undefined &&
+    (typeof input.maxHours !== "number" ||
+      !Number.isFinite(input.maxHours) ||
+      input.maxHours < 1 ||
+      input.maxHours > 336)
+  ) {
+    return { ok: false, code: "invalid_max_hours", error: "Лимит рейса должен быть от 1 до 336 часов" }
+  }
+  const selectedStart = input.start
+  if (
+    selectedStart !== undefined &&
+    (!selectedStart ||
+      typeof selectedStart.label !== "string" ||
+      !selectedStart.label.trim() ||
+      selectedStart.label.length > 200 ||
+      !selectedStart.point ||
+      typeof selectedStart.point.lat !== "number" ||
+      !Number.isFinite(selectedStart.point.lat) ||
+      Math.abs(selectedStart.point.lat) > 90 ||
+      typeof selectedStart.point.lng !== "number" ||
+      !Number.isFinite(selectedStart.point.lng) ||
+      Math.abs(selectedStart.point.lng) > 180 ||
+      (selectedStart.point.lat === 0 && selectedStart.point.lng === 0))
+  ) {
+    return { ok: false, code: "invalid_start", error: "Не удалось определить выбранную точку старта" }
+  }
   const orderIds = uniqueIds(input.orderIds)
   if (!orderIds || orderIds.length === 0 || orderIds.length > 50) {
     return { ok: false, code: "invalid_order_ids", error: "Передайте от 1 до 50 уникальных заказов" }
@@ -262,7 +298,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     return { ok: false, code: "vehicle_not_found", error: "Машина не найдена" }
   }
   const vehicleOrg: VehicleRow = { ...vehicleRow, organisationId: input.organizationId }
-  if (input.returnToBase && !base) {
+  if (input.returnToBase && !base && !selectedStart) {
     return { ok: false, code: "base_required", error: "Для возврата укажите координаты базы в настройках" }
   }
   const driver = input.driverId
@@ -349,22 +385,37 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     order: byOrderId.get(operation.orderId)!,
   }))
   const firstPickup = moves[0].order.pickup
-  const start: Place = hasDriverLocation
+  const selectedLookup = selectedStart ? await loadPlacesGeo([selectedStart.label], geoSource) : null
+  const selectedPlace = selectedStart ? selectedLookup?.places.get(cityKey(selectedStart.label)) : null
+  const start: Place = selectedStart
     ? {
-        id: `point:${(lat as number).toFixed(6)},${(lng as number).toFixed(6)}`,
-        city: `Местоположение водителя ${driver?.name ?? ""}`.trim(),
-        region: firstPickup.region,
-        point: { lat: lat as number, lng: lng as number },
-        timeZone: firstPickup.timeZone,
+        id: `point:${selectedStart.point.lat.toFixed(6)},${selectedStart.point.lng.toFixed(6)}`,
+        city: selectedStart.label,
+        region: selectedPlace?.region ?? null,
+        point: selectedStart.point,
+        timeZone: selectedPlace?.timeZone ?? null,
       }
-    : firstPickup
+    : hasDriverLocation
+      ? {
+          id: `point:${(lat as number).toFixed(6)},${(lng as number).toFixed(6)}`,
+          city: `Местоположение водителя ${driver?.name ?? ""}`.trim(),
+          region: firstPickup.region,
+          point: { lat: lat as number, lng: lng as number },
+          timeZone: firstPickup.timeZone,
+        }
+      : firstPickup
   const vehicle = vehicleFromRow(vehicleOrg, start, settingsRow, base?.region ?? baseRegionHint)
-  const settings = { ...settingsFromOrg(settingsRow), returnMode: "free" as const }
-  const includeReturn = Boolean(input.returnToBase && base)
+  const settings = {
+    ...settingsFromOrg(settingsRow),
+    returnMode: "free" as const,
+    ...(input.maxHours !== undefined ? { maxRouteHours: input.maxHours } : {}),
+  }
+  const returnPlace = selectedStart ? start : base
+  const includeReturn = Boolean(input.returnToBase && returnPlace)
 
   const regions = regionsFromRows([
     start.region,
-    base?.region,
+    returnPlace?.region,
     ...builtOrders.flatMap((order) => [order.pickup.region, order.delivery.region]),
   ])
   const distance = new DistanceEngine({
@@ -376,7 +427,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     requestBudget: Number(process.env.OSRM_REQUEST_BUDGET ?? 200) || 200,
     regions,
   })
-  await distance.prefetch(chainPairs(start, moves, includeReturn ? base : null))
+  await distance.prefetch(chainPairs(start, moves, includeReturn ? returnPlace : null))
 
   const compatibilityWarnings: string[] = []
   for (const order of builtOrders) {
@@ -420,7 +471,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
         : "sequential",
       includeReturn,
       exact: true,
-      returnPlace: base ?? start,
+      returnPlace: returnPlace ?? start,
       openRouteNoReturnCommitment: !includeReturn,
     }
   )
@@ -444,7 +495,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     ...(located.geocoded.length
       ? [`Координаты найдены геокодером: ${located.geocoded.join(", ")}. Расчёт предварительный.`]
       : []),
-    ...(!hasDriverLocation
+    ...(!selectedStart && !hasDriverLocation
       ? ["Свежая геопозиция водителя с выбранной машиной недоступна — подъезд к погрузке не включён в расчёт"]
       : []),
     ...plan.warnings,
@@ -483,12 +534,15 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     baseIncluded: false,
     returnIncluded: includeReturn,
     start: {
-      kind: hasDriverLocation ? "driver" : "pickup",
+      kind: selectedStart ? "selected" : hasDriverLocation ? "driver" : "pickup",
       point: start.point!,
       label: start.city,
-      gpsUpdatedAt: hasDriverLocation && driver?.lastGpsUpdate ? new Date(driver.lastGpsUpdate).toISOString() : null,
+      gpsUpdatedAt:
+        !selectedStart && hasDriverLocation && driver?.lastGpsUpdate
+          ? new Date(driver.lastGpsUpdate).toISOString()
+          : null,
     },
-    endBase: includeReturn && base?.point ? base.point : null,
+    endBase: includeReturn && returnPlace?.point ? returnPlace.point : null,
     places: Object.fromEntries(
       cities.flatMap((raw) => {
         const place = located.places.get(cityKey(raw))

@@ -68,7 +68,12 @@ type CreateRouteBody = {
   orderIds?: string[]
   name?: string | null
   notes?: string | null
-  manualRoute?: { operations: unknown; returnToBase: boolean }
+  manualRoute?: {
+    operations: unknown
+    returnToBase: boolean
+    maxHours?: number
+    start?: { label: string; point: { lat: number; lng: number } }
+  }
   totalPrice?: number
   totalDistance?: number
   totalWeight?: number
@@ -436,6 +441,8 @@ export async function POST(request: NextRequest) {
         driverId,
         returnToBase: body.manualRoute.returnToBase,
         operations: body.manualRoute.operations,
+        maxHours: body.manualRoute.maxHours,
+        start: body.manualRoute.start,
       })
       if (!manualEstimate.ok) return NextResponse.json({ success: false, ...manualEstimate }, { status: 422 })
     }
@@ -641,7 +648,12 @@ export async function POST(request: NextRequest) {
           driverId: driverId || null,
           vehicleId: vehicle!.id,
           start: { ...manualEstimate.start.point, label: manualEstimate.start.label, kind: manualEstimate.start.kind },
-          returnBase: manualEstimate.endBase ? { ...manualEstimate.endBase, label: "База" } : null,
+          returnBase: manualEstimate.endBase
+            ? {
+                ...manualEstimate.endBase,
+                label: manualEstimate.start.kind === "selected" ? manualEstimate.start.label : "База",
+              }
+            : null,
           legs: manualEstimate.plan.segments.map((segment) => ({
             from: segment.fromPoint,
             to: segment.toPoint,

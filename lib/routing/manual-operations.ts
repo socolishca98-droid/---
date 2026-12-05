@@ -43,7 +43,7 @@ export interface ManualRouteSnapshot {
   operations: ManualOperation[]
   driverId: string | null
   vehicleId: string
-  start: { lat: number; lng: number; label: string; kind: "driver" | "pickup" }
+  start: { lat: number; lng: number; label: string; kind: "driver" | "pickup" | "selected" }
   returnBase: { lat: number; lng: number; label: string } | null
   legs: Array<{ from: { lat: number; lng: number }; to: { lat: number; lng: number }; km: number; source: string }>
   economics: { revenue: number; knownCostRub: number; netRub: number; totalKm: number; status: string }
@@ -73,7 +73,7 @@ export function parseManualRouteSnapshot(raw: string | null | undefined): Manual
       value.version !== 1 ||
       typeof value.vehicleId !== "string" ||
       (value.driverId !== null && typeof value.driverId !== "string") ||
-      (value.start?.kind !== "driver" && value.start?.kind !== "pickup") ||
+      (value.start?.kind !== "driver" && value.start?.kind !== "pickup" && value.start?.kind !== "selected") ||
       !Array.isArray(value.orders) ||
       !Array.isArray(value.legs) ||
       !value.economics ||

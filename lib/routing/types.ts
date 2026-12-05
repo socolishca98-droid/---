@@ -234,12 +234,7 @@ export interface Vehicle {
 /** Режим возврата на базу — участвует ВНУТРИ построения, а не после него. */
 export type ReturnMode = "required" | "preferred" | "free"
 
-export type RankingCriterion =
-  | "profit"
-  | "profitPerKm"
-  | "emptyShare"
-  | "duration"
-  | "returnRequired"
+export type RankingCriterion = "profit" | "profitPerKm" | "emptyShare" | "duration" | "returnRequired"
 
 export interface Settings {
   returnMode: ReturnMode
@@ -254,6 +249,8 @@ export interface Settings {
   /** Отклонение ради следующего груза, км (справочно, не фильтр) */
   detourBaseKm: number
   detourShare: number
+  /** Optional hard pickup radius for the assistant; undefined retains optimiser behaviour. */
+  pickupDetourKm?: number
   /** Нижняя граница остатка на километр, ₽ (0 — не фильтровать) */
   minContributionPerKm: number
   /** Подготовка машины перед выездом, часы */
