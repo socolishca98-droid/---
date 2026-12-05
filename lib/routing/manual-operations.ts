@@ -1,3 +1,5 @@
+import type { TripStageInput } from "../eta/trip"
+
 /** The same ordered pickup/dropoff operations are used by estimate and execution. */
 export type ManualOperation = { kind: "load" | "unload"; orderId: string }
 
@@ -36,6 +38,8 @@ export function validateManualOperations(value: unknown, ids: readonly string[])
 
 export interface ManualRouteSnapshot {
   version: 1
+  /** Last synchronized stage geometry. Facts are tied to this version, not to a new address. */
+  executionStages?: TripStageInput[]
   operations: ManualOperation[]
   driverId: string | null
   vehicleId: string
@@ -97,6 +101,22 @@ export function parseManualRouteSnapshot(raw: string | null | undefined): Manual
           point(o.fromPoint) &&
           point(o.toPoint)
       )
+    )
+      return null
+    if (
+      value.executionStages !== undefined &&
+      (!Array.isArray(value.executionStages) ||
+        !value.executionStages.every(
+          (stage, index) =>
+            stage &&
+            stage.sequence === index &&
+            ["driving", "return_to_base", "loading", "unloading"].includes(stage.kind) &&
+            (stage.orderId == null || typeof stage.orderId === "string") &&
+            (stage.address === undefined || typeof stage.address === "string") &&
+            (stage.kind === "driving" || stage.kind === "return_to_base"
+              ? point(stage.from) && point(stage.to)
+              : point(stage.point) && stage.stop?.kind === stage.kind)
+        ))
     )
       return null
     if (

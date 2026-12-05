@@ -20,6 +20,8 @@ import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type 
 import { POST as routesPost } from "@/app/api/routes/route"
 import { GET as routeGet, PATCH as routePatch } from "@/app/api/routes/[routeId]/route"
 import { GET as mapGet } from "@/app/api/routes/[routeId]/map/route"
+import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
+import { POST as stagePost } from "@/app/api/m/route/stage/route"
 import { completeRoute } from "@/lib/routes/complete-route"
 import { applyMark, markDeliveredOrders } from "@/lib/routes/stage-service"
 import { availableTripActions, checkTripCommand } from "@/lib/eta/trip-actions"
@@ -544,6 +546,192 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect(memoryDb.find("order", b)?.status).toBe("delivered")
   })
 
+  it("после перестановки учитывает уже погруженный груз и не разрешает перегруз", async () => {
+    const a = seedOrder("reorderCapacityA", { weight: 12000, volume: 20 })
+    const b = seedOrder("reorderCapacityB", { weight: 12000, volume: 20 })
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+      { kind: "load", orderId: b },
+      { kind: "unload", orderId: b },
+    ]
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: { orderIds: [a, b], vehicleId: world.vehicleA, manualRoute: { operations, returnToBase: false } },
+      })
+    )
+    expect(response.status).toBe(200)
+    const source = { routeId: (await jsonOf(response)).route.id, organizationId: world.orgA, ensureStages: true }
+    await getRouteTripEta(source)
+    const loading = memoryDb.find(
+      "routeStage",
+      (row) => row.routeId === source.routeId && row.orderId === a && row.type === "loading"
+    )!
+    loading.status = "completed"
+    loading.startedAt = new Date()
+    loading.endedAt = new Date()
+    const reordered = await routePatch(
+      makeRequest("PATCH", `/api/routes/${source.routeId}`, {
+        cookie: cookieA,
+        body: {
+          orderSequence: [
+            { orderId: b, sequence: 1 },
+            { orderId: a, sequence: 2 },
+          ],
+        },
+      }),
+      routeContext({ routeId: source.routeId })
+    )
+    expect(reordered.status).toBe(200)
+    const trip = await getRouteTripEta(source)
+    expect(trip!.stages.find((stage) => stage.kind === "loading" && stage.orderId === b)?.loadingBlockReason).toContain(
+      "вместимость"
+    )
+    expect(checkTripCommand(trip!, true, "start_operation").ok).toBe(false)
+    expect(availableTripActions(trip!, true).blocked.some((action) => action.reason.includes("вместимость"))).toBe(true)
+  })
+
+  it("смена адреса в пути сохраняет старое плечо и строит новое после прибытия", async () => {
+    const a = seedOrder("movingChangedAddress")
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date()
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+    ]
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [a],
+          vehicleId: world.vehicleA,
+          driverId: world.driverA,
+          manualRoute: { operations, returnToBase: false },
+        },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    const source = { routeId: data.route.id, organizationId: world.orgA, ensureStages: true }
+    const before = await getRouteTripEta(source)
+    expect(before!.stages[0].to).toMatchObject({ lat: 57.626, lng: 39.894 })
+    const ids = await listRouteStageIds(source)
+    const oldId = ids![0]!
+    await applyMark(oldId, "start_driving", new Date(), world.orgA)
+    const changed = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${a}`, { cookie: cookieA, body: { routeFrom: "Москва" } }),
+      routeContext({ id: a })
+    )
+    expect(changed.status).toBe(200)
+    let trip = await getRouteTripEta(source)
+    expect(trip!.stages[0].actualStartAt).toBeTruthy()
+    expect(trip!.stages[0].to).toMatchObject({ lat: 57.626, lng: 39.894 })
+    expect(trip!.stages[1].from).toMatchObject({ lat: 57.626, lng: 39.894 })
+    expect(trip!.stages[1].to).toMatchObject({ lat: 55.7558, lng: 37.6173 })
+    const newIds = await listRouteStageIds(source)
+    expect(newIds![0]).toBe(oldId)
+    expect(newIds![1]).not.toBe(oldId)
+    expect((await getRouteTripEta(source))!.stages[0].to).toMatchObject({ lat: 57.626, lng: 39.894 })
+    const mapped = await mapGet(
+      makeRequest("GET", "/api/routes/map", { cookie: cookieA }),
+      routeContext({ routeId: source.routeId })
+    )
+    const map = await jsonOf(mapped)
+    expect(map.segments[0].geometry.at(-1)).toEqual([57.626, 39.894])
+    expect(map.segments[1].geometry.at(-1)).toEqual([55.7558, 37.6173])
+    memoryDb.insert("atiCity", {
+      cityId: 78,
+      name: "Кострома",
+      region: "Костромская область",
+      lat: 57.767,
+      lon: 40.927,
+      nameKey: "кострома",
+    })
+    const changedAgain = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${a}`, { cookie: cookieA, body: { routeFrom: "Кострома" } }),
+      routeContext({ id: a })
+    )
+    expect(changedAgain.status).toBe(200)
+    trip = await getRouteTripEta(source)
+    expect(trip!.stages[0].to).toMatchObject({ lat: 57.626, lng: 39.894 })
+    expect(trip!.stages[1].to).toMatchObject({ lat: 57.767, lng: 40.927 })
+    await applyMark(oldId, "arrive_point", new Date(), world.orgA)
+    trip = await getRouteTripEta(source)
+    expect(trip!.stages[0].completed).toBe(true)
+    expect(trip!.stages[1].actualStartAt).toBeNull()
+    expect(trip!.stages[1].completed).toBe(false)
+    for (let n = 0; n < 15; n++) {
+      trip = await getRouteTripEta(source)
+      const index = trip!.stages.findIndex((stage) => !stage.completed)
+      if (index < 0) break
+      const stageIds = await listRouteStageIds(source)
+      const movement = trip!.stages[index].kind === "driving"
+      await applyMark(stageIds![index]!, movement ? "start_driving" : "start_operation", new Date(), world.orgA)
+      await applyMark(stageIds![index]!, movement ? "arrive_point" : "finish_operation", new Date(), world.orgA)
+      await markDeliveredOrders(source.routeId, world.orgA, new Date())
+    }
+    expect(memoryDb.find("order", a)?.status).toBe("delivered")
+  })
+
+  it("команды водителя после смены адреса закрывают старое плечо, затем новое", async () => {
+    const a = seedOrder("movingDriverCommand")
+    const driver = memoryDb.find("driver", world.driverA)!
+    driver.latitude = 57.7
+    driver.longitude = 39.9
+    driver.lastGpsUpdate = new Date()
+    const operations = [
+      { kind: "load", orderId: a },
+      { kind: "unload", orderId: a },
+    ]
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [a],
+          vehicleId: world.vehicleA,
+          driverId: world.driverA,
+          manualRoute: { operations, returnToBase: false },
+        },
+      })
+    )
+    const routeId = (await jsonOf(response)).route.id
+    const command = async (command: string) =>
+      stagePost(makeRequest("POST", "/api/m/route/stage", { cookie: cookieDriverA, body: { routeId, command } }))
+    expect((await command("start_trip")).status).toBe(200)
+    expect((await command("start_driving")).status).toBe(200)
+    const stage = memoryDb.find(
+      "routeStage",
+      (row) => row.routeId === routeId && row.type === "driving" && row.sequence === 0
+    )!
+    expect(stage.startedAt).toBeTruthy()
+    expect(
+      (
+        await orderPatch(
+          makeRequest("PATCH", `/api/orders/${a}`, { cookie: cookieA, body: { routeFrom: "Москва" } }),
+          routeContext({ id: a })
+        )
+      ).status
+    ).toBe(200)
+    expect((await command("arrive_point")).status).toBe(200)
+    expect(stage.endedAt).toBeTruthy()
+    const trip = await getRouteTripEta({ routeId, organizationId: world.orgA, ensureStages: true })
+    expect(trip!.stages[0].to).toMatchObject({ lat: 57.626, lng: 39.894 })
+    expect(trip!.stages[0].completed).toBe(true)
+    expect(trip!.stages[1].to).toMatchObject({ lat: 55.7558, lng: 37.6173 })
+    expect(trip!.stages[1].actualStartAt).toBeNull()
+    expect((await command("start_driving")).status).toBe(200)
+    const newStage = memoryDb.find(
+      "routeStage",
+      (row) => row.routeId === routeId && row.type === "driving" && row.sequence === 1
+    )!
+    expect(newStage.id).not.toBe(stage.id)
+    expect(newStage.startedAt).toBeTruthy()
+    expect(newStage.endedAt).toBeFalsy()
+  })
+
   it("выбранный возврат сохраняется и не позволяет завершить рейс до прибытия", async () => {
     const a = seedOrder("savedReturn")
     const driver = memoryDb.find("driver", world.driverA)!
@@ -570,6 +758,18 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     memoryDb.find("order", a)!.status = "delivered"
     const trip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
     expect(trip!.returnToBase).not.toBeNull()
+    const withoutReturn = await getRouteTripEta({
+      routeId: data.route.id,
+      organizationId: world.orgA,
+      ensureStages: true,
+      returnToBase: false,
+    })
+    expect(withoutReturn!.returnToBase).toBeNull()
+    expect(
+      memoryDb.rows("routeStage").some((stage) => stage.routeId === data.route.id && stage.type === "return_to_base")
+    ).toBe(true)
+    const realTrip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
+    expect(realTrip!.returnToBase).not.toBeNull()
     const blocked = await completeRoute({ routeId: data.route.id, organizationId: world.orgA, actorName: "Логист" })
     expect(blocked.ok).toBe(false)
     expect(blocked.error).toContain("возврат на базу")

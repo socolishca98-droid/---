@@ -75,11 +75,15 @@ interface LoadedRoute {
     routeTo: string
     routeSequence: number | null
     distance: number
+    weight: number | null
+    volume: number | null
+    overloadApproved: boolean
     status: string
     createdAt: Date
   }>
   vehicle: VehicleInput | null
   manualPlan: ManualRouteSnapshot | null
+  manualPlanRaw: string | null
   settings: {
     baseLat: number | null
     baseLng: number | null
@@ -140,6 +144,9 @@ async function loadRoute(source: RouteTripSource): Promise<LoadedRoute | null> {
             routeTo: true,
             routeSequence: true,
             distance: true,
+            weight: true,
+            volume: true,
+            overloadApproved: true,
             status: true,
             createdAt: true,
           },
@@ -206,6 +213,7 @@ async function loadRoute(source: RouteTripSource): Promise<LoadedRoute | null> {
     },
     orders: route.orders,
     manualPlan,
+    manualPlanRaw: manualRow?.payload ?? null,
     vehicle: route.vehicle
       ? {
           type: route.vehicle.type ?? undefined,
@@ -338,7 +346,7 @@ export async function ensureRouteStages(
   const loaded = preloaded ?? (await loadRoute(source))
   if (!loaded) return 0
 
-  const built = await buildStagesForRoute(loaded, source)
+  const built = await buildStagesForRoute(loaded, { ...source, returnToBase: undefined })
   return syncRouteStages(loaded, built, source)
 }
 
@@ -383,8 +391,30 @@ async function syncRouteStages(
   const stale = loaded.stages.filter(
     (stage) => unused.has(stage.id) && stage.startedAt == null && stage.endedAt == null
   )
-  if (!stale.length && !resequenced.length && !missing.length) return 0
+  // Save geometry alongside the stage rows, atomically. A future route edit
+  // must be able to reconstruct the exact plan against which facts were made.
+  const persistedStages = built.stages.map((stage): TripStageInput => ({
+    kind: stage.kind,
+    sequence: stage.sequence,
+    orderId: stage.orderId ?? null,
+    ...(stage.address ? { address: stage.address } : {}),
+    ...(stage.from ? { from: stage.from } : {}),
+    ...(stage.to ? { to: stage.to } : {}),
+    ...(stage.point ? { point: stage.point } : {}),
+    ...(stage.leg ? { leg: stage.leg } : {}),
+    ...(stage.stop ? { stop: { kind: stage.stop.kind } } : {}),
+  }))
+  const planPayload = loaded.manualPlan && JSON.stringify({ ...loaded.manualPlan, executionStages: persistedStages })
+  const planChanged = Boolean(planPayload && planPayload !== loaded.manualPlanRaw)
+  if (!stale.length && !resequenced.length && !missing.length && !planChanged) return 0
   await prisma.$transaction(async (tx) => {
+    if (planChanged && planPayload && loaded.manualPlanRaw) {
+      const updated = await tx.manualRoutePlan.updateMany({
+        where: { routeId: source.routeId, organizationId: source.organizationId, payload: loaded.manualPlanRaw },
+        data: { payload: planPayload },
+      })
+      if (updated.count !== 1) throw new Error("План рейса изменился одновременно. Повторите действие")
+    }
     if (stale.length > 0) {
       await tx.routeStage.deleteMany({
         where: {
@@ -505,37 +535,87 @@ async function buildStagesForRoute(loaded: LoadedRoute, source: RouteTripSource)
       )
     : undefined
 
-  return {
-    stages: buildRouteStages(
-      loaded.orders.map((order) => ({
-        id: order.id,
-        routeFrom: order.routeFrom,
-        routeTo: order.routeTo,
-        from: byOrder.get(order.id)?.from,
-        to: byOrder.get(order.id)?.to,
-        routeSequence: order.routeSequence,
-      })),
-      {
-        origin: snapshot
-          ? snapshot.start.kind === "driver" &&
-            (snapshot.driverId !== loaded.route.driverId || snapshot.vehicleId !== loaded.route.vehicleId)
-            ? null
-            : { point: snapshot.start, address: snapshot.start.label }
-          : originPoint(loaded),
-        operations,
-        stopAtMissingPoint: Boolean(snapshot),
-        returnToBase:
-          source.returnToBase === false
-            ? null
-            : snapshot
-              ? snapshot.returnBase
-                ? { point: snapshot.returnBase, address: snapshot.returnBase.label }
-                : null
-              : originPoint(loaded),
-      }
-    ),
-    unlocatedOrders,
+  const routeOrders = loaded.orders.map((order) => ({
+    id: order.id,
+    routeFrom: order.routeFrom,
+    routeTo: order.routeTo,
+    from: byOrder.get(order.id)?.from,
+    to: byOrder.get(order.id)?.to,
+    routeSequence: order.routeSequence,
+  }))
+  const origin = snapshot
+    ? snapshot.start.kind === "driver" &&
+      (snapshot.driverId !== loaded.route.driverId || snapshot.vehicleId !== loaded.route.vehicleId)
+      ? null
+      : { point: snapshot.start, address: snapshot.start.label }
+    : originPoint(loaded)
+  const returnToBase =
+    source.returnToBase === false
+      ? null
+      : snapshot
+        ? snapshot.returnBase
+          ? { point: snapshot.returnBase, address: snapshot.returnBase.label }
+          : null
+        : originPoint(loaded)
+
+  // A marked stage is a historical fact tied to the geometry shown at the
+  // time, not to the current address or a reused sequence number. Keep the
+  // whole executed prefix and rebuild only the unstarted suffix from its end.
+  let prefix: TripStageInput[] = []
+  if (snapshot) {
+    const previous =
+      snapshot.executionStages ??
+      buildRouteStages(
+        snapshot.orders.map((order, index) => ({
+          id: order.id,
+          routeFrom: order.from,
+          routeTo: order.to,
+          from: order.fromPoint,
+          to: order.toPoint,
+          routeSequence: index + 1,
+        })),
+        {
+          origin: { point: snapshot.start, address: snapshot.start.label },
+          operations: snapshot.operations,
+          returnToBase: snapshot.returnBase ? { point: snapshot.returnBase, address: snapshot.returnBase.label } : null,
+        }
+      )
+    const marked = loaded.stages.filter((stage) => stage.startedAt || stage.endedAt)
+    const oldKeys = new Set(previous.map(routeStageKey))
+    if (marked.some((stage) => !oldKeys.has(routeStageKey(stage))))
+      throw new Error("История этапов рейса не совпадает с сохранённым планом; требуется сверка логистом")
+    const markedKeys = new Set(marked.map(routeStageKey))
+    const lastMarked = previous.reduce(
+      (last, stage, index) => (markedKeys.has(routeStageKey(stage)) ? index : last),
+      -1
+    )
+    if (lastMarked >= 0) prefix = previous.slice(0, lastMarked + 1)
   }
+
+  const completedOperations = new Set(
+    prefix.flatMap((stage) =>
+      stage.orderId && (stage.kind === "loading" || stage.kind === "unloading")
+        ? [`${stage.kind}:${stage.orderId}`]
+        : []
+    )
+  )
+  const remaining = operations?.filter(
+    (operation) =>
+      !completedOperations.has(`${operation.kind === "load" ? "loading" : "unloading"}:${operation.orderId}`)
+  )
+  const last = prefix.at(-1)
+  const lastPoint = last && (last.kind === "driving" || last.kind === "return_to_base" ? last.to : last.point)
+  const lastAddress =
+    last?.kind === "driving" || last?.kind === "return_to_base" ? last.address?.split(" → ").at(-1) : last?.address
+  const tail = buildRouteStages(routeOrders, {
+    origin: lastPoint ? { point: lastPoint, address: lastAddress } : origin,
+    operations: prefix.length ? remaining : operations,
+    operationsAreRemaining: Boolean(prefix.length),
+    sequenceOffset: prefix.length,
+    stopAtMissingPoint: Boolean(snapshot),
+    returnToBase,
+  })
+  return { stages: [...prefix, ...tail], unlocatedOrders }
 }
 
 /** Точка базы организации или null, если база не задана в настройках. */
@@ -685,7 +765,10 @@ export async function getRouteTripEta(source: RouteTripSource): Promise<TripEtaR
   // Этапы должны существовать строками, иначе некуда писать отметки водителя.
   // Синхронизируем по уже построенным этапам — без второй сборки.
   if (source.ensureStages) {
-    await syncRouteStages(loaded, built, source)
+    // A what-if forecast without return must not rewrite the real itinerary.
+    const canonical =
+      source.returnToBase === false ? await buildStagesForRoute(loaded, { ...source, returnToBase: undefined }) : built
+    await syncRouteStages(loaded, canonical, source)
     lap("syncStages")
   }
 
@@ -765,6 +848,33 @@ export async function getRouteTripEta(source: RouteTripSource): Promise<TripEtaR
   }
 
   const result = calculateTripEta(stages, options)
+  if (snapshot) {
+    const orders = new Map(loaded.orders.map((order) => [order.id, order]))
+    const carried = new Set<string>()
+    for (const stage of result.stages) {
+      if (!stage.orderId) continue
+      if (stage.kind === "unloading") carried.delete(stage.orderId)
+      if (stage.kind !== "loading") continue
+      carried.add(stage.orderId)
+      const weight = [...carried].reduce((sum, id) => sum + (orders.get(id)?.weight ?? 0), 0)
+      const volume = [...carried].reduce((sum, id) => sum + (orders.get(id)?.volume ?? 0), 0)
+      const capacity = loaded.vehicle?.capacity ?? 0
+      const maxVolume = loaded.vehicle?.volume ?? 0
+      if (
+        !stage.completed &&
+        !stage.actualStartAt &&
+        !orders.get(stage.orderId)?.overloadApproved &&
+        ((capacity > 0 && weight > capacity) || (maxVolume > 0 && volume > maxVolume))
+      ) {
+        stage.loadingBlockReason =
+          "Погрузка превысит вместимость машины. Логисту нужно изменить порядок грузов или согласовать перегруз"
+        if (!result.dataQuality.warnings.includes(stage.loadingBlockReason))
+          result.dataQuality.warnings.push(stage.loadingBlockReason)
+        result.reliable = false
+        result.reliabilityNote = stage.loadingBlockReason
+      }
+    }
+  }
   lap("calculate")
 
   if (tripEtaCache.size >= TRIP_ETA_CACHE_LIMIT) {

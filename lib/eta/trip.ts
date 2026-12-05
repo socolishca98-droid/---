@@ -156,6 +156,8 @@ export interface TripStageForecast {
   stopRequest?: StopRequest
   /** Сегмент движка, соответствующий плечу */
   segment?: SegmentForecast
+  /** Погрузка недоступна, если оставшийся порядок превышает вместимость. */
+  loadingBlockReason?: string
   /** Был ли этап уже завершен к моменту расчёта */
   completed: boolean
   /** Является ли этап текущим (начат, но не завершён) */
@@ -309,6 +311,9 @@ export function buildRouteStages(
   options: {
     origin?: { point: Coordinates; address?: string } | null
     operations?: ManualOperation[]
+    /** Internal: the prefix is already executed and this list contains only remaining stops. */
+    operationsAreRemaining?: boolean
+    sequenceOffset?: number
     stopAtMissingPoint?: boolean
     returnToBase?: { point: Coordinates; address?: string } | null
     /** Фактические времена по этапам: ключ — orderId + вид операции */
@@ -327,7 +332,7 @@ export function buildRouteStages(
   })
 
   const stages: TripStageInput[] = []
-  let sequence = 0
+  let sequence = options.sequenceOffset ?? 0
   let cursor: Coordinates | undefined = options.origin?.point
   let cursorAddress: string | undefined = options.origin?.address
 
@@ -337,6 +342,7 @@ export function buildRouteStages(
 
   const orderById = new Map(ordered.map((order) => [order.id, order]))
   const operations =
+    (options.operationsAreRemaining && options.operations) ||
     (options.operations &&
       validateManualOperations(
         options.operations,

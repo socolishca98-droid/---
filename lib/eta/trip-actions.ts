@@ -156,7 +156,9 @@ export function availableTripActions(trip: TripEtaResult, routeStarted: boolean)
     }
   } else {
     // Операция: погрузка, выгрузка, документы, ожидание
-    if (current.actualStartAt) {
+    if (current.kind === "loading" && !current.actualStartAt && current.loadingBlockReason) {
+      blocked.push({ command: "start_operation", reason: current.loadingBlockReason })
+    } else if (current.actualStartAt) {
       available.push({ command: "finish_operation", label: finishOperationLabel(current.kind), primary: true })
     } else {
       available.push({ command: "start_operation", label: operationLabel(current.kind), primary: true })
@@ -272,6 +274,8 @@ export function checkTripCommand(
       return { ok: true, stageIndex: currentIndex! }
 
     case "start_operation":
+      if (current.kind === "loading" && current.loadingBlockReason)
+        return { ok: false, reason: current.loadingBlockReason }
       if (current.kind === "driving" || current.kind === "return_to_base") {
         return { ok: false, reason: "Сейчас движение: операции ещё не начинались" }
       }
