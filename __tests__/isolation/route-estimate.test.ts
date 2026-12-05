@@ -635,6 +635,12 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect(newIds![0]).toBe(oldId)
     expect(newIds![1]).not.toBe(oldId)
     expect((await getRouteTripEta(source))!.stages[0].to).toMatchObject({ lat: 57.626, lng: 39.894 })
+    // The test checks the stored endpoints, independently of the public router
+    // (which may snap them to nearby roads or be unavailable in CI).
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 500 }))
+    )
     const mapped = await mapGet(
       makeRequest("GET", "/api/routes/map", { cookie: cookieA }),
       routeContext({ routeId: source.routeId })
