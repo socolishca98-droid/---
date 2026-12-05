@@ -1133,6 +1133,29 @@ export default function RouteAssistantPage() {
       // серверным. Два разных ответа на один вопрос хуже, чем один медленный.
       // При недоступном сервере возможен помеченный упрощённый расчёт.
       // Отказ по данным не обходим: экран показывает причину.
+      let chosenStartPoint = resolveStartPoint(start)
+      if (!chosenStartPoint && parseAddress(start).street) {
+        try {
+          const response = await fetch("/api/logist/routing/start-point", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ address: start.trim() }),
+            signal: AbortSignal.timeout(30000),
+          })
+          const result = (await response.json()) as {
+            ok?: boolean
+            point?: Point
+            error?: string
+          }
+          if (!response.ok || !result.ok || !result.point) throw new Error(result.error || "Адрес старта не найден")
+          chosenStartPoint = result.point
+        } catch (error) {
+          setRebuilding(false)
+          if (!instant) setPhase("setup")
+          toast.error(error instanceof Error ? error.message : "Не удалось определить координаты адреса старта")
+          return
+        }
+      }
       const outcome = await requestServerPlan({
         startCity: start.trim(),
         loads: pool,
@@ -1146,7 +1169,7 @@ export default function RouteAssistantPage() {
         detourKm,
         startRadiusKm: radiusOverride ?? startRadiusKm,
         maxHours: hoursLimit ?? maxHours,
-        startPoint: resolveStartPoint(start),
+        startPoint: chosenStartPoint,
         // Ставка работы машины из настроек организации: без неё «прибыль» на
         // экране снова станет «после одного топлива».
         operatingCostPerKmRub: operatingCostPerKm,
@@ -2578,8 +2601,8 @@ function SetupPhase({
           <p className="mt-2 text-[12px] text-muted-foreground">Считаю расстояния между городами биржи…</p>
         ) : noStartPoint ? (
           <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
-            Нет координат выбранной точки старта. Укажите город из справочника или заполните координаты базы; без них
-            маршрут не строится.
+            Нет координат выбранной точки старта. Укажите город из справочника или полный адрес с номером дома —
+            помощник попробует определить его координаты при построении.
           </p>
         ) : null}
 

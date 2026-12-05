@@ -137,3 +137,49 @@ describe("автоматический помощник: серверный ко
     expect(result.data.summary.skipped.length).toBeGreaterThan(0)
   })
 })
+
+describe("геокодирование адреса старта", () => {
+  it("допускает только сотрудников и не подменяет дом центром города", async () => {
+    const { POST } = await import("@/app/api/logist/routing/start-point/route")
+    const address = "Ярославль, улица Докучалова, дом 12"
+    const invoke = (body: unknown, session?: string) =>
+      POST(makeRequest("POST", "/api/logist/routing/start-point", { cookie: session, body }))
+    expect((await invoke({ address })).status).toBe(401)
+    expect((await invoke({ address: "Ярославль" }, cookie)).status).toBe(400)
+    expect((await invoke({ address }, cookie)).status).toBe(422)
+  })
+
+  it("возвращает точные координаты проверенного дома от геокодера", async () => {
+    const { POST } = await import("@/app/api/logist/routing/start-point/route")
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              features: [
+                {
+                  properties: {
+                    city: "Ярославль",
+                    street: "Докучалова",
+                    housenumber: "17",
+                    state: "Ярославская область",
+                  },
+                  geometry: { coordinates: [39.9, 57.6] },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+      )
+    )
+    const response = await POST(
+      makeRequest("POST", "/api/logist/routing/start-point", {
+        cookie,
+        body: { address: "Ярославль, улица Докучалова, дом 17" },
+      })
+    )
+    expect(response.status).toBe(200)
+    expect((await jsonOf(response)).point).toEqual({ lat: 57.6, lng: 39.9 })
+  })
+})
