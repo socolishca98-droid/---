@@ -337,110 +337,32 @@ test("номера домов с корпусами и строениями ср
   }
 })
 
-function twoGisBuilding({
-  city = "Пермь",
-  region = "Пермский край",
-  street = "улица Ленина",
-  house = "12к2",
-  precision = "exact",
-  lat = 58.01,
-  lng = 56.23,
-} = {}) {
-  return {
-    type: "building",
-    point: { lat, lon: lng },
-    address: { components: [{ type: "street_number", street, number: house }] },
-    adm_div: [
-      { type: "region", name: region },
-      { type: "city", name: city },
-    ],
-    search_attributes: { dgis_address_details: { precision } },
-  }
-}
-
-test("2ГИС автоматически находит подтверждённый дом, если выбран и настроен геокодер", async () => {
-  const previous = process.env.TWOGIS_GEOCODER_API_KEY
-  const yandex = process.env.YANDEX_GEOCODER_API_KEY
-  process.env.TWOGIS_GEOCODER_API_KEY = "test-geocoder-key"
-  delete process.env.YANDEX_GEOCODER_API_KEY
-  const raw = "Пермь, улица Ленина, дом 12, корпус 2"
-  try {
-    const found = await geocodeRoutePlaces([raw], async (url) => {
-      assert.equal(url.hostname, "catalog.api.2gis.com")
-      assert.equal(url.searchParams.get("q"), raw)
-      assert.equal(url.searchParams.get("type"), "building")
-      return { ok: true, json: async () => ({ result: { items: [twoGisBuilding()] } }) }
-    })
-    assert.deepEqual(found.get(raw), { lat: 58.01, lng: 56.23 })
-  } finally {
-    if (previous === undefined) delete process.env.TWOGIS_GEOCODER_API_KEY
-    else process.env.TWOGIS_GEOCODER_API_KEY = previous
-    if (yandex !== undefined) process.env.YANDEX_GEOCODER_API_KEY = yandex
-  }
-})
-
-test("2ГИС не выдаёт похожий дом, другой город, улицу или регион за точный адрес", async () => {
-  const previous = process.env.TWOGIS_GEOCODER_API_KEY
-  const yandex = process.env.YANDEX_GEOCODER_API_KEY
-  process.env.TWOGIS_GEOCODER_API_KEY = "test-geocoder-key"
-  delete process.env.YANDEX_GEOCODER_API_KEY
-  try {
-    const raw = "Пермь, улица Ленина, дом 12, корпус 2, Пермский край"
-    const rows = [
-      twoGisBuilding({ house: "12к3" }),
-      twoGisBuilding({ city: "Казань" }),
-      twoGisBuilding({ street: "улица Мира" }),
-      twoGisBuilding({ region: "Кировская область" }),
-      twoGisBuilding({ precision: "near" }),
-      { ...twoGisBuilding(), type: "street" },
-    ]
-    const found = await geocodeRoutePlaces([raw], async (url) => {
-      if (url.hostname === "catalog.api.2gis.com") return { ok: true, json: async () => ({ result: { items: rows } }) }
-      return { ok: true, json: async () => (url.hostname === "photon.komoot.io" ? { features: [] } : []) }
-    })
-    assert.equal(found.has(raw), false)
-  } finally {
-    if (previous === undefined) delete process.env.TWOGIS_GEOCODER_API_KEY
-    else process.env.TWOGIS_GEOCODER_API_KEY = previous
-    if (yandex !== undefined) process.env.YANDEX_GEOCODER_API_KEY = yandex
-  }
-})
-
-test("2ГИС без подтверждения точности не используется как точный дом", async () => {
-  const oldKey = process.env.TWOGIS_GEOCODER_API_KEY
-  process.env.TWOGIS_GEOCODER_API_KEY = "test-geocoder-key"
-  const raw = "Пермь, улица Ленина, дом 12, корпус 2, Пермский край"
-  try {
-    const result = await geocodeRoutePlaces([raw], async (url) => {
-      if (url.hostname !== "catalog.api.2gis.com") return { ok: false }
-      const item = twoGisBuilding()
-      delete item.search_attributes
-      return { ok: true, json: async () => ({ result: { items: [item] } }) }
-    })
-    assert.equal(result.has(raw), false)
-  } finally {
-    if (oldKey === undefined) delete process.env.TWOGIS_GEOCODER_API_KEY
-    else process.env.TWOGIS_GEOCODER_API_KEY = oldKey
-  }
-})
-
-test("при сбое Яндекса подключённый 2ГИС ищет адрес автоматически", async () => {
+test("после отказа Яндекса используется бесплатный резерв, даже если старый ключ 2ГИС задан", async () => {
   const yandex = process.env.YANDEX_GEOCODER_API_KEY
   const gis = process.env.TWOGIS_GEOCODER_API_KEY
   process.env.YANDEX_GEOCODER_API_KEY = "test-yandex-key"
-  process.env.TWOGIS_GEOCODER_API_KEY = "test-geocoder-key"
-  const raw = "Пермь, улица Ленина, дом 12, корпус 2, Пермский край"
-  const providers = []
+  process.env.TWOGIS_GEOCODER_API_KEY = "old-test-key"
+  const raw = "Пермь, улица Ленина, дом 129, Пермский край"
+  const hosts = []
   try {
     const found = await geocodeRoutePlaces([raw], async (url) => {
-      providers.push(url.hostname)
+      hosts.push(url.hostname)
       if (url.hostname === "geocode-maps.yandex.ru") return { ok: false }
-      if (url.hostname === "catalog.api.2gis.com")
-        return { ok: true, json: async () => ({ result: { items: [twoGisBuilding()] } }) }
-      throw new Error("unnecessary provider")
+      assert.equal(url.hostname, "photon.komoot.io")
+      return {
+        ok: true,
+        json: async () => ({
+          features: [
+            {
+              properties: { city: "Пермь", state: "Пермский край", street: "улица Ленина", housenumber: "129" },
+              geometry: { coordinates: [56.23, 58.01] },
+            },
+          ],
+        }),
+      }
     })
     assert.deepEqual(found.get(raw), { lat: 58.01, lng: 56.23 })
-    assert.deepEqual(providers, ["geocode-maps.yandex.ru", "catalog.api.2gis.com"])
+    assert.deepEqual(hosts, ["geocode-maps.yandex.ru", "geocode-maps.yandex.ru", "photon.komoot.io"])
   } finally {
     if (gis === undefined) delete process.env.TWOGIS_GEOCODER_API_KEY
     else process.env.TWOGIS_GEOCODER_API_KEY = gis
