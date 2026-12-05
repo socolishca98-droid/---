@@ -127,12 +127,81 @@ async function readCandidates(url: URL, provider: "photon" | "nominatim", fetche
   }
 }
 
+/** Yandex returns multiple levels, including city/street centroids on partial
+ * matches. Accept only an exact house whose structured components all match. */
+async function readYandexAddress(raw: string, fetcher: Fetcher): Promise<Candidate[]> {
+  const apiKey = process.env.YANDEX_GEOCODER_API_KEY?.trim()
+  if (!apiKey) return []
+  const url = new URL("https://geocode-maps.yandex.ru/1.x/")
+  url.searchParams.set("apikey", apiKey)
+  url.searchParams.set("geocode", raw)
+  url.searchParams.set("format", "json")
+  url.searchParams.set("results", "10")
+  try {
+    const response = await fetcher(url, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      headers: { "Accept-Language": "ru" },
+    })
+    if (!response.ok) return []
+    const data = await response.json()
+    const members = data?.response?.GeoObjectCollection?.featureMember
+    if (!Array.isArray(members)) return []
+    return members.flatMap((member): Candidate[] => {
+      const object = member?.GeoObject
+      const meta = object?.metaDataProperty?.GeocoderMetaData
+      if (meta?.kind !== "house" || meta?.precision !== "exact") return []
+      const components = meta?.Address?.Components
+      if (!Array.isArray(components)) return []
+      const part = (kind: string) =>
+        String(components.find((item: { kind?: string }) => item?.kind === kind)?.name ?? "")
+      const position = typeof object?.Point?.pos === "string" ? object.Point.pos.trim().split(/\s+/).map(Number) : []
+      const [lng, lat] = position
+      if (
+        position.length !== 2 ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180
+      )
+        return []
+      return [
+        {
+          name: part("house"),
+          kind: "house",
+          region: part("province"),
+          city: part("locality"),
+          street: part("street"),
+          house: part("house"),
+          lat,
+          lng,
+        },
+      ]
+    })
+  } catch {
+    return []
+  }
+}
+
+async function readNominatim(url: URL, fetcher: Fetcher, deadline: number): Promise<Candidate[]> {
+  // Respect Nominatim's one-request-per-second policy within this process.
+  const slot = Math.max(Date.now(), nextNominatim)
+  if (slot + TIMEOUT_MS > deadline) return []
+  nextNominatim = slot + 1100
+  const wait = slot - Date.now()
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+  return readCandidates(url, "nominatim", fetcher)
+}
+
 async function resolveOne(raw: string, fetcher: Fetcher, deadline: number): Promise<GeocodedPoint | null> {
   const parsed = parseAddress(raw)
   if (!parsed.city) return null
   // ATI often adds a locality type and district in parentheses, which
   // providers do not understand as part of the name.
   const query = [cityLookupKey(parsed.city), parsed.street, parsed.region].filter(Boolean).join(", ")
+  if (parsed.street && Date.now() + TIMEOUT_MS < deadline) {
+    const fromYandex = chooseRouteGeocode(raw, await readYandexAddress(raw, fetcher))
+    if (fromYandex) return fromYandex
+  }
   const photon = new URL("https://photon.komoot.io/api/")
   photon.searchParams.set("q", query)
   photon.searchParams.set("limit", "10")
@@ -140,18 +209,33 @@ async function resolveOne(raw: string, fetcher: Fetcher, deadline: number): Prom
   const fromPhoton = chooseRouteGeocode(raw, await readCandidates(photon, "photon", fetcher))
   if (fromPhoton) return fromPhoton
 
-  // Respect Nominatim's one-request-per-second policy within this process.
-  const slot = Math.max(Date.now(), nextNominatim)
-  if (slot + TIMEOUT_MS > deadline) return null
-  nextNominatim = slot + 1100
-  const wait = slot - Date.now()
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+  // Photon may rank a street above its house when city comes first. Try the
+  // same components in the form used by OSM, but still verify the result.
+  if (parsed.street && Date.now() + TIMEOUT_MS < deadline) {
+    photon.searchParams.set("q", [parsed.street, cityLookupKey(parsed.city), parsed.region].filter(Boolean).join(", "))
+    const alternative = chooseRouteGeocode(raw, await readCandidates(photon, "photon", fetcher))
+    if (alternative) return alternative
+  }
+
   const nominatim = new URL("https://nominatim.openstreetmap.org/search")
   nominatim.searchParams.set("q", query)
   nominatim.searchParams.set("format", "jsonv2")
   nominatim.searchParams.set("addressdetails", "1")
   nominatim.searchParams.set("limit", "10")
-  return chooseRouteGeocode(raw, await readCandidates(nominatim, "nominatim", fetcher))
+  const fromNominatim = chooseRouteGeocode(raw, await readNominatim(nominatim, fetcher, deadline))
+  if (fromNominatim) return fromNominatim
+  // Structured lookup avoids Nominatim interpreting the house number as a
+  // postcode or combining the city and street into one token.
+  if (parsed.street && Date.now() + TIMEOUT_MS < deadline) {
+    nominatim.searchParams.delete("q")
+    const house = parsed.street.match(/(?:^|[\s,])(?:дом\s*|д\.?\s*)?(\d+[а-яa-z]?(?:[/-]\d+[а-яa-z]?)?)\s*$/i)
+    const street = house ? `${house[1]} ${parsed.street.slice(0, house.index).trim()}` : parsed.street
+    nominatim.searchParams.set("street", street)
+    nominatim.searchParams.set("city", cityLookupKey(parsed.city))
+    if (parsed.region) nominatim.searchParams.set("state", parsed.region)
+    return chooseRouteGeocode(raw, await readNominatim(nominatim, fetcher, deadline))
+  }
+  return null
 }
 
 /** No writes, bounded concurrency and time; successful results are

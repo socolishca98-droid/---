@@ -53,6 +53,8 @@ export interface ManualRouteSnapshot {
     to: string
     fromPoint: { lat: number; lng: number }
     toPoint: { lat: number; lng: number }
+    fromSource?: "user-selected"
+    toSource?: "user-selected"
     economicsInputs?: {
       price: number | null
       agreedPrice: number | null

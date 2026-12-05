@@ -34,6 +34,8 @@ export interface GeoOptions {
   preferredRegion?: string | null
   /** Full street addresses must be resolved as addresses, not city centres. */
   preciseAddresses?: boolean
+  /** Points explicitly selected for this calculation, never a shared cache. */
+  userPoints?: Map<string, { lat: number; lng: number }>
 }
 
 export interface GeoStats {
@@ -110,6 +112,15 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
   const pending: string[] = []
   for (const raw of raws) {
     const parsed = parseAddress(raw)
+    const userPoint = options.userPoints?.get(cityKey(raw))
+    if (userPoint) {
+      places.set(
+        cityKey(raw),
+        toPlace(raw, { region: null, lat: userPoint.lat, lon: userPoint.lng }, options.preciseAddresses)
+      )
+      statuses.set(raw, { status: "user-selected", note: "Точка выбрана на карте логистом" })
+      continue
+    }
     if (options.preciseAddresses && parsed.street) {
       statuses.set(raw, { status: "missing", note: "Нужно определить координаты полного адреса" })
       pending.push(raw)

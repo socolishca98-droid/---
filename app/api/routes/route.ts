@@ -1,3 +1,4 @@
+import { cityKey } from "@/lib/routing/geo/address"
 import { estimateManualRoute } from "@/lib/routing/manual"
 import type { ManualRouteSnapshot } from "@/lib/routing/manual-operations"
 // app/api/routes/route.ts
@@ -70,6 +71,7 @@ type CreateRouteBody = {
   notes?: string | null
   manualRoute?: {
     operations: unknown
+    userPoints?: unknown
     returnToBase: boolean
     maxHours?: number
     start?: { label: string; point: { lat: number; lng: number } }
@@ -441,6 +443,7 @@ export async function POST(request: NextRequest) {
         driverId,
         returnToBase: body.manualRoute.returnToBase,
         operations: body.manualRoute.operations,
+        userPoints: body.manualRoute.userPoints,
         maxHours: body.manualRoute.maxHours,
         start: body.manualRoute.start,
       })
@@ -673,6 +676,22 @@ export async function POST(request: NextRequest) {
             to: order.routeTo,
             fromPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeFrom] : null!,
             toPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeTo] : null!,
+            fromSource:
+              Array.isArray(body.manualRoute?.userPoints) &&
+              body.manualRoute.userPoints.some(
+                (item: { address?: unknown }) =>
+                  typeof item?.address === "string" && cityKey(item.address) === cityKey(order.routeFrom.trim())
+              )
+                ? "user-selected"
+                : undefined,
+            toSource:
+              Array.isArray(body.manualRoute?.userPoints) &&
+              body.manualRoute.userPoints.some(
+                (item: { address?: unknown }) =>
+                  typeof item?.address === "string" && cityKey(item.address) === cityKey(order.routeTo.trim())
+              )
+                ? "user-selected"
+                : undefined,
             economicsInputs: {
               price: order.price,
               agreedPrice: order.agreedPrice,

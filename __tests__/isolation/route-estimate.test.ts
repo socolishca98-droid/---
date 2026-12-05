@@ -985,3 +985,144 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect((await request(168)).status).toBe(200)
   })
 })
+
+describe("точные адреса ручного маршрута", () => {
+  it("рассчитывает адреса из примера через настроенный Яндекс, не подставляя центр города", async () => {
+    vi.stubEnv("YANDEX_GEOCODER_API_KEY", "test-key")
+    const from = "Ярославль улица свободы 1, Ярославская область"
+    const to = "Ярославль улица громова 45, Ярославская область"
+    const orderId = seedOrder("estYandexAddresses", { routeFrom: from, routeTo: to, price: 15000, agreedPrice: 15000 })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input))
+        if (url.hostname !== "geocode-maps.yandex.ru") return new Response("[]", { status: 503 })
+        const isFrom = url.searchParams.get("geocode") === from
+        const components = [
+          { kind: "province", name: "Ярославская область" },
+          { kind: "locality", name: "Ярославль" },
+          { kind: "street", name: isFrom ? "улица Свободы" : "улица Громова" },
+          { kind: "house", name: isFrom ? "1" : "45" },
+        ]
+        return new Response(
+          JSON.stringify({
+            response: {
+              GeoObjectCollection: {
+                featureMember: [
+                  {
+                    GeoObject: {
+                      Point: { pos: isFrom ? "39.89 57.62" : "39.75 57.59" },
+                      metaDataProperty: {
+                        GeocoderMetaData: { kind: "house", precision: "exact", Address: { Components: components } },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      })
+    )
+    try {
+      const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA }, cookieA)
+      expect(result.data.success).toBe(true)
+      expect(result.data.places[from]).toEqual({ lat: 57.62, lng: 39.89 })
+      expect(result.data.places[to]).toEqual({ lat: 57.59, lng: 39.75 })
+      expect(result.data.plan.economics.totalKm).toBeGreaterThan(0)
+      expect(result.data.plan.economics.revenue).toBe(15000)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+describe("резервный выбор точки на карте", () => {
+  it("показывает город только как ориентир карты, не подставляя его в расчёт", async () => {
+    const address = "Ярославль улица Ненайденная 778"
+    const orderId = seedOrder("manualHint", { routeTo: address })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 503 }))
+    )
+    const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA }, cookieA)
+    expect(result.data.success).toBe(false)
+    expect(result.data.code).toBe("route_not_ready")
+    expect(result.data.unresolved[0].raw).toBe(address)
+    expect(result.data.unresolved[0].hint).toEqual({ lat: 57.626, lng: 39.894 })
+  })
+
+  it("подтверждённая точка участвует в расчёте, сохраняется в рейсе и его этапах, не попадая в общий кэш", async () => {
+    const address = "Ярославль улица Неизвестная 943"
+    const orderId = seedOrder("manualPin", { routeTo: address })
+    const point = { lat: 57.605, lng: 39.81 }
+    const userPoints = [{ address, point }]
+    const operations = [
+      { kind: "load", orderId },
+      { kind: "unload", orderId },
+    ]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 503 }))
+    )
+    const result = await callEstimate(
+      { orderIds: [orderId], vehicleId: world.vehicleA, operations, userPoints },
+      cookieA
+    )
+    expect(result.data.success).toBe(true)
+    expect(result.data.places[address]).toEqual(point)
+    expect(result.data.warnings.join(" ")).toContain("выбраны логистом на карте")
+    expect(memoryDb.find("geoCache", (row) => row.address === address.toLowerCase())).toBeFalsy()
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [orderId],
+          vehicleId: world.vehicleA,
+          manualRoute: { operations, returnToBase: false, userPoints },
+        },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    const snapshot = JSON.parse(memoryDb.rows("manualRoutePlan").find((row) => row.routeId === data.route.id)!.payload)
+    expect(snapshot.orders[0].toPoint).toEqual(point)
+    expect(snapshot.orders[0].toSource).toBe("user-selected")
+    const trip = await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
+    expect(trip!.stages.find((stage) => stage.kind === "driving" && stage.orderId === orderId)?.to).toMatchObject(point)
+  })
+
+  it("отклоняет неверные, повторные и не относящиеся к заказу точки", async () => {
+    const orderId = seedOrder("manualPinInvalid")
+    const address = "Москва"
+    const point = { lat: 55.75, lng: 37.61 }
+    for (const userPoints of [
+      [{ address: "Чужой адрес", point }],
+      [{ address, point: { lat: 91, lng: 37 } }],
+      [{ address, point: { lat: 0, lng: 0 } }],
+      [
+        { address, point },
+        { address, point },
+      ],
+      "invalid",
+    ]) {
+      const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA, userPoints }, cookieA)
+      expect(result.response.status).toBe(400)
+      expect(result.data.code).toBe("invalid_user_points")
+    }
+    const foreign = await callEstimate(
+      { orderIds: [world.orderB], vehicleId: world.vehicleA, userPoints: [{ address, point }] },
+      cookieA
+    )
+    expect(foreign.response.status).toBe(404)
+  })
+
+  it("адрес изменён — старая отмеченная точка не применяется к новому адресу", async () => {
+    const orderId = seedOrder("manualPinStale", { routeTo: "Москва улица Новая 1" })
+    const userPoints = [{ address: "Москва улица Старая 1", point: { lat: 55.75, lng: 37.61 } }]
+    const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA, userPoints }, cookieA)
+    expect(result.response.status).toBe(400)
+    expect(result.data.code).toBe("invalid_user_points")
+  })
+})

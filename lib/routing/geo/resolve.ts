@@ -19,6 +19,7 @@ export type PlaceStatus =
   | "reference-name"
   | "cache-verified"
   | "geocoder-unverified"
+  | "user-selected"
   | "no-coordinates"
   | "ambiguous"
   | "missing"
