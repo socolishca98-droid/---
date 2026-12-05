@@ -58,6 +58,7 @@ import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
 import { assistantOperations } from "@/lib/routing/assistant-send"
 import { parseAddress } from "@/lib/routing/geo/address"
+import { hasExplicitHouse } from "@/lib/routing/geo/house"
 import {
   DEFAULT_OPERATING_COST_PER_KM,
   explainFailure,
@@ -808,12 +809,14 @@ export default function RouteAssistantPage() {
         ...load,
         fromPoint:
           load.fromPoint ??
-          (parseAddress(load.fromCity).street
+          (parseAddress(load.fromCity).street || hasExplicitHouse(load.fromCity)
             ? null
             : (cityPoints[normalizeCityKey(shortCity(load.fromCity))] ?? null)),
         toPoint:
           load.toPoint ??
-          (parseAddress(load.toCity).street ? null : (cityPoints[normalizeCityKey(shortCity(load.toCity))] ?? null)),
+          (parseAddress(load.toCity).street || hasExplicitHouse(load.toCity)
+            ? null
+            : (cityPoints[normalizeCityKey(shortCity(load.toCity))] ?? null)),
       }))
     }
     // Пул цепочки — ТОЛЬКО регион базы (плюс додобранные «по пути»).
@@ -994,7 +997,7 @@ export default function RouteAssistantPage() {
     if (!city) return null
     if (value.trim() === baseCity.trim() && basePoint) return basePoint
     // Never turn a house address into an approximate city centre.
-    if (parseAddress(value).street) return null
+    if (parseAddress(value).street || hasExplicitHouse(value)) return null
     const fromGeocoder = cityPoints?.[normalizeCityKey(city)] ?? null
     if (fromGeocoder) return fromGeocoder
     return (
@@ -1002,6 +1005,7 @@ export default function RouteAssistantPage() {
         (load) =>
           load.fromPoint &&
           !parseAddress(load.fromCity).street &&
+          !hasExplicitHouse(load.fromCity) &&
           normalizeCityKey(shortCity(load.fromCity)) === normalizeCityKey(city)
       )?.fromPoint ?? null
     )
@@ -1134,7 +1138,7 @@ export default function RouteAssistantPage() {
       // При недоступном сервере возможен помеченный упрощённый расчёт.
       // Отказ по данным не обходим: экран показывает причину.
       let chosenStartPoint = resolveStartPoint(start)
-      if (!chosenStartPoint && parseAddress(start).street) {
+      if (!chosenStartPoint && (parseAddress(start).street || hasExplicitHouse(start))) {
         try {
           const response = await fetch("/api/logist/routing/start-point", {
             method: "POST",

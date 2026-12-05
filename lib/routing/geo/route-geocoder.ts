@@ -1,6 +1,7 @@
 // Bounded, checked fallback for route estimates. Unlike the map cache this
 // does not promote old, unverified points into trusted reference data.
 import { cityLookupKey, normalizedRegionKey, parseAddress } from "./address"
+import { hasExplicitHouse, HOUSE_AT_END, normalizeHouse } from "./house"
 
 export type GeocodedPoint = { lat: number; lng: number }
 type Candidate = {
@@ -53,11 +54,30 @@ function normalizeStreet(value: string): string {
 }
 
 function addressParts(street: string): { street: string; house: string | null } {
-  const found = street.match(/(?:^|[\s,])(?:дом\s*|д\.?\s*)?(\d+[а-яa-z]?(?:[/-]\d+[а-яa-z]?)?)\s*$/i)
+  const found = street.match(HOUSE_AT_END)
   return {
     street: normalizeStreet(found ? street.slice(0, found.index).trim() : street),
-    house: found?.[1]?.toLowerCase() ?? null,
+    house: found ? normalizeHouse(found[1]) : null,
   }
+}
+
+function normalizeUnlabeledPrefix(value: string): string {
+  return normalizeStreet(value)
+    .replace(/(^|\s)(город|г|деревня|д|поселок|пос|пгт|село|с)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+/** A provider may supply the components for an unpunctuated city+street+house.
+ * Require the entire supplied prefix and exact house to match, not just a fuzzy result. */
+function matchesUnlabeledAddress(raw: string, candidate: Candidate): boolean {
+  const house = raw.match(HOUSE_AT_END)
+  if (!house || !candidate.city || !candidate.street || !candidate.house) return false
+  const wantedPrefix = normalizeUnlabeledPrefix(raw.slice(0, house.index))
+  const candidatePrefix = normalizeUnlabeledPrefix(`${candidate.city} ${candidate.street}`)
+  return (
+    !!wantedPrefix && wantedPrefix === candidatePrefix && normalizeHouse(house[1]) === normalizeHouse(candidate.house)
+  )
 }
 
 /** Accept explicit region only when it matches. A bare name is accepted if
@@ -68,12 +88,14 @@ export function chooseRouteGeocode(raw: string, candidates: Candidate[]): Geocod
   if (!wanted) return null
   const expectedRegion = parsed.region ? normalizedRegionKey(parsed.region) : ""
   const wantedAddress = parsed.street ? addressParts(parsed.street) : null
+  const unlabeledHouse = !parsed.street && hasExplicitHouse(raw)
   const matches = candidates.filter((candidate) => {
-    if (wantedAddress) {
+    if (unlabeledHouse) {
+      if (!matchesUnlabeledAddress(raw, candidate)) return false
+    } else if (wantedAddress) {
       if (cityLookupKey(candidate.city) !== wanted) return false
       if (!wantedAddress.street || normalizeStreet(candidate.street ?? "") !== wantedAddress.street) return false
-      if (wantedAddress.house && (candidate.house ?? "").toLowerCase().replace(/\s/g, "") !== wantedAddress.house)
-        return false
+      if (wantedAddress.house && normalizeHouse(candidate.house ?? "") !== wantedAddress.house) return false
     } else {
       if (cityLookupKey(candidate.name) !== wanted) return false
       if (["road", "residential", "street"].includes(candidate.kind)) return false
@@ -94,12 +116,12 @@ export function chooseRouteGeocode(raw: string, candidates: Candidate[]): Geocod
     (candidate, index) =>
       matches.findIndex(
         (other) =>
-          Math.abs(other.lat - candidate.lat) < (wantedAddress ? 0.0001 : 0.01) &&
-          Math.abs(other.lng - candidate.lng) < (wantedAddress ? 0.0001 : 0.01)
+          Math.abs(other.lat - candidate.lat) < (wantedAddress || unlabeledHouse ? 0.0001 : 0.01) &&
+          Math.abs(other.lng - candidate.lng) < (wantedAddress || unlabeledHouse ? 0.0001 : 0.01)
       ) === index
   )
   if (distinct.length === 1) return { lat: distinct[0].lat, lng: distinct[0].lng }
-  if (!expectedRegion && !wantedAddress) {
+  if (!expectedRegion && !wantedAddress && !unlabeledHouse) {
     const cities = distinct.filter((candidate) => candidate.kind === "city")
     if (cities.length === 1) return { lat: cities[0].lat, lng: cities[0].lng }
   }
@@ -129,12 +151,12 @@ async function readCandidates(url: URL, provider: "photon" | "nominatim", fetche
 
 /** Yandex returns multiple levels, including city/street centroids on partial
  * matches. Accept only an exact house whose structured components all match. */
-async function readYandexAddress(raw: string, fetcher: Fetcher): Promise<Candidate[]> {
+async function readYandexAddress(raw: string, fetcher: Fetcher, query = raw): Promise<Candidate[]> {
   const apiKey = process.env.YANDEX_GEOCODER_API_KEY?.trim()
   if (!apiKey) return []
   const url = new URL("https://geocode-maps.yandex.ru/1.x/")
   url.searchParams.set("apikey", apiKey)
-  url.searchParams.set("geocode", raw)
+  url.searchParams.set("geocode", query)
   url.searchParams.set("format", "json")
   url.searchParams.set("results", "10")
   try {
@@ -182,6 +204,71 @@ async function readYandexAddress(raw: string, fetcher: Fetcher): Promise<Candida
   }
 }
 
+/** Optional second national geocoder: enable only with an explicit key for
+ * the 2GIS Geocoder API. A routing-only key may not have that permission. */
+async function readTwoGisAddress(raw: string, fetcher: Fetcher): Promise<Candidate[]> {
+  const apiKey = process.env.TWOGIS_GEOCODER_API_KEY?.trim()
+  if (!apiKey) return []
+  const url = new URL("https://catalog.api.2gis.com/3.0/items/geocode")
+  url.searchParams.set("key", apiKey)
+  url.searchParams.set("q", raw)
+  url.searchParams.set("locale", "ru_RU")
+  url.searchParams.set("type", "building")
+  url.searchParams.set("page_size", "10")
+  url.searchParams.set("fields", "items.point,items.address,items.adm_div,items.search_attributes.dgis_address_details")
+  try {
+    const response = await fetcher(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    if (!response.ok) return []
+    const body = await response.json()
+    const items = body?.result?.items
+    if (!Array.isArray(items)) return []
+    return items.flatMap((item): Candidate[] => {
+      if (item?.type !== "building") return []
+      const precision = item?.search_attributes?.dgis_address_details?.precision
+      if (precision !== "exact") return []
+      const point = item?.point
+      if (point?.lat == null || point?.lon == null) return []
+      const lat = Number(point.lat),
+        lng = Number(point.lon)
+      if (
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 ||
+        Math.abs(lng) > 180 ||
+        (lat === 0 && lng === 0)
+      )
+        return []
+      const components = item?.address?.components
+      const divisions = item?.adm_div
+      if (!Array.isArray(components) || !Array.isArray(divisions)) return []
+      const region = String(divisions.find((part: { type?: string }) => part?.type === "region")?.name ?? "")
+      const cities = divisions.filter((part: { type?: string }) =>
+        ["city", "settlement", "place"].includes(part?.type ?? "")
+      )
+      return cities.flatMap((city: { name?: unknown }) =>
+        components.flatMap((part: { street?: unknown; number?: unknown }): Candidate[] => {
+          if (typeof city?.name !== "string" || typeof part?.street !== "string" || typeof part?.number !== "string")
+            return []
+          return [
+            {
+              name: part.number,
+              kind: "house",
+              city: city.name,
+              street: part.street,
+              house: part.number,
+              region,
+              lat,
+              lng,
+            },
+          ]
+        })
+      )
+    })
+  } catch {
+    return []
+  }
+}
+
 async function readNominatim(url: URL, fetcher: Fetcher, deadline: number): Promise<Candidate[]> {
   // Respect Nominatim's one-request-per-second policy within this process.
   const slot = Math.max(Date.now(), nextNominatim)
@@ -197,10 +284,21 @@ async function resolveOne(raw: string, fetcher: Fetcher, deadline: number): Prom
   if (!parsed.city) return null
   // ATI often adds a locality type and district in parentheses, which
   // providers do not understand as part of the name.
-  const query = [cityLookupKey(parsed.city), parsed.street, parsed.region].filter(Boolean).join(", ")
-  if (parsed.street && Date.now() + TIMEOUT_MS < deadline) {
+  const unlabeledHouse = !parsed.street && hasExplicitHouse(raw)
+  const query = unlabeledHouse
+    ? raw
+    : [cityLookupKey(parsed.city), parsed.street, parsed.region].filter(Boolean).join(", ")
+  if ((parsed.street || unlabeledHouse) && Date.now() + TIMEOUT_MS < deadline) {
     const fromYandex = chooseRouteGeocode(raw, await readYandexAddress(raw, fetcher))
     if (fromYandex) return fromYandex
+    if (Date.now() + TIMEOUT_MS < deadline) {
+      const fromTwoGis = chooseRouteGeocode(raw, await readTwoGisAddress(raw, fetcher))
+      if (fromTwoGis) return fromTwoGis
+    }
+    if (query !== raw && Date.now() + TIMEOUT_MS < deadline) {
+      const normalizedYandex = chooseRouteGeocode(raw, await readYandexAddress(raw, fetcher, query))
+      if (normalizedYandex) return normalizedYandex
+    }
   }
   const photon = new URL("https://photon.komoot.io/api/")
   photon.searchParams.set("q", query)
@@ -228,7 +326,7 @@ async function resolveOne(raw: string, fetcher: Fetcher, deadline: number): Prom
   // postcode or combining the city and street into one token.
   if (parsed.street && Date.now() + TIMEOUT_MS < deadline) {
     nominatim.searchParams.delete("q")
-    const house = parsed.street.match(/(?:^|[\s,])(?:дом\s*|д\.?\s*)?(\d+[а-яa-z]?(?:[/-]\d+[а-яa-z]?)?)\s*$/i)
+    const house = parsed.street.match(HOUSE_AT_END)
     const street = house ? `${house[1]} ${parsed.street.slice(0, house.index).trim()}` : parsed.street
     nominatim.searchParams.set("street", street)
     nominatim.searchParams.set("city", cityLookupKey(parsed.city))

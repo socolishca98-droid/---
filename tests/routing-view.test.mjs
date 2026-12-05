@@ -516,3 +516,23 @@ test("client: отказ авторизации не обходится лока
   assert.deepEqual(outcome.variants, [])
   assert.match(outcome.note, /Нет доступа/)
 })
+
+test("client: аварийная сборка не принимает центр города за полный адрес без слова улица", async () => {
+  const { tile } = await planFor(13)
+  const loads = builderLoads(tile.orders).map((load) => ({ ...load, fromCity: "Ярославль Свободы 1" }))
+  const outcome = await CLIENT.requestServerPlan(
+    {
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      loads,
+      vehicles: [tile.vehicle],
+      fuelPriceRubPerL: tile.vehicle.cost.fuelPricePerL,
+      maxHours: 72,
+    },
+    async () => {
+      throw new Error("network down")
+    }
+  )
+  assert.equal(outcome.origin, "local")
+  assert.equal(outcome.variants.length, 0)
+})
