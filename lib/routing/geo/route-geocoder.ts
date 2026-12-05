@@ -204,71 +204,6 @@ async function readYandexAddress(raw: string, fetcher: Fetcher, query = raw): Pr
   }
 }
 
-/** Optional second national geocoder: enable only with an explicit key for
- * the 2GIS Geocoder API. A routing-only key may not have that permission. */
-async function readTwoGisAddress(raw: string, fetcher: Fetcher): Promise<Candidate[]> {
-  const apiKey = process.env.TWOGIS_GEOCODER_API_KEY?.trim()
-  if (!apiKey) return []
-  const url = new URL("https://catalog.api.2gis.com/3.0/items/geocode")
-  url.searchParams.set("key", apiKey)
-  url.searchParams.set("q", raw)
-  url.searchParams.set("locale", "ru_RU")
-  url.searchParams.set("type", "building")
-  url.searchParams.set("page_size", "10")
-  url.searchParams.set("fields", "items.point,items.address,items.adm_div,items.search_attributes.dgis_address_details")
-  try {
-    const response = await fetcher(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
-    if (!response.ok) return []
-    const body = await response.json()
-    const items = body?.result?.items
-    if (!Array.isArray(items)) return []
-    return items.flatMap((item): Candidate[] => {
-      if (item?.type !== "building") return []
-      const precision = item?.search_attributes?.dgis_address_details?.precision
-      if (precision !== "exact") return []
-      const point = item?.point
-      if (point?.lat == null || point?.lon == null) return []
-      const lat = Number(point.lat),
-        lng = Number(point.lon)
-      if (
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng) ||
-        Math.abs(lat) > 90 ||
-        Math.abs(lng) > 180 ||
-        (lat === 0 && lng === 0)
-      )
-        return []
-      const components = item?.address?.components
-      const divisions = item?.adm_div
-      if (!Array.isArray(components) || !Array.isArray(divisions)) return []
-      const region = String(divisions.find((part: { type?: string }) => part?.type === "region")?.name ?? "")
-      const cities = divisions.filter((part: { type?: string }) =>
-        ["city", "settlement", "place"].includes(part?.type ?? "")
-      )
-      return cities.flatMap((city: { name?: unknown }) =>
-        components.flatMap((part: { street?: unknown; number?: unknown }): Candidate[] => {
-          if (typeof city?.name !== "string" || typeof part?.street !== "string" || typeof part?.number !== "string")
-            return []
-          return [
-            {
-              name: part.number,
-              kind: "house",
-              city: city.name,
-              street: part.street,
-              house: part.number,
-              region,
-              lat,
-              lng,
-            },
-          ]
-        })
-      )
-    })
-  } catch {
-    return []
-  }
-}
-
 async function readNominatim(url: URL, fetcher: Fetcher, deadline: number): Promise<Candidate[]> {
   // Respect Nominatim's one-request-per-second policy within this process.
   const slot = Math.max(Date.now(), nextNominatim)
@@ -291,10 +226,6 @@ async function resolveOne(raw: string, fetcher: Fetcher, deadline: number): Prom
   if ((parsed.street || unlabeledHouse) && Date.now() + TIMEOUT_MS < deadline) {
     const fromYandex = chooseRouteGeocode(raw, await readYandexAddress(raw, fetcher))
     if (fromYandex) return fromYandex
-    if (Date.now() + TIMEOUT_MS < deadline) {
-      const fromTwoGis = chooseRouteGeocode(raw, await readTwoGisAddress(raw, fetcher))
-      if (fromTwoGis) return fromTwoGis
-    }
     if (query !== raw && Date.now() + TIMEOUT_MS < deadline) {
       const normalizedYandex = chooseRouteGeocode(raw, await readYandexAddress(raw, fetcher, query))
       if (normalizedYandex) return normalizedYandex
