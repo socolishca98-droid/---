@@ -985,3 +985,55 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect((await request(168)).status).toBe(200)
   })
 })
+
+describe("точные адреса ручного маршрута", () => {
+  it("рассчитывает адреса из примера через настроенный Яндекс, не подставляя центр города", async () => {
+    vi.stubEnv("YANDEX_GEOCODER_API_KEY", "test-key")
+    const from = "Ярославль улица свободы 1, Ярославская область"
+    const to = "Ярославль улица громова 45, Ярославская область"
+    const orderId = seedOrder("estYandexAddresses", { routeFrom: from, routeTo: to, price: 15000, agreedPrice: 15000 })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | string) => {
+        const url = new URL(String(input))
+        if (url.hostname !== "geocode-maps.yandex.ru") return new Response("[]", { status: 503 })
+        const isFrom = url.searchParams.get("geocode") === from
+        const components = [
+          { kind: "province", name: "Ярославская область" },
+          { kind: "locality", name: "Ярославль" },
+          { kind: "street", name: isFrom ? "улица Свободы" : "улица Громова" },
+          { kind: "house", name: isFrom ? "1" : "45" },
+        ]
+        return new Response(
+          JSON.stringify({
+            response: {
+              GeoObjectCollection: {
+                featureMember: [
+                  {
+                    GeoObject: {
+                      Point: { pos: isFrom ? "39.89 57.62" : "39.75 57.59" },
+                      metaDataProperty: {
+                        GeocoderMetaData: { kind: "house", precision: "exact", Address: { Components: components } },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          }),
+          { status: 200 }
+        )
+      })
+    )
+    try {
+      const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA }, cookieA)
+      expect(result.data.success).toBe(true)
+      expect(result.data.places[from]).toEqual({ lat: 57.62, lng: 39.89 })
+      expect(result.data.places[to]).toEqual({ lat: 57.59, lng: 39.75 })
+      expect(result.data.plan.economics.totalKm).toBeGreaterThan(0)
+      expect(result.data.plan.economics.revenue).toBe(15000)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

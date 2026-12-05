@@ -179,19 +179,21 @@ export function parseAddress(address: string | null | undefined): ParsedAddress 
 
   let segments = splitSegments(raw)
 
-  // «Ярославль. Ул. Докучалова 12» — город отделён точкой, а не запятой.
-  if (segments.length === 1) {
-    const dot = raw.match(/^([^.,()]+?)\.\s+(.+)$/)
+  // Адрес может быть записан без запятой даже при наличии региона.
+  segments = segments.flatMap((segment) => {
+    // «Ярославль. Ул. Докучалова 12» — город отделён точкой, а не запятой.
+    const dot = segment.match(/^([^.,()]+?)\.\s+(.+)$/)
     if (dot && !isStreet(dot[1]) && !isRegion(dot[1]) && isStreet(dot[2]) && dot[1].trim().length > 2) {
-      segments = [dot[1].trim(), dot[2].trim()]
+      return [dot[1].trim(), dot[2].trim()]
     } else {
       // «Ярославль улица Свободы 1» — адрес без запятых.
-      const inline = raw.match(
+      const inline = segment.match(
         /^(.+?)\s+((?:ул\.?|улица|проспект|пр-?т\.?|переулок|пер\.?|шоссе|набережная|наб\.?|бульвар|проезд|микрорайон|мкр\.?)\s+.+)$/i
       )
-      if (inline) segments = [inline[1].trim(), inline[2].trim()]
+      if (inline && !isStreet(inline[1]) && !isRegion(inline[1])) return [inline[1].trim(), inline[2].trim()]
     }
-  }
+    return [segment]
+  })
 
   for (const segment of segments) {
     if (!out.region && isRegion(segment)) {

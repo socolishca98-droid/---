@@ -135,3 +135,173 @@ test("полный адрес требует совпадения города, 
   assert.equal(chooseRouteGeocode(raw, [address("Кострома", "улица Свободы", "1")]), null)
   assert.equal(chooseRouteGeocode(raw, [candidate("Ярославль", "Ярославская область", 57.62, 39.88, "city")]), null)
 })
+
+test("адрес без запятой и с регионом разбирается на город, улицу и дом", () => {
+  for (const raw of [
+    "Ярославль улица Громова 45, Ярославская область",
+    "Ярославль. ул. Громова 45, Ярославская область",
+  ]) {
+    const parsed = parseAddress(raw)
+    assert.equal(parsed.city, "Ярославль")
+    assert.match(parsed.street, /Громова 45/i)
+    assert.equal(parsed.region, "Ярославская область")
+  }
+})
+
+function yandexAnswer({
+  city = "Ярославль",
+  street = "улица Громова",
+  house = "45",
+  precision = "exact",
+  kind = "house",
+} = {}) {
+  return {
+    response: {
+      GeoObjectCollection: {
+        featureMember: [
+          {
+            GeoObject: {
+              Point: { pos: "39.75 57.59" },
+              metaDataProperty: {
+                GeocoderMetaData: {
+                  kind,
+                  precision,
+                  Address: {
+                    Components: [
+                      { kind: "province", name: "Ярославская область" },
+                      { kind: "locality", name: city },
+                      { kind: "street", name: street },
+                      { kind: "house", name: house },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  }
+}
+
+test("расчёт адреса использует Яндекс, когда ключ настроен, и сверяет дом", async () => {
+  const previous = process.env.YANDEX_GEOCODER_API_KEY
+  process.env.YANDEX_GEOCODER_API_KEY = "test-key"
+  const raw = "Ярославль улица громова 45, Ярославская область"
+  const hosts = []
+  try {
+    const found = await geocodeRoutePlaces([raw], async (url) => {
+      hosts.push(url.hostname)
+      assert.equal(url.hostname, "geocode-maps.yandex.ru")
+      assert.equal(url.searchParams.get("geocode"), raw)
+      return { ok: true, json: async () => yandexAnswer() }
+    })
+    assert.deepEqual(found.get(raw), { lat: 57.59, lng: 39.75 })
+    assert.deepEqual(hosts, ["geocode-maps.yandex.ru"])
+  } finally {
+    if (previous === undefined) delete process.env.YANDEX_GEOCODER_API_KEY
+    else process.env.YANDEX_GEOCODER_API_KEY = previous
+  }
+})
+
+test("частичный или чужой ответ Яндекса не превращается в координаты дома", async () => {
+  const previous = process.env.YANDEX_GEOCODER_API_KEY
+  process.env.YANDEX_GEOCODER_API_KEY = "test-key"
+  try {
+    for (let idx = 0; idx < 4; idx++) {
+      const house = String(145 + idx)
+      const raw = `Ярославль улица громова ${house}`
+      const answer = yandexAnswer({
+        house,
+        ...(idx === 0
+          ? { precision: "near" }
+          : idx === 1
+            ? { house: "46" }
+            : idx === 2
+              ? { city: "Кострома" }
+              : { kind: "street" }),
+      })
+      const found = await geocodeRoutePlaces([raw], async (url) => ({
+        ok: true,
+        json: async () =>
+          url.hostname === "geocode-maps.yandex.ru"
+            ? answer
+            : url.hostname === "photon.komoot.io"
+              ? { features: [] }
+              : [],
+      }))
+      assert.equal(found.has(raw), false)
+    }
+  } finally {
+    if (previous === undefined) delete process.env.YANDEX_GEOCODER_API_KEY
+    else process.env.YANDEX_GEOCODER_API_KEY = previous
+  }
+})
+
+test("второй запрос Photon ищет дом с улицы, но по-прежнему проверяет все части адреса", async () => {
+  const previous = process.env.YANDEX_GEOCODER_API_KEY
+  delete process.env.YANDEX_GEOCODER_API_KEY
+  const raw = "Ярославль улица Громова 245"
+  let calls = 0
+  try {
+    const found = await geocodeRoutePlaces([raw], async (url) => {
+      assert.equal(url.hostname, "photon.komoot.io")
+      calls++
+      if (calls === 1) return { ok: true, json: async () => ({ features: [] }) }
+      assert.match(url.searchParams.get("q"), /^улица Громова 245, ярославль/i)
+      return {
+        ok: true,
+        json: async () => ({
+          features: [
+            {
+              properties: {
+                city: "Ярославль",
+                street: "улица Громова",
+                housenumber: "245",
+                state: "Ярославская область",
+              },
+              geometry: { coordinates: [39.77, 57.58] },
+            },
+          ],
+        }),
+      }
+    })
+    assert.equal(calls, 2)
+    assert.deepEqual(found.get(raw), { lat: 57.58, lng: 39.77 })
+  } finally {
+    if (previous !== undefined) process.env.YANDEX_GEOCODER_API_KEY = previous
+  }
+})
+
+test("Nominatim получает структурированный запрос, когда обычный поиск ничего не нашёл", async () => {
+  const previous = process.env.YANDEX_GEOCODER_API_KEY
+  delete process.env.YANDEX_GEOCODER_API_KEY
+  const raw = "Ярославль улица Громова 345"
+  try {
+    const found = await geocodeRoutePlaces([raw], async (url) => {
+      if (url.hostname === "photon.komoot.io") return { ok: true, json: async () => ({ features: [] }) }
+      if (url.searchParams.has("q")) return { ok: true, json: async () => [] }
+      assert.equal(url.searchParams.get("city"), "ярославль")
+      assert.equal(url.searchParams.get("street"), "345 улица Громова")
+      return {
+        ok: true,
+        json: async () => [
+          {
+            lat: "57.58",
+            lon: "39.77",
+            type: "house",
+            address: {
+              city: "Ярославль",
+              road: "улица Громова",
+              house_number: "345",
+              state: "Ярославская область",
+            },
+          },
+        ],
+      }
+    })
+    assert.deepEqual(found.get(raw), { lat: 57.58, lng: 39.77 })
+  } finally {
+    if (previous !== undefined) process.env.YANDEX_GEOCODER_API_KEY = previous
+  }
+})
