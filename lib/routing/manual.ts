@@ -42,12 +42,14 @@ export interface ManualEstimateRequest {
   driverId?: string | null
   returnToBase?: boolean
   operations?: unknown
+  userPoints?: unknown
   maxHours?: number
   start?: { label: string; point: { lat: number; lng: number } }
   now?: Date
 }
 
 type FailureCode =
+  | "invalid_user_points"
   | "invalid_start"
   | "invalid_max_hours"
   | "invalid_order_ids"
@@ -68,7 +70,7 @@ export type ManualEstimateFailure = {
   /** Заказы, которые не дали собрать рейс: id и причина словами. */
   blockers?: string[]
   notReady?: Array<{ id: string; problem: string }>
-  unresolved?: Array<{ raw: string; status: string; note: string | null }>
+  unresolved?: Array<{ raw: string; status: string; note: string | null; hint: { lat: number; lng: number } | null }>
 }
 
 export type SerializedManualPlan = {
@@ -310,6 +312,37 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   if (input.driverId && !driver) return { ok: false, code: "driver_not_found", error: "Водитель не найден" }
 
   const cities = ordered.flatMap((row) => (row ? [row.routeFrom, row.routeTo] : []))
+  // A map pin belongs only to an address in these scoped orders. Never write
+  // dispatcher-selected points to the platform-wide geocoding cache.
+  const userPoints = new Map<string, { lat: number; lng: number }>()
+  const userPointAddresses: string[] = []
+  if (input.userPoints !== undefined) {
+    const allowed = new Set(cities.map((value) => value.trim()))
+    if (!Array.isArray(input.userPoints) || input.userPoints.length > 100) {
+      return { ok: false, code: "invalid_user_points", error: "Проверьте выбранные на карте точки" }
+    }
+    for (const item of input.userPoints) {
+      const address = typeof item?.address === "string" ? item.address.trim() : ""
+      const point = item?.point
+      if (
+        !address ||
+        !allowed.has(address) ||
+        userPoints.has(cityKey(address)) ||
+        !point ||
+        typeof point.lat !== "number" ||
+        !Number.isFinite(point.lat) ||
+        Math.abs(point.lat) > 90 ||
+        typeof point.lng !== "number" ||
+        !Number.isFinite(point.lng) ||
+        Math.abs(point.lng) > 180 ||
+        (point.lat === 0 && point.lng === 0)
+      ) {
+        return { ok: false, code: "invalid_user_points", error: "Проверьте выбранные на карте точки и адреса заказов" }
+      }
+      userPoints.set(cityKey(address), { lat: point.lat, lng: point.lng })
+      userPointAddresses.push(address)
+    }
+  }
   const located = await loadPlacesGeo(cities, geoSource, {
     preferredRegion: baseRegionHint,
     // Если справочник и проверенный кэш не знают точку, ищем её по имени
@@ -317,16 +350,24 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     geocode: geocodeRoutePlaces,
     geocodeLimit: 100,
     preciseAddresses: true,
+    userPoints,
   })
   if (located.unresolved.length > 0) {
+    // A city centre is only an initial map viewport, never a selected address.
+    const hints = located.unresolved.map(({ raw }) => {
+      const parsed = parseAddress(raw)
+      return parsed.city ? [parsed.city, parsed.region].filter(Boolean).join(", ") : ""
+    })
+    const cityHints = await loadPlacesGeo(hints, geoSource, { preferredRegion: baseRegionHint })
     return {
       ok: false,
       code: "route_not_ready",
       error: "Не удалось определить координаты части точек — маршрут не посчитан",
-      unresolved: located.unresolved.map((item) => ({
+      unresolved: located.unresolved.map((item, index) => ({
         raw: item.raw,
         status: item.status,
         note: item.note ?? null,
+        hint: cityHints.places.get(cityKey(hints[index]))?.point ?? null,
       })),
     }
   }
@@ -487,11 +528,14 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   const economics = {
     ...plan.economics,
     status:
-      located.geocoded.length && plan.economics.status === "complete"
+      (located.geocoded.length || userPoints.size) && plan.economics.status === "complete"
         ? ("preliminary" as const)
         : plan.economics.status,
   }
   const warnings = [
+    ...(userPoints.size
+      ? [`Точки выбраны логистом на карте: ${userPointAddresses.join(", ")}. Проверьте их точность.`]
+      : []),
     ...(located.geocoded.length
       ? [`Координаты найдены геокодером: ${located.geocoded.join(", ")}. Расчёт предварительный.`]
       : []),

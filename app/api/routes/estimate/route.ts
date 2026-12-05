@@ -29,7 +29,12 @@ export async function POST(request: NextRequest) {
 
   const unknown = Object.keys(body).filter(
     (key) =>
-      key !== "orderIds" && key !== "vehicleId" && key !== "driverId" && key !== "returnToBase" && key !== "operations"
+      key !== "orderIds" &&
+      key !== "vehicleId" &&
+      key !== "driverId" &&
+      key !== "returnToBase" &&
+      key !== "operations" &&
+      key !== "userPoints"
   )
   if (unknown.length > 0) {
     return NextResponse.json(
@@ -57,6 +62,7 @@ export async function POST(request: NextRequest) {
       driverId,
       returnToBase: body.returnToBase === true,
       operations: body.operations,
+      userPoints: body.userPoints,
     })
 
     if (result.ok) {
@@ -75,7 +81,8 @@ export async function POST(request: NextRequest) {
     if (
       result.code === "vehicle_required" ||
       result.code === "invalid_order_ids" ||
-      result.code === "invalid_operations"
+      result.code === "invalid_operations" ||
+      result.code === "invalid_user_points"
     ) {
       return NextResponse.json({ success: false, ...result }, { status: 400 })
     }

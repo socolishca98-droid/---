@@ -41,6 +41,7 @@ import { changesFleetAssignment, driverForSelectedVehicle } from "@/lib/logist-m
 import { displayCity, formatMoney, formatWeightKg } from "@/lib/logist-mobile/format"
 import { DRIVER_STATUS_META, VEHICLE_STATUS_META } from "@/lib/logist-mobile/types"
 import { sequentialOperations, validateManualOperations, type ManualOperation } from "@/lib/routing/manual-operations"
+import type { AddressPoint } from "@/components/logist-mobile/address-point-picker"
 import type { RouteMapPoint } from "@/components/logist-mobile/route-chain-map"
 
 interface OrderItem {
@@ -135,7 +136,7 @@ type EstimateFailure = {
   error?: string
   blockers?: string[]
   notReady?: Array<{ id: string; problem: string }>
-  unresolved?: Array<{ raw: string; status: string; note: string | null }>
+  unresolved?: Array<{ raw: string; status: string; note: string | null; hint?: AddressPoint | null }>
 }
 
 type EstimateResponse = EstimateSuccess | EstimateFailure
@@ -149,6 +150,11 @@ const STATUS_LABEL: Record<EstimateEconomics["status"], string> = {
 /** Leaflet тянет window при загрузке — на сервере упал бы при пререндере. */
 const RouteChainMapLazy = dynamic(
   () => import("@/components/logist-mobile/route-chain-map").then((module) => module.RouteChainMap),
+  { ssr: false }
+)
+
+const AddressPointPickerLazy = dynamic(
+  () => import("@/components/logist-mobile/address-point-picker").then((module) => module.AddressPointPicker),
   { ssr: false }
 )
 
@@ -175,6 +181,8 @@ export default function ManualRouteBuilderPage() {
   const [estimateError, setEstimateError] = useState<string | null>(null)
   const [estimateAttempt, setEstimateAttempt] = useState(0)
   const [unresolvedPlaces, setUnresolvedPlaces] = useState<NonNullable<EstimateFailure["unresolved"]>>([])
+  const [userPoints, setUserPoints] = useState<Record<string, AddressPoint>>({})
+  const [pointPicker, setPointPicker] = useState<{ address: string; hint: AddressPoint | null } | null>(null)
   const [estimating, setEstimating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -217,6 +225,13 @@ export default function ManualRouteBuilderPage() {
     () => selectedOrders.map((id) => orders.find((order) => order.id === id)).filter(Boolean) as OrderItem[],
     [orders, selectedOrders]
   )
+
+  const activeUserPoints = useMemo(() => {
+    const addresses = new Set(pickedOrders.flatMap((order) => [order.routeFrom.trim(), order.routeTo.trim()]))
+    return Object.entries(userPoints)
+      .filter(([address]) => addresses.has(address))
+      .map(([address, point]) => ({ address, point }))
+  }, [pickedOrders, userPoints])
 
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId)
   const selectedDriver = drivers.find((driver) => driver.id === driverId)
@@ -274,6 +289,7 @@ export default function ManualRouteBuilderPage() {
           driverId: driverId || null,
           returnToBase,
           operations,
+          userPoints: activeUserPoints,
         }),
       })
         .then(async (res) => {
@@ -314,7 +330,7 @@ export default function ManualRouteBuilderPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [pickedOrders, vehicleId, driverId, returnToBase, operations, estimateAttempt])
+  }, [pickedOrders, vehicleId, driverId, returnToBase, operations, estimateAttempt, activeUserPoints])
 
   // Never draw a partial route from a different geocoder or merge stops merely
   // because they are close together: the map must show the calculated chain.
@@ -397,7 +413,7 @@ export default function ManualRouteBuilderPage() {
           orderIds: selectedOrders,
           vehicleId: vehicleId || null,
           driverId: driverId || null,
-          manualRoute: { operations, returnToBase },
+          manualRoute: { operations, returnToBase, userPoints: activeUserPoints },
           name: first && last ? `Маршрут: ${first.routeFrom} → ${last.routeTo}` : "Маршрут",
         }),
       })
@@ -427,6 +443,17 @@ export default function ManualRouteBuilderPage() {
   return (
     <div className="min-h-screen text-foreground">
       <LogistHeader title="Сборка маршрута" subtitle="Ручной режим" back />
+      {pointPicker ? (
+        <AddressPointPickerLazy
+          address={pointPicker.address}
+          hint={pointPicker.hint}
+          onCancel={() => setPointPicker(null)}
+          onConfirm={(point) => {
+            setUserPoints((current) => ({ ...current, [pointPicker.address]: point }))
+            setPointPicker(null)
+          }}
+        />
+      ) : null}
 
       <div className="px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
         {/* Режим сборки: ручной здесь, автоматический — у помощника */}
@@ -503,12 +530,19 @@ export default function ManualRouteBuilderPage() {
                             <li key={`${place.raw}-${index}`}>
                               <strong className="text-foreground">{place.raw}</strong>
                               {place.note ? ` — ${place.note}` : ""}
+                              <button
+                                type="button"
+                                onClick={() => setPointPicker({ address: place.raw.trim(), hint: place.hint ?? null })}
+                                className="mt-1 block min-h-11 font-semibold underline underline-offset-2"
+                              >
+                                Указать точку на карте
+                              </button>
                             </li>
                           ))}
                         </ul>
                         <p className="mt-2">
-                          Проверьте полный адрес и регион в заказе. Пока точка не подтверждена, пробег и расходы не
-                          рассчитываются.
+                          Можно указать нужное здание или въезд на карте. После подтверждения точка будет использована в
+                          расчёте и рейсе.
                         </p>
                       </>
                     ) : null}
@@ -522,6 +556,38 @@ export default function ManualRouteBuilderPage() {
                       </button>
                     ) : null}
                   </div>
+                </div>
+              ) : null}
+              {activeUserPoints.length > 0 ? (
+                <div className="mt-3 border-t border-border/70 pt-3 text-xs">
+                  <p className="font-semibold">Точки, выбранные на карте</p>
+                  {activeUserPoints.map(({ address, point }) => (
+                    <div key={address} className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="break-words">{address}</span>
+                      <div className="flex gap-3">
+                        <button
+                          type="button"
+                          className="min-h-11 underline"
+                          onClick={() => setPointPicker({ address, hint: point })}
+                        >
+                          Изменить
+                        </button>
+                        <button
+                          type="button"
+                          className="min-h-11 underline"
+                          onClick={() =>
+                            setUserPoints((current) => {
+                              const next = { ...current }
+                              delete next[address]
+                              return next
+                            })
+                          }
+                        >
+                          Убрать
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               ) : null}
               {estimate && estimate.warnings.length > 0 ? (
