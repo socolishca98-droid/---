@@ -451,6 +451,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     )
     const data = await jsonOf(created)
     expect(created.status).toBe(200)
+    await getRouteTripEta({ routeId: data.route.id, organizationId: world.orgA, ensureStages: true })
     const order = memoryDb.find("order", a)!
     order.routeTo = "Такого адреса точно не существует 73192"
     vi.stubGlobal(
@@ -465,7 +466,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
       routeContext({ routeId: data.route.id })
     )
     expect((await jsonOf(mapped)).problems.join(" ")).toContain(order.routeTo)
-    const loading = memoryDb.rows("routeStage").find((row) => row.routeId === data.route.id && row.type === "loading")!
+    const loading = memoryDb.find("routeStage", (row) => row.routeId === data.route.id && row.type === "loading")!
     loading.status = "completed"
     loading.startedAt = new Date()
     loading.endedAt = new Date()
