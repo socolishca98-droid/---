@@ -13,7 +13,8 @@ import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
 import { fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { isOrderRouteable, orderStatusLabel } from "@/lib/orders/stages"
-import { parseAddress } from "./geo/address"
+import { cityKey, parseAddress } from "./geo/address"
+import { geocodeRoutePlaces } from "./geo/route-geocoder"
 import { loadPlaces as loadPlacesGeo } from "./geo/places"
 import {
   baseFromSettings,
@@ -89,6 +90,7 @@ export type ManualEstimateSuccess = {
   baseIncluded: boolean
   /** Возврат на базу включён в пробег и остаток, если база задана. */
   returnIncluded: boolean
+  places: Record<string, { lat: number; lng: number }>
   vehicle: {
     id: string
     plate: string
@@ -243,10 +245,10 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   const cities = ordered.flatMap((row) => (row ? [row.routeFrom, row.routeTo] : []))
   const located = await loadPlacesGeo(cities, geoSource, {
     preferredRegion: baseRegionHint,
-    // Как и серверный план: сеть не зовём, работаем справочником и
-    // проверенным кэшем. Иначе первый же расчёт висит на геокодере.
-    geocode: undefined,
-    geocodeLimit: 12,
+    // Если справочник и проверенный кэш не знают точку, ищем её по имени
+    // и региону. Ответ геокодера остаётся предварительным, а не verified.
+    geocode: geocodeRoutePlaces,
+    geocodeLimit: 100,
   })
   if (located.unresolved.length > 0) {
     return {
@@ -353,8 +355,17 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   }
 
   const plan = result.plan
-  const economics = { ...plan.economics }
+  const economics = {
+    ...plan.economics,
+    status:
+      located.geocoded.length && plan.economics.status === "complete"
+        ? ("preliminary" as const)
+        : plan.economics.status,
+  }
   const warnings = [
+    ...(located.geocoded.length
+      ? [`Координаты найдены геокодером: ${located.geocoded.join(", ")}. Расчёт предварительный.`]
+      : []),
     ...(base ? [] : ["база организации не задана — считается только цепь между точками, без выезда и возврата"]),
     ...plan.warnings,
     ...compatibilityWarnings,
@@ -388,6 +399,12 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     },
     baseIncluded: Boolean(base),
     returnIncluded: includeReturn,
+    places: Object.fromEntries(
+      cities.flatMap((raw) => {
+        const place = located.places.get(cityKey(raw))
+        return place ? [[raw, place.point]] : []
+      })
+    ),
     vehicle: {
       id: vehicle.id,
       plate: vehicle.plate,

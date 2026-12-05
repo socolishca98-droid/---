@@ -112,6 +112,7 @@ type EstimateSuccess = {
   }
   baseIncluded: boolean
   returnIncluded: boolean
+  places?: Record<string, { lat: number; lng: number }>
   vehicle: {
     consumptionEstimated: boolean
     consumptionLPer100: number | null
@@ -168,6 +169,7 @@ export default function ManualRouteBuilderPage() {
   const [driverId, setDriverId] = useState("")
   const [estimate, setEstimate] = useState<EstimateSuccess | null>(null)
   const [estimateError, setEstimateError] = useState<string | null>(null)
+  const [estimateAttempt, setEstimateAttempt] = useState(0)
   const [unresolvedPlaces, setUnresolvedPlaces] = useState<NonNullable<EstimateFailure["unresolved"]>>([])
   const [estimating, setEstimating] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -353,7 +355,7 @@ export default function ManualRouteBuilderPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [pickedOrders, vehicleId])
+  }, [pickedOrders, vehicleId, estimateAttempt])
 
   const mapPoints = useMemo<RouteMapPoint[]>(() => {
     if (pickedOrders.length === 0) return []
@@ -366,7 +368,7 @@ export default function ManualRouteBuilderPage() {
       kind?: "load" | "unload"
     ) => {
       const key = normalizeCityKey(shortCity(address))
-      const point = key ? cityPoints[key] : null
+      const point = estimate?.places ? estimate.places[address ?? ""] : key ? cityPoints[key] : null
       if (!point) return
       const last = points[points.length - 1]
       if (last && haversineKm(last, point) < 5) return
@@ -547,6 +549,15 @@ export default function ManualRouteBuilderPage() {
                           рассчитываются.
                         </p>
                       </>
+                    ) : null}
+                    {vehicleId && pickedOrders.length ? (
+                      <button
+                        type="button"
+                        onClick={() => setEstimateAttempt((value) => value + 1)}
+                        className="mt-2 min-h-11 font-semibold underline underline-offset-2"
+                      >
+                        Попробовать ещё раз
+                      </button>
                     ) : null}
                   </div>
                 </div>

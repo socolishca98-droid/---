@@ -11,15 +11,7 @@
 // Правило разбора: запятая внутри скобок не режет. «Коромыслово д.
 // (Гаврилов-Ямский р-н), Ярославская область» — два сегмента, а не три.
 
-export type CityType =
-  | "city"
-  | "town"
-  | "urban"
-  | "settlement"
-  | "village"
-  | "rural"
-  | "station"
-  | "unknown"
+export type CityType = "city" | "town" | "urban" | "settlement" | "village" | "rural" | "station" | "unknown"
 
 export interface ParsedAddress {
   raw: string
@@ -30,8 +22,7 @@ export interface ParsedAddress {
   type: CityType
 }
 
-const REGION_RE =
-  /(область|обл\.|край|республик|респ\.|автономн|авт\.?\s*округ|\bао\b|\(регион\)|регион\b)/i
+const REGION_RE = /(область|обл\.|край|республик|респ\.|автономн|авт\.?\s*округ|\bао\b|\(регион\)|регион\b)/i
 const DISTRICT_RE = /(\bрайон\b|\bр-н\b|\bм\.?\s*о\.\b)/i
 /** «д.» считается улицей только перед числом: «Шарапово д.» — деревня. */
 const STREET_RE =
@@ -126,9 +117,20 @@ export function regionLookupKey(region: string | null | undefined): string {
   value = normalize(value)
   if (!value) return ""
   value = value
-    .replace(/\b(область|обл|край|республика|респ|автономный округ|автономная область|ао|округ|район|р-н|регион)\b\.?/g, " ")
+    .replace(
+      /\b(область|обл|край|республика|респ|автономный округ|автономная область|ао|округ|район|р-н|регион)\b\.?/g,
+      " "
+    )
     .replace(/[.,;:()"«»]/g, " ")
   return value.replace(/\s+/g, " ").trim()
+}
+
+/** Сравнение регионов с разным порядком и сокращениями типа региона. */
+export function normalizedRegionKey(region: string | null | undefined): string {
+  return regionLookupKey(region)
+    .replace(/(^|\s)(республика|респ|область|обл|край|автономный|автономная|округ)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 /** Ключ сравнения районов. */
@@ -138,7 +140,10 @@ export function districtKey(district: string | null | undefined): string {
   if (!value) return ""
   value = value.replace(/\b(муниципальный|городской|административный)\b/g, " ")
   value = value.replace(/\b(район|р-н|округ|м\.?\s*о)\b\.?/g, " ")
-  return value.replace(/[.,;:()"«»]/g, " ").replace(/\s+/g, " ").trim()
+  return value
+    .replace(/[.,;:()"«»]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 function isStreet(value: string): boolean {

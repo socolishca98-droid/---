@@ -24,7 +24,7 @@ import { CITY_TIMEZONES, timeZoneForRegion } from "../timezones"
 export interface GeoSource {
   cities: (names: string[]) => Promise<ReferenceRow[]>
   cache: (
-    addresses: string[],
+    addresses: string[]
   ) => Promise<Array<{ address: string; lat: number; lng: number; region: string | null; status: string | null }>>
 }
 
@@ -53,10 +53,7 @@ export interface GeoResult {
   geocoded: string[]
 }
 
-function toPlace(
-  raw: string,
-  point: { name?: string; region: string | null; lat: number; lon: number },
-): Place {
+function toPlace(raw: string, point: { name?: string; region: string | null; lat: number; lon: number }): Place {
   const parsed = parseAddress(raw)
   const city = parsed.city ?? point.name ?? raw
   const region = point.region?.trim() ? point.region.trim() : parsed.region
@@ -78,11 +75,7 @@ const EMPTY_INDEX = (): PlaceIndex => ({
 })
 
 /** Точки для набора «сырых» названий — вместе с судьбой каждой строки. */
-export async function loadPlaces(
-  rawNames: string[],
-  source: GeoSource,
-  options: GeoOptions = {},
-): Promise<GeoResult> {
+export async function loadPlaces(rawNames: string[], source: GeoSource, options: GeoOptions = {}): Promise<GeoResult> {
   const raws = [...new Set(rawNames.map((name) => String(name ?? "").trim()).filter(Boolean))]
   const places = new Map<string, Place>()
   const statuses = new Map<string, { status: PlaceStatus; note: string | null }>()
@@ -160,7 +153,7 @@ export async function loadPlaces(
           places.set(cityKey(raw), toPlace(raw, { region: null, lat: point.lat, lon: point.lng }))
           statuses.set(raw, {
             status: "geocoder-unverified",
-            note: "координаты от геокодера — не сверены с регионом, в расчёт идут с пометкой",
+            note: "координаты от геокодера — расчёт предварительный",
           })
           stats.fromGeocoder += 1
           geocoded.push(raw)
@@ -187,10 +180,7 @@ export async function loadPlaces(
 }
 
 /** Регион населённого пункта по справочнику — для базы организации. */
-export async function regionOfCity(
-  source: GeoSource,
-  city: string | null | undefined,
-): Promise<string | null> {
+export async function regionOfCity(source: GeoSource, city: string | null | undefined): Promise<string | null> {
   const name = String(city ?? "").trim()
   if (!name) return null
   try {

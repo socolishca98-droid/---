@@ -12,7 +12,7 @@
 //
 // Запуск: npm run test:isolation
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
@@ -123,7 +123,81 @@ beforeEach(async () => {
   seedBaseAndVehicle()
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe("расчёт ручного маршрута (POST /api/routes/estimate)", () => {
+  it("сам находит отсутствующую точку и рассчитывает маршрут, даже если карта закешировала непроверенную точку", async () => {
+    const destination = "Алабуга, Республика Татарстан"
+    memoryDb.insert("geoCache", {
+      address: destination.toLowerCase(),
+      lat: 42,
+      lng: 43,
+      status: "unverified",
+      region: null,
+    })
+    const orderId = seedOrder("estGeocoded", { routeTo: destination, price: 100000, agreedPrice: 100000 })
+    const calls: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL | string) => {
+        const target = new URL(String(url))
+        calls.push(target.hostname)
+        if (target.hostname === "photon.komoot.io")
+          return new Response(
+            JSON.stringify({
+              features: [
+                {
+                  properties: { name: "Алабуга", state: "Республика Татарстан", osm_value: "town" },
+                  geometry: { coordinates: [52.08, 55.84] },
+                },
+              ],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          )
+        return new Response("[]", { status: 200 })
+      })
+    )
+    const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA }, cookieA)
+    expect(result.data.success).toBe(true)
+    expect(calls).toContain("photon.komoot.io")
+    expect(result.data.places[destination]).toEqual({ lat: 55.84, lng: 52.08 })
+    expect(result.data.plan.economics.revenue).toBe(100000)
+    expect(result.data.plan.economics.totalKm).toBeGreaterThan(0)
+    expect(result.data.plan.economics.fuelRub).toBeGreaterThan(0)
+    expect(Number.isFinite(result.data.plan.economics.netCommittedRub)).toBe(true)
+    expect(result.data.plan.economics.status).not.toBe("complete")
+    expect(result.data.warnings.join(" ")).toContain("геокодером")
+    expect(memoryDb.find("geoCache", (item) => item.address === destination.toLowerCase())?.status).toBe("unverified")
+  })
+
+  it("не считает маршрут, если геокодер вернул одноимённый пункт в другом регионе", async () => {
+    const destination = "Несовпадово, Московская область"
+    const orderId = seedOrder("estWrongRegion", { routeTo: destination })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL | string) => {
+        const target = new URL(String(url))
+        if (target.hostname === "photon.komoot.io")
+          return new Response(
+            JSON.stringify({
+              features: [
+                {
+                  properties: { name: "Несовпадово", state: "Тверская область", osm_value: "village" },
+                  geometry: { coordinates: [33, 56] },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        return new Response("[]", { status: 200 })
+      })
+    )
+    const result = await callEstimate({ orderIds: [orderId], vehicleId: world.vehicleA }, cookieA)
+    expect(result.data.success).toBe(false)
+    expect(result.data.code).toBe("route_not_ready")
+    expect(result.data.unresolved.map((item: { raw: string }) => item.raw)).toContain(destination)
+  })
+
   it("без сессии — 401, водительская сессия штабной роут не открывает", async () => {
     const anonymous = await estimatePost(
       makeRequest("POST", "/api/routes/estimate", { body: { orderIds: ["x"], vehicleId: "v" } })
