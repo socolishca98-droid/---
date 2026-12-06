@@ -21,6 +21,7 @@
   "include": [
     "../lib/routing/**/*.ts",
     "../lib/pricing/**/*.ts",
+    "../lib/visual/login-motion.ts",
     "../lib/prisma.ts",
     "../lib/auth/constants.ts",
     "../lib/profile.ts",

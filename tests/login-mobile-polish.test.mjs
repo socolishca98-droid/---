@@ -12,7 +12,7 @@ test("оба входа оставляют живой мир и доступны
     assert.match(source(file), /login-input/)
     assert.match(source(file), /login-submit/)
   }
-  assert.match(world, /useState<"far" \| "here" \| "past">\("far"\)/)
+  assert.match(world, /useState<"far" \| "approaching" \| "here" \| "past">\("far"\)/)
   assert.match(world, /Коснитесь экрана — войти/)
   assert.match(world, /responsivePanel && phase === "far"/)
   assert.match(world, /data-login-world/)
