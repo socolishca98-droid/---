@@ -46,8 +46,8 @@ async function logMDiagnostic() {
     const pure = full.split("?")[0]
     if (pure !== "/m" && pure !== "/m/login") return
     const store = await cookies()
-    const names = [STAFF_COOKIE, IMPERSONATION_COOKIE, DRIVER_COOKIE, "loginex_csrf"].filter(
-      (name) => Boolean(store.get(name)?.value),
+    const names = [STAFF_COOKIE, IMPERSONATION_COOKIE, DRIVER_COOKIE, "loginex_csrf"].filter((name) =>
+      Boolean(store.get(name)?.value)
     )
     const alive = Boolean(await driverSessionFromCookies(store))
     console.log(
@@ -62,18 +62,14 @@ async function logMDiagnostic() {
         rsc: h.get("rsc") ?? null,
         ua: (h.get("user-agent") ?? "").slice(0, 200),
         ref: h.get("referer") ?? null,
-      }),
+      })
     )
   } catch {
     // датчик не имеет права ломать страницу — ни при каких условиях
   }
 }
 
-export default async function MobileLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default async function MobileLayout({ children }: { children: React.ReactNode }) {
   await logMDiagnostic()
   return (
     <div className="driver-workspace min-h-screen text-white flex justify-center">

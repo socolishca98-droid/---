@@ -54,8 +54,7 @@ export default function MobileProfilePage() {
   // Сессия — серверная (httpOnly-cookie), а не запись в localStorage:
   // раньше страница читала «driver_session», которой после задачи 1 больше
   // не существует, и любой вход заканчивался возвратом на экран логина
-  const { driver: session, isLoading: isSessionLoading, logout, updateDriver, refresh } =
-    useDriverSession()
+  const { driver: session, isLoading: isSessionLoading, logout, updateDriver, refresh } = useDriverSession()
   const [driver, setDriver] = useState<DriverProfile | null>(null)
   const [stats, setStats] = useState<DriverStats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -94,9 +93,7 @@ export default function MobileProfilePage() {
         setDriver(driverData.driver as DriverProfile)
       }
 
-      const ordersRes = await fetch(
-        `/api/m/orders?driverId=${driverId}&status=history`
-      )
+      const ordersRes = await fetch(`/api/m/orders?driverId=${driverId}&status=history`)
       const ordersData = await ordersRes.json()
 
       if (ordersData.success) {
@@ -285,9 +282,7 @@ export default function MobileProfilePage() {
         <div className="flex flex-wrap gap-2 mt-4">
           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-yellow-500/15 border border-yellow-500/30 rounded-full">
             <Star className="h-4 w-4 text-yellow-500" />
-            <span className="text-sm font-medium text-yellow-500">
-              {shown.rating?.toFixed(1) || "5.0"}
-            </span>
+            <span className="text-sm font-medium text-yellow-500">{shown.rating?.toFixed(1) || "5.0"}</span>
           </div>
           <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/15 border border-emerald-500/30 rounded-full">
             <Award className="h-4 w-4 text-emerald-500" />
@@ -372,9 +367,7 @@ export default function MobileProfilePage() {
               </div>
               <div className="flex items-center justify-between text-[14px]">
                 <span className="text-gray-500">Телефон</span>
-                <span className="font-medium text-white">
-                  {formatPhone(shown.phone) || "—"}
-                </span>
+                <span className="font-medium text-white">{formatPhone(shown.phone) || "—"}</span>
               </div>
             </div>
           )}
@@ -418,8 +411,7 @@ export default function MobileProfilePage() {
                 className="w-full min-h-[48px] rounded-xl bg-[#0f0f12] border border-gray-700 px-3.5 text-[15px] text-white placeholder:text-gray-600 focus:border-orange-500/50 focus:outline-none"
               />
               <p className="text-[11px] leading-relaxed text-gray-500">
-                Минимум 8 символов, буквы и цифры. После смены остальные устройства
-                выйдут из системы.
+                Минимум 8 символов, буквы и цифры. После смены остальные устройства выйдут из системы.
               </p>
               <button
                 type="button"
@@ -441,12 +433,8 @@ export default function MobileProfilePage() {
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-xs text-gray-500">Автомобиль</p>
-              <p className="font-bold text-lg">
-                {shown.vehiclePlate || "Не назначен"}
-              </p>
-              {shown.vehicleType && (
-                <p className="text-sm text-gray-400">{shown.vehicleType}</p>
-              )}
+              <p className="font-bold text-lg">{shown.vehiclePlate || "Не назначен"}</p>
+              {shown.vehicleType && <p className="text-sm text-gray-400">{shown.vehicleType}</p>}
             </div>
           </div>
         </div>
@@ -468,9 +456,7 @@ export default function MobileProfilePage() {
         {/* Статистика */}
         {stats && stats.totalOrders > 0 && (
           <div className="bg-[#151518] border border-gray-800 rounded-2xl p-4">
-            <p className="text-xs text-gray-500 uppercase tracking-wider mb-4">
-              Статистика
-            </p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider mb-4">Статистика</p>
             <div className="grid grid-cols-3 gap-4">
               <div className="text-center">
                 <p className="text-2xl font-bold">{stats.totalOrders}</p>
@@ -483,21 +469,15 @@ export default function MobileProfilePage() {
                   пояснения, что это тысячи рублей. */}
               <div className="text-center">
                 <p className="text-2xl font-bold text-orange-400">
-                  {stats.totalDistance > 1000
-                    ? `${(stats.totalDistance / 1000).toFixed(0)} тыс.`
-                    : stats.totalDistance}
+                  {stats.totalDistance > 1000 ? `${(stats.totalDistance / 1000).toFixed(0)} тыс.` : stats.totalDistance}
                 </p>
                 <p className="text-[11px] text-gray-500 uppercase">Км</p>
               </div>
               <div className="text-center">
                 <p className="text-2xl font-bold text-emerald-400">
-                  {stats.totalEarnings > 1000
-                    ? `${(stats.totalEarnings / 1000).toFixed(0)} тыс.`
-                    : stats.totalEarnings}
+                  {stats.totalEarnings > 1000 ? `${(stats.totalEarnings / 1000).toFixed(0)} тыс.` : stats.totalEarnings}
                 </p>
-                <p className="text-[11px] text-gray-500 uppercase">
-                  Рублей
-                </p>
+                <p className="text-[11px] text-gray-500 uppercase">Рублей</p>
               </div>
             </div>
           </div>
@@ -516,12 +496,8 @@ export default function MobileProfilePage() {
             {/* ВУ */}
             <div className="p-4 flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-400">
-                  Водительское удостоверение
-                </p>
-                <p className="font-medium">
-                  {shown.licenseNumber || "Не указано"}
-                </p>
+                <p className="text-sm text-gray-400">Водительское удостоверение</p>
+                <p className="font-medium">{shown.licenseNumber || "Не указано"}</p>
               </div>
               {shown.licenseExpiry && (
                 <div
@@ -529,14 +505,12 @@ export default function MobileProfilePage() {
                     isExpired(shown.licenseExpiry)
                       ? "text-red-400"
                       : isExpiringSoon(shown.licenseExpiry)
-                      ? "text-yellow-400"
-                      : "text-gray-500"
+                        ? "text-yellow-400"
+                        : "text-gray-500"
                   }`}
                 >
                   <p className="text-xs">до</p>
-                  <p className="text-sm font-medium">
-                    {formatDate(shown.licenseExpiry)}
-                  </p>
+                  <p className="text-sm font-medium">{formatDate(shown.licenseExpiry)}</p>
                 </div>
               )}
             </div>
@@ -544,12 +518,8 @@ export default function MobileProfilePage() {
             {/* Мед справка */}
             <div className="p-4 flex items-center justify-between">
               <div>
-                <p className="text-sm text-gray-400">
-                  Медицинская справка
-                </p>
-                <p className="font-medium">
-                  {shown.medicalExpiry ? "Действует" : "Не указана"}
-                </p>
+                <p className="text-sm text-gray-400">Медицинская справка</p>
+                <p className="font-medium">{shown.medicalExpiry ? "Действует" : "Не указана"}</p>
               </div>
               {shown.medicalExpiry && (
                 <div
@@ -557,14 +527,12 @@ export default function MobileProfilePage() {
                     isExpired(shown.medicalExpiry)
                       ? "text-red-400"
                       : isExpiringSoon(shown.medicalExpiry)
-                      ? "text-yellow-400"
-                      : "text-gray-500"
+                        ? "text-yellow-400"
+                        : "text-gray-500"
                   }`}
                 >
                   <p className="text-xs">до</p>
-                  <p className="text-sm font-medium">
-                    {formatDate(shown.medicalExpiry)}
-                  </p>
+                  <p className="text-sm font-medium">{formatDate(shown.medicalExpiry)}</p>
                 </div>
               )}
             </div>
@@ -574,9 +542,7 @@ export default function MobileProfilePage() {
               <div className="p-4 flex items-center justify-between">
                 <div>
                   <p className="text-sm text-gray-400">В компании с</p>
-                  <p className="font-medium">
-                    {formatDate(shown.hiredAt)}
-                  </p>
+                  <p className="font-medium">{formatDate(shown.hiredAt)}</p>
                 </div>
                 <Calendar className="h-5 w-5 text-gray-600" />
               </div>
@@ -596,9 +562,7 @@ export default function MobileProfilePage() {
               <p className="text-sm text-yellow-500/80 mt-1">
                 {isExpired(shown.licenseExpiry) && "ВУ просрочено. "}
                 {isExpired(shown.medicalExpiry) && "Мед. справка просрочена. "}
-                {!isExpired(shown.licenseExpiry) &&
-                  isExpiringSoon(shown.licenseExpiry) &&
-                  "Срок ВУ скоро истекает. "}
+                {!isExpired(shown.licenseExpiry) && isExpiringSoon(shown.licenseExpiry) && "Срок ВУ скоро истекает. "}
                 {!isExpired(shown.medicalExpiry) &&
                   isExpiringSoon(shown.medicalExpiry) &&
                   "Срок мед. справки скоро истекает."}

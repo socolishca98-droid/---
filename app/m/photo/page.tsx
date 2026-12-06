@@ -27,21 +27,9 @@ import { TruckLoader } from "@/components/ui/truck-loader"
 // Этот экспорт всё равно оставим для надёжности
 export const dynamic = "force-dynamic"
 
-type PhotoCategory =
-  | "cargo_before"
-  | "cargo_after"
-  | "receipt"
-  | "waybill"
-  | "damage"
-  | "document"
+type PhotoCategory = "cargo_before" | "cargo_after" | "receipt" | "waybill" | "damage" | "document"
 
-type PhotoContext =
-  | "loading"
-  | "unloading"
-  | "fueling"
-  | "damage"
-  | "document"
-  | "generic"
+type PhotoContext = "loading" | "unloading" | "fueling" | "damage" | "document" | "generic"
 
 interface DriverSession {
   id: string
@@ -138,8 +126,7 @@ function PhotoPageContent() {
   const [recentOrders, setRecentOrders] = useState<Order[]>([])
   const [photos, setPhotos] = useState<Photo[]>([])
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
-  const [selectedCategory, setSelectedCategory] =
-    useState<PhotoCategory>("cargo_before")
+  const [selectedCategory, setSelectedCategory] = useState<PhotoCategory>("cargo_before")
   const [isUploading, setIsUploading] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [showOrderPicker, setShowOrderPicker] = useState(false)
@@ -360,17 +347,12 @@ function PhotoPageContent() {
       {/* Header */}
       <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors"
-          >
+          <button onClick={() => router.back()} className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-5 w-5 text-gray-400" />
           </button>
           <div className="flex-1">
             <h1 className="text-lg font-bold">Фото отчёты</h1>
-            <p className="text-xs text-gray-500">
-              {photos.length > 0 ? `${photos.length} фото` : "Нет фото"}
-            </p>
+            <p className="text-xs text-gray-500">{photos.length > 0 ? `${photos.length} фото` : "Нет фото"}</p>
           </div>
         </div>
 
@@ -388,9 +370,7 @@ function PhotoPageContent() {
                     <p className="text-sm font-medium truncate max-w-[200px]">
                       {selectedOrder.routeFrom} → {selectedOrder.routeTo}
                     </p>
-                    <p className="text-xs text-gray-500">
-                      {selectedOrder.cargoType}
-                    </p>
+                    <p className="text-xs text-gray-500">{selectedOrder.cargoType}</p>
                   </>
                 ) : hasOrders ? (
                   <p className="text-sm text-gray-400">Выберите рейс</p>
@@ -407,9 +387,7 @@ function PhotoPageContent() {
       <main className="p-4 space-y-5">
         {/* Категории */}
         <div>
-          <p className="text-xs text-gray-500 uppercase tracking-wider mb-3">
-            Тип фото
-          </p>
+          <p className="text-xs text-gray-500 uppercase tracking-wider mb-3">Тип фото</p>
           <div className="grid grid-cols-3 gap-2">
             {CATEGORIES.map((cat: any) => {
               const isSelected = selectedCategory === cat.id
@@ -423,16 +401,8 @@ function PhotoPageContent() {
                       : "border-gray-800 bg-[#151518] hover:border-gray-700"
                   }`}
                 >
-                  <cat.icon
-                    className={`h-5 w-5 ${
-                      isSelected ? "text-orange-400" : "text-gray-500"
-                    }`}
-                  />
-                  <span
-                    className={`text-[11px] font-medium ${
-                      isSelected ? "text-orange-400" : "text-gray-400"
-                    }`}
-                  >
+                  <cat.icon className={`h-5 w-5 ${isSelected ? "text-orange-400" : "text-gray-500"}`} />
+                  <span className={`text-[11px] font-medium ${isSelected ? "text-orange-400" : "text-gray-400"}`}>
                     {cat.shortLabel}
                   </span>
                 </button>
@@ -445,16 +415,10 @@ function PhotoPageContent() {
         <div className="grid grid-cols-2 gap-3">
           <label
             className={`h-14 rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 ${
-              isUploading
-                ? "bg-gray-800 text-gray-500"
-                : "bg-orange-500 hover:bg-orange-600 text-white"
+              isUploading ? "bg-gray-800 text-gray-500" : "bg-orange-500 hover:bg-orange-600 text-white"
             }`}
           >
-            {isUploading ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
-            ) : (
-              <Camera className="h-5 w-5" />
-            )}
+            {isUploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Camera className="h-5 w-5" />}
             <span className="font-medium">Камера</span>
             <input
               type="file"
@@ -473,11 +437,7 @@ function PhotoPageContent() {
                 : "bg-[#151518] border-gray-800 hover:border-gray-700 text-gray-300"
             }`}
           >
-            {isUploading ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
-            ) : (
-              <ImageIcon className="h-5 w-5" />
-            )}
+            {isUploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImageIcon className="h-5 w-5" />}
             <span className="font-medium">Галерея</span>
             <input
               type="file"
@@ -493,9 +453,7 @@ function PhotoPageContent() {
         {/* Галерея фото */}
         {photos.length > 0 ? (
           <div>
-            <p className="text-xs text-gray-500 uppercase tracking-wider mb-3">
-              Загруженные фото
-            </p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider mb-3">Загруженные фото</p>
             <div className="grid grid-cols-3 gap-2">
               {photos.map((photo: any) => {
                 const catInfo = getCategoryInfo(photo.type)
@@ -548,10 +506,7 @@ function PhotoPageContent() {
           <div className="w-full max-w-md mx-auto bg-[#151518] rounded-t-3xl max-h-[75vh] overflow-hidden pb-[env(safe-area-inset-bottom)]">
             <div className="p-4 border-b border-gray-800 flex items-center justify-between">
               <h3 className="font-bold">Выберите рейс</h3>
-              <button
-                onClick={() => setShowOrderPicker(false)}
-                className="p-2 hover:bg-gray-800 rounded-lg"
-              >
+              <button onClick={() => setShowOrderPicker(false)} className="p-2 hover:bg-gray-800 rounded-lg">
                 <X className="h-5 w-5 text-gray-400" />
               </button>
             </div>
@@ -566,9 +521,7 @@ function PhotoPageContent() {
                 }`}
               >
                 <p className="font-medium">Без привязки к рейсу</p>
-                <p className="text-sm text-gray-500">
-                  Общие фото (ТС, документы)
-                </p>
+                <p className="text-sm text-gray-500">Общие фото (ТС, документы)</p>
               </button>
 
               {activeOrders.length > 0 && (
@@ -621,11 +574,7 @@ function PhotoPageContent() {
                 </>
               )}
 
-              {!hasOrders && (
-                <div className="p-8 text-center text-gray-500">
-                  Нет рейсов за последние 2 недели
-                </div>
-              )}
+              {!hasOrders && <div className="p-8 text-center text-gray-500">Нет рейсов за последние 2 недели</div>}
             </div>
           </div>
         </div>
@@ -635,33 +584,19 @@ function PhotoPageContent() {
       {previewPhoto && (
         <div className="fixed inset-0 z-[60] bg-black flex flex-col">
           <div className="flex items-center justify-between p-4">
-            <button
-              onClick={() => setPreviewPhoto(null)}
-              className="p-2 hover:bg-gray-800 rounded-lg"
-            >
+            <button onClick={() => setPreviewPhoto(null)} className="p-2 hover:bg-gray-800 rounded-lg">
               <ChevronLeft className="h-6 w-6" />
             </button>
-            <p className="text-sm text-gray-400">
-              {getCategoryInfo(previewPhoto.type).label}
-            </p>
-            <button
-              onClick={() => handleDelete(previewPhoto.id)}
-              className="p-2 hover:bg-red-500/20 rounded-lg"
-            >
+            <p className="text-sm text-gray-400">{getCategoryInfo(previewPhoto.type).label}</p>
+            <button onClick={() => handleDelete(previewPhoto.id)} className="p-2 hover:bg-red-500/20 rounded-lg">
               <Trash2 className="h-5 w-5 text-red-400" />
             </button>
           </div>
           <div className="flex-1 flex items-center justify-center p-4">
-            <img
-              src={previewPhoto.url}
-              alt=""
-              className="max-w-full max-h-full object-contain rounded-lg"
-            />
+            <img src={previewPhoto.url} alt="" className="max-w-full max-h-full object-contain rounded-lg" />
           </div>
           <div className="p-4 text-center">
-            <p className="text-xs text-gray-500">
-              {new Date(previewPhoto.createdAt).toLocaleString("ru-RU")}
-            </p>
+            <p className="text-xs text-gray-500">{new Date(previewPhoto.createdAt).toLocaleString("ru-RU")}</p>
           </div>
         </div>
       )}
@@ -674,11 +609,13 @@ function PhotoPageContent() {
 // Обертка Suspense для безопасного useSearchParams
 export default function PhotoPageWrapper() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen driver-page flex items-center justify-center">
-        <TruckLoader className="text-orange-500" />
-      </div>
-    }>
+    <Suspense
+      fallback={
+        <div className="min-h-screen driver-page flex items-center justify-center">
+          <TruckLoader className="text-orange-500" />
+        </div>
+      }
+    >
       <PhotoPageContent />
     </Suspense>
   )

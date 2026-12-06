@@ -3,14 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useDriverSession } from "@/hooks/use-driver-session"
-import {
-  ChevronLeft,
-  Phone,
-  Send,
-  Loader2,
-  AlertTriangle,
-  Headphones,
-} from "lucide-react"
+import { ChevronLeft, Phone, Send, Loader2, AlertTriangle, Headphones } from "lucide-react"
 import { toast } from "sonner"
 import { TruckLoader } from "@/components/ui/truck-loader"
 import { useAdaptivePolling } from "@/hooks/use-adaptive-polling"
@@ -83,10 +76,7 @@ export default function DriverChatPage() {
         // Входящие без отметки о прочтении — гасим сразу, иначе точка
         // непрочитанного горит вечно (раньше отметки у водителя не было вовсе).
         const unread = list.filter(
-          (message) =>
-            message.senderId !== driver.id &&
-            !message.isRead &&
-            !markedReadRef.current.has(message.id),
+          (message) => message.senderId !== driver.id && !message.isRead && !markedReadRef.current.has(message.id)
         )
         if (unread.length > 0) {
           for (const message of unread) markedReadRef.current.add(message.id)
@@ -146,7 +136,7 @@ export default function DriverChatPage() {
       if (!driver?.id) return
       return fetchMessages()
     },
-    { baseMs: 5000 },
+    { baseMs: 5000 }
   )
 
   // Автопрокрутка: раньше она срабатывала на каждое обновление (раз в 5 секунд)
@@ -277,14 +267,17 @@ export default function DriverChatPage() {
   }
 
   // Группировка сообщений по дате
-  const groupedMessages = messages.reduce((acc: any, msg: any) => {
-    const dateKey = new Date(msg.createdAt).toDateString()
-    if (!acc[dateKey]) {
-      acc[dateKey] = []
-    }
-    acc[dateKey].push(msg)
-    return acc
-  }, {} as Record<string, ChatMessage[]>)
+  const groupedMessages = messages.reduce(
+    (acc: any, msg: any) => {
+      const dateKey = new Date(msg.createdAt).toDateString()
+      if (!acc[dateKey]) {
+        acc[dateKey] = []
+      }
+      acc[dateKey].push(msg)
+      return acc
+    },
+    {} as Record<string, ChatMessage[]>
+  )
 
   if (!driver) {
     return (
@@ -300,10 +293,7 @@ export default function DriverChatPage() {
       <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => router.back()}
-              className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors"
-            >
+            <button onClick={() => router.back()} className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors">
               <ChevronLeft className="h-5 w-5" />
             </button>
             <div className="flex items-center gap-3">
@@ -313,9 +303,7 @@ export default function DriverChatPage() {
               <div>
                 <p className="font-semibold">{fleet?.parkName || "Диспетчерская"}</p>
                 {/* Статус присутствия не отслеживается — выдумывать «Онлайн» не нужно */}
-                <p className="text-xs text-gray-500">
-                  {fleet?.phone || "Телефон автопарка не указан"}
-                </p>
+                <p className="text-xs text-gray-500">{fleet?.phone || "Телефон автопарка не указан"}</p>
               </div>
             </div>
           </div>
@@ -369,9 +357,7 @@ export default function DriverChatPage() {
               <Headphones className="h-8 w-8 text-gray-600" />
             </div>
             <p className="text-gray-400 font-medium mb-1">Нет сообщений</p>
-            <p className="text-gray-600 text-sm text-center">
-              Напишите диспетчеру, если нужна помощь
-            </p>
+            <p className="text-gray-600 text-sm text-center">Напишите диспетчеру, если нужна помощь</p>
           </div>
         ) : (
           Object.entries(groupedMessages as any).map(([dateKey, msgs]: any) => (
@@ -390,17 +376,14 @@ export default function DriverChatPage() {
                   const isImportant = msg.isImportant || msg.type === "alert"
 
                   return (
-                    <div
-                      key={msg.id}
-                      className={`flex ${isOwn ? "justify-end" : "justify-start"}`}
-                    >
+                    <div key={msg.id} className={`flex ${isOwn ? "justify-end" : "justify-start"}`}>
                       <div
                         className={`max-w-[80%] rounded-2xl px-4 py-3 ${
                           isOwn
                             ? "bg-orange-500 text-white rounded-br-md"
                             : isImportant
-                            ? "bg-gradient-to-r from-red-500/20 to-orange-500/20 border border-red-500/30 rounded-bl-md"
-                            : "bg-[#1a1a1f] border border-gray-800 rounded-bl-md"
+                              ? "bg-gradient-to-r from-red-500/20 to-orange-500/20 border border-red-500/30 rounded-bl-md"
+                              : "bg-[#1a1a1f] border border-gray-800 rounded-bl-md"
                         }`}
                       >
                         {/* Важное сообщение */}
@@ -412,22 +395,14 @@ export default function DriverChatPage() {
                         )}
 
                         {/* Имя отправителя */}
-                        {!isOwn && (
-                          <p className="text-xs text-gray-400 mb-1">
-                            {msg.senderName}
-                          </p>
-                        )}
+                        {!isOwn && <p className="text-xs text-gray-400 mb-1">{msg.senderName}</p>}
 
                         {/* Текст */}
-                        <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                          {msg.content}
-                        </p>
+                        <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
 
                         {/* Время */}
                         <p
-                          className={`text-[10px] mt-1.5 text-right ${
-                            isOwn ? "text-orange-100/70" : "text-gray-500"
-                          }`}
+                          className={`text-[10px] mt-1.5 text-right ${isOwn ? "text-orange-100/70" : "text-gray-500"}`}
                         >
                           {formatTime(msg.createdAt)}
                         </p>
@@ -458,9 +433,7 @@ export default function DriverChatPage() {
               <AlertTriangle className="h-5 w-5" />
               Срочное сообщение
             </div>
-            <p className="text-xs text-gray-400">
-              Диспетчер увидит его как важное в чате и в уведомлениях
-            </p>
+            <p className="text-xs text-gray-400">Диспетчер увидит его как важное в чате и в уведомлениях</p>
             <textarea
               autoFocus
               value={alertText}
@@ -514,11 +487,7 @@ export default function DriverChatPage() {
             disabled={!newMessage.trim() || isSending}
             className="p-3 bg-orange-500 hover:bg-orange-600 disabled:bg-gray-700 disabled:text-gray-500 rounded-xl transition-colors flex-shrink-0"
           >
-            {isSending ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
-            ) : (
-              <Send className="h-5 w-5" />
-            )}
+            {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </button>
         </div>
       </div>
