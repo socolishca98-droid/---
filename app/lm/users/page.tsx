@@ -150,38 +150,35 @@ export default function MobileUsersPage() {
         setLoadingMore(false)
       }
     },
-    [status, debounced],
+    [status, debounced]
   )
 
   useEffect(() => {
     if (user) void load(1, false)
   }, [user, load])
 
-  const runAction = useCallback(
-    async (target: StaffRow, action: string, extra: Record<string, unknown> = {}) => {
-      setBusyId(target.id)
-      try {
-        const response = await fetch(`/api/auth/users/${target.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action, ...extra }),
-        })
-        const data = await response.json().catch(() => ({}))
-        if (!response.ok || !data?.success) {
-          toast.error(data?.error || "Действие не выполнено")
-          return null
-        }
-        toast.success(data.message || "Готово")
-        return data as { temporaryPassword?: string }
-      } catch {
-        toast.error("Ошибка соединения")
+  const runAction = useCallback(async (target: StaffRow, action: string, extra: Record<string, unknown> = {}) => {
+    setBusyId(target.id)
+    try {
+      const response = await fetch(`/api/auth/users/${target.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...extra }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data?.success) {
+        toast.error(data?.error || "Действие не выполнено")
         return null
-      } finally {
-        setBusyId(null)
       }
-    },
-    [],
-  )
+      toast.success(data.message || "Готово")
+      return data as { temporaryPassword?: string }
+    } catch {
+      toast.error("Ошибка соединения")
+      return null
+    } finally {
+      setBusyId(null)
+    }
+  }, [])
 
   const total = pagination?.total ?? rows.length
   const loadedAll = !pagination || pagination.page >= pagination.totalPages
@@ -195,7 +192,7 @@ export default function MobileUsersPage() {
     <>
       <LogistHeader title="Сотрудники" subtitle={subtitle} userName={user?.name} />
 
-      <div className="sticky top-[calc(57px+env(safe-area-inset-top))] z-20 border-b border-border surface-glass px-4 pb-2.5 pt-3 backdrop-blur">
+      <div className="sticky top-[var(--lm-header-height)] z-20 border-b border-border surface-glass px-4 pb-2.5 pt-3 backdrop-blur">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -270,9 +267,7 @@ export default function MobileUsersPage() {
                       {row.email ? ` · ${row.email}` : row.phone ? ` · ${row.phone}` : ""}
                     </p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px]">
-                      <span className={`rounded-full px-2 py-0.5 font-medium ${meta.className}`}>
-                        {meta.label}
-                      </span>
+                      <span className={`rounded-full px-2 py-0.5 font-medium ${meta.className}`}>{meta.label}</span>
                       {row.activeSessions > 0 ? (
                         <span className="rounded-full bg-secondary px-2 py-0.5 text-muted-foreground">
                           {row.activeSessions} сессий
@@ -501,11 +496,7 @@ export default function MobileUsersPage() {
         )}
 
         {!loading && !error && rows.length > 0 && !loadedAll ? (
-          <ActionButton
-            full
-            disabled={loadingMore}
-            onClick={() => void load((pagination?.page ?? 1) + 1, true)}
-          >
+          <ActionButton full disabled={loadingMore} onClick={() => void load((pagination?.page ?? 1) + 1, true)}>
             {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Показать ещё
           </ActionButton>
@@ -514,9 +505,7 @@ export default function MobileUsersPage() {
         <Card className="mt-1 flex items-start gap-3">
           <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
           <p className="text-[12.5px] leading-relaxed text-muted-foreground">
-            Заявки появляются после регистрации по коду приглашения. Код создаётся в разделе
-            «Организация».
-
+            Заявки появляются после регистрации по коду приглашения. Код создаётся в разделе «Организация».
           </p>
         </Card>
       </div>

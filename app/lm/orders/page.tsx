@@ -163,7 +163,7 @@ export default function LogistOrdersPage() {
                 type="button"
                 onClick={() => setView(item.id)}
                 aria-pressed={active}
-                className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[12px] font-medium transition-colors ${
+                className={`flex min-h-[44px] flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[12px] max-[360px]:text-[11px] font-medium transition-colors ${
                   active ? "bg-amber-500/15 text-amber-400" : "text-muted-foreground"
                 }`}
               >

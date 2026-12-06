@@ -169,7 +169,7 @@ export default function MobileAuditPage() {
         setLoadingMore(false)
       }
     },
-    [action],
+    [action]
   )
 
   useEffect(() => {
@@ -180,7 +180,7 @@ export default function MobileAuditPage() {
     <>
       <LogistHeader title="Журнал действий" subtitle="Кто что менял в организации" back userName={user?.name} />
 
-      <div className="sticky top-[calc(57px+env(safe-area-inset-top))] z-20 border-b border-border surface-glass px-4 pb-3 pt-3 backdrop-blur">
+      <div className="sticky top-[var(--lm-header-height)] z-20 border-b border-border surface-glass px-4 pb-3 pt-3 backdrop-blur">
         {/* Действий много: на телефоне удобнее системный список, чем лента чипов */}
         <label className="block">
           <span className="sr-only">Действие</span>
@@ -225,9 +225,7 @@ export default function MobileAuditPage() {
                   <span className="shrink-0 text-[11.5px] text-muted-foreground">{formatRelative(row.createdAt)}</span>
                 </div>
 
-                <p className="mt-2 truncate text-[14px] font-medium text-foreground">
-                  {row.actorEmail ?? "система"}
-                </p>
+                <p className="mt-2 truncate text-[14px] font-medium text-foreground">{row.actorEmail ?? "система"}</p>
 
                 <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
                   {TARGET_TYPE_LABELS[row.targetType] ?? row.targetType}

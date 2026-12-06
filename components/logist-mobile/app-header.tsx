@@ -11,7 +11,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { ArrowLeft, Bell, UserRound } from "lucide-react"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { mobileParentPath } from "@/lib/logist-mobile/routing"
@@ -39,9 +39,28 @@ export function LogistHeader({
   const { data } = useJsonApi<{ unread: number }>("/api/notifications")
   const unread = data?.unread ?? 0
   const pathname = usePathname() ?? "/lm"
+  const headerRef = useRef<HTMLElement>(null)
+
+  // Some narrow screens wrap the title to a second line. Measure the actual
+  // header (including the safe area), so sticky filters never slide under it.
+  useEffect(() => {
+    const header = headerRef.current
+    const workspace = header?.closest<HTMLElement>(".lm-workspace")
+    if (!header || !workspace) return
+    const update = () => workspace.style.setProperty("--lm-header-height", `${header.offsetHeight}px`)
+    update()
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update)
+    observer?.observe(header)
+    window.addEventListener("resize", update)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener("resize", update)
+      workspace.style.removeProperty("--lm-header-height")
+    }
+  }, [])
 
   return (
-    <header className="lm-header sticky top-0 z-30" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+    <header ref={headerRef} className="lm-header sticky top-0 z-30" style={{ paddingTop: "env(safe-area-inset-top)" }}>
       <div
         className={`mx-auto flex max-w-md items-center gap-2 px-4 py-3 lg:px-6 lg:py-3.5 ${panelWidth(pathname)} lg:pl-[calc(250px+24px)]`}
       >
@@ -56,7 +75,9 @@ export function LogistHeader({
         ) : null}
 
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[17px] font-semibold leading-tight tracking-tight text-foreground">{title}</h1>
+          <h1 className="line-clamp-2 break-words text-[17px] font-semibold leading-tight tracking-tight text-foreground">
+            {title}
+          </h1>
           {subtitle ? <p className="truncate text-[12px] text-muted-foreground">{subtitle}</p> : null}
         </div>
 

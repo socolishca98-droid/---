@@ -157,28 +157,28 @@ export default function OrderDocumentPage() {
   const terms = paymentTerms(documentOrder)
 
   return (
-    <div className="min-h-screen bg-white p-4 text-zinc-900 sm:p-8">
-      <div className="mx-auto mb-6 flex max-w-3xl items-center justify-between gap-3 print:hidden">
+    <div className="lm-document min-h-screen p-4 sm:p-8 print:min-h-0 print:bg-white print:p-0">
+      <div className="mx-auto mb-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
           href={`/lm/orders/${order.id}`}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+          className="lm-hero-secondary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-medium"
         >
           <ArrowLeft className="h-4 w-4" />
           Назад к заказу
         </Link>
-        <div className="flex items-center gap-2">
-          <div className="flex overflow-hidden rounded-lg border border-zinc-300 text-xs font-medium">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="lm-segmented flex rounded-xl p-1 text-xs font-medium">
             <button
               type="button"
               onClick={() => setDocType("invoice")}
-              className={`px-3 py-2 ${docType === "invoice" ? "bg-zinc-900 text-white" : "bg-white text-zinc-700"}`}
+              className={`min-h-10 rounded-lg px-3 ${docType === "invoice" ? "lm-builder-mode-active" : "text-muted-foreground"}`}
             >
               Счёт
             </button>
             <button
               type="button"
               onClick={() => setDocType("act")}
-              className={`px-3 py-2 ${docType === "act" ? "bg-zinc-900 text-white" : "bg-white text-zinc-700"}`}
+              className={`min-h-10 rounded-lg px-3 ${docType === "act" ? "lm-builder-mode-active" : "text-muted-foreground"}`}
             >
               Акт
             </button>
@@ -187,12 +187,12 @@ export default function OrderDocumentPage() {
             orderId={order.id}
             defaultTemplate={docType}
             triggerLabel="Написать клиенту"
-            triggerClassName="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-100"
+            triggerClassName="lm-hero-secondary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold"
           />
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white hover:bg-zinc-800"
+            className="lm-hero-primary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold"
           >
             <Printer className="h-4 w-4" />
             Печать / Сохранить PDF
@@ -200,12 +200,12 @@ export default function OrderDocumentPage() {
         </div>
       </div>
 
-      <div className="mx-auto mb-2 max-w-3xl text-xs text-zinc-500 print:hidden">
+      <div className="mx-auto mb-2 max-w-3xl text-xs text-muted-foreground print:hidden">
         Предпросмотр: нажмите на любой текст в бланке (услуга, сумма, заказчик, реквизиты), чтобы поправить перед
         печатью.
       </div>
 
-      <div className="mx-auto max-w-3xl rounded-xl border border-zinc-300 bg-white p-6 shadow-sm sm:p-10 print:border-0 print:p-0 print:shadow-none">
+      <div className="mx-auto max-w-3xl rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm sm:p-10 print:border-0 print:p-0 print:shadow-none">
         <div className="border-b border-zinc-300 pb-4">
           <p className="text-xs uppercase tracking-wider text-zinc-500">{carrierName}</p>
           <h1 className="mt-1 text-xl font-bold text-zinc-900">
@@ -249,36 +249,38 @@ export default function OrderDocumentPage() {
           </div>
         </div>
 
-        <table className="mt-6 w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-t border-zinc-300 bg-zinc-50 text-left text-xs uppercase text-zinc-600">
-              <th className="py-2.5 pl-2">Наименование услуги</th>
-              <th className="py-2.5 text-right">Вес</th>
-              <th className="py-2.5 pr-2 text-right">Сумма</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="border-b border-zinc-200">
-              <td className="py-3 pl-2 outline-none focus:bg-amber-50" contentEditable suppressContentEditableWarning>
-                Грузоперевозка по маршруту {order.routeFrom} — {order.routeTo} ({order.cargoType || "груз"})
-              </td>
-              <td
-                className="py-3 text-right outline-none focus:bg-amber-50"
-                contentEditable
-                suppressContentEditableWarning
-              >
-                {order.weight ? `${order.weight} кг` : "—"}
-              </td>
-              <td
-                className="py-3 pr-2 text-right font-semibold outline-none focus:bg-amber-50"
-                contentEditable
-                suppressContentEditableWarning
-              >
-                {price !== null ? `${price.toLocaleString("ru-RU")} ₽` : "цена не задана"}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div className="mt-6 overflow-x-auto print:overflow-visible">
+          <table className="min-w-[440px] w-full border-collapse text-sm print:min-w-0">
+            <thead>
+              <tr className="border-b border-t border-zinc-300 bg-zinc-50 text-left text-xs uppercase text-zinc-600">
+                <th className="py-2.5 pl-2">Наименование услуги</th>
+                <th className="py-2.5 text-right">Вес</th>
+                <th className="py-2.5 pr-2 text-right">Сумма</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-zinc-200">
+                <td className="py-3 pl-2 outline-none focus:bg-amber-50" contentEditable suppressContentEditableWarning>
+                  Грузоперевозка по маршруту {order.routeFrom} — {order.routeTo} ({order.cargoType || "груз"})
+                </td>
+                <td
+                  className="py-3 text-right outline-none focus:bg-amber-50"
+                  contentEditable
+                  suppressContentEditableWarning
+                >
+                  {order.weight ? `${order.weight} кг` : "—"}
+                </td>
+                <td
+                  className="py-3 pr-2 text-right font-semibold outline-none focus:bg-amber-50"
+                  contentEditable
+                  suppressContentEditableWarning
+                >
+                  {price !== null ? `${price.toLocaleString("ru-RU")} ₽` : "цена не задана"}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
         <div className="mt-4 space-y-1 text-right">
           <div

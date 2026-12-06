@@ -60,3 +60,38 @@ test("шторки, камера и управление маршрутом не
   assert.match(manual, /setEstimateAttempt/)
   assert.match(manual, /operations/)
 })
+
+test("оба сборщика используют одинаковый переключатель, сохраняя отдельные режимы", () => {
+  const manual = source("app/lm/routes/manual/page.tsx")
+  const assistant = source("app/lm/routes/assistant/page.tsx")
+  const modes = source("components/logist-mobile/builder-mode-tabs.tsx")
+  assert.match(manual, /<BuilderModeTabs active="manual"/)
+  assert.match(assistant, /<BuilderModeTabs active="assistant"/)
+  assert.match(modes, /href: "\/lm\/routes\/manual"/)
+  assert.match(modes, /href: "\/lm\/routes\/assistant"/)
+  assert.match(modes, /aria-current/)
+  assert.match(manual, /onClick=\{createRoute\}|createManualRoute|saveRoute/)
+  assert.match(assistant, /runBuild\(/)
+})
+
+test("липкие фильтры учитывают настоящую высоту шапки и safe area", () => {
+  const css = source("app/lm/mobile-polish.css")
+  assert.match(css, /--lm-header-height: calc\(69px/)
+  assert.match(css, /--lm-header-height: calc\(73px/)
+  assert.match(source("components/logist-mobile/app-header.tsx"), /new ResizeObserver\(update\)/)
+  for (const path of pages("app/lm")) {
+    const text = readFileSync(path, "utf8")
+    assert.doesNotMatch(text, /top-\[calc\(57px\+env\(safe-area-inset-top\)\)\]/, path)
+  }
+})
+
+test("редактируемый белый бланк сохраняется при печати без мобильной навигации", () => {
+  const doc = source("app/lm/orders/[id]/doc/page.tsx")
+  const chrome = source("components/logist-mobile/chrome.tsx")
+  assert.match(doc, /contentEditable/)
+  assert.match(doc, /window\.print\(\)/)
+  assert.match(doc, /bg-white p-4 text-zinc-900/)
+  assert.match(doc, /print:overflow-visible/)
+  assert.match(chrome, /print:hidden/)
+  assert.match(chrome, /print:pb-0/)
+})
