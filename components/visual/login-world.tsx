@@ -78,7 +78,14 @@
 // приложения), на следующей странице тот же индиго принимает
 // эстафету и растворяется, карточка-приветствие появляется сразу.
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import {
+  ARRIVAL_DURATION_MS,
+  ROAD_DASH_PERIOD,
+  ROAD_SPEED,
+  arrivalSpeed,
+  roadDashOffset,
+} from "@/lib/visual/login-motion"
 
 const PERSPECTIVE = 900
 /** Высота плоскости земли (вниз от центра кадра, px мира). Камера
@@ -90,7 +97,7 @@ const GROUND_Y = 160
 
 /** Полёт сквозь терминал. Ворп при входе — мягкое ускорение, БЕЗ
     скачков перспективы (мигание после нажатия исключено). */
-const SPEED_BASE = 450
+const SPEED_BASE = ROAD_SPEED
 const SPEED_WARP = 5400
 
 /** Двор: суммарная «длина» цикла переработки элементов (px мира). */
@@ -467,6 +474,8 @@ export function LoginWorld({
   const nearRef = useRef<HTMLDivElement | null>(null)
   const groundRef = useRef<HTMLDivElement | null>(null)
   const lineRef = useRef<HTMLDivElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const keyboardArrival = useRef(false)
   const yardRefs = useRef<Array<HTMLDivElement | null>>([])
 
   const stars = useMemo(() => starTile(), [])
@@ -489,8 +498,31 @@ export function LoginWorld({
   /** Прилёт плиты: far — дорога бежит чистой; here — по касанию плита
    *  красиво прилетает издалека («мы приехали»); past — после верного
    *  ввода проезжаем её и оказываемся в программе. */
-  const [phase, setPhase] = useState<"far" | "here" | "past">("far")
+  const [phase, setPhase] = useState<"far" | "approaching" | "here" | "past">("far")
   const [warping, setWarping] = useState(false)
+  // Конечная форма остаётся в потоке страницы. Измеряем её реальное место,
+  // чтобы анимация начиналась у горизонта даже на коротком экране или планшете.
+  useLayoutEffect(() => {
+    if (phase !== "approaching" || !responsivePanel || !panelRef.current) return
+    const panel = panelRef.current
+    panel.style.animation = "none"
+    const rect = panel.getBoundingClientRect()
+    panel.style.setProperty(
+      "--arrival-x",
+      `${document.documentElement.clientWidth / 2 - (rect.left + rect.width / 2)}px`
+    )
+    panel.style.setProperty("--arrival-y", `${window.innerHeight * 0.585 - (rect.top + rect.height / 2)}px`)
+    panel.style.removeProperty("animation")
+  }, [phase, responsivePanel])
+
+  useEffect(() => {
+    if (phase !== "here" || !keyboardArrival.current) return
+    keyboardArrival.current = false
+    panelRef.current
+      ?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled]), a[href]")
+      ?.focus({ preventScroll: true })
+  }, [phase])
+
   /** Тёплая или холодная сигнатура акцентов — вход логиста/водителя. */
   const accent = responsivePanel ? "#f0c391" : variant === "driver" ? "#f59e0b" : "#22d3ee"
 
@@ -588,10 +620,12 @@ export function LoginWorld({
 
     // Камера: летит сквозь терминал
     let dolly = 0
-    let speed = reduced ? 0 : 2600 // кинематографичный прилёт на разгоне
+    let speed = reduced ? 0 : responsivePanel ? SPEED_BASE : 2600
     let energy = 0
     let warpT = 0
     let ending = false
+    let arrivalStart: number | null = null
+    let arrivalTimer: ReturnType<typeof setTimeout> | null = null
     let yaw = 0
     let pitch = 0
     let yawMouse = 0
@@ -628,17 +662,29 @@ export function LoginWorld({
     // Касание экрана — ПРИЛЁТ плиты издалека (видение владельца:
     // «бежит дорога, нажимаешь — появляется плита, мы приехали»).
     // Никаких скачков перспективы — только честный transform-полёт.
-    const onClick = () => {
-      debug.plunges += 1
+    const beginArrival = (fromKeyboard = false) => {
       if (debug.arrived) return
+      debug.plunges += 1
       debug.arrived = true
-      setPhase("here")
+      keyboardArrival.current = fromKeyboard
+      if (!responsivePanel || reduced) {
+        setPhase("here")
+        return
+      }
+      arrivalStart = performance.now()
+      setPhase("approaching")
+      arrivalTimer = setTimeout(() => {
+        arrivalTimer = null
+        setPhase("here")
+      }, ARRIVAL_DURATION_MS)
+    }
+    const onClick = (event: MouseEvent) => {
+      if (debug.arrived) debug.plunges += 1
+      else beginArrival(event.detail === 0)
     }
     const onKey = () => {
       // В новом режиме Tab только переводит фокус на кнопку, не открывая форму.
-      if (responsivePanel || debug.arrived) return
-      debug.arrived = true
-      setPhase("here")
+      if (!responsivePanel) beginArrival(true)
     }
     const onPointerMove = (event: PointerEvent) => {
       if (event.pointerType === "touch") return
@@ -667,11 +713,7 @@ export function LoginWorld({
         const dx = event.clientX - padStart.x
         const dy = event.clientY - padStart.y
         if (Math.hypot(dx, dy) < 12 && event.timeStamp - padStart.t < 600) {
-          debug.plunges += 1
-          if (!debug.arrived) {
-            debug.arrived = true
-            setPhase("here")
-          }
+          beginArrival()
         }
       }
       padLast = null
@@ -688,6 +730,9 @@ export function LoginWorld({
       // Эстафета (и19→и20): на следующей странице тон «ночного
       // тоннеля» принимает подложка и экран приветствия (welcome-splash
       // читает этот флаг)
+      if (arrivalTimer) clearTimeout(arrivalTimer)
+      arrivalTimer = null
+      arrivalStart = null
       warpT = 1
       speed = SPEED_WARP
       ending = true
@@ -728,8 +773,15 @@ export function LoginWorld({
       // ── полёт сквозь терминал ──
       energy *= Math.exp(-dt * 2)
       warpT *= Math.exp(-dt * 2)
-      const targetSpeed = warpT > 0.05 ? SPEED_WARP : SPEED_BASE * (1 + Math.min(1.2, energy) * 0.4)
-      speed += (targetSpeed - speed) * Math.min(1, dt * (warpT > 0.05 ? 6 : 2.2))
+      const arrivalElapsed = arrivalStart === null ? null : ts - arrivalStart
+      if (arrivalElapsed !== null && arrivalElapsed >= ARRIVAL_DURATION_MS) arrivalStart = null
+      const targetSpeed =
+        warpT > 0.05
+          ? SPEED_WARP
+          : arrivalStart !== null && arrivalElapsed !== null
+            ? arrivalSpeed(arrivalElapsed)
+            : SPEED_BASE * (1 + Math.min(1.2, energy) * 0.4)
+      speed += (targetSpeed - speed) * Math.min(1, dt * (warpT > 0.05 ? 6 : arrivalStart !== null ? 5 : 2.2))
       if (reduced) speed = 0
       dolly += speed * dt
 
@@ -759,8 +811,9 @@ export function LoginWorld({
       // перспектива ПОСТОЯННАЯ — никаких скачков и миганий
 
       // ── земля: разметка полосы-«взлётки» бежит под камерой ──
-      // знак +: особенности бегут К камере (полёт вперёд)
-      line.style.backgroundPositionY = `${((dolly * 0.9) % 72).toFixed(1)}px`
+      // Двигается только центральная разметка, а не асфальт и края.
+      // +Y на плоскости rotateX(90deg) ведёт от горизонта к камере.
+      line.style.backgroundPosition = `0 0, 0 0, 50% ${roadDashOffset(dolly).toFixed(1)}px`
 
       // ── двор: штабеля, краны, фонари, точки и искры пролетают
       // мимо и рождаются впереди — объём и скорость ──
@@ -841,6 +894,7 @@ export function LoginWorld({
 
     return () => {
       running = false
+      if (arrivalTimer) clearTimeout(arrivalTimer)
       cancelAnimationFrame(raf)
       window.removeEventListener("click", onClick)
       window.removeEventListener("keydown", onKey)
@@ -1013,9 +1067,9 @@ export function LoginWorld({
                 // между елями, а не «взлётка» на пол-экрана (и16)
                 backgroundColor: "var(--tod-road)",
                 backgroundImage:
-                  "linear-gradient(180deg, var(--tod-roadfar) 0%, rgba(0, 0, 0, 0) 100%), linear-gradient(90deg, transparent 0 8px, var(--tod-edge) 8px 12px, transparent 12px calc(100% - 12px), var(--tod-edge) calc(100% - 12px) calc(100% - 8px), transparent calc(100% - 8px)), repeating-linear-gradient(180deg, var(--tod-dash) 0 26px, transparent 26px 72px)",
-                backgroundPosition: "0 0, 0 0, 0 0",
-                backgroundSize: "100% 12%, 100% 100%, 10px 100%",
+                  "linear-gradient(180deg, var(--tod-roadfar) 0%, rgba(0, 0, 0, 0) 100%), linear-gradient(90deg, transparent 0 8px, var(--tod-edge) 8px 12px, transparent 12px calc(100% - 12px), var(--tod-edge) calc(100% - 12px) calc(100% - 8px), transparent calc(100% - 8px)), linear-gradient(180deg, var(--tod-dash) 0 60px, transparent 60px 100%)",
+                backgroundPosition: "0 0, 0 0, 50% 0",
+                backgroundSize: `100% 12%, 100% 100%, 10px ${ROAD_DASH_PERIOD}px`,
                 backgroundRepeat: "no-repeat, no-repeat, repeat-y",
                 boxShadow: "0 0 14px var(--tod-roadglow)",
               }}
@@ -1214,17 +1268,28 @@ export function LoginWorld({
         <div className="warp-dusk" data-warp-dusk aria-hidden="true" />
       </div>
       {responsivePanel && phase === "far" && (
-        <div className="login-enter-overlay" onClick={() => setPhase("here")}>
-          <button type="button" className="login-enter-button" onClick={() => setPhase("here")}>
+        <div className="login-enter-overlay">
+          <button type="button" className="login-enter-button">
             Коснитесь экрана — войти
           </button>
         </div>
       )}
+      {responsivePanel && phase === "approaching" && (
+        <span className="sr-only" role="status">
+          Подъезжаем к форме входа
+        </span>
+      )}
       {responsivePanel && phase !== "far" && (
-        <div className="login-responsive" data-login-responsive data-warp={warping ? "1" : "0"}>
+        <div
+          className="login-responsive"
+          data-login-responsive
+          data-arrival={phase}
+          data-warp={warping ? "1" : "0"}
+          inert={phase === "approaching" ? true : undefined}
+        >
           <div className="login-responsive-inner">
             {headline && <div className="login-responsive-headline">{headline}</div>}
-            <div data-login-panel className="login-responsive-panel">
+            <div ref={panelRef} data-login-panel className="login-responsive-panel">
               {passport}
             </div>
           </div>
