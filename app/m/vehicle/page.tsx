@@ -148,16 +148,16 @@ export default function VehicleSelectPage() {
 
   if (isLoading || isSessionLoading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
       {/* Кастомный хедер с кнопкой назад */}
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
           <button
             onClick={() => router.back()}

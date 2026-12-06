@@ -13,7 +13,7 @@ import { ChevronRight } from "lucide-react"
 import { AnimatedNumber } from "@/components/visual/animated-number"
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-xl border border-border bg-card shadow-sm p-4 ${className}`}>{children}</div>
+  return <div className={`lm-surface rounded-2xl border border-border bg-card p-4 ${className}`}>{children}</div>
 }
 
 /** Плитка-показатель: цифра + подпись, опционально ведёт на экран. */

@@ -246,7 +246,7 @@ export default function MobileProfilePage() {
 
   if (isSessionLoading || !shown) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
@@ -260,7 +260,7 @@ export default function MobileProfilePage() {
     .toUpperCase()
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
       {/* Header с аватаром */}
       <div className="bg-gradient-to-b from-orange-500/10 to-transparent pt-8 pb-6 px-4">
         <div className="flex items-center gap-4">

@@ -49,7 +49,7 @@ export function LogistHeader({
           <Link
             href={mobileParentPath(pathname)}
             aria-label="Назад"
-            className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full active:opacity-70"
+            className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:opacity-70"
           >
             <ArrowLeft className="h-5 w-5 text-foreground" />
           </Link>
@@ -65,7 +65,7 @@ export function LogistHeader({
         <Link
           href="/lm/notifications"
           aria-label="Уведомления"
-          className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full active:opacity-70"
+          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full active:opacity-70"
         >
           <Bell className="h-5 w-5 text-foreground" />
           {unread > 0 ? (
@@ -78,7 +78,7 @@ export function LogistHeader({
         <Link
           href="/lm/more"
           aria-label="Профиль"
-          className="lm-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold"
+          className="lm-avatar flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold"
         >
           {userName ? initials(userName) : <UserRound className="h-4 w-4" aria-hidden="true" />}
         </Link>

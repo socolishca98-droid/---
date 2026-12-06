@@ -338,7 +338,7 @@ export default function OrderDetailsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
@@ -346,7 +346,7 @@ export default function OrderDetailsPage() {
 
   if (!order) {
     return (
-      <div className="min-h-screen bg-[#09090b] text-white flex flex-col items-center justify-center gap-4 p-4">
+      <div className="min-h-screen driver-page text-white flex flex-col items-center justify-center gap-4 p-4">
         <Package className="h-16 w-16 text-gray-700" />
         <p className="text-gray-400 text-center">{errorMessage || "Заказ не найден"}</p>
         <button
@@ -362,8 +362,8 @@ export default function OrderDetailsPage() {
   const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0)
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
           <button
             onClick={() => router.back()}
