@@ -70,6 +70,8 @@ test("оба сборщика используют одинаковый пере
   assert.match(modes, /href: "\/lm\/routes\/manual"/)
   assert.match(modes, /href: "\/lm\/routes\/assistant"/)
   assert.match(modes, /aria-current/)
+  assert.match(modes, /event.preventDefault/)
+  assert.match(assistant, /confirmLeave=\{phase !== "setup"\}/)
   assert.match(manual, /onClick=\{createRoute\}|createManualRoute|saveRoute/)
   assert.match(assistant, /runBuild\(/)
 })

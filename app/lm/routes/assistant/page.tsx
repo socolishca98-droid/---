@@ -2053,7 +2053,7 @@ export default function RouteAssistantPage() {
 
       <div className="lm-builder px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
         <div className="mb-4">
-          <BuilderModeTabs active="assistant" />
+          <BuilderModeTabs active="assistant" confirmLeave={phase !== "setup"} />
         </div>
         {error ? (
           <ErrorState
