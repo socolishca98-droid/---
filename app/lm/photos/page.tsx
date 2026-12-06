@@ -43,7 +43,7 @@ export default function LogistPhotosPage() {
         userName={user?.name}
       />
 
-      <div className="sticky top-[calc(57px+env(safe-area-inset-top))] z-20 border-b border-border surface-glass px-4 py-2.5 backdrop-blur">
+      <div className="sticky top-[var(--lm-header-height)] z-20 border-b border-border surface-glass px-4 py-2.5 backdrop-blur">
         <div className="flex flex-wrap gap-2">
           {FILTERS.map((item) => (
             <button
@@ -83,7 +83,12 @@ export default function LogistPhotosPage() {
                 className="overflow-hidden rounded-xl border border-border bg-card shadow-sm text-left active:border-primary/40"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photo.url} alt={photo.description || "Фото"} className="h-40 w-full object-cover" loading="lazy" />
+                <img
+                  src={photo.url}
+                  alt={photo.description || "Фото"}
+                  className="h-40 w-full object-cover"
+                  loading="lazy"
+                />
                 <span className="block px-3 py-2">
                   <span className="block text-[12.5px] font-medium text-foreground">
                     {PHOTO_TYPE_LABELS[photo.type] ?? photo.type}

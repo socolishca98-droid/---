@@ -1021,7 +1021,7 @@ export default function MobileHomePage() {
   // ── Состояния экрана ───────────────────────────────────────────────────
   if (isSessionLoading || isDataLoading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
@@ -1029,7 +1029,7 @@ export default function MobileHomePage() {
 
   if (!isAuthenticated || !driver) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
@@ -1039,10 +1039,10 @@ export default function MobileHomePage() {
   const statusId = shift?.status ?? "waiting"
 
   return (
-    <div className={`min-h-screen bg-[#09090b] text-white m-nav-pad`}>
+    <div className={`min-h-screen driver-page text-white m-nav-pad`}>
       <FirstLoginGuide />
 
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3">
           {/* Шапка в две строки: имя и машина сверху, служебные чипы снизу.
               В одну строку имя обрезалось до «Кузнец…», а госномер — до

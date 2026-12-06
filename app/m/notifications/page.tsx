@@ -2,17 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
-import {
-  ChevronLeft,
-  Camera,
-  MessageCircle,
-  Navigation,
-  Info,
-  Trash2,
-  CheckCheck,
-  Bell,
-  BellOff,
-} from "lucide-react"
+import { ChevronLeft, Camera, MessageCircle, Navigation, Info, Trash2, CheckCheck, Bell, BellOff } from "lucide-react"
 import { useDriverNotifications } from "@/hooks/use-driver-notifications"
 import { useDriverSession } from "@/hooks/use-driver-session"
 import { toast } from "sonner"
@@ -25,23 +15,13 @@ export default function DriverNotificationsPage() {
   // «driver_session» из localStorage, которой больше не существует
   const { driver } = useDriverSession()
 
-  const {
-    notifications,
-    unreadCount,
-    markAsRead,
-    markAllAsRead,
-    removeNotification,
-    clearAll,
-  } = useDriverNotifications(driver?.id)
+  const { notifications, unreadCount, markAsRead, markAllAsRead, removeNotification, clearAll } =
+    useDriverNotifications(driver?.id)
 
   const hasNotifications = notifications.length > 0
 
   const sortedNotifications = useMemo(
-    () =>
-      [...notifications].sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      ),
+    () => [...notifications].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     [notifications]
   )
 
@@ -127,22 +107,17 @@ export default function DriverNotificationsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white pb-8">
+    <div className="min-h-screen driver-page text-white pb-8">
       {/* Header */}
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors"
-          >
+          <button onClick={() => router.back()} className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-5 w-5 text-gray-400" />
           </button>
           <div className="flex-1">
             <h1 className="text-lg font-bold">Уведомления</h1>
             <p className="text-xs text-gray-500">
-              {unreadCount > 0
-                ? `${unreadCount} непрочитанных`
-                : "Все прочитаны"}
+              {unreadCount > 0 ? `${unreadCount} непрочитанных` : "Все прочитаны"}
             </p>
           </div>
         </div>
@@ -176,8 +151,7 @@ export default function DriverNotificationsPage() {
             </div>
             <p className="text-gray-400 font-medium mb-1">Нет уведомлений</p>
             <p className="text-gray-600 text-sm text-center max-w-xs">
-              Здесь будут появляться напоминания о фото, сообщения и обновления
-              по рейсам
+              Здесь будут появляться напоминания о фото, сообщения и обновления по рейсам
             </p>
           </div>
         ) : (
@@ -190,9 +164,7 @@ export default function DriverNotificationsPage() {
                   key={n.id}
                   onClick={() => handleNotificationPress(n.id)}
                   className={`w-full text-left rounded-2xl p-4 border transition-all active:scale-[0.99] ${
-                    isUnread
-                      ? getNotificationColor(n.type)
-                      : "bg-[#151518] border-gray-800 hover:border-gray-700"
+                    isUnread ? getNotificationColor(n.type) : "bg-[#151518] border-gray-800 hover:border-gray-700"
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -208,26 +180,16 @@ export default function DriverNotificationsPage() {
                     {/* Контент */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2 mb-1">
-                        <p
-                          className={`font-semibold truncate ${
-                            isUnread ? "text-white" : "text-gray-300"
-                          }`}
-                        >
+                        <p className={`font-semibold truncate ${isUnread ? "text-white" : "text-gray-300"}`}>
                           {n.title}
                         </p>
-                        <span className="text-[11px] text-gray-500 flex-shrink-0">
-                          {formatTime(n.createdAt)}
-                        </span>
+                        <span className="text-[11px] text-gray-500 flex-shrink-0">{formatTime(n.createdAt)}</span>
                       </div>
-                      <p className="text-sm text-gray-400 line-clamp-2">
-                        {n.message}
-                      </p>
+                      <p className="text-sm text-gray-400 line-clamp-2">{n.message}</p>
                     </div>
 
                     {/* Индикатор непрочитанного */}
-                    {isUnread && (
-                      <div className="w-2.5 h-2.5 rounded-full bg-orange-500 flex-shrink-0 mt-2" />
-                    )}
+                    {isUnread && <div className="w-2.5 h-2.5 rounded-full bg-orange-500 flex-shrink-0 mt-2" />}
                   </div>
                 </button>
               )

@@ -180,7 +180,7 @@ export default function OrderDetailsPage() {
         setIsRefreshing(false)
       }
     },
-    [orderId],
+    [orderId]
   )
 
   useEffect(() => {
@@ -338,7 +338,7 @@ export default function OrderDetailsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
@@ -346,7 +346,7 @@ export default function OrderDetailsPage() {
 
   if (!order) {
     return (
-      <div className="min-h-screen bg-[#09090b] text-white flex flex-col items-center justify-center gap-4 p-4">
+      <div className="min-h-screen driver-page text-white flex flex-col items-center justify-center gap-4 p-4">
         <Package className="h-16 w-16 text-gray-700" />
         <p className="text-gray-400 text-center">{errorMessage || "Заказ не найден"}</p>
         <button
@@ -362,13 +362,10 @@ export default function OrderDetailsPage() {
   const totalExpenses = expenses.reduce((sum, expense) => sum + expense.amount, 0)
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors"
-          >
+          <button onClick={() => router.back()} className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-6 w-6" />
           </button>
           <div className="flex-1 min-w-0">
@@ -409,11 +406,7 @@ export default function OrderDetailsPage() {
               </div>
               <div className="bg-[#111114] rounded-xl p-3">
                 <p className="text-xs text-gray-500">Остаток</p>
-                <p
-                  className={`text-lg font-bold ${
-                    summary.profitRub >= 0 ? "text-green-400" : "text-red-400"
-                  }`}
-                >
+                <p className={`text-lg font-bold ${summary.profitRub >= 0 ? "text-green-400" : "text-red-400"}`}>
                   {money(summary.profitRub)}
                 </p>
               </div>
@@ -514,26 +507,17 @@ export default function OrderDetailsPage() {
             </div>
 
             {expenses.length === 0 ? (
-              <p className="text-sm text-gray-500">
-                Пока пусто. Сфотографируйте чек — сумма распознается сама.
-              </p>
+              <p className="text-sm text-gray-500">Пока пусто. Сфотографируйте чек — сумма распознается сама.</p>
             ) : (
               <div className="space-y-2">
                 {expenses.slice(0, 8).map((expense) => (
-                  <div
-                    key={expense.id}
-                    className="flex items-center justify-between gap-3 bg-[#111114] rounded-xl p-3"
-                  >
+                  <div key={expense.id} className="flex items-center justify-between gap-3 bg-[#111114] rounded-xl p-3">
                     <div className="min-w-0">
                       <p className="text-sm font-medium">
                         {EXPENSE_TYPES.find((type) => type.id === expense.type)?.label ?? expense.type}
                       </p>
                       <p className="text-xs text-gray-500 truncate">
-                        {[
-                          expense.liters ? `${expense.liters} л` : null,
-                          expense.vendor,
-                          dateTime(expense.spentAt),
-                        ]
+                        {[expense.liters ? `${expense.liters} л` : null, expense.vendor, dateTime(expense.spentAt)]
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
@@ -561,9 +545,7 @@ export default function OrderDetailsPage() {
                       key={type.id}
                       onClick={() => setExpenseType(type.id)}
                       className={`py-2 px-2 rounded-xl text-xs font-medium transition-colors ${
-                        expenseType === type.id
-                          ? "bg-orange-500 text-white"
-                          : "bg-[#111114] text-gray-400"
+                        expenseType === type.id ? "bg-orange-500 text-white" : "bg-[#111114] text-gray-400"
                       }`}
                     >
                       {type.label}
@@ -644,11 +626,7 @@ export default function OrderDetailsPage() {
                   disabled={isUploading}
                   className="flex-1 py-3 rounded-xl bg-blue-600 text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-60"
                 >
-                  {isUploading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Receipt className="h-4 w-4" />
-                  )}
+                  {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Receipt className="h-4 w-4" />}
                   Чек на топливо
                 </button>
               </div>
@@ -681,7 +659,10 @@ export default function OrderDetailsPage() {
           ) : (
             <div className="grid grid-cols-3 gap-2">
               {photos.map((photo) => (
-                <div key={photo.id} className="relative aspect-square rounded-xl overflow-hidden border border-gray-800">
+                <div
+                  key={photo.id}
+                  className="relative aspect-square rounded-xl overflow-hidden border border-gray-800"
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={photo.url} alt={photo.type} className="w-full h-full object-cover" />
                   <span className="absolute bottom-0 left-0 right-0 bg-black/70 text-[10px] px-1.5 py-0.5 truncate">
@@ -704,9 +685,7 @@ export default function OrderDetailsPage() {
 
         {/* Информация о грузе */}
         <div className="bg-[#1a1a1f] border border-gray-800 rounded-2xl p-5">
-          <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-4">
-            Информация о грузе
-          </h3>
+          <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-4">Информация о грузе</h3>
 
           <div className="space-y-4">
             <div className="flex items-center gap-4">
@@ -763,9 +742,7 @@ export default function OrderDetailsPage() {
                 </div>
                 <div>
                   <p className="text-xs text-gray-500">Стоимость</p>
-                  <p className="font-medium text-orange-400">
-                    {money(order.agreedPrice ?? order.price ?? 0)}
-                  </p>
+                  <p className="font-medium text-orange-400">{money(order.agreedPrice ?? order.price ?? 0)}</p>
                 </div>
               </div>
             )}
@@ -817,9 +794,7 @@ export default function OrderDetailsPage() {
 
         {order.requirements && (
           <div className="bg-[#1a1a1f] border border-gray-800 rounded-2xl p-5">
-            <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">
-              Особые требования
-            </h3>
+            <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">Особые требования</h3>
             <p className="text-sm text-gray-300 leading-relaxed">{order.requirements}</p>
           </div>
         )}

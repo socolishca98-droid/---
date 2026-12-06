@@ -18,23 +18,11 @@
 
 import { useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Loader2,
-  Plus,
-  Search,
-  Sparkles,
-  Truck,
-  UserRound,
-  Wrench,
-  X,
-} from "lucide-react"
+import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Plus, Search, Truck, UserRound, X } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { BuilderModeTabs } from "@/components/logist-mobile/builder-mode-tabs"
 import { Card } from "@/components/logist-mobile/ui"
 import { normalizeOrderStatus } from "@/lib/orders/stages"
 import { changesFleetAssignment, driverForSelectedVehicle } from "@/lib/logist-mobile/vehicle-driver-selection"
@@ -455,21 +443,8 @@ export default function ManualRouteBuilderPage() {
         />
       ) : null}
 
-      <div className="px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
-        {/* Режим сборки: ручной здесь, автоматический — у помощника */}
-        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-card/80 p-1">
-          <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2.5 text-[13px] font-semibold text-zinc-950">
-            <Wrench className="h-4 w-4" />
-            Ручной
-          </div>
-          <Link
-            href="/lm/routes/assistant"
-            className="flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <Sparkles className="h-4 w-4" />
-            Авто
-          </Link>
-        </div>
+      <div className="lm-builder px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
+        <BuilderModeTabs active="manual" />
 
         <div className="mt-4 space-y-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)] lg:items-start lg:gap-6 lg:space-y-0">
           {/* ═══════════════ Левая колонка: деньги, карта, плечи ═══════════════ */}
@@ -484,7 +459,7 @@ export default function ManualRouteBuilderPage() {
               <span>Включить возврат на базу в расчёт</span>
             </label>
             {/* Итог: остаток после расходов — главное число экрана */}
-            <Card className="border-amber-500/25 bg-amber-500/[0.07]">
+            <Card className="lm-builder-summary border-amber-500/25 bg-amber-500/[0.07]">
               <p className="text-[12px] text-muted-foreground">
                 {firstCity && lastCity
                   ? `${firstCity} → ${lastCity}${selectedVehicle ? ` · ${selectedVehicle.plate}` : ""}`

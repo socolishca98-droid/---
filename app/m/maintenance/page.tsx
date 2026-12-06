@@ -4,16 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import {
-  ChevronLeft,
-  Wrench,
-  Loader2,
-  Car,
-  Fuel,
-  Settings,
-  CircleDot,
-  FileText,
-} from "lucide-react"
+import { ChevronLeft, Wrench, Loader2, Car, Fuel, Settings, CircleDot, FileText } from "lucide-react"
 import { toast } from "sonner"
 import { useDriverSession } from "@/hooks/use-driver-session"
 import { TruckLoader } from "@/components/ui/truck-loader"
@@ -73,29 +64,26 @@ export default function MaintenancePage() {
   const [serviceName, setServiceName] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const loadDriver = useCallback(
-    async (id: string, fallback: Driver) => {
-      try {
-        const res = await fetch(`/api/drivers/${id}`)
-        const data = await res.json()
+  const loadDriver = useCallback(async (id: string, fallback: Driver) => {
+    try {
+      const res = await fetch(`/api/drivers/${id}`)
+      const data = await res.json()
 
-        if (data.success && data.driver) {
-          setDriver({
-            id: data.driver.id,
-            name: data.driver.name,
-            vehicleId: data.driver.vehicleId,
-            vehiclePlate: data.driver.vehiclePlate,
-          })
-          return
-        }
-      } catch (error) {
-        console.error("Failed to load driver:", error)
+      if (data.success && data.driver) {
+        setDriver({
+          id: data.driver.id,
+          name: data.driver.name,
+          vehicleId: data.driver.vehicleId,
+          vehiclePlate: data.driver.vehiclePlate,
+        })
+        return
       }
+    } catch (error) {
+      console.error("Failed to load driver:", error)
+    }
 
-      setDriver(fallback)
-    },
-    [],
-  )
+    setDriver(fallback)
+  }, [])
 
   useEffect(() => {
     if (isSessionLoading || !session?.id) return
@@ -153,10 +141,7 @@ export default function MaintenancePage() {
 
       if (data.success) {
         toast.success("ТО начато", {
-          description:
-            performer === "driver"
-              ? "Вы отмечены как выполняющий ТО"
-              : `СТО: ${serviceName.trim()}`,
+          description: performer === "driver" ? "Вы отмечены как выполняющий ТО" : `СТО: ${serviceName.trim()}`,
         })
 
         // Состояние водителя хранит сервер: обновляем сессию и локальные данные
@@ -178,7 +163,7 @@ export default function MaintenancePage() {
 
   if (!driver || isSessionLoading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
@@ -187,21 +172,16 @@ export default function MaintenancePage() {
   const selectedTypeInfo = MAINTENANCE_TYPES.find((t: any) => t.id === selectedType)
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white pb-8">
+    <div className="min-h-screen driver-page text-white pb-8">
       {/* Header */}
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors"
-          >
+          <button onClick={() => router.back()} className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-5 w-5 text-gray-400" />
           </button>
           <div className="flex-1">
             <h1 className="text-lg font-bold">ТО / Ремонт</h1>
-            <p className="text-xs text-gray-500">
-              {driver.vehiclePlate || "Нет привязанного ТС"}
-            </p>
+            <p className="text-xs text-gray-500">{driver.vehiclePlate || "Нет привязанного ТС"}</p>
           </div>
         </div>
       </header>
@@ -209,9 +189,7 @@ export default function MaintenancePage() {
       <main className="p-4 space-y-6">
         {/* Тип работ */}
         <div>
-          <p className="text-xs text-gray-500 uppercase tracking-wider mb-3">
-            Тип работ
-          </p>
+          <p className="text-xs text-gray-500 uppercase tracking-wider mb-3">Тип работ</p>
           <div className="grid grid-cols-2 gap-2">
             {MAINTENANCE_TYPES.map((type: any) => {
               const isSelected = selectedType === type.id
@@ -225,16 +203,8 @@ export default function MaintenancePage() {
                       : "border-gray-800 bg-[#151518] hover:border-gray-700"
                   }`}
                 >
-                  <type.icon
-                    className={`h-5 w-5 ${
-                      isSelected ? "text-amber-400" : "text-gray-500"
-                    }`}
-                  />
-                  <span
-                    className={`text-sm font-medium ${
-                      isSelected ? "text-amber-400" : "text-gray-300"
-                    }`}
-                  >
+                  <type.icon className={`h-5 w-5 ${isSelected ? "text-amber-400" : "text-gray-500"}`} />
+                  <span className={`text-sm font-medium ${isSelected ? "text-amber-400" : "text-gray-300"}`}>
                     {type.label}
                   </span>
                 </button>
@@ -245,9 +215,7 @@ export default function MaintenancePage() {
 
         {/* Кто выполняет */}
         <div>
-          <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">
-            Кто выполняет работы
-          </p>
+          <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Кто выполняет работы</p>
           <div className="flex gap-2">
             <button
               onClick={() => setPerformer("driver")}
@@ -273,9 +241,7 @@ export default function MaintenancePage() {
 
           {performer === "service" && (
             <div className="mt-3">
-              <label className="block text-xs text-gray-500 uppercase tracking-wider mb-1">
-                Название СТО
-              </label>
+              <label className="block text-xs text-gray-500 uppercase tracking-wider mb-1">Название СТО</label>
               <input
                 type="text"
                 value={serviceName}
@@ -289,9 +255,7 @@ export default function MaintenancePage() {
 
         {/* Описание */}
         <div>
-          <label className="block text-xs text-gray-500 uppercase tracking-wider mb-2">
-            Что делается? *
-          </label>
+          <label className="block text-xs text-gray-500 uppercase tracking-wider mb-2">Что делается? *</label>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -304,9 +268,7 @@ export default function MaintenancePage() {
         {/* Пробег + стоимость */}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-gray-500 uppercase tracking-wider mb-2">
-              Пробег (км)
-            </label>
+            <label className="block text-xs text-gray-500 uppercase tracking-wider mb-2">Пробег (км)</label>
             <input
               type="number"
               value={mileage}
@@ -316,9 +278,7 @@ export default function MaintenancePage() {
             />
           </div>
           <div>
-            <label className="block text-xs text-gray-500 uppercase tracking-wider mb-2">
-              Стоимость (₽)
-            </label>
+            <label className="block text-xs text-gray-500 uppercase tracking-wider mb-2">Стоимость (₽)</label>
             <input
               type="number"
               value={cost}
@@ -334,36 +294,21 @@ export default function MaintenancePage() {
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4">
             <div className="flex items-center gap-3 mb-3">
               <div className="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center">
-                {selectedTypeInfo && (
-                  <selectedTypeInfo.icon className="h-5 w-5 text-white" />
-                )}
+                {selectedTypeInfo && <selectedTypeInfo.icon className="h-5 w-5 text-white" />}
               </div>
               <div>
-                <p className="font-medium text-amber-400">
-                  {selectedTypeInfo?.label}
-                </p>
-                <p className="text-xs text-gray-500">
-                  {driver.vehiclePlate || "Нет ТС"}
-                </p>
+                <p className="font-medium text-amber-400">{selectedTypeInfo?.label}</p>
+                <p className="text-xs text-gray-500">{driver.vehiclePlate || "Нет ТС"}</p>
               </div>
             </div>
             <p className="text-sm text-gray-300">{description}</p>
             {mileage && (
-              <p className="text-xs text-gray-500 mt-2">
-                Пробег:{" "}
-                {parseInt(mileage, 10).toLocaleString("ru-RU")} км
-              </p>
+              <p className="text-xs text-gray-500 mt-2">Пробег: {parseInt(mileage, 10).toLocaleString("ru-RU")} км</p>
             )}
             {(cost || performer === "service") && (
               <p className="text-xs text-gray-500 mt-1">
-                {cost &&
-                  `Ориентировочная стоимость: ${parseInt(
-                    cost,
-                    10
-                  ).toLocaleString("ru-RU")} ₽. `}
-                {performer === "service" &&
-                  serviceName &&
-                  `СТО: ${serviceName.trim()}.`}
+                {cost && `Ориентировочная стоимость: ${parseInt(cost, 10).toLocaleString("ru-RU")} ₽. `}
+                {performer === "service" && serviceName && `СТО: ${serviceName.trim()}.`}
               </p>
             )}
           </div>
@@ -386,7 +331,8 @@ export default function MaintenancePage() {
         </button>
 
         <p className="text-xs text-gray-600 text-center">
-          После начала ТО статус машины изменится на «На ТО».<br />
+          После начала ТО статус машины изменится на «На ТО».
+          <br />
           Завершить ТО можно с главного экрана.
         </p>
       </main>

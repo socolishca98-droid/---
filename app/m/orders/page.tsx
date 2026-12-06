@@ -4,15 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { BottomNav } from "@/components/driver-mobile/bottom-nav"
 import Link from "next/link"
 import { useDriverSession } from "@/hooks/use-driver-session"
-import {
-  MapPin,
-  ChevronRight,
-  Clock,
-  CheckCircle2,
-  XCircle,
-  Package,
-  RefreshCw,
-} from "lucide-react"
+import { MapPin, ChevronRight, Clock, CheckCircle2, XCircle, Package, RefreshCw } from "lucide-react"
 import { TruckLoader } from "@/components/ui/truck-loader"
 
 interface DriverSession {
@@ -44,34 +36,37 @@ export default function DriverOrdersPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
 
-  const fetchOrders = useCallback(async (showRefresh = false) => {
-    if (!driver?.id) return
+  const fetchOrders = useCallback(
+    async (showRefresh = false) => {
+      if (!driver?.id) return
 
-    if (showRefresh) setIsRefreshing(true)
-    else setIsLoading(true)
+      if (showRefresh) setIsRefreshing(true)
+      else setIsLoading(true)
 
-    try {
-      const [activeRes, historyRes] = await Promise.all([
-        fetch(`/api/m/orders?driverId=${driver.id}&status=active`),
-        fetch(`/api/m/orders?driverId=${driver.id}&status=history`),
-      ])
+      try {
+        const [activeRes, historyRes] = await Promise.all([
+          fetch(`/api/m/orders?driverId=${driver.id}&status=active`),
+          fetch(`/api/m/orders?driverId=${driver.id}&status=history`),
+        ])
 
-      const activeData = await activeRes.json()
-      const historyData = await historyRes.json()
+        const activeData = await activeRes.json()
+        const historyData = await historyRes.json()
 
-      if (activeData.success) {
-        setActiveOrders(activeData.orders as Order[])
+        if (activeData.success) {
+          setActiveOrders(activeData.orders as Order[])
+        }
+        if (historyData.success) {
+          setHistoryOrders(historyData.orders as Order[])
+        }
+      } catch (e) {
+        console.error("Failed to fetch orders:", e)
+      } finally {
+        setIsLoading(false)
+        setIsRefreshing(false)
       }
-      if (historyData.success) {
-        setHistoryOrders(historyData.orders as Order[])
-      }
-    } catch (e) {
-      console.error("Failed to fetch orders:", e)
-    } finally {
-      setIsLoading(false)
-      setIsRefreshing(false)
-    }
-  }, [driver?.id])
+    },
+    [driver?.id]
+  )
 
   useEffect(() => {
     if (driver?.id) {
@@ -174,16 +169,16 @@ export default function DriverOrdersPage() {
 
   if (!driver) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
       {/* HEADER */}
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center justify-between">
           <h1 className="text-lg font-bold">Мои рейсы</h1>
           <button
@@ -191,11 +186,7 @@ export default function DriverOrdersPage() {
             disabled={isRefreshing}
             className="p-2 hover:bg-gray-800 rounded-lg transition-colors disabled:opacity-50"
           >
-            <RefreshCw
-              className={`h-5 w-5 text-gray-400 ${
-                isRefreshing ? "animate-spin" : ""
-              }`}
-            />
+            <RefreshCw className={`h-5 w-5 text-gray-400 ${isRefreshing ? "animate-spin" : ""}`} />
           </button>
         </div>
 
@@ -205,24 +196,18 @@ export default function DriverOrdersPage() {
             <button
               onClick={() => setTab("active")}
               className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all ${
-                tab === "active"
-                  ? "bg-orange-500 text-white shadow-lg"
-                  : "text-gray-400 hover:text-gray-200"
+                tab === "active" ? "bg-orange-500 text-white shadow-lg" : "text-gray-400 hover:text-gray-200"
               }`}
             >
               Активные
               {activeOrders.length > 0 && (
-                <span className="ml-2 px-1.5 py-0.5 text-xs rounded-full bg-white/20">
-                  {activeOrders.length}
-                </span>
+                <span className="ml-2 px-1.5 py-0.5 text-xs rounded-full bg-white/20">{activeOrders.length}</span>
               )}
             </button>
             <button
               onClick={() => setTab("history")}
               className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all ${
-                tab === "history"
-                  ? "bg-orange-500 text-white shadow-lg"
-                  : "text-gray-400 hover:text-gray-200"
+                tab === "history" ? "bg-orange-500 text-white shadow-lg" : "text-gray-400 hover:text-gray-200"
               }`}
             >
               История
@@ -264,9 +249,7 @@ export default function DriverOrdersPage() {
                 {/* Верхняя часть: груз + статус */}
                 <div className="flex items-start justify-between gap-3 mb-3">
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-white mb-1 truncate">
-                      {order.cargoType}
-                    </p>
+                    <p className="font-semibold text-white mb-1 truncate">{order.cargoType}</p>
                     <p className="text-xs text-gray-500">
                       {new Date(order.createdAt).toLocaleDateString("ru-RU", {
                         day: "numeric",
@@ -290,12 +273,8 @@ export default function DriverOrdersPage() {
                     <div className="w-2.5 h-2.5 rounded-full bg-red-500" />
                   </div>
                   <div className="flex-1 min-w-0 space-y-2">
-                    <p className="text-sm text-gray-200 truncate">
-                      {order.routeFrom}
-                    </p>
-                    <p className="text-sm text-gray-200 truncate">
-                      {order.routeTo}
-                    </p>
+                    <p className="text-sm text-gray-200 truncate">{order.routeFrom}</p>
+                    <p className="text-sm text-gray-200 truncate">{order.routeTo}</p>
                   </div>
                 </div>
 
@@ -303,15 +282,11 @@ export default function DriverOrdersPage() {
                 <div className="flex items-center justify-between pt-3 border-t border-gray-800">
                   <div className="flex items-center gap-1.5 text-gray-500">
                     <MapPin className="h-3.5 w-3.5" />
-                    <span className="text-sm">
-                      {order.distance ? `${order.distance} км` : "—"}
-                    </span>
+                    <span className="text-sm">{order.distance ? `${order.distance} км` : "—"}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     {order.price && order.price > 0 && (
-                      <span className="text-sm font-bold text-orange-400">
-                        {order.price.toLocaleString("ru-RU")} ₽
-                      </span>
+                      <span className="text-sm font-bold text-orange-400">{order.price.toLocaleString("ru-RU")} ₽</span>
                     )}
                     <ChevronRight className="h-4 w-4 text-gray-600" />
                   </div>

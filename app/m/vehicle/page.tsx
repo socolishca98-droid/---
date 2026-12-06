@@ -6,15 +6,7 @@ import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 import { BottomNav } from "@/components/driver-mobile/bottom-nav"
 import { useDriverSession } from "@/hooks/use-driver-session"
-import {
-  Truck,
-  Check,
-  Loader2,
-  AlertTriangle,
-  Wrench,
-  ChevronRight,
-  ChevronLeft,
-} from "lucide-react"
+import { Truck, Check, Loader2, AlertTriangle, Wrench, ChevronRight, ChevronLeft } from "lucide-react"
 import { TruckLoader } from "@/components/ui/truck-loader"
 
 interface Vehicle {
@@ -77,7 +69,7 @@ export default function VehicleSelectPage() {
 
   const handleSelect = async (vehicleId: string) => {
     if (!driverId) return
-    
+
     setSelectedId(vehicleId)
     setIsSaving(true)
 
@@ -101,7 +93,7 @@ export default function VehicleSelectPage() {
         void refresh()
 
         setCurrentVehicleId(vehicleId)
-        
+
         // Небольшая задержка для UX
         setTimeout(() => {
           router.push("/m")
@@ -148,21 +140,18 @@ export default function VehicleSelectPage() {
 
   if (isLoading || isSessionLoading) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex items-center justify-center">
+      <div className="min-h-screen driver-page flex items-center justify-center">
         <TruckLoader className="text-orange-500" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
       {/* Кастомный хедер с кнопкой назад */}
-      <header className="sticky top-0 z-10 bg-[#09090b]/95 backdrop-blur-lg border-b border-gray-800/50">
+      <header className="sticky top-0 z-10 driver-header backdrop-blur-lg border-b border-gray-800/50">
         <div className="px-4 py-3 flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors"
-          >
+          <button onClick={() => router.back()} className="p-2 -ml-2 rounded-xl hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-6 w-6" />
           </button>
           <div className="flex-1 min-w-0">
@@ -191,20 +180,23 @@ export default function VehicleSelectPage() {
                 disabled={disabled || isSaving}
                 className={`
                   w-full p-4 rounded-2xl border transition-all text-left
-                  ${disabled 
-                    ? "bg-gray-900/50 border-gray-800 opacity-50 cursor-not-allowed" 
-                    : isSelected
-                      ? "bg-orange-500/10 border-orange-500"
-                      : "bg-[#1a1a1f] border-gray-800 hover:border-gray-700 active:scale-[0.98]"
+                  ${
+                    disabled
+                      ? "bg-gray-900/50 border-gray-800 opacity-50 cursor-not-allowed"
+                      : isSelected
+                        ? "bg-orange-500/10 border-orange-500"
+                        : "bg-[#1a1a1f] border-gray-800 hover:border-gray-700 active:scale-[0.98]"
                   }
                 `}
               >
                 <div className="flex items-center gap-4">
                   {/* Иконка */}
-                  <div className={`
+                  <div
+                    className={`
                     w-12 h-12 rounded-xl flex items-center justify-center
                     ${isSelected ? "bg-orange-500/20" : "bg-gray-800"}
-                  `}>
+                  `}
+                  >
                     <Truck className={`h-6 w-6 ${isSelected ? "text-orange-400" : "text-gray-400"}`} />
                   </div>
 
@@ -213,9 +205,7 @@ export default function VehicleSelectPage() {
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-lg">{vehicle.plate}</span>
                       {isCurrent && (
-                        <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">
-                          Текущая
-                        </span>
+                        <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">Текущая</span>
                       )}
                     </div>
                     <p className="text-sm text-gray-400">

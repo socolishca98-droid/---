@@ -47,6 +47,7 @@ import {
 import dynamic from "next/dynamic"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { BuilderModeTabs } from "@/components/logist-mobile/builder-mode-tabs"
 import { LoadSheet } from "@/components/logist-mobile/load-sheet"
 import { baseAreaPool, mergeLoads, regionRootOf } from "@/lib/logist-mobile/pool"
 import { Card, EmptyState, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
@@ -2050,7 +2051,10 @@ export default function RouteAssistantPage() {
         }
       />
 
-      <div className="px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
+      <div className="lm-builder px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
+        <div className="mb-4">
+          <BuilderModeTabs active="assistant" confirmLeave={phase !== "setup"} />
+        </div>
         {error ? (
           <ErrorState
             message={error}

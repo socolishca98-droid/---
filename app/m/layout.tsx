@@ -1,4 +1,8 @@
 import type { Metadata, Viewport } from "next"
+import "../lm/mobile-polish.css"
+import "./driver-polish.css"
+
+import { AmbientNetwork } from "@/components/logist-mobile/ambient-network"
 import { cookies, headers } from "next/headers"
 
 import { AccountSwitchBanner } from "@/components/account-switch-banner"
@@ -42,8 +46,8 @@ async function logMDiagnostic() {
     const pure = full.split("?")[0]
     if (pure !== "/m" && pure !== "/m/login") return
     const store = await cookies()
-    const names = [STAFF_COOKIE, IMPERSONATION_COOKIE, DRIVER_COOKIE, "loginex_csrf"].filter(
-      (name) => Boolean(store.get(name)?.value),
+    const names = [STAFF_COOKIE, IMPERSONATION_COOKIE, DRIVER_COOKIE, "loginex_csrf"].filter((name) =>
+      Boolean(store.get(name)?.value)
     )
     const alive = Boolean(await driverSessionFromCookies(store))
     console.log(
@@ -58,22 +62,24 @@ async function logMDiagnostic() {
         rsc: h.get("rsc") ?? null,
         ua: (h.get("user-agent") ?? "").slice(0, 200),
         ref: h.get("referer") ?? null,
-      }),
+      })
     )
   } catch {
     // датчик не имеет права ломать страницу — ни при каких условиях
   }
 }
 
-export default async function MobileLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
+export default async function MobileLayout({ children }: { children: React.ReactNode }) {
   await logMDiagnostic()
   return (
-    <div className="min-h-screen bg-[#09090b] text-white flex justify-center">
-      <div className="w-full max-w-md mx-auto relative">
+    <div className="driver-workspace min-h-screen text-white flex justify-center">
+      <div className="theme-canvas lm-canvas-night driver-canvas" aria-hidden="true">
+        <span className="lm-ambient lm-ambient--warm" />
+        <span className="lm-ambient lm-ambient--cool" />
+        <span className="lm-ambient-grid" />
+        <AmbientNetwork />
+      </div>
+      <div className="w-full max-w-md mx-auto relative driver-content">
         {/* Уведомление владельцу: он смотрит приложение водителя, а не свой кабинет */}
         <AccountSwitchBanner className="sticky top-0 z-50" sessionKind="driver" />
         {children}

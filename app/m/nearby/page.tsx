@@ -101,8 +101,8 @@ export default function NearbyPage() {
   }, [load])
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-white m-nav-pad">
-      <header className="sticky top-0 z-10 border-b border-gray-800/50 bg-[#09090b]/95 backdrop-blur-lg">
+    <div className="min-h-screen driver-page text-white m-nav-pad">
+      <header className="sticky top-0 z-10 driver-header border-b border-gray-800/50 backdrop-blur-lg">
         <div className="px-4 py-3">
           <h1 className="text-lg font-bold">Рядом с вами</h1>
           <p className="text-xs text-gray-500">{positionNote || "Определяем позицию…"}</p>

@@ -180,7 +180,7 @@ export default function LogistRoutesPage() {
         </Link>
       </div>
 
-      <div className="sticky top-[calc(57px+env(safe-area-inset-top))] z-20 mt-3 border-b border-border surface-glass px-4 pb-2.5 pt-3 backdrop-blur">
+      <div className="sticky top-[var(--lm-header-height)] z-20 mt-3 border-b border-border surface-glass px-4 pb-2.5 pt-3 backdrop-blur">
         <div className="lm-segmented flex gap-1 rounded-2xl p-1">
           {TABS.map((item) => {
             const active = tab === item.id
@@ -190,7 +190,7 @@ export default function LogistRoutesPage() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setTab(item.id)}
-                className={`flex min-h-[42px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-1 text-[12px] font-medium transition-colors ${
+                className={`flex min-h-[42px] min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-1 text-[12px] max-[360px]:text-[11px] font-medium transition-colors ${
                   active ? "bg-white/10 text-[#ffe1b6]" : "text-muted-foreground"
                 }`}
               >
