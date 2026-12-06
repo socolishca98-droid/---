@@ -123,6 +123,7 @@ export function SendEmailDialog({
   triggerClassName,
   triggerLabel = "Написать клиенту",
   onSent,
+  defaultOpen = false,
 }: {
   orderId: string
   /** Какой шаблон открыть по умолчанию: счёт (или акт — со страницы бланка). */
@@ -131,11 +132,12 @@ export function SendEmailDialog({
   triggerLabel?: string
   /** Вызывается после успешной отправки (чтобы обновить ленту). */
   onSent?: () => void
+  defaultOpen?: boolean
 }) {
   const pathname = usePathname()
   const orgHref = pathname?.startsWith("/lm") ? "/lm/organization" : "/organization"
 
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const [loading, setLoading] = useState(false)
   const [sending, setSending] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)

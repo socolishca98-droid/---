@@ -13,6 +13,9 @@
 
 /** Заказ в том виде, в каком он приходит в панель (MobileRouteOrder-подобный). */
 export type MissingOrderLike = {
+  id?: string | null
+  routeFrom?: string | null
+  routeTo?: string | null
   clientName?: string | null
   /** Вес в кг. В API рейса поле называется weight, в документах weightKg —
    *  проверка понимает оба, иначе «не указан вес» врало на заполненном рейсе. */
@@ -58,6 +61,7 @@ export type MissingItem = {
    * настройки по меню, а нажать и попасть на нужное поле.
    */
   fix?: { href: string; label: string }
+  paymentOrders?: MissingOrderLike[]
 }
 
 const PER_ORDER_KINDS = ["ttn", "contract", "invoice", "act"]
@@ -97,10 +101,7 @@ export function missingForDocuments(input: {
   // Реквизиты организации — без них любой бланк уйдёт с пустыми полями
   if (
     requisites !== undefined &&
-    (!requisites ||
-      !hasValue(requisites.legalName) ||
-      !hasValue(requisites.inn) ||
-      !hasValue(requisites.legalAddress))
+    (!requisites || !hasValue(requisites.legalName) || !hasValue(requisites.inn) || !hasValue(requisites.legalAddress))
   ) {
     items.push({
       key: "requisites",
@@ -127,9 +128,7 @@ export function missingForDocuments(input: {
   }
 
   const withoutPrice = orders.filter(
-    (order) =>
-      !hasValue(pick(order.agreedPriceRub, order.agreedPrice)) &&
-      !hasValue(pick(order.priceRub, order.price)),
+    (order) => !hasValue(pick(order.agreedPriceRub, order.agreedPrice)) && !hasValue(pick(order.priceRub, order.price))
   )
   if (withoutPrice.length > 0) {
     items.push({
@@ -154,9 +153,7 @@ export function missingForDocuments(input: {
     })
   }
 
-  const withoutWeight = orders.filter(
-    (order) => !hasValue(pick(order.weightKg, order.weight)),
-  )
+  const withoutWeight = orders.filter((order) => !hasValue(pick(order.weightKg, order.weight)))
   if (withoutWeight.length > 0) {
     items.push({
       key: "weight",
@@ -178,15 +175,14 @@ export function missingForDocuments(input: {
     })
   }
 
-  const withoutPayment = orders.filter(
-    (order) => !hasValue(order.paymentType) || !hasValue(order.vatType),
-  )
+  const withoutPayment = orders.filter((order) => !hasValue(order.paymentType) || !hasValue(order.vatType))
   if (withoutPayment.length > 0) {
     items.push({
       key: "payment-terms",
       label: `Не согласованы оплата и НДС (${withoutPayment.length} из ${orders.length})`,
-      hint: "Договор-заявка и счёт останутся без порядка оплаты. Форма оплаты и НДС задаются в «Оплатах» — кнопка «Условия» у заказа.",
-      fix: { href: "/payments", label: "Задать условия оплаты" },
+      hint: "Договор-заявка и счёт останутся без порядка оплаты. Выберите заказ и задайте условия.",
+      paymentOrders: withoutPayment,
+      ...(!withoutPayment.some((order) => order.id) ? { fix: { href: "/payments", label: "Открыть оплаты" } } : {}),
       severity: "warning",
       kinds: ["contract", "invoice", "act"],
     })

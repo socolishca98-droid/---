@@ -40,7 +40,7 @@
 .login-responsive .login-passport {
   border: 1px solid rgb(240 195 145 / 0.23);
   border-radius: 24px;
-  background: linear-gradient(155deg, rgb(38 47 61 / 0.96), rgb(17 23 32 / 0.97));
+  background: linear-gradient(155deg, rgb(38 47 61 / 0.66), rgb(17 23 32 / 0.72));
   box-shadow:
     0 24px 70px rgb(0 0 0 / 0.48),
     inset 0 1px rgb(255 255 255 / 0.12);
@@ -172,4 +172,48 @@
 
 .login-responsive-headline p {
   color: #d2dce8;
+}
+
+/* Clear scene on arrival; the whole screen and a keyboard-accessible button open the form. */
+.login-enter-overlay {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 16px max(32px, env(safe-area-inset-bottom));
+}
+
+.login-enter-button {
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px solid rgb(240 195 145 / 0.4);
+  border-radius: 999px;
+  background: rgb(19 25 35 / 0.68);
+  color: #ffe0b5;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+}
+
+.login-enter-button:focus-visible {
+  outline: 2px solid #f0c391;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .login-responsive-panel {
+    animation: login-panel-arrive 0.65s ease-out both;
+  }
+}
+
+@keyframes login-panel-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }

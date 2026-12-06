@@ -807,48 +807,48 @@ export default function MobileHomePage() {
     setIsChangingStatus(true)
 
     try {
+      // Все три записи нужны: рабочее время, сам рейс и статус заказа.
+      // Заказ переводим последним, чтобы при ошибке кнопка оставалась для повтора.
+      const statusRes = await fetch("/api/m/shift", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "status", status: "driving", orderId: activeOrder.id }),
+      })
+      const statusData = await statusRes.json()
+      if (!statusRes.ok || !statusData.success) throw new Error(statusData.error || "Не удалось отметить смену")
+      applyShiftResponse(statusData)
+
+      if (activeOrder.routeId) {
+        const routeRes = await fetch("/api/m/route/stage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ routeId: activeOrder.routeId, command: "start_trip" }),
+        })
+        const routeData = await routeRes.json()
+        if (!routeRes.ok || !routeData.success) throw new Error(routeData.error || "Не удалось начать рейс")
+      }
+
       const res = await fetch(`/api/m/orders/${activeOrder.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "control" }),
       })
-
       const data = await res.json()
-      if (data.success) {
-        // Принятый рейс сразу переводит смену в «в пути»
-        const statusRes = await fetch("/api/m/shift", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            driverId: driver.id,
-            action: "status",
-            status: "driving",
-            orderId: activeOrder.id,
-          }),
-        })
-        const statusData = await statusRes.json()
-        if (statusData.success) applyShiftResponse(statusData)
+      if (!res.ok || !data.success) throw new Error(data.error || "Не удалось принять заказ")
 
-        toast.success("Рейс начат", {
-          description: `${activeOrder.routeFrom} → ${activeOrder.routeTo}`,
-        })
-
-        addNotification?.({
-          type: "route",
-          title: "Рейс начат",
-          message: `Маршрут: ${activeOrder.routeFrom} → ${activeOrder.routeTo}`,
-          action: { kind: "openOrder", orderId: activeOrder.id },
-        })
-
-        if (navigator.vibrate) navigator.vibrate(100)
-        await fetchData()
-      } else {
-        toast.error("Ошибка принятия рейса", {
-          description: data.error || "Не удалось начать рейс",
-        })
-      }
-    } catch {
-      toast.error("Ошибка связи")
+      toast.success("Рейс начат", { description: `${activeOrder.routeFrom} → ${activeOrder.routeTo}` })
+      addNotification?.({
+        type: "route",
+        title: "Рейс начат",
+        message: `Маршрут: ${activeOrder.routeFrom} → ${activeOrder.routeTo}`,
+        action: { kind: "openOrder", orderId: activeOrder.id },
+      })
+      if (navigator.vibrate) navigator.vibrate(100)
+      await fetchData()
+    } catch (error) {
+      toast.error("Рейс начат не полностью — повторите", {
+        description: error instanceof Error ? error.message : "Ошибка связи",
+      })
     } finally {
       setIsChangingStatus(false)
     }

@@ -489,7 +489,7 @@ export function LoginWorld({
   /** Прилёт плиты: far — дорога бежит чистой; here — по касанию плита
    *  красиво прилетает издалека («мы приехали»); past — после верного
    *  ввода проезжаем её и оказываемся в программе. */
-  const [phase, setPhase] = useState<"far" | "here" | "past">(responsivePanel ? "here" : "far")
+  const [phase, setPhase] = useState<"far" | "here" | "past">("far")
   const [warping, setWarping] = useState(false)
   /** Тёплая или холодная сигнатура акцентов — вход логиста/водителя. */
   const accent = responsivePanel ? "#f0c391" : variant === "driver" ? "#f59e0b" : "#22d3ee"
@@ -611,7 +611,7 @@ export function LoginWorld({
       warp: 0,
       plunges: 0,
       frames: 0,
-      arrived: responsivePanel,
+      arrived: false,
     }
     const w = window as Window & {
       __loginWorld?: WorldDebug
@@ -635,7 +635,8 @@ export function LoginWorld({
       setPhase("here")
     }
     const onKey = () => {
-      if (debug.arrived) return
+      // В новом режиме Tab только переводит фокус на кнопку, не открывая форму.
+      if (responsivePanel || debug.arrived) return
       debug.arrived = true
       setPhase("here")
     }
@@ -1212,7 +1213,14 @@ export function LoginWorld({
           сразу: ни оранжевой вспышки, ни чёрного провала */}
         <div className="warp-dusk" data-warp-dusk aria-hidden="true" />
       </div>
-      {responsivePanel && (
+      {responsivePanel && phase === "far" && (
+        <div className="login-enter-overlay" onClick={() => setPhase("here")}>
+          <button type="button" className="login-enter-button" onClick={() => setPhase("here")}>
+            Коснитесь экрана — войти
+          </button>
+        </div>
+      )}
+      {responsivePanel && phase !== "far" && (
         <div className="login-responsive" data-login-responsive data-warp={warping ? "1" : "0"}>
           <div className="login-responsive-inner">
             {headline && <div className="login-responsive-headline">{headline}</div>}
