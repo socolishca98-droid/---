@@ -21,15 +21,11 @@ import { useAuth } from "@/lib/auth-context"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import {
-  AlertCircle,
-  KeyRound,
-  Loader2,
-  Lock,
-} from "lucide-react"
+import { AlertCircle, KeyRound, Loader2, Lock } from "lucide-react"
 import { PRODUCT_NAME } from "@/lib/auth/constants"
 import { formatGreeting, formatHumanDate } from "@/lib/ui/greeting"
 import { LoginWorld } from "@/components/visual/login-world"
+import "./visual/login-polish.css"
 
 interface LoginFormProps {
   /** Куда отправить после успешного входа */
@@ -58,8 +54,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
 
   // Куда вести после входа. Явный ?next= уважаем всегда; иначе логиста
   // отправляем в его мобильную панель /lm, а администратора — в полную версию.
-  const explicitTarget =
-    nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : null
+  const explicitTarget = nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : null
   const homeFor = (role?: string) => (role === "logist" ? "/lm" : "/dashboard")
   const redirectTarget = explicitTarget ?? homeFor(user?.role)
 
@@ -85,8 +80,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
     // Кинематографичный «провал» в программу: сцена входа на миг
     // превращается в прыжок сквозь коридор — и только потом редирект
     const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
+      typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
     window.dispatchEvent(new CustomEvent("login:warp"))
     if (!reduced) await new Promise((resolve) => setTimeout(resolve, 900))
     // и45: перед жёсткой навигацией СТОПАВИМ сцену. Уход со страницы
@@ -158,13 +152,11 @@ export function LoginForm({ nextPath }: LoginFormProps) {
               autoComplete="new-password"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
-              className="h-10 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500 focus-visible:border-cyan-300/50 focus-visible:ring-cyan-300/15 sm:h-11"
+              className="login-input h-12 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500"
               required
               minLength={8}
             />
-            <p className="text-xs text-muted-foreground">
-              Минимум 8 символов, буквы и цифры
-            </p>
+            <p className="text-xs text-muted-foreground">Минимум 8 символов, буквы и цифры</p>
           </div>
 
           <div className="space-y-1.5">
@@ -175,7 +167,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
               autoComplete="new-password"
               value={repeatPassword}
               onChange={(event) => setRepeatPassword(event.target.value)}
-              className="h-10 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500 focus-visible:border-cyan-300/50 focus-visible:ring-cyan-300/15 sm:h-11"
+              className="login-input h-12 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500"
               required
               minLength={8}
             />
@@ -183,7 +175,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
 
           <ErrorBlock message={error} />
 
-          <Button type="submit" className="h-10 w-full sm:h-11" disabled={isChanging || !newPassword}>
+          <Button type="submit" className="login-submit h-12 w-full" disabled={isChanging || !newPassword}>
             {isChanging ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -205,7 +197,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
     <Shell
       eyebrow={eyebrow}
       dateLabel={dateLabel}
-      title="Вход в систему"
+      title="Вход для сотрудников"
       description="Доступ выдаёт администратор после одобрения заявки"
     >
       <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
@@ -219,7 +211,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
             onChange={(event) => setEmail(event.target.value)}
             autoComplete="username"
             required
-            className="h-10 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500 focus-visible:border-cyan-300/50 focus-visible:ring-cyan-300/15 sm:h-11"
+            className="login-input h-12 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500"
           />
         </div>
 
@@ -233,17 +225,13 @@ export function LoginForm({ nextPath }: LoginFormProps) {
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="current-password"
             required
-            className="h-10 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500 focus-visible:border-cyan-300/50 focus-visible:ring-cyan-300/15 sm:h-11"
+            className="login-input h-12 rounded-xl border-white/10 bg-white/[0.05] text-white placeholder:text-slate-500"
           />
         </div>
 
         <ErrorBlock message={error} />
 
-        <Button
-          type="submit"
-          className="h-10 w-full sm:h-11"
-          disabled={isLoading || !email.trim() || !password}
-        >
+        <Button type="submit" className="login-submit h-12 w-full" disabled={isLoading || !email.trim() || !password}>
           {isLoading ? (
             <>
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -273,13 +261,13 @@ export function LoginForm({ nextPath }: LoginFormProps) {
             Оставить заявку на доступ
           </Link>
         </p>
-        <p className="text-[12px] text-muted-foreground text-center sm:text-[13px]">
+        <p className="login-role-switch text-center">
           Вы водитель?{" "}
           {/* и46: ПОЛНАЯ загрузка, а не внутренний переход. Старая вкладка
               (открытая до обновления сайта) падает на внутренних переходах:
               старый код запрашивает старые скрипты, которых на сервере уже
               нет. Полная загрузка всегда приносит текущую версию страницы. */}
-          <a href="/m/login" className="text-primary hover:underline font-medium">
+          <a href="/m/login" className="login-role-link font-medium">
             Вход в приложение водителя
           </a>
         </p>
@@ -322,19 +310,18 @@ function Shell({
     // форма — объект мира на ближайшей глубине, заголовок парит в небе.
     <div className="relative min-h-dvh">
       <LoginWorld
+        responsivePanel
         headline={
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.32em] text-white/45">
-              {PRODUCT_NAME}
-            </p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.32em] text-white/45">{PRODUCT_NAME}</p>
             <h2 className="mt-3 text-[30px] font-extrabold leading-[1.06] tracking-tight text-white sm:text-[40px]">
               От заявки —
               <br />
               до документов
             </h2>
             <p className="mt-3 text-[13px] leading-relaxed text-slate-400 sm:text-sm">
-              Живая карта, маршруты по настоящим дорогам, биржа грузов и оплаты
-              — в одной системе, без Excel и звонков «где машина».
+              Живая карта, маршруты по настоящим дорогам, биржа грузов и оплаты — в одной системе, без Excel и звонков
+              «где машина».
             </p>
           </div>
         }
@@ -345,7 +332,7 @@ function Shell({
             {dateLabel ? ` · ${dateLabel}` : ""}
           </p>
           <h1 className="mt-1 text-[17px] font-bold tracking-tight sm:text-xl">{title}</h1>
-          <p className="mt-1 hidden text-xs leading-relaxed text-muted-foreground sm:block">{description}</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-slate-300">{description}</p>
         </div>
         {children}
       </LoginWorld>

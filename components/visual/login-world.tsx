@@ -216,17 +216,13 @@ function starTile(): string {
     const y = (rnd() * 100).toFixed(2)
     const r = (0.6 + rnd() * 0.7).toFixed(2)
     const a = (0.22 + rnd() * 0.5).toFixed(2)
-    parts.push(
-      `radial-gradient(${r}px ${r}px at ${x}% ${y}%, rgba(226,232,240,${a}) 40%, transparent 100%)`,
-    )
+    parts.push(`radial-gradient(${r}px ${r}px at ${x}% ${y}%, rgba(226,232,240,${a}) 40%, transparent 100%)`)
   }
   return parts.join(", ")
 }
 
 /** Штрихкод пропуска: детерминированные полосы. */
-const BARCODE: ReadonlyArray<number> = [
-  2, 1, 3, 1, 2, 2, 1, 4, 1, 2, 3, 3, 1, 2, 1, 3, 2, 1, 4, 1, 2, 2, 3, 1, 2, 1,
-]
+const BARCODE: ReadonlyArray<number> = [2, 1, 3, 1, 2, 2, 1, 4, 1, 2, 3, 3, 1, 2, 1, 3, 2, 1, 4, 1, 2, 2, 3, 1, 2, 1]
 
 /** Штабель контейнеров — узор рядов (детерминированные варианты). */
 function StackArt({ variant }: { variant: number }) {
@@ -241,11 +237,7 @@ function StackArt({ variant }: { variant: number }) {
             [0, 1],
             [1, 2, 0],
           ]
-        : [
-            [1, 2],
-            [0],
-            [1],
-          ]
+        : [[1, 2], [0], [1]]
   return (
     <svg width="240" height="160" viewBox="0 0 240 160" aria-hidden="true">
       {rows.map((row, r) =>
@@ -262,7 +254,7 @@ function StackArt({ variant }: { variant: number }) {
               <rect x={x + 61} y={y + 4} width="2.5" height="28" fill="rgba(0,0,0,0.26)" />
             </g>
           )
-        }),
+        })
       )}
       <ellipse cx="120" cy="150" rx="110" ry="7" fill="rgba(0,0,0,0.4)" />
     </svg>
@@ -456,6 +448,7 @@ export function LoginWorld({
   headline,
   children,
   bare = false,
+  responsivePanel = false,
 }: {
   variant?: "logist" | "driver"
   /** Крупный заголовок, парящий над терминалом */
@@ -464,6 +457,8 @@ export function LoginWorld({
   children: React.ReactNode
   /** Без рамки документа — страница приносит свою карточку */
   bare?: boolean
+  /** The operational login forms stay in the scrollable document flow. */
+  responsivePanel?: boolean
 }): React.ReactElement {
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const skyRef = useRef<HTMLDivElement | null>(null)
@@ -494,10 +489,10 @@ export function LoginWorld({
   /** Прилёт плиты: far — дорога бежит чистой; here — по касанию плита
    *  красиво прилетает издалека («мы приехали»); past — после верного
    *  ввода проезжаем её и оказываемся в программе. */
-  const [phase, setPhase] = useState<"far" | "here" | "past">("far")
+  const [phase, setPhase] = useState<"far" | "here" | "past">(responsivePanel ? "here" : "far")
   const [warping, setWarping] = useState(false)
   /** Тёплая или холодная сигнатура акцентов — вход логиста/водителя. */
-  const accent = variant === "driver" ? "#f59e0b" : "#22d3ee"
+  const accent = responsivePanel ? "#f0c391" : variant === "driver" ? "#f59e0b" : "#22d3ee"
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -584,8 +579,7 @@ export function LoginWorld({
       `translate3d(${Math.round(e.x)}px, ${Math.round(e.y)}px, ${-Math.round(e.z)}px)`
 
     const reduced =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches === true
+      typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches === true
     const narrow = window.innerWidth < 640
 
     let raf = 0
@@ -617,7 +611,7 @@ export function LoginWorld({
       warp: 0,
       plunges: 0,
       frames: 0,
-      arrived: false,
+      arrived: responsivePanel,
     }
     const w = window as Window & {
       __loginWorld?: WorldDebug
@@ -650,8 +644,7 @@ export function LoginWorld({
       pointer = { x: event.clientX, y: event.clientY }
     }
     const isUi = (target: EventTarget | null) =>
-      target instanceof Element &&
-      target.closest("[data-login-panel], form, button, a, input, textarea, label") != null
+      target instanceof Element && target.closest("[data-login-panel], form, button, a, input, textarea, label") != null
     let padLast: { x: number; y: number } | null = null
     let padStart: { x: number; y: number; t: number } | null = null
     const onPadDown = (event: PointerEvent) => {
@@ -863,345 +856,372 @@ export function LoginWorld({
       window.removeEventListener("pagehide", onPageHide)
       window.removeEventListener("pageshow", onPageShow)
     }
-  }, [variant])
+  }, [variant, responsivePanel])
+
+  const passport = bare ? (
+    children
+  ) : (
+    <div
+      data-login-doc
+      className="login-card-glow login-passport relative rounded-2xl border border-white/10 bg-[#0b1322]/40 px-5 pb-3.5 pt-3 shadow-[0_30px_70px_-25px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-5 top-0 h-px"
+        style={{ background: `linear-gradient(90deg, transparent, ${accent}b3, transparent)` }}
+      />
+      <div className="flex items-center justify-between border-b border-dashed border-white/10 pb-2">
+        <p
+          className="text-[10px] font-bold tracking-[0.28em] opacity-80"
+          style={{ color: responsivePanel ? "#f2cda5" : variant === "driver" ? "#fbbf24" : "#67e8f9" }}
+        >
+          {variant === "driver" ? "ПРОПУСК · ВОДИТЕЛЬ" : "ПРОПУСК · ДОСТУП"}
+        </p>
+        <p className="font-mono text-[10px] text-slate-500/90">№ 042-ЯР</p>
+      </div>
+      {children}
+      <div className="mt-2.5 flex items-end justify-between border-t border-dashed border-white/10 pt-2">
+        <div className="flex h-6 items-end gap-[2px]" aria-hidden="true">
+          {BARCODE.map((wd, i) => (
+            <span key={i} className="bg-white/20" style={{ width: wd, height: i % 3 === 0 ? 24 : 17 }} />
+          ))}
+        </div>
+        <p className="font-mono text-[9px] tracking-wider text-slate-500/90">ЯРОСЛАВЛЬ · 24/7</p>
+      </div>
+    </div>
+  )
 
   return (
-    <div
-      ref={viewportRef}
-      data-login-world
-      data-warp={warping ? "1" : "0"}
-      data-tod={tod}
-      className="world-sky fixed inset-0 touch-none overflow-hidden"
-      style={{ perspective: "900px", perspectiveOrigin: "50% 58%" }}
-    >
-      {/* ── НЕБО: звёзды плиткой, луна, дальние огни ── */}
-      <div ref={skyRef} className="world-rig pointer-events-none absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
-        <div
-          aria-hidden="true"
-          className="sky-stars absolute left-1/2 top-1/2 h-[165vh] w-[165vw]"
-          style={{
-            backgroundImage: stars,
-            backgroundSize: "340px 340px",
-            transform: "translate(-50%,-50%) translateZ(-420px)",
-          }}
-        />
-        <svg
-          aria-hidden="true"
-          className="absolute left-1/2 top-1/2 h-[155vh] w-[155vw]"
-          viewBox="0 0 1200 800"
-          preserveAspectRatio="xMidYMid slice"
-          style={{ transform: "translate(-50%,-50%) translateZ(-300px)" }}
-        >
-          <defs>
-            <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.05" />
-              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <g className="sky-moon">
-            <circle cx="300" cy="132" r="66" fill="rgba(232,237,246,0.06)" />
-            <circle cx="300" cy="132" r="28" fill="#e8edf6" opacity="0.9" />
-            <circle cx="290" cy="124" r="6" fill="#cdd6e4" opacity="0.5" />
-            <circle cx="310" cy="142" r="4" fill="#cdd6e4" opacity="0.4" />
-          </g>
-          <rect x="-100" y="395" width="1400" height="120" fill="url(#haze)" />
-          <g className="sky-city">
-            <rect x="60" y="425" width="46" height="20" />
-            <rect x="150" y="413" width="30" height="32" />
-            <rect x="418" y="417" width="34" height="28" />
-            <rect x="620" y="409" width="52" height="36" />
-            <rect x="700" y="421" width="26" height="24" />
-            <rect x="1020" y="411" width="40" height="34" />
-          </g>
-          <g className="sky-windows">
-            <circle cx="90" cy="439" r="1.8" opacity="0.55" />
-            <circle cx="230" cy="443" r="1.6" opacity="0.45" />
-            <circle cx="420" cy="437" r="1.8" opacity="0.5" />
-            <circle cx="648" cy="441" r="1.6" opacity="0.45" />
-            <circle cx="860" cy="437" r="1.8" opacity="0.5" />
-            <circle cx="1040" cy="443" r="1.6" opacity="0.45" />
-          </g>
-        </svg>
-        {/* солнце: мягкий диск — живёт днём и в закат */}
-        <div className="sky-sun" aria-hidden="true" />
-        {/* низ неба темнеет к горизонту: звёзды гаснут — мы на земле,
-            а не в космосе */}
-        <div
-          data-sky-fade
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-[42%]"
-          style={{ background: "var(--tod-fadebg)" }}
-        />
-      </div>
-
-      {/* подбой земли: СТАТИЧНАЯ полоса под 3D-плоскостью — при любом
-          наклоне камеры под дорогой не видно небо («не проваливаемся
-          под дорогу», и16); верх — светлый край у линии горизонта */}
+    <>
       <div
-        data-ground-backdrop
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-[58.5%] bottom-0"
-        style={{
-          background:
-            "linear-gradient(180deg, var(--tod-groundfar) 0%, var(--tod-ground) 7%)",
-        }}
-      />
-
-      {/* ── ЗЕМЛЯ: плоскость в перспективе, разметка и нитка маршрута
-          бегут под камерой (движение вперёд) ── */}
-      <div ref={midRef} className="world-rig pointer-events-none absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
+        ref={viewportRef}
+        data-login-world
+        aria-hidden={responsivePanel ? true : undefined}
+        data-warp={warping ? "1" : "0"}
+        data-tod={tod}
+        className="world-sky fixed inset-0 touch-none overflow-hidden"
+        style={{ perspective: "900px", perspectiveOrigin: "50% 58%" }}
+      >
+        {/* ── НЕБО: звёзды плиткой, луна, дальние огни ── */}
         <div
-          ref={groundRef}
-          data-ground
-          aria-hidden="true"
-          className="absolute left-1/2 top-1/2 h-[5200px] w-[3800px]"
-          style={{
-            // земля накрывает ВЕСЬ двор по ширине (±1900 — бока не
-            // видны и при повороте камеры) и глубину до z=3300;
-            // дальний край уходит за дымку у самого горизонта, а лишняя
-            // длина стоила 4 к/с софтверного рендера
-            transform: "translate(-50%,-50%) translateY(160px) translateZ(700px) rotateX(90deg)",
-            backgroundColor: "var(--tod-ground)",
-            backgroundImage:
-              "linear-gradient(180deg, var(--tod-groundfar) 0%, var(--tod-ground) 30%), repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0 2px, transparent 2px 96px)",
-          }}
+          ref={skyRef}
+          className="world-rig pointer-events-none absolute inset-0"
+          style={{ transformStyle: "preserve-3d" }}
         >
-          {/* полоса-«взлётка»: боковые линии + центральная нитка маршрута,
-              пунктир бежит навстречу камере */}
           <div
-            ref={lineRef}
-            data-road
-            className="absolute left-1/2 top-0 h-full w-[260px] -translate-x-1/2"
+            aria-hidden="true"
+            className="sky-stars absolute left-1/2 top-1/2 h-[165vh] w-[165vw]"
             style={{
-              // асфальт: УЗКАЯ полоса с краями — читается как дорога
-              // между елями, а не «взлётка» на пол-экрана (и16)
-              backgroundColor: "var(--tod-road)",
-              backgroundImage:
-                "linear-gradient(180deg, var(--tod-roadfar) 0%, rgba(0, 0, 0, 0) 100%), linear-gradient(90deg, transparent 0 8px, var(--tod-edge) 8px 12px, transparent 12px calc(100% - 12px), var(--tod-edge) calc(100% - 12px) calc(100% - 8px), transparent calc(100% - 8px)), repeating-linear-gradient(180deg, var(--tod-dash) 0 26px, transparent 26px 72px)",
-              backgroundPosition: "0 0, 0 0, 0 0",
-              backgroundSize: "100% 12%, 100% 100%, 10px 100%",
-              backgroundRepeat: "no-repeat, no-repeat, repeat-y",
-              boxShadow: "0 0 14px var(--tod-roadglow)",
+              backgroundImage: stars,
+              backgroundSize: "340px 340px",
+              transform: "translate(-50%,-50%) translateZ(-420px)",
             }}
           />
+          <svg
+            aria-hidden="true"
+            className="absolute left-1/2 top-1/2 h-[155vh] w-[155vw]"
+            viewBox="0 0 1200 800"
+            preserveAspectRatio="xMidYMid slice"
+            style={{ transform: "translate(-50%,-50%) translateZ(-300px)" }}
+          >
+            <defs>
+              <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.05" />
+                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <g className="sky-moon">
+              <circle cx="300" cy="132" r="66" fill="rgba(232,237,246,0.06)" />
+              <circle cx="300" cy="132" r="28" fill="#e8edf6" opacity="0.9" />
+              <circle cx="290" cy="124" r="6" fill="#cdd6e4" opacity="0.5" />
+              <circle cx="310" cy="142" r="4" fill="#cdd6e4" opacity="0.4" />
+            </g>
+            <rect x="-100" y="395" width="1400" height="120" fill="url(#haze)" />
+            <g className="sky-city">
+              <rect x="60" y="425" width="46" height="20" />
+              <rect x="150" y="413" width="30" height="32" />
+              <rect x="418" y="417" width="34" height="28" />
+              <rect x="620" y="409" width="52" height="36" />
+              <rect x="700" y="421" width="26" height="24" />
+              <rect x="1020" y="411" width="40" height="34" />
+            </g>
+            <g className="sky-windows">
+              <circle cx="90" cy="439" r="1.8" opacity="0.55" />
+              <circle cx="230" cy="443" r="1.6" opacity="0.45" />
+              <circle cx="420" cy="437" r="1.8" opacity="0.5" />
+              <circle cx="648" cy="441" r="1.6" opacity="0.45" />
+              <circle cx="860" cy="437" r="1.8" opacity="0.5" />
+              <circle cx="1040" cy="443" r="1.6" opacity="0.45" />
+            </g>
+          </svg>
+          {/* солнце: мягкий диск — живёт днём и в закат */}
+          <div className="sky-sun" aria-hidden="true" />
+          {/* низ неба темнеет к горизонту: звёзды гаснут — мы на земле,
+            а не в космосе */}
+          <div
+            data-sky-fade
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-[42%]"
+            style={{ background: "var(--tod-fadebg)" }}
+          />
         </div>
-      </div>
 
-      {/* дымка у горизонта — СТАТИЧНЫЙ слой (не вращается с камерой:
+        {/* подбой земли: СТАТИЧНАЯ полоса под 3D-плоскостью — при любом
+          наклоне камеры под дорогой не видно небо («не проваливаемся
+          под дорогу», и16); верх — светлый край у линии горизонта */}
+        <div
+          data-ground-backdrop
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-[58.5%] bottom-0"
+          style={{
+            background: "linear-gradient(180deg, var(--tod-groundfar) 0%, var(--tod-ground) 7%)",
+          }}
+        />
+
+        {/* ── ЗЕМЛЯ: плоскость в перспективе, разметка и нитка маршрута
+          бегут под камерой (движение вперёд) ── */}
+        <div
+          ref={midRef}
+          className="world-rig pointer-events-none absolute inset-0"
+          style={{ transformStyle: "preserve-3d" }}
+        >
+          <div
+            ref={groundRef}
+            data-ground
+            aria-hidden="true"
+            className="absolute left-1/2 top-1/2 h-[5200px] w-[3800px]"
+            style={{
+              // земля накрывает ВЕСЬ двор по ширине (±1900 — бока не
+              // видны и при повороте камеры) и глубину до z=3300;
+              // дальний край уходит за дымку у самого горизонта, а лишняя
+              // длина стоила 4 к/с софтверного рендера
+              transform: "translate(-50%,-50%) translateY(160px) translateZ(700px) rotateX(90deg)",
+              backgroundColor: "var(--tod-ground)",
+              backgroundImage:
+                "linear-gradient(180deg, var(--tod-groundfar) 0%, var(--tod-ground) 30%), repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0 2px, transparent 2px 96px)",
+            }}
+          >
+            {/* полоса-«взлётка»: боковые линии + центральная нитка маршрута,
+              пунктир бежит навстречу камере */}
+            <div
+              ref={lineRef}
+              data-road
+              className="absolute left-1/2 top-0 h-full w-[260px] -translate-x-1/2"
+              style={{
+                // асфальт: УЗКАЯ полоса с краями — читается как дорога
+                // между елями, а не «взлётка» на пол-экрана (и16)
+                backgroundColor: "var(--tod-road)",
+                backgroundImage:
+                  "linear-gradient(180deg, var(--tod-roadfar) 0%, rgba(0, 0, 0, 0) 100%), linear-gradient(90deg, transparent 0 8px, var(--tod-edge) 8px 12px, transparent 12px calc(100% - 12px), var(--tod-edge) calc(100% - 12px) calc(100% - 8px), transparent calc(100% - 8px)), repeating-linear-gradient(180deg, var(--tod-dash) 0 26px, transparent 26px 72px)",
+                backgroundPosition: "0 0, 0 0, 0 0",
+                backgroundSize: "100% 12%, 100% 100%, 10px 100%",
+                backgroundRepeat: "no-repeat, no-repeat, repeat-y",
+                boxShadow: "0 0 14px var(--tod-roadglow)",
+              }}
+            />
+          </div>
+        </div>
+
+        {/* дымка у горизонта — СТАТИЧНЫЙ слой (не вращается с камерой:
           композитор не пересобирает его каждый кадр) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-[46%] h-[24%] w-full"
-        style={{
-          background: "var(--tod-fogbg)",
-        }}
-      />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-[46%] h-[24%] w-full"
+          style={{
+            background: "var(--tod-fogbg)",
+          }}
+        />
 
-      {/* ГОРИЗОНТ — светящаяся линия (и17: «горизонт убрал, дорога
+        {/* ГОРИЗОНТ — светящаяся линия (и17: «горизонт убрал, дорога
           летит в небе»): небо и земля больше не сливаются, дальняя
           дорога растворяется в этом свечении. Рисуется ПОСЛЕ земли —
           при наклоне камеры линия остаётся на месте */}
-      <div className="world-horizon" aria-hidden="true" />
+        <div className="world-horizon" aria-hidden="true" />
 
-      {/* ── ДВОР: камера летит СКВОЗЬ двор — штабеля, краны, фонари,
+        {/* ── ДВОР: камера летит СКВОЗЬ двор — штабеля, краны, фонари,
           точки-заказы и искры пролетают мимо на разных глубинах ── */}
-      <div ref={moveRef} className="world-rig pointer-events-none absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
-        {STACKS.map((p, i) => (
-          <div
-            key={`s${i}`}
-            ref={(el) => {
-              yardRefs.current[i] = el
-            }}
-            data-stack
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2"
-            style={{ transform: `translate3d(${p.x - 120}px, ${GROUND_Y - 160}px, ${-p.z}px)` }}
-          >
-            <div className="yard-shadow" />
-            <StackArt variant={i} />
-          </div>
-        ))}
-        {CRANES.map((p, i) => (
-          <div
-            key={`c${i}`}
-            ref={(el) => {
-              yardRefs.current[STACKS.length + i] = el
-            }}
-            data-crane
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2"
-            style={{ transform: `translate3d(${p.x - 170}px, ${GROUND_Y - 244}px, ${-p.z}px)` }}
-          >
-            <div className="yard-shadow" />
-            <CraneArt />
-          </div>
-        ))}
-        {POLES.map((p, i) => (
-          <div
-            key={`p${i}`}
-            ref={(el) => {
-              yardRefs.current[STACKS.length + CRANES.length + i] = el
-            }}
-            data-pole
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2"
-            style={{ transform: `translate3d(${p.x - 150}px, ${GROUND_Y - 280}px, ${-p.z}px)` }}
-          >
+        <div
+          ref={moveRef}
+          className="world-rig pointer-events-none absolute inset-0"
+          style={{ transformStyle: "preserve-3d" }}
+        >
+          {STACKS.map((p, i) => (
             <div
-              className="yard-pool"
-              style={{ transform: `translateX(calc(-50% + ${p.x < 0 ? 100 : -100}px)) translateZ(2px)` }}
+              key={`s${i}`}
+              ref={(el) => {
+                yardRefs.current[i] = el
+              }}
+              data-stack
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2"
+              style={{ transform: `translate3d(${p.x - 120}px, ${GROUND_Y - 160}px, ${-p.z}px)` }}
+            >
+              <div className="yard-shadow" />
+              <StackArt variant={i} />
+            </div>
+          ))}
+          {CRANES.map((p, i) => (
+            <div
+              key={`c${i}`}
+              ref={(el) => {
+                yardRefs.current[STACKS.length + i] = el
+              }}
+              data-crane
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2"
+              style={{ transform: `translate3d(${p.x - 170}px, ${GROUND_Y - 244}px, ${-p.z}px)` }}
+            >
+              <div className="yard-shadow" />
+              <CraneArt />
+            </div>
+          ))}
+          {POLES.map((p, i) => (
+            <div
+              key={`p${i}`}
+              ref={(el) => {
+                yardRefs.current[STACKS.length + CRANES.length + i] = el
+              }}
+              data-pole
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2"
+              style={{ transform: `translate3d(${p.x - 150}px, ${GROUND_Y - 280}px, ${-p.z}px)` }}
+            >
+              <div
+                className="yard-pool"
+                style={{ transform: `translateX(calc(-50% + ${p.x < 0 ? 100 : -100}px)) translateZ(2px)` }}
+              />
+              <PoleArt mirror={p.x > 0} />
+            </div>
+          ))}
+          {DOT_Z.map((z, i) => (
+            <div
+              key={`d${i}`}
+              ref={(el) => {
+                yardRefs.current[STACKS.length + CRANES.length + POLES.length + i] = el
+              }}
+              data-route-dot
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2 h-[10px] w-[10px] rounded-full bg-cyan-300"
+              style={{
+                transform: `translate3d(-5px, ${GROUND_Y - 5}px, ${-z}px)`,
+                boxShadow: "0 0 12px rgba(103,232,249,0.9)",
+              }}
             />
-            <PoleArt mirror={p.x > 0} />
-          </div>
-        ))}
-        {DOT_Z.map((z, i) => (
-          <div
-            key={`d${i}`}
-            ref={(el) => {
-              yardRefs.current[STACKS.length + CRANES.length + POLES.length + i] = el
-            }}
-            data-route-dot
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2 h-[10px] w-[10px] rounded-full bg-cyan-300"
-            style={{
-              transform: `translate3d(-5px, ${GROUND_Y - 5}px, ${-z}px)`,
-              boxShadow: "0 0 12px rgba(103,232,249,0.9)",
-            }}
-          />
-        ))}
-        {TREES.map((p, i) => (
-          <div
-            key={`t${i}`}
-            ref={(el) => {
-              yardRefs.current[STACKS.length + CRANES.length + POLES.length + DOT_Z.length + i] = el
-            }}
-            data-tree
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2"
-            style={{ transform: `translate3d(${p.x - 75}px, ${GROUND_Y - 210}px, ${-p.z}px)` }}
-          >
-            <TreeArt />
-          </div>
-        ))}
-        {BUILDINGS.map((p, i) => (
-          <div
-            key={`b${i}`}
-            ref={(el) => {
-              yardRefs.current[STACKS.length + CRANES.length + POLES.length + DOT_Z.length + TREES.length + i] = el
-            }}
-            data-building
-            data-kind={p.kind}
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2"
-            style={{ transform: `translate3d(${p.x - p.w / 2}px, ${GROUND_Y - p.h}px, ${-p.z}px)` }}
-          >
-            <BuildingArt kind={p.kind} />
-          </div>
-        ))}
-        {Array.from({ length: 14 }, (_, i) => (
-          <div
-            key={`m${i}`}
-            ref={(el) => {
-              yardRefs.current[STACKS.length + CRANES.length + POLES.length + DOT_Z.length + TREES.length + BUILDINGS.length + i] = el
-            }}
-            data-login-mote
-            aria-hidden="true"
-            className="absolute left-1/2 top-1/2 rounded-full"
-            style={{ width: 4, height: 4 }}
-          />
-        ))}
-      </div>
+          ))}
+          {TREES.map((p, i) => (
+            <div
+              key={`t${i}`}
+              ref={(el) => {
+                yardRefs.current[STACKS.length + CRANES.length + POLES.length + DOT_Z.length + i] = el
+              }}
+              data-tree
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2"
+              style={{ transform: `translate3d(${p.x - 75}px, ${GROUND_Y - 210}px, ${-p.z}px)` }}
+            >
+              <TreeArt />
+            </div>
+          ))}
+          {BUILDINGS.map((p, i) => (
+            <div
+              key={`b${i}`}
+              ref={(el) => {
+                yardRefs.current[STACKS.length + CRANES.length + POLES.length + DOT_Z.length + TREES.length + i] = el
+              }}
+              data-building
+              data-kind={p.kind}
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2"
+              style={{ transform: `translate3d(${p.x - p.w / 2}px, ${GROUND_Y - p.h}px, ${-p.z}px)` }}
+            >
+              <BuildingArt kind={p.kind} />
+            </div>
+          ))}
+          {Array.from({ length: 14 }, (_, i) => (
+            <div
+              key={`m${i}`}
+              ref={(el) => {
+                yardRefs.current[
+                  STACKS.length + CRANES.length + POLES.length + DOT_Z.length + TREES.length + BUILDINGS.length + i
+                ] = el
+              }}
+              data-login-mote
+              aria-hidden="true"
+              className="absolute left-1/2 top-1/2 rounded-full"
+              style={{ width: 4, height: 4 }}
+            />
+          ))}
+        </div>
 
-      {/* ── БЛИЖНИЙ ПЛАН: заголовок и ПРОПУСК-документ формы ──
+        {/* ── БЛИЖНИЙ ПЛАН: заголовок и ПРОПУСК-документ формы ──
           до касания экрана дорога бежит чистой; по касанию весь ближний
           план красиво ПРИЛЕТАЕТ издалека (translateZ-полёт) ── */}
-      <div ref={nearRef} className="world-rig pointer-events-none absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
-        <div className="doc-arrive" data-state={phase}>
-        {headline && (
-          <div
-            className="absolute left-1/2 top-[15%] w-[min(90vw,520px)] text-center lg:left-[24%] lg:top-[42%] lg:w-[520px] lg:text-left"
-            style={{ transform: "translate(-50%,-50%) translateZ(-150px)" }}
-          >
-            {headline}
-          </div>
-        )}
-
-        {/* свечение за документом — глубина и читаемость */}
-        {!bare && (
-          <div
-            aria-hidden="true"
-            className="absolute left-1/2 top-[57%] h-[520px] w-[520px] lg:left-[68%] lg:top-[48%]"
-            style={{
-              transform: "translate(-50%,-50%) translateZ(-130px)",
-              background: `radial-gradient(50% 50% at 50% 50%, ${variant === "driver" ? "rgba(245,158,11,0.10)" : "rgba(34,211,238,0.10)"}, transparent 70%)`,
-            }}
-          />
-        )}
-
-        {/* форма: компактный ПРОПУСК — документ мира. Номер, поля,
-            штрихкод — язык терминала; стекло призрачное */}
         <div
-          data-login-panel
-          className="pointer-events-auto absolute left-1/2 top-[57%] w-[min(86vw,340px)] touch-auto lg:left-[68%] lg:top-[48%]"
-          style={{ transform: "translate(-50%,-50%) translateZ(-110px) rotateY(-4deg)" }}
+          ref={nearRef}
+          className="world-rig pointer-events-none absolute inset-0"
+          style={{ transformStyle: "preserve-3d" }}
         >
-          <div className="world-bob">
-              {bare ? (
-                children
-              ) : (
+          {!responsivePanel && (
+            <div className="doc-arrive" data-state={phase}>
+              {headline && (
                 <div
-                  data-login-doc
-                  className="login-card-glow relative rounded-2xl border border-white/10 bg-[#0b1322]/40 px-5 pb-3.5 pt-3 shadow-[0_30px_70px_-25px_rgba(0,0,0,0.8)] backdrop-blur-xl"
+                  className="absolute left-1/2 top-[15%] w-[min(90vw,520px)] text-center lg:left-[24%] lg:top-[42%] lg:w-[520px] lg:text-left"
+                  style={{ transform: "translate(-50%,-50%) translateZ(-150px)" }}
                 >
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-5 top-0 h-px"
-                    style={{ background: `linear-gradient(90deg, transparent, ${accent}b3, transparent)` }}
-                  />
-                  {/* шапка пропуска */}
-                  <div className="flex items-center justify-between border-b border-dashed border-white/10 pb-2">
-                    <p
-                      className="text-[10px] font-bold tracking-[0.28em] opacity-80"
-                      style={{ color: variant === "driver" ? "#fbbf24" : "#67e8f9" }}
-                    >
-                      {variant === "driver" ? "ПРОПУСК · ВОДИТЕЛЬ" : "ПРОПУСК · ДОСТУП"}
-                    </p>
-                    <p className="font-mono text-[10px] text-slate-500/90">№ 042-ЯР</p>
-                  </div>
-                  {children}
-                  {/* низ пропуска: штрихкод */}
-                  <div className="mt-2.5 flex items-end justify-between border-t border-dashed border-white/10 pt-2">
-                    <div className="flex h-6 items-end gap-[2px]" aria-hidden="true">
-                      {BARCODE.map((wd, i) => (
-                        <span key={i} className="bg-white/20" style={{ width: wd, height: i % 3 === 0 ? 24 : 17 }} />
-                      ))}
-                    </div>
-                    <p className="font-mono text-[9px] tracking-wider text-slate-500/90">ЯРОСЛАВЛЬ · 24/7</p>
-                  </div>
+                  {headline}
                 </div>
               )}
+
+              {/* свечение за документом — глубина и читаемость */}
+              {!bare && (
+                <div
+                  aria-hidden="true"
+                  className="absolute left-1/2 top-[57%] h-[520px] w-[520px] lg:left-[68%] lg:top-[48%]"
+                  style={{
+                    transform: "translate(-50%,-50%) translateZ(-130px)",
+                    background: `radial-gradient(50% 50% at 50% 50%, ${variant === "driver" ? "rgba(245,158,11,0.10)" : "rgba(34,211,238,0.10)"}, transparent 70%)`,
+                  }}
+                />
+              )}
+
+              {/* форма: компактный ПРОПУСК — документ мира. Номер, поля,
+            штрихкод — язык терминала; стекло призрачное */}
+              <div
+                data-login-panel
+                className="pointer-events-auto absolute left-1/2 top-[57%] w-[min(86vw,340px)] touch-auto lg:left-[68%] lg:top-[48%]"
+                style={{ transform: "translate(-50%,-50%) translateZ(-110px) rotateY(-4deg)" }}
+              >
+                <div className="world-bob">{passport}</div>
+              </div>
             </div>
+          )}
+        </div>
+
+        {/* подсказка прилёта: крошечная, исчезает после первого касания */}
+        {!responsivePanel && phase === "far" && (
+          <div data-login-hint className="absolute bottom-7 left-1/2 z-20 -translate-x-1/2 text-center">
+            <p className="animate-pulse text-[11px] font-medium uppercase tracking-[0.3em] text-slate-300/70">
+              Коснитесь экрана — войти
+            </p>
           </div>
-        </div>
-      </div>
+        )}
 
-      {/* подсказка прилёта: крошечная, исчезает после первого касания */}
-      {phase === "far" && (
-        <div
-          data-login-hint
-          className="absolute bottom-7 left-1/2 z-20 -translate-x-1/2 text-center"
-        >
-          <p className="animate-pulse text-[11px] font-medium uppercase tracking-[0.3em] text-slate-300/70">
-            Коснитесь экрана — войти
-          </p>
-        </div>
-      )}
-
-      {/* ворп (и20): сцену растворяет «ночной тоннель» — глубокий
+        {/* ворп (и20): сцену растворяет «ночной тоннель» — глубокий
           индиго в цвет фона приложения; на следующей странице тот же
           тон принимает эстафету и мягко уходит, карточка появляется
           сразу: ни оранжевой вспышки, ни чёрного провала */}
-      <div className="warp-dusk" data-warp-dusk aria-hidden="true" />
-    </div>
+        <div className="warp-dusk" data-warp-dusk aria-hidden="true" />
+      </div>
+      {responsivePanel && (
+        <div className="login-responsive" data-login-responsive data-warp={warping ? "1" : "0"}>
+          <div className="login-responsive-inner">
+            {headline && <div className="login-responsive-headline">{headline}</div>}
+            <div data-login-panel className="login-responsive-panel">
+              {passport}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

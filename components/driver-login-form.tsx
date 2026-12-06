@@ -19,6 +19,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Phone, Loader2, ArrowRight, Lock, AlertCircle, Truck, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import { LoginWorld } from "@/components/visual/login-world"
+import "./visual/login-polish.css"
 import { useDriverSession } from "@/hooks/use-driver-session"
 import { apiSend } from "@/hooks/use-json-api"
 import { DRIVER_KICK_REASON_KEY, PRODUCT_NAME } from "@/lib/auth/constants"
@@ -39,8 +40,7 @@ const SESSION_REASON_TEXT: Record<string, string> = {
   user_inactive: "учётная запись не активна",
   role_rejected: "роль учётной записи изменилась",
   // и35: страница открыта без действующей cookie — защита на входе в раздел
-  no_session_cookie:
-    "страница запросилась без cookie сессии — обновите страницу или войдите заново",
+  no_session_cookie: "страница запросилась без cookie сессии — обновите страницу или войдите заново",
   token_rejected: "cookie сессии не принята сервером (подпись или срок) — войдите заново",
   session_without_driver: "сессия ответила без данных водителя — войдите заново",
   not_authenticated: "страница открыта без активной сессии — войдите заново",
@@ -179,7 +179,7 @@ export function DriverLoginForm({
     // входит (жалоба со скриншота: email в поле телефона).
     if (phone.trim().includes("@")) {
       setError(
-        "Здесь вход водителя — по номеру телефона. Почта — для входа логиста или владельца: ссылка «Вход для логиста» под кнопкой",
+        "Здесь вход водителя — по номеру телефона. Почта — для входа логиста или владельца: ссылка «Вход для логиста» под кнопкой"
       )
       return
     }
@@ -202,8 +202,7 @@ export function DriverLoginForm({
 
     // Успешный вход — рывок сквозь мир и только потом редирект
     const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
+      typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
     window.dispatchEvent(new CustomEvent("login:warp"))
     if (!reduced) await new Promise((resolve) => setTimeout(resolve, 900))
 
@@ -229,9 +228,7 @@ export function DriverLoginForm({
         const result = await apiSend<{ redirectTo?: string }>("/api/admin/return", "POST", {})
         if (!result.ok) {
           setIsReturning(false)
-          toast.error(
-            result.error || "Не удалось вернуться — войдите заново через «Вход для логиста»",
-          )
+          toast.error(result.error || "Не удалось вернуться — войдите заново через «Вход для логиста»")
           return
         }
         window.location.assign(result.data?.redirectTo ?? "/owner")
@@ -268,6 +265,7 @@ export function DriverLoginForm({
   return (
     <div className="relative min-h-dvh">
       <LoginWorld
+        responsivePanel
         variant="driver"
         headline={
           <div>
@@ -281,8 +279,7 @@ export function DriverLoginForm({
               дороги
             </h2>
             <p className="mt-3 text-[13px] leading-relaxed text-slate-400 sm:text-sm">
-              Рейсы, маршрут и документы — с вами в дороге, без звонков
-              диспетчеру.
+              Рейсы, маршрут и документы — с вами в дороге, без звонков диспетчеру.
             </p>
           </div>
         }
@@ -304,14 +301,8 @@ export function DriverLoginForm({
             disabled={isReturning}
             className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl border border-orange-400/30 bg-orange-400/10 px-4 py-2.5 text-[13px] font-medium text-orange-300 transition active:scale-[0.98] disabled:opacity-60"
           >
-            {isReturning ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Undo2 className="h-4 w-4" />
-            )}
-            {owner.mode === "impersonation"
-              ? "Вы владелец — вернуться в панель"
-              : "Вы владелец — открыть панель"}
+            {isReturning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />}
+            {owner.mode === "impersonation" ? "Вы владелец — вернуться в панель" : "Вы владелец — открыть панель"}
           </button>
         ) : null}
 
@@ -346,9 +337,7 @@ export function DriverLoginForm({
             {now ? formatGreeting(undefined, now) : "Вход"}
             {dateLabel ? ` · ${dateLabel}` : ""}
           </p>
-          <h1 className="mt-1 text-[17px] font-bold tracking-tight text-white sm:text-xl">
-            Вход в приложение
-          </h1>
+          <h1 className="mt-1 text-[17px] font-bold tracking-tight text-white sm:text-xl">Вход водителя</h1>
           <p
             data-live-clock={tick ? "1" : "0"}
             className="mt-0.5 text-center text-[10px] tabular-nums tracking-wide text-slate-500"
@@ -374,7 +363,7 @@ export function DriverLoginForm({
                 value={phone}
                 onChange={(event) => setPhone(event.target.value)}
                 placeholder="+7 (999) 123-45-67"
-                className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.05] pl-12 pr-4 text-[16px] text-white placeholder:text-slate-500 caret-orange-400 transition-colors focus-visible:border-orange-400/60 focus-visible:bg-white/[0.08] focus-visible:outline-none"
+                className="login-input h-12 w-full rounded-xl border border-white/10 bg-white/[0.05] pl-12 pr-4 text-[16px] text-white placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -392,7 +381,7 @@ export function DriverLoginForm({
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="выдал логист"
-                className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.05] pl-12 pr-4 text-[16px] text-white placeholder:text-slate-500 caret-orange-400 transition-colors focus-visible:border-orange-400/60 focus-visible:bg-white/[0.08] focus-visible:outline-none"
+                className="login-input h-12 w-full rounded-xl border border-white/10 bg-white/[0.05] pl-12 pr-4 text-[16px] text-white placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -410,13 +399,15 @@ export function DriverLoginForm({
           <button
             type="submit"
             disabled={isLoading || !canSubmit}
-            className="mt-1 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-400 text-[15px] font-bold text-white shadow-[0_12px_40px_-10px_rgba(251,146,60,0.65)] transition active:scale-[0.98] active:brightness-95 disabled:from-slate-700 disabled:to-slate-800 disabled:text-slate-500 disabled:shadow-none"
+            className="login-submit mt-1 flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-bold"
           >
             {isLoading ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" /> Проверяем…
+              </>
             ) : (
               <>
-                В путь
+                Войти
                 <ArrowRight className="h-5 w-5" />
               </>
             )}
@@ -429,14 +420,13 @@ export function DriverLoginForm({
             всегда приносит текущую версию страницы. */}
         <a
           href="/login"
-          className="mt-3.5 block text-center text-[13px] text-slate-400 transition-colors hover:text-orange-400"
+          className="login-role-link login-role-switch mt-3.5 flex items-center justify-center text-center"
         >
           Вход для логиста
         </a>
 
-        <p className="mt-2.5 text-center text-[11px] leading-relaxed text-slate-500">
-          Телефон и пароль выдаёт логист. Забыли — он сбросит их в разделе
-          «Сотрудники и доступ»
+        <p className="mt-2.5 text-center text-[12px] leading-relaxed text-slate-300">
+          Телефон и пароль выдаёт логист. Забыли — он сбросит их в разделе «Сотрудники и доступ»
         </p>
       </LoginWorld>
     </div>
