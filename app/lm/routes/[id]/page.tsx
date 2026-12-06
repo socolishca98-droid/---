@@ -181,6 +181,9 @@ export default function LogistRoutePage() {
         driverName: route.driver?.name ?? null,
         vehiclePlate: route.vehicle?.plate ?? null,
         orders: (route.orders ?? []).map((order) => ({
+          id: order.id,
+          routeFrom: order.routeFrom,
+          routeTo: order.routeTo,
           clientName: order.clientName ?? null,
           weightKg: order.weight ?? null,
           priceRub: order.price ?? null,
@@ -398,7 +401,7 @@ export default function LogistRoutePage() {
               >
                 <FileText className="h-4 w-4" /> Документы
                 <span className="text-muted-foreground">
-                  ({route.orders?.length ?? 0} {formatCount(route.orders?.length ?? 0, ["заказ", "заказа", "заказов"])})
+                  ({formatCount(route.orders?.length ?? 0, ["заказ", "заказа", "заказов"])})
                 </span>
                 {missingItems.length > 0 ? (
                   <span
@@ -755,6 +758,9 @@ export default function LogistRoutePage() {
                 driverName: route.driver?.name ?? null,
                 vehiclePlate: route.vehicle?.plate ?? null,
                 orders: (route.orders ?? []).map((order) => ({
+                  id: order.id,
+                  routeFrom: order.routeFrom,
+                  routeTo: order.routeTo,
                   clientName: order.clientName ?? null,
                   weightKg: order.weight ?? null,
                   priceRub: order.price ?? null,

@@ -99,6 +99,16 @@ export async function POST(request: NextRequest) {
     }
 
     const routeStarted = Boolean(route.startedAt)
+    if (
+      typedCommand === "start_trip" &&
+      (route.completedAt || route.status === "completed" || route.status === "cancelled")
+    ) {
+      return NextResponse.json({ success: false, error: "Рейс уже завершён или отменён" }, { status: 409 })
+    }
+    // Повтор после обрыва связи не меняет время старта и не создаёт второе событие.
+    if (typedCommand === "start_trip" && routeStarted && !route.completedAt) {
+      return respond(trip, new Date())
+    }
     const check = checkTripCommand(trip, routeStarted, typedCommand, stageIndex ?? null)
     if (!check.ok) {
       // Отказ с причиной: водитель видит, почему кнопка не сработала

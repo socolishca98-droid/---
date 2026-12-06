@@ -157,7 +157,7 @@ export default function OrderDocumentPage() {
   const terms = paymentTerms(documentOrder)
 
   return (
-    <div className="lm-document min-h-screen p-4 sm:p-8 print:min-h-0 print:bg-white print:p-0">
+    <div className="lm-document min-h-screen px-4 pb-4 pt-[calc(16px+env(safe-area-inset-top))] sm:p-8 print:min-h-0 print:bg-white print:p-0">
       <div className="mx-auto mb-6 flex max-w-3xl flex-wrap items-center justify-between gap-3 print:hidden">
         <Link
           href={`/lm/orders/${order.id}`}
