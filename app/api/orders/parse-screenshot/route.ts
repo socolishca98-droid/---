@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireStaffAuth } from "@/lib/api-auth"
 import { buildRateLimitHeaders, checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
+import { parseScreenshotProviderResponse } from "@/lib/logist-mobile/screenshot-provider"
 
 export const dynamic = "force-dynamic"
 
 const SYSTEM_PROMPT = `Ты — парсер скриншотов грузоперевозок (в том числе карточек с биржи АТИ.СУ).
+Если видны несколько карточек, извлеки данные только первой (верхней) заявки, не смешивай их.
+Не угадывай значения, которые не видны. Даты погрузки и диапазоны не превращай в срок выгрузки.
 Извлеки из изображения данные груза и верни СТРОГО валидный JSON без markdown-обёртки:
 {
   "routeFrom": "город погрузки (строка или пусто)",
@@ -14,7 +17,10 @@ const SYSTEM_PROMPT = `Ты — парсер скриншотов грузопе
   "volume": "объём в м3 числом (например 32, или пусто)",
   "price": "ставка в рублях числом (например 45000, или пусто)",
   "clientName": "название фирмы / заказчика (или пусто)",
-  "clientContact": "телефон или контакт (или пусто)"
+  "clientContact": "телефон или контакт (или пусто)",
+  "clientContact2": "второй телефон, если указан (или пусто)",
+  "requirements": "тип кузова и требования (или пусто)",
+  "notes": "варианты ставок, НДС, даты и условия из объявления, без догадок (или пусто)"
 }`
 
 export async function POST(request: NextRequest) {
@@ -39,7 +45,7 @@ export async function POST(request: NextRequest) {
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { success: false, error: "Слишком много запросов на распознавание. Подождите немного." },
-      { status: 429, headers: buildRateLimitHeaders(rateLimit) },
+      { status: 429, headers: buildRateLimitHeaders(rateLimit) }
     )
   }
 
@@ -60,7 +66,7 @@ export async function POST(request: NextRequest) {
           code: "needs_ai_key",
           error: "Распознавание скриншотов не настроено. Заполните поля по скриншоту вручную.",
         },
-        { status: 503 },
+        { status: 503 }
       )
     }
     try {
@@ -71,6 +77,7 @@ export async function POST(request: NextRequest) {
       fd.append("isTable", "true")
       const ocrRes = await fetch("https://api.ocr.space/parse/image", {
         method: "POST",
+        signal: AbortSignal.timeout(20000),
         headers: { apikey: ocrKey },
         body: fd,
       })
@@ -88,7 +95,7 @@ export async function POST(request: NextRequest) {
         code: "needs_ai_key",
         error: "Распознавание скриншотов временно перегружено.",
       },
-      { status: 503 },
+      { status: 503 }
     )
   }
 
@@ -101,6 +108,7 @@ export async function POST(request: NextRequest) {
   try {
     const res = await fetch(endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(20000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -126,21 +134,17 @@ export async function POST(request: NextRequest) {
       const txt = await res.text().catch(() => "")
       return NextResponse.json(
         { success: false, error: `Ошибка сервиса распознавания (${res.status}): ${txt.slice(0, 120)}` },
-        { status: 502 },
+        { status: 502 }
       )
     }
 
     const data = await res.json()
     const raw = String(data?.choices?.[0]?.message?.content ?? "").trim()
-    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim()
-    const parsed = JSON.parse(cleaned)
+    const parsed = parseScreenshotProviderResponse(raw)
 
     return NextResponse.json({ success: true, fields: parsed })
   } catch (error) {
     console.error("[parse-screenshot] не удалось распознать скриншот:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось распознать скриншот" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось распознать скриншот" }, { status: 500 })
   }
 }

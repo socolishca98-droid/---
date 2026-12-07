@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T17:40:24.355Z",
+  "generatedAt": "2026-12-07T19:28:23.333Z",
   "endpoints": [
     {
       "method": "GET",
@@ -1035,8 +1035,8 @@
   "openApi": {
     "title": "Loginex TMS API",
     "version": "1.0.0",
-    "routes": 143,
-    "methods": 202,
-    "covered": 143
+    "routes": 146,
+    "methods": 206,
+    "covered": 146
   }
 }

@@ -11,7 +11,7 @@ const nextConfig = {
   // На Vercel он не только не нужен, но и ломает деплой: сборщик Vercel читает
   // .next/next-server.js.nft.json, который Next 16.3 в standalone-режиме больше
   // не пишет (vercel/next.js#96646). Vercel при сборке выставляет VERCEL=1.
-  output: process.env.VERCEL ? undefined : 'standalone',
+  output: process.env.VERCEL ? undefined : "standalone",
   typescript: {
     ignoreBuildErrors: false, // P1-1: strict - no implicit any allowed
   },
@@ -25,7 +25,7 @@ const nextConfig = {
   // оставляем внешним: он подключается из node_modules как есть.
   serverExternalPackages: ["tesseract.js"],
   experimental: {
-    optimizePackageImports: ['lucide-react', '@dnd-kit/core', '@dnd-kit/sortable'],
+    optimizePackageImports: ["lucide-react", "@dnd-kit/core", "@dnd-kit/sortable"],
   },
   // Security-заголовки на все ответы. CSP осознанно допускает inline-скрипты
   // (Next.js отдаёт RSC-пакет inline; вынесение требует nonce-интеграции) и
@@ -38,9 +38,9 @@ const nextConfig = {
     const isProd = process.env.NODE_ENV === "production"
     const csp = [
       "default-src 'self'",
-      // cdn.jsdelivr.net — браузерный tesseract.js-фолбэк распознавания скриншотов
-      // (app/lm/orders/new): без него браузер блокирует загрузку скрипта
-      "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+      // Tesseract загружает код воркера с jsDelivr; для его WASM нужен
+      // wasm-unsafe-eval. Это не разрешает выполнение строк как JavaScript.
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
@@ -59,9 +59,7 @@ const nextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" },
       { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
-      ...(isProd
-        ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]
-        : []),
+      ...(isProd ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }] : []),
     ]
     return [{ source: "/:path*", headers }]
   },
