@@ -29,10 +29,7 @@ import {
 
 import { POST as takeFromCachePost } from "@/app/api/orders/from-cache/route"
 import { GET as sandboxGet, DELETE as sandboxDelete } from "@/app/api/ati/sandbox/route"
-import {
-  GET as negotiationGet,
-  POST as negotiationPost,
-} from "@/app/api/orders/[id]/negotiation/route"
+import { GET as negotiationGet, POST as negotiationPost } from "@/app/api/orders/[id]/negotiation/route"
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
 import { POST as ordersPost } from "@/app/api/orders/route"
 import { POST as routesPost } from "@/app/api/routes/route"
@@ -73,11 +70,7 @@ function seedCacheRow(slug: string, overrides: Record<string, unknown> = {}) {
 }
 
 /** Заказ организации на нужном этапе (по умолчанию — согласованный, без рейса). */
-function seedOrder(
-  slug: string,
-  organizationId: string,
-  overrides: Record<string, unknown> = {},
-) {
+function seedOrder(slug: string, organizationId: string, overrides: Record<string, unknown> = {}) {
   const id = cid(slug)
   memoryDb.insert("order", {
     id,
@@ -123,7 +116,7 @@ describe("взять груз в работу (POST /api/orders/from-cache)", ()
     const cacheId = seedCacheRow("cache1")
 
     const response = await takeFromCachePost(
-      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }),
+      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } })
     )
     const data = await jsonOf(response)
 
@@ -149,7 +142,7 @@ describe("взять груз в работу (POST /api/orders/from-cache)", ()
     const cacheId = seedCacheRow("cache2", { organizationId: world.orgB })
 
     const response = await takeFromCachePost(
-      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }),
+      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } })
     )
     const data = await jsonOf(response)
 
@@ -164,13 +157,11 @@ describe("взять груз в работу (POST /api/orders/from-cache)", ()
   it("второй раз тот же груз в своей организации взять нельзя — 409", async () => {
     const cacheId = seedCacheRow("cache3")
     const first = await jsonOf(
-      await takeFromCachePost(
-        makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }),
-      ),
+      await takeFromCachePost(makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }))
     )
 
     const response = await takeFromCachePost(
-      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }),
+      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } })
     )
     const data = await jsonOf(response)
 
@@ -179,8 +170,7 @@ describe("взять груз в работу (POST /api/orders/from-cache)", ()
     expect(data.order.id).toBe(first.order.id)
     // дубль не создан
     expect(
-      memoryDb.rows("order").filter((row) => row.atiCacheId === cacheId && row.organizationId === world.orgA)
-        .length,
+      memoryDb.rows("order").filter((row) => row.atiCacheId === cacheId && row.organizationId === world.orgA).length
     ).toBe(1)
   })
 
@@ -189,26 +179,24 @@ describe("взять груз в работу (POST /api/orders/from-cache)", ()
       makeRequest("POST", "/api/orders/from-cache", {
         cookie: cookieA,
         body: { cacheId: cid("nocache") },
-      }),
+      })
     )
     expect(missing.status).toBe(404)
 
     const expiredId = seedCacheRow("cacheexpired", { status: "expired" })
     const expired = await takeFromCachePost(
-      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId: expiredId } }),
+      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId: expiredId } })
     )
     expect(expired.status).toBe(410)
     expect((await jsonOf(expired)).success).toBe(false)
   })
 
   it("без cacheId — 400, без сессии — 401", async () => {
-    const noBody = await takeFromCachePost(
-      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: {} }),
-    )
+    const noBody = await takeFromCachePost(makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: {} }))
     expect(noBody.status).toBe(400)
 
     const anonymous = await takeFromCachePost(
-      makeRequest("POST", "/api/orders/from-cache", { body: { cacheId: seedCacheRow("cache4") } }),
+      makeRequest("POST", "/api/orders/from-cache", { body: { cacheId: seedCacheRow("cache4") } })
     )
     expect(anonymous.status).toBe(401)
   })
@@ -216,9 +204,7 @@ describe("взять груз в работу (POST /api/orders/from-cache)", ()
   it("действие пишется в журнал аудита своей организации", async () => {
     const cacheId = seedCacheRow("cache5")
     const data = await jsonOf(
-      await takeFromCachePost(
-        makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }),
-      ),
+      await takeFromCachePost(makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }))
     )
 
     const rows = auditRows("order_take_from_base")
@@ -245,7 +231,7 @@ describe("ручное создание заказа (POST /api/orders)", () => 
           clientContact: "+79251112233",
           requirements: "тент, боковая загрузка",
         },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -269,22 +255,16 @@ describe("ручное создание заказа (POST /api/orders)", () => 
       atiCacheId: cacheId,
     }
 
-    const first = await ordersPost(
-      makeRequest("POST", "/api/orders", { cookie: cookieA, body }),
-    )
+    const first = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieA, body }))
     expect(first.status).toBe(200)
 
-    const second = await ordersPost(
-      makeRequest("POST", "/api/orders", { cookie: cookieA, body }),
-    )
+    const second = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieA, body }))
     const data = await jsonOf(second)
 
     expect(second.status).toBe(409)
     expect(data.code).toBe("already_taken")
     expect(
-      memoryDb
-        .rows("order")
-        .filter((row) => row.atiCacheId === cacheId && row.organizationId === world.orgA).length,
+      memoryDb.rows("order").filter((row) => row.atiCacheId === cacheId && row.organizationId === world.orgA).length
     ).toBe(1)
   })
 })
@@ -316,9 +296,7 @@ describe("песочница заказов (GET/DELETE /api/ati/sandbox)", () =
     const closed = seedOrder("sandboxclosed", world.orgA, { status: "delivered" })
     const free = seedOrder("sandboxfree", world.orgA, { status: "agreed", routeId: null })
 
-    const data = await jsonOf(
-      await sandboxGet(makeRequest("GET", "/api/ati/sandbox", { cookie: cookieA })),
-    )
+    const data = await jsonOf(await sandboxGet(makeRequest("GET", "/api/ati/sandbox", { cookie: cookieA })))
     const ids = data.map((row: any) => row.id)
 
     expect(ids).toContain(free)
@@ -328,7 +306,7 @@ describe("песочница заказов (GET/DELETE /api/ati/sandbox)", () =
 
   it("чужой заказ вернуть в базу нельзя — 404", async () => {
     const response = await sandboxDelete(
-      makeRequest("DELETE", "/api/ati/sandbox", { cookie: cookieA, body: { id: world.orderB } }),
+      makeRequest("DELETE", "/api/ati/sandbox", { cookie: cookieA, body: { id: world.orderB } })
     )
     expect(response.status).toBe(404)
     // заказ организации Б на месте
@@ -337,7 +315,7 @@ describe("песочница заказов (GET/DELETE /api/ati/sandbox)", () =
 
   it("заказ в рейсе вернуть в базу нельзя — 409", async () => {
     const response = await sandboxDelete(
-      makeRequest("DELETE", "/api/ati/sandbox", { cookie: cookieA, body: { id: world.orderA } }),
+      makeRequest("DELETE", "/api/ati/sandbox", { cookie: cookieA, body: { id: world.orderA } })
     )
     expect(response.status).toBe(409)
     expect(rowOf("order", world.orderA).id).toBe(world.orderA)
@@ -346,14 +324,12 @@ describe("песочница заказов (GET/DELETE /api/ati/sandbox)", () =
   it("свой заказ из базы ATI возвращается в базу и пишется аудит", async () => {
     const cacheId = seedCacheRow("cache6")
     const taken = await jsonOf(
-      await takeFromCachePost(
-        makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }),
-      ),
+      await takeFromCachePost(makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } }))
     )
     const orderId = taken.order.id
 
     const response = await sandboxDelete(
-      makeRequest("DELETE", "/api/ati/sandbox", { cookie: cookieA, body: { id: orderId } }),
+      makeRequest("DELETE", "/api/ati/sandbox", { cookie: cookieA, body: { id: orderId } })
     )
     const data = await jsonOf(response)
 
@@ -378,7 +354,7 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
   it("чужой заказ не читается и не комментируется — 404", async () => {
     const read = await negotiationGet(
       makeRequest("GET", `/api/orders/${world.orderB}/negotiation`, { cookie: cookieA }),
-      routeContext({ id: world.orderB }),
+      routeContext({ id: world.orderB })
     )
     expect(read.status).toBe(404)
 
@@ -387,7 +363,7 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
         cookie: cookieA,
         body: { kind: "note", text: "Чужой заказ" },
       }),
-      routeContext({ id: world.orderB }),
+      routeContext({ id: world.orderB })
     )
     expect(write.status).toBe(404)
     expect(negotiationRows(world.orderB).length).toBe(0)
@@ -403,8 +379,8 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
           cookie: cookieA,
           body: { kind: "note", text: "Клиент просит отсрочку платежа" },
         }),
-        ctx,
-      ),
+        ctx
+      )
     )
     expect(note.success).toBe(true)
     expect(note.entry.kind).toBe("note")
@@ -415,7 +391,7 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
         cookie: cookieA,
         body: { kind: "price_offer", text: "Предложили 23 000", priceOffer: 23000 },
       }),
-      ctx,
+      ctx
     )
     expect(offer.status).toBe(200)
 
@@ -427,7 +403,7 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
     }
 
     const feed = await jsonOf(
-      await negotiationGet(makeRequest("GET", `/api/orders/${orderId}/negotiation`, { cookie: cookieA }), ctx),
+      await negotiationGet(makeRequest("GET", `/api/orders/${orderId}/negotiation`, { cookie: cookieA }), ctx)
     )
     expect(feed.success).toBe(true)
     expect(feed.entries.length).toBe(2)
@@ -445,13 +421,13 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
         cookie: cookieA,
         body: { kind: "price_offer", text: "Дорого" },
       }),
-      ctx,
+      ctx
     )
     expect(noPrice.status).toBe(400)
 
     const empty = await negotiationPost(
       makeRequest("POST", `/api/orders/${orderId}/negotiation`, { cookie: cookieA, body: { kind: "note" } }),
-      ctx,
+      ctx
     )
     expect(empty.status).toBe(400)
     expect(negotiationRows(orderId).length).toBe(0)
@@ -467,7 +443,7 @@ describe("согласование заказа (GET/POST /api/orders/:id/negoti
           cookie: cookieA,
           body: { kind, text: "Обход автоматики" },
         }),
-        ctx,
+        ctx
       )
       expect(response.status).toBe(400)
     }
@@ -488,7 +464,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
         cookie: cookieA,
         body: { status: "processing" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const data = await jsonOf(response)
 
@@ -508,7 +484,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
 
     const response = await orderPatch(
       makeRequest("PATCH", `/api/orders/${orderId}`, { cookie: cookieA, body: { status: "in_transit" } }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const data = await jsonOf(response)
 
@@ -525,7 +501,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
     const orderId = seedOrder("stage3", world.orgA, { status: "search" })
     const response = await orderPatch(
       makeRequest("PATCH", `/api/orders/${orderId}`, { cookie: cookieA, body: { status: "прогулка" } }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(response.status).toBe(400)
     expect(rowOf("order", orderId).status).toBe("search")
@@ -539,7 +515,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
         cookie: cookieA,
         body: { price: 23000, agreedPrice: 23000 },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
 
     expect(response.status).toBe(200)
@@ -552,6 +528,52 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
     expect(feed.every((row) => row.organizationId === world.orgA)).toBe(true)
   })
 
+  it("мобильное согласование сохраняет цену, статус и историю одной операцией", async () => {
+    const orderId = seedOrder("mobileagree", world.orgA, {
+      status: "negotiation",
+      negotiationStatus: "in_progress",
+      agreedPrice: null,
+    })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${orderId}`, {
+        cookie: cookieA,
+        body: { status: "agreed", negotiationStatus: "agreed", agreedPrice: 23000 },
+      }),
+      routeContext({ id: orderId })
+    )
+    expect(response.status).toBe(200)
+    expect(rowOf("order", orderId)).toMatchObject({
+      status: "agreed",
+      negotiationStatus: "agreed",
+      agreedPrice: 23000,
+      price: 25000,
+    })
+    expect(negotiationRows(orderId).some((row) => row.kind === "price_change" && row.priceOffer === 23000)).toBe(true)
+    expect(negotiationRows(orderId).some((row) => row.kind === "status_change")).toBe(true)
+  })
+
+  it("согласование без установленной цены не выдаёт предварительную цену за согласованную", async () => {
+    const orderId = seedOrder("mobilenoprice", world.orgA, {
+      status: "negotiation",
+      negotiationStatus: "in_progress",
+      agreedPrice: null,
+    })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${orderId}`, {
+        cookie: cookieA,
+        body: { status: "agreed", negotiationStatus: "agreed", agreedPrice: null },
+      }),
+      routeContext({ id: orderId })
+    )
+    expect(response.status).toBe(200)
+    expect(rowOf("order", orderId)).toMatchObject({
+      status: "agreed",
+      negotiationStatus: "agreed",
+      agreedPrice: null,
+      price: 25000,
+    })
+  })
+
   it("итог переговоров переводит заказ: договорились → согласован", async () => {
     const orderId = seedOrder("stage5", world.orgA, { status: "search", negotiationStatus: "new" })
 
@@ -560,7 +582,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
         cookie: cookieA,
         body: { negotiationStatus: "agreed", agreedPrice: 24000 },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
 
     expect(response.status).toBe(200)
@@ -575,7 +597,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
 
     const response = await orderPatch(
       makeRequest("PATCH", `/api/orders/${orderId}`, { cookie: cookieA, body: { negotiationStatus: "lost" } }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
 
     expect(response.status).toBe(200)
@@ -586,7 +608,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
     const before = rowOf("order", world.orderB).status
     const response = await orderPatch(
       makeRequest("PATCH", `/api/orders/${world.orderB}`, { cookie: cookieA, body: { status: "cancelled" } }),
-      routeContext({ id: world.orderB }),
+      routeContext({ id: world.orderB })
     )
     expect(response.status).toBe(404)
     expect(rowOf("order", world.orderB).status).toBe(before)
@@ -600,7 +622,7 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
 describe("сборка рейса (POST /api/routes)", () => {
   it("чужой заказ в рейс не берётся — 404", async () => {
     const response = await routesPost(
-      makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [world.orderB] } }),
+      makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [world.orderB] } })
     )
     expect(response.status).toBe(404)
     expect(rowOf("order", world.orderB).routeId).toBe(world.routeB)
@@ -610,7 +632,7 @@ describe("сборка рейса (POST /api/routes)", () => {
     const orderId = seedOrder("route1", world.orgA, { status: "search", negotiationStatus: "new" })
 
     const response = await routesPost(
-      makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [orderId] } }),
+      makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [orderId] } })
     )
     const data = await jsonOf(response)
 
@@ -622,7 +644,7 @@ describe("сборка рейса (POST /api/routes)", () => {
 
   it("заказ из другого рейса не перетягивается — 409 orders_already_in_route", async () => {
     const response = await routesPost(
-      makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [world.orderA] } }),
+      makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [world.orderA] } })
     )
     const data = await jsonOf(response)
 
@@ -638,7 +660,7 @@ describe("сборка рейса (POST /api/routes)", () => {
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId], name: "Рейс: Москва — Тула" },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -670,9 +692,7 @@ describe("сборка рейса (POST /api/routes)", () => {
     const second = seedOrder("route3b", world.orgA, { status: "agreed", routeId: null, routeTo: "Рязань" })
 
     const data = await jsonOf(
-      await routesPost(
-        makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [first, second] } }),
-      ),
+      await routesPost(makeRequest("POST", "/api/routes", { cookie: cookieA, body: { orderIds: [first, second] } }))
     )
 
     expect(data.success).toBe(true)
@@ -702,8 +722,8 @@ describe("сборка рейса (POST /api/routes)", () => {
               },
             ],
           },
-        }),
-      ),
+        })
+      )
     )
 
     expect(data.success).toBe(true)
@@ -716,9 +736,7 @@ describe("сборка рейса (POST /api/routes)", () => {
   })
 
   it("пустой рейс не создаётся — 400", async () => {
-    const response = await routesPost(
-      makeRequest("POST", "/api/routes", { cookie: cookieA, body: {} }),
-    )
+    const response = await routesPost(makeRequest("POST", "/api/routes", { cookie: cookieA, body: {} }))
     expect(response.status).toBe(400)
   })
 })
@@ -735,9 +753,7 @@ describe("заказ заводит карточку клиента (POST /api/o
   }
 
   it("клиент из заявки (скриншот АТИ) попадает в базу: заказ создаётся, телефон и контакт разобраны", async () => {
-    const response = await ordersPost(
-      makeRequest("POST", "/api/orders", { cookie: cookieA, body: ATI_SCREENSHOT }),
-    )
+    const response = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieA, body: ATI_SCREENSHOT }))
     const data = await jsonOf(response)
 
     expect(response.status).toBe(200)
@@ -761,13 +777,18 @@ describe("заказ заводит карточку клиента (POST /api/o
     const createdIds: string[] = []
     for (const clientName of ["ООО Ромашка", "ромашка", "Ромашка ООО"]) {
       const response = await ordersPost(
-        makeRequest("POST", "/api/orders", { cookie: cookieA, body: { ...ATI_SCREENSHOT, clientName, clientContact: "" } }),
+        makeRequest("POST", "/api/orders", {
+          cookie: cookieA,
+          body: { ...ATI_SCREENSHOT, clientName, clientContact: "" },
+        })
       )
       expect(response.status).toBe(200)
       createdIds.push((await jsonOf(response)).order.id)
     }
 
-    const cards = memoryDb.rows("client").filter((row) => row.organizationId === world.orgA && row.nameKey === "ромашка")
+    const cards = memoryDb
+      .rows("client")
+      .filter((row) => row.organizationId === world.orgA && row.nameKey === "ромашка")
     expect(cards).toHaveLength(1)
 
     const createdIdsSet = new Set(createdIds)
@@ -786,9 +807,7 @@ describe("заказ заводит карточку клиента (POST /api/o
       source: "import",
     })
 
-    const response = await ordersPost(
-      makeRequest("POST", "/api/orders", { cookie: cookieA, body: ATI_SCREENSHOT }),
-    )
+    const response = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieA, body: ATI_SCREENSHOT }))
     const data = await jsonOf(response)
 
     expect(response.status).toBe(200)
@@ -798,9 +817,7 @@ describe("заказ заводит карточку клиента (POST /api/o
   })
 
   it("клиент создаётся только в своей организации: чужая база не пополняется", async () => {
-    const response = await ordersPost(
-      makeRequest("POST", "/api/orders", { cookie: cookieB, body: ATI_SCREENSHOT }),
-    )
+    const response = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieB, body: ATI_SCREENSHOT }))
     expect(response.status).toBe(200)
 
     const a = memoryDb.rows("client").filter((row) => row.organizationId === world.orgA)

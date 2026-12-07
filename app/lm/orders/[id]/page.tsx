@@ -23,7 +23,6 @@ import {
   ArrowRight,
   Banknote,
   CalendarClock,
-  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
@@ -42,28 +41,22 @@ import {
 } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { PaymentTermsDialog } from "@/components/payments/payment-terms-dialog"
 import { DocumentDispatchHistory } from "@/components/orders/document-dispatch-history"
 import { OrderStatusChip } from "@/components/logist-mobile/order-card"
 import { ConfirmSheet, Sheet } from "@/components/logist-mobile/sheet"
-import { ActionButton, Card, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
+import { Card, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import {
   allowedOrderStatuses,
+  normalizeOrderStatus,
   orderStageLabel,
   orderStatusLabel,
   isOrderClosed,
   type OrderStatus,
 } from "@/lib/orders/stages"
-import {
-  MOBILE_STAGE_TITLES,
-  STATUS_CHANGE_HINTS,
-  nextStep,
-  orderChecks,
-  orderSteps,
-  progressLabel,
-  type CheckFix,
-} from "@/lib/logist-mobile/order-flow"
+import { STATUS_CHANGE_HINTS, nextOrderAction, orderChecks, type CheckFix } from "@/lib/logist-mobile/order-flow"
 import { paymentTypeLabel } from "@/lib/payments/summary"
 import { type MobileDriver, type MobileOrder, type MobileVehicle } from "@/lib/logist-mobile/types"
 import {
@@ -74,7 +67,6 @@ import {
   formatWeightKg,
   mapsHref,
   routeMapsHref,
-  shortCity,
   displayCity,
   shortRef,
   telHref,
@@ -82,12 +74,6 @@ import {
   orderHeaderSubtitle,
   clientContactLine,
 } from "@/lib/logist-mobile/format"
-
-const FINAL = ["delivered", "cancelled", "rejected", "expired"]
-
-function isFinal(status: string): boolean {
-  return FINAL.includes(status)
-}
 
 export default function LogistOrderPage() {
   const params = useParams<{ id: string }>()
@@ -101,6 +87,10 @@ export default function LogistOrderPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<OrderStatus | null>(null)
   const [assignOpen, setAssignOpen] = useState(false)
+  const [agreementOpen, setAgreementOpen] = useState(false)
+  const [paymentTermsOpen, setPaymentTermsOpen] = useState(false)
+  const [draftDriverId, setDraftDriverId] = useState("")
+  const [draftVehicleId, setDraftVehicleId] = useState("")
   const [moreOpen, setMoreOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
@@ -108,6 +98,16 @@ export default function LogistOrderPage() {
   const order = orderState.data?.order ?? null
   const drivers = driversState.data?.drivers ?? []
   const vehicles = vehiclesState.data?.vehicles ?? []
+  const draftDriver = drivers.find((item) => item.id === draftDriverId)
+  const vehicleOwner = drivers.find((item) => item.vehicleId === draftVehicleId && item.id !== draftDriverId)
+  const assignmentConflict =
+    draftDriverId &&
+    draftVehicleId &&
+    (vehicleOwner
+      ? `Машина закреплена за ${vehicleOwner.name}. Выберите другую машину или её водителя.`
+      : draftDriver?.vehicleId && draftDriver.vehicleId !== draftVehicleId
+        ? `Водитель закреплён за ${draftDriver.vehiclePlate || "другой машиной"}. Выберите его машину или измените закрепление в автопарке.`
+        : null)
 
   const driver = useMemo(
     () => drivers.find((item) => item.id === order?.assignedDriverId) ?? null,
@@ -118,14 +118,36 @@ export default function LogistOrderPage() {
     [vehicles, order?.assignedVehicleId]
   )
 
-  const step = order ? nextStep(order.status) : null
+  const paymentTarget = useMemo(
+    () =>
+      order
+        ? {
+            id: order.id,
+            clientName: order.clientName || "Клиент не указан",
+            amount: order.agreedPrice ?? order.price ?? 0,
+            paymentType: order.paymentType,
+            vatType: order.vatType ?? null,
+            deferredDays: order.deferredDays ?? 0,
+            dueDate: order.dueDate,
+          }
+        : null,
+    [order]
+  )
+  const action = order ? nextOrderAction(order) : null
   const checks = order ? orderChecks(order) : []
   const transitions = order ? allowedOrderStatuses(order.status) : []
-  const others = transitions.filter((item) => item !== step?.status && !["cancelled", "rejected"].includes(item))
-  const closing = transitions.filter((item) => ["cancelled", "rejected"].includes(item))
+  const currentStatus = normalizeOrderStatus(order?.status)
+  const backwards: Partial<Record<OrderStatus, OrderStatus[]>> = {
+    negotiation: ["search"],
+    agreed: ["negotiation"],
+    in_route: ["agreed"],
+    documents: ["agreed", "in_route"],
+    assigned: ["agreed", "in_route", "documents"],
+    control: ["assigned"],
+  }
+  const others = transitions.filter((item) => currentStatus && backwards[currentStatus]?.includes(item))
+  const closing = transitions.filter((item) => ["cancelled", "rejected", "expired"].includes(item))
 
-  const steps = order ? orderSteps(order.status) : []
-  const currentStep = steps.find((item) => item.state === "current")
   const deadline = formatDeadline(order?.deadline)
   // Закрытый заказ править нечем: «Изменить» рядом с «Отменить» на карточке
   // выполненного заказа читалось как «изменить сам факт доставки».
@@ -146,7 +168,14 @@ export default function LogistOrderPage() {
   async function changeStatus(target: OrderStatus) {
     if (!orderId) return
     setBusy(target)
-    const result = await apiSend(`/api/orders/${orderId}`, "PATCH", { status: target })
+    const result = await apiSend(`/api/orders/${orderId}`, "PATCH", {
+      status: target,
+      ...(target === "negotiation"
+        ? { negotiationStatus: "in_progress" }
+        : target === "search"
+          ? { negotiationStatus: "new" }
+          : {}),
+    })
     setBusy(null)
     setConfirm(null)
 
@@ -154,23 +183,13 @@ export default function LogistOrderPage() {
       toast.error(result.error || "Не удалось изменить статус")
       return
     }
-    // После смены сразу говорим, что делать дальше — чтобы не искать глазами
-    const after = nextStep(target)
-    toast.success(
-      after
-        ? `${orderStatusLabel(target)} · дальше: ${after.title.toLowerCase()}`
-        : `${orderStatusLabel(target)} — работа закрыта`
-    )
+    toast.success(`Статус заказа: ${orderStatusLabel(target)}`)
     orderState.reload()
   }
 
   async function assign(driverId: string | null, vehicleId: string | null) {
-    if (!orderId) return
-    // Подсказка в списке обещает «машина подставляется вместе с водителем»,
-    // а на деле после выбора водителя машина оставалась пустой. Берём машину,
-    // за которой водитель закреплён, если у заказа своей ещё нет.
-    const picked = driverId ? drivers.find((item) => item.id === driverId) : null
-    const resolvedVehicleId = vehicleId ?? picked?.vehicleId ?? null
+    if (!orderId || order?.routeId) return
+    const resolvedVehicleId = vehicleId
     setBusy("assign")
     const result = await apiSend(`/api/orders/${orderId}`, "PATCH", {
       assignedDriverId: driverId ?? null,
@@ -181,11 +200,7 @@ export default function LogistOrderPage() {
       toast.error(result.error || "Не удалось назначить")
       return
     }
-    toast.success(
-      driverId && resolvedVehicleId && !vehicleId
-        ? "Назначение обновлено: водитель и его машина"
-        : "Назначение обновлено"
-    )
+    toast.success("Назначение сохранено. Проверьте рейс после обновления.")
     setAssignOpen(false)
     orderState.reload()
   }
@@ -235,6 +250,12 @@ export default function LogistOrderPage() {
   /** Куда ведёт подсказка «чего не хватает». */
   function applyFix(fix: CheckFix) {
     if (fix === "assign") {
+      if (order?.routeId) {
+        window.location.href = `/lm/routes/${encodeURIComponent(order.routeId)}`
+        return
+      }
+      setDraftDriverId(order?.assignedDriverId ?? "")
+      setDraftVehicleId(order?.assignedVehicleId ?? "")
       setAssignOpen(true)
       document.getElementById("assign-block")?.scrollIntoView({ behavior: "smooth", block: "start" })
       return
@@ -273,35 +294,97 @@ export default function LogistOrderPage() {
         ) : (
           <>
             {/* 1. Что дальше — главное действие экрана */}
-            {isFinal(order.status) ? (
+            {closed ? (
               <Card className="border-success/25 bg-success/10">
                 <p className="flex items-center gap-2 text-[15px] font-semibold text-success">
                   <CheckCircle2 className="h-4.5 w-4.5" />
                   Заказ закрыт: {orderStatusLabel(order.status).toLowerCase()}
                 </p>
                 <p className="mt-1 text-[13px] text-success/70">
-                  Вернуть в работу можно из полной версии — на телефоне закрытые заказы не правят.
+                  Закрытый заказ не переходит к следующим действиям автоматически.
                 </p>
               </Card>
-            ) : step ? (
+            ) : action ? (
               <Card className="border-primary/25 bg-primary/[0.06]">
-                <p className="text-[12px] uppercase tracking-wide text-primary/70">Что дальше</p>
-                <p className="mt-1 text-[15px] font-semibold leading-snug text-foreground">{step.title}</p>
-                <p className="mt-1 text-[13px] leading-relaxed text-foreground/90">{step.why}</p>
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => setConfirm(step.status)}
-                  className={`mt-3 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl text-[15px] font-semibold disabled:opacity-50 ${
-                    step.tone === "success"
-                      ? "bg-success/90 text-primary-foreground active:opacity-70-600"
-                      : "bg-primary text-primary-foreground active:opacity-70"
-                  }`}
-                >
-                  {step.tone === "success" ? <Check className="h-5 w-5" /> : null}
-                  {step.title}
-                </button>
-
+                <p className="text-[12px] uppercase tracking-wide text-primary/70">Следующее действие</p>
+                <p className="mt-1 text-[15px] font-semibold leading-snug text-foreground">{action.title}</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-foreground/90">{action.detail}</p>
+                {action.kind === "build-route" || action.kind === "route" || action.kind === "documents" ? (
+                  <Link
+                    href={action.href}
+                    className="mt-3 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-center text-[15px] font-semibold text-primary-foreground active:opacity-70"
+                  >
+                    {action.title} <ArrowRight className="h-4 w-4" />
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      if (action.kind === "start-negotiation") setConfirm("negotiation")
+                      else if (action.kind === "agreement") setAgreementOpen(true)
+                      else applyFix("assign")
+                    }}
+                    className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-xl bg-primary px-3 text-center text-[15px] font-semibold text-primary-foreground active:opacity-70 disabled:opacity-50"
+                  >
+                    {action.title}
+                  </button>
+                )}
+                {action.kind === "documents" && order.routeId && (
+                  <Link
+                    href={`/lm/routes/${encodeURIComponent(order.routeId)}`}
+                    className="mt-2 flex min-h-[44px] items-center justify-center rounded-xl border border-border text-[13px] font-semibold"
+                  >
+                    Открыть рейс и экипаж →
+                  </Link>
+                )}
+                {action.kind === "documents" && transitions.includes("documents") && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => setConfirm("documents")}
+                    className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-border px-3 text-[13px] font-semibold disabled:opacity-50"
+                  >
+                    Далее: проверить экипаж →
+                  </button>
+                )}
+                {action.kind === "route" && order.routeId && (
+                  <>
+                    {currentStatus === "documents" &&
+                      order.assignedDriverId &&
+                      order.assignedVehicleId &&
+                      transitions.includes("assigned") && (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => setConfirm("assigned")}
+                          className="mt-2 min-h-[44px] w-full rounded-xl border border-border px-3 text-[13px] font-semibold disabled:opacity-50"
+                        >
+                          Подтвердить, что экипаж назначен →
+                        </button>
+                      )}
+                    {currentStatus === "assigned" && transitions.includes("control") && (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => setConfirm("control")}
+                        className="mt-2 min-h-[44px] w-full rounded-xl border border-border px-3 text-[13px] font-semibold disabled:opacity-50"
+                      >
+                        Отметить, что машина в пути →
+                      </button>
+                    )}
+                    {currentStatus === "control" && transitions.includes("delivered") && (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => setConfirm("delivered")}
+                        className="mt-2 min-h-[44px] w-full rounded-xl border border-border px-3 text-[13px] font-semibold disabled:opacity-50"
+                      >
+                        Подтвердить доставку заказа →
+                      </button>
+                    )}
+                  </>
+                )}
                 {others.length > 0 || closing.length > 0 ? (
                   <>
                     <button
@@ -310,12 +393,15 @@ export default function LogistOrderPage() {
                       aria-expanded={moreOpen}
                       className="mt-2 flex min-h-[40px] w-full items-center justify-center gap-1.5 text-[13px] font-medium text-muted-foreground active:text-foreground"
                     >
-                      Другие действия
+                      Другие статусы
                       <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
                     </button>
 
                     {moreOpen ? (
                       <div className="mt-1 space-y-2 border-t border-border pt-3">
+                        <p className="text-xs text-muted-foreground">
+                          Смена статуса не отменяет рейс, назначение или отправку документов. Проверьте их отдельно.
+                        </p>
                         {others.map((item) => (
                           <button
                             key={item}
@@ -324,7 +410,7 @@ export default function LogistOrderPage() {
                             onClick={() => setConfirm(item)}
                             className="flex min-h-[44px] w-full items-center justify-between rounded-xl bg-secondary px-3.5 text-left text-[14px] text-foreground active:opacity-70 disabled:opacity-40"
                           >
-                            {orderStatusLabel(item)}
+                            Вернуть статус: {orderStatusLabel(item)}
                             <ArrowRight className="h-4 w-4 text-muted-foreground" />
                           </button>
                         ))}
@@ -381,44 +467,31 @@ export default function LogistOrderPage() {
               </div>
             ) : null}
 
-            {/* 3. Этапы: где заказ сейчас */}
+            {/* Действия не считаются выполненными только по изменению статуса. */}
             <Card className="mt-3">
-              {/* Заголовок и состояние — в две строки, а не по краям одной.
-                  «Этап 1 из 6 · Ищем машину» не влезало рядом с «Ход заказа»
-                  и обрезалось о край карточки: логист видел «Ищем машин». */}
-              <div>
-                <p className="text-[14px] font-semibold text-foreground">Ход заказа</p>
-                <p className="mt-0.5 text-[12.5px] text-muted-foreground">{progressLabel(order.status)}</p>
+              <p className="text-[14px] font-semibold text-foreground">Дальнейшие действия</p>
+              <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-muted-foreground">
+                <p>
+                  <span className="font-semibold text-foreground">1. Согласование.</span>{" "}
+                  {order.agreedPrice != null
+                    ? `Зафиксированная цена: ${formatMoney(order.agreedPrice)}.`
+                    : "Уточните цену и условия у клиента; результат фиксируется отдельно."}
+                </p>
+                <p>
+                  <span className="font-semibold text-foreground">2. Рейс и водитель.</span>{" "}
+                  {order.routeId
+                    ? "Откройте рейс и проверьте машину и водителя."
+                    : "Соберите рейс после согласования и выберите экипаж."}
+                </p>
+                <p>
+                  <span className="font-semibold text-foreground">3. Документы.</span> Проверьте бланки и отдельно
+                  отметьте отправку — статус заказа её не подтверждает.
+                </p>
+                <p>
+                  <span className="font-semibold text-foreground">4. Исполнение.</span> Следите за рейсом и
+                  подтверждайте доставку после выгрузки.
+                </p>
               </div>
-              <ol className="mt-3 flex items-center">
-                {steps.map((item, index) => (
-                  <li key={item.stage} className="flex flex-1 items-center last:flex-none">
-                    <span
-                      title={item.title}
-                      aria-label={item.title}
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[10px] ${
-                        item.state === "done"
-                          ? "border-primary/40 bg-primary/20 text-primary"
-                          : item.state === "current"
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : item.state === "closed"
-                              ? "border-border bg-secondary text-muted-foreground"
-                              : "border-border bg-card shadow-sm text-muted-foreground/80"
-                      }`}
-                    >
-                      {item.state === "done" ? <Check className="h-3.5 w-3.5" /> : index + 1}
-                    </span>
-                    {index < 5 ? (
-                      <span className={`h-px flex-1 ${item.state === "done" ? "bg-primary/40" : "bg-secondary"}`} />
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-2.5 text-[12.5px] text-muted-foreground">
-                {currentStep
-                  ? `Этап «${currentStep.title}» — дальше: ${step ? step.title.toLowerCase() : "работа завершена"}`
-                  : "Заказ закрыт — этапы пройдены"}
-              </p>
             </Card>
 
             {/* 4. Клиент: звонок, WhatsApp, навигатор */}
@@ -474,12 +547,14 @@ export default function LogistOrderPage() {
                 </Link>
               </div>
               <DocumentDispatchHistory key={order.id} orderId={order.id} />
-              <Link
-                href={`/lm/routes/manual?orderId=${order.id}`}
-                className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13.5px] font-semibold text-amber-300 active:opacity-70"
-              >
-                Собрать маршрут →
-              </Link>
+              {currentStatus === "agreed" && !order.routeId && (
+                <Link
+                  href={`/lm/routes/manual?orderId=${encodeURIComponent(order.id)}`}
+                  className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13.5px] font-semibold text-amber-300 active:opacity-70"
+                >
+                  Собрать рейс с этим заказом →
+                </Link>
+              )}
 
               <div className="mt-3 space-y-2 border-t border-border pt-3">
                 <AddressRow
@@ -566,6 +641,14 @@ export default function LogistOrderPage() {
               </Card>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setPaymentTermsOpen(true)}
+              className="mt-2 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 text-[13px] font-semibold text-foreground"
+            >
+              Условия оплаты: форма, НДС и срок →
+            </button>
+
             <Card className="mt-3">
               <div className="space-y-2.5 text-[13.5px]">
                 <Row icon={<Package className="h-4 w-4" />} label="Груз" value={order.cargoType || "—"} />
@@ -598,10 +681,23 @@ export default function LogistOrderPage() {
                   {/* «Изменить» рядом с «Отменить» не говорило, что именно
                     меняется. Здесь меняется только исполнитель — так и пишем;
                     у закрытого заказа менять нечего. */}
-                  {closed ? null : (
+                  {closed ? null : order.routeId ? (
+                    <Link
+                      href={`/lm/routes/${encodeURIComponent(order.routeId)}`}
+                      className="text-[13px] font-medium text-primary"
+                    >
+                      Открыть рейс
+                    </Link>
+                  ) : (
                     <button
                       type="button"
-                      onClick={() => setAssignOpen((value) => !value)}
+                      onClick={() => {
+                        if (!assignOpen) {
+                          setDraftDriverId(order.assignedDriverId ?? "")
+                          setDraftVehicleId(order.assignedVehicleId ?? "")
+                        }
+                        setAssignOpen((value) => !value)
+                      }}
                       className="text-[13px] font-medium text-primary"
                     >
                       {assignOpen
@@ -625,7 +721,12 @@ export default function LogistOrderPage() {
                     value={vehicle?.plate || (order.assignedVehicleId ? "назначена" : "не назначена")}
                   />
                   {order.routeId ? (
-                    <Row icon={<Package className="h-4 w-4" />} label="Рейс" value={`№ ${shortRef(order.routeId)}`} />
+                    <>
+                      <Row icon={<Package className="h-4 w-4" />} label="Рейс" value={`№ ${shortRef(order.routeId)}`} />
+                      <p className="text-xs text-muted-foreground">
+                        Для изменения экипажа откройте рейс: данные заказа могут отличаться от данных рейса.
+                      </p>
+                    </>
                   ) : null}
                 </div>
 
@@ -646,100 +747,99 @@ export default function LogistOrderPage() {
                   </div>
                 ) : null}
 
-                {assignOpen ? (
+                {assignOpen && !order.routeId ? (
                   <div className="mt-3 space-y-3 border-t border-border pt-3">
                     <p className="text-[12.5px] leading-relaxed text-muted-foreground">
-                      Свободные водители сверху. Машина подставляется вместе с водителем, но её можно выбрать отдельно.
+                      Выберите водителя и машину, затем сохраните вместе. Если за водителем закреплена машина, она
+                      подставится для проверки.
                     </p>
-                    <div>
-                      <p className="mb-1.5 text-[12.5px] text-muted-foreground">Водитель</p>
-                      <div className="flex flex-wrap gap-2">
+                    {driversState.error || vehiclesState.error ? (
+                      <ErrorState
+                        message={driversState.error || vehiclesState.error || "Ошибка загрузки экипажа"}
+                        onRetry={() => {
+                          driversState.reload()
+                          vehiclesState.reload()
+                        }}
+                      />
+                    ) : driversState.loading || vehiclesState.loading ? (
+                      <p className="text-xs text-muted-foreground">Загружаем водителей и машины…</p>
+                    ) : (
+                      <>
+                        <label className="block text-[12.5px] text-muted-foreground">
+                          Водитель
+                          <select
+                            value={draftDriverId}
+                            onChange={(e) => {
+                              const id = e.target.value
+                              setDraftDriverId(id)
+                              const selected = drivers.find((d) => d.id === id)
+                              if (selected?.vehicleId) setDraftVehicleId(selected.vehicleId)
+                            }}
+                            className={`${inputClass} mt-1`}
+                          >
+                            <option value="">Не выбран</option>
+                            {[...drivers]
+                              .sort((a, b) => Number(a.status === "offline") - Number(b.status === "offline"))
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.name}
+                                  {item.vehiclePlate ? ` · ${item.vehiclePlate}` : ""}
+                                  {item.status === "offline" ? " · не на связи" : ""}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <label className="block text-[12.5px] text-muted-foreground">
+                          Машина
+                          <select
+                            value={draftVehicleId}
+                            onChange={(e) => setDraftVehicleId(e.target.value)}
+                            className={`${inputClass} mt-1`}
+                          >
+                            <option value="">Не выбрана</option>
+                            {vehicles
+                              .filter((item) => item.status !== "maintenance" || item.id === draftVehicleId)
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.plate}
+                                  {item.status === "maintenance" ? " · ремонт" : ""}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        {assignmentConflict && <p className="text-xs text-warning">{assignmentConflict}</p>}
+                        {Boolean(draftDriverId) !== Boolean(draftVehicleId) && (
+                          <p className="text-xs text-warning">Для назначения выберите и водителя, и машину.</p>
+                        )}
                         <button
                           type="button"
-                          onClick={() => void assign(null, order.assignedVehicleId)}
-                          className="rounded-md border border-border px-3 py-1.5 text-[13px] text-foreground/90"
+                          disabled={
+                            busy !== null ||
+                            Boolean(assignmentConflict) ||
+                            Boolean(draftDriverId) !== Boolean(draftVehicleId)
+                          }
+                          onClick={() => void assign(draftDriverId || null, draftVehicleId || null)}
+                          className="min-h-[48px] w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                         >
-                          снять
+                          {busy === "assign" ? "Сохраняю…" : "Сохранить назначение"}
                         </button>
-                        {[...drivers]
-                          .sort((a, b) => Number(a.status === "offline") - Number(b.status === "offline"))
-                          .map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => void assign(item.id, order.assignedVehicleId)}
-                              className={`rounded-md border px-3 py-1.5 text-[13px] ${
-                                item.id === order.assignedDriverId
-                                  ? "border-primary/40 bg-primary/15 text-primary"
-                                  : "border-border text-foreground"
-                              }`}
-                            >
-                              {/* Имя, а не госномер: логист выбирает человека,
-                                а номер машины он уже выбрал строкой ниже.
-                                «Иванов · А421ВС750» читалось как «Иванов-машина». */}
-                              {item.name}
-                              {item.status === "offline" ? " · не на связи" : ""}
-                            </button>
-                          ))}
-                      </div>
-                    </div>
-
-                    {order.assignedDriverId
-                      ? (() => {
-                          const assigned = drivers.find((item) => item.id === order.assignedDriverId)
-                          const locked = Boolean(assigned?.vehicleId) && assigned?.vehicleId === order.assignedVehicleId
-                          return (
-                            <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2">
-                              <button
-                                type="button"
-                                onClick={() => void toggleDriverLock(order.assignedDriverId!)}
-                                disabled={busy !== null}
-                                aria-label={locked ? "Отвязать водителя от машины" : "Закрепить водителя за машиной"}
-                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                                  locked ? "bg-primary/20 text-primary" : "bg-secondary text-muted-foreground"
-                                } disabled:opacity-50`}
-                              >
-                                {locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
-                              </button>
-                              <p className="text-[12px] leading-snug text-muted-foreground">
-                                {locked
-                                  ? `Водитель закреплён за машиной: ${assigned?.name ?? "выбран"}. Нажмите замок, чтобы отвязать.`
-                                  : "Замок закрепит водителя за этой машиной — в следующий раз он будет предложен с ней. Отвязать можно тем же замком."}
-                              </p>
-                            </div>
-                          )
-                        })()
-                      : null}
-
-                    <div>
-                      <p className="mb-1.5 text-[12.5px] text-muted-foreground">Машина</p>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void assign(order.assignedDriverId, null)}
-                          className="rounded-md border border-border px-3 py-1.5 text-[13px] text-foreground/90"
-                        >
-                          снять
-                        </button>
-                        {vehicles
-                          .filter((item) => item.status !== "maintenance")
-                          .map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => void assign(order.assignedDriverId, item.id)}
-                              className={`rounded-md border px-3 py-1.5 text-[13px] ${
-                                item.id === order.assignedVehicleId
-                                  ? "border-primary/40 bg-primary/15 text-primary"
-                                  : "border-border text-foreground"
-                              }`}
-                            >
-                              {item.plate}
-                            </button>
-                          ))}
-                      </div>
-                    </div>
-                    {busy === "assign" ? <p className="text-[12.5px] text-muted-foreground">Сохраняю…</p> : null}
+                      </>
+                    )}
+                    {order.assignedDriverId && order.assignedVehicleId ? (
+                      <button
+                        type="button"
+                        onClick={() => void toggleDriverLock(order.assignedDriverId!)}
+                        disabled={busy !== null}
+                        className="flex min-h-[44px] items-center gap-2 text-xs text-muted-foreground underline underline-offset-2"
+                      >
+                        {drivers.find((d) => d.id === order.assignedDriverId)?.vehicleId === order.assignedVehicleId ? (
+                          <Unlock className="h-4 w-4" />
+                        ) : (
+                          <Lock className="h-4 w-4" />
+                        )}{" "}
+                        Изменить постоянное закрепление водителя за машиной
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
               </Card>
@@ -759,19 +859,18 @@ export default function LogistOrderPage() {
       <ConfirmSheet
         open={confirm !== null}
         title={
-          confirm
-            ? // Кнопка «Взять в работу» открывала окно «Перевести в
-              // “Согласование”?» — человек жал одно, а его спрашивали про
-              // другое. Главный шаг подтверждаем его же словами.
-              step && step.status === confirm
-              ? `${step.title}?`
-              : `Перевести в «${orderStatusLabel(confirm)}»?`
-            : ""
+          confirm === "documents" && currentStatus === "in_route"
+            ? "Перейти к проверке экипажа?"
+            : confirm === "negotiation" && currentStatus === "search"
+              ? "Начать согласование?"
+              : confirm
+                ? `Изменить статус на «${orderStatusLabel(confirm)}»?`
+                : ""
         }
         description={confirm ? STATUS_CHANGE_HINTS[confirm] : undefined}
         confirmLabel="Да, перевести"
         tone={
-          confirm && ["cancelled", "rejected"].includes(confirm)
+          confirm && ["cancelled", "rejected", "expired"].includes(confirm)
             ? "danger"
             : confirm === "delivered"
               ? "success"
@@ -781,6 +880,24 @@ export default function LogistOrderPage() {
         onConfirm={() => confirm && void changeStatus(confirm)}
         onClose={() => setConfirm(null)}
       />
+
+      <PaymentTermsDialog
+        open={paymentTermsOpen}
+        onOpenChange={setPaymentTermsOpen}
+        target={paymentTarget}
+        onSaved={orderState.reload}
+      />
+
+      {order && agreementOpen && (
+        <AgreementSheet
+          order={order}
+          onClose={() => setAgreementOpen(false)}
+          onSaved={() => {
+            setAgreementOpen(false)
+            orderState.reload()
+          }}
+        />
+      )}
 
       {/* Быстрая правка: цена, телефон клиента и срок — то, из-за чего заказ стоит */}
       {order ? (
@@ -841,6 +958,87 @@ function AddressRow({
         ) : null}
       </div>
     </div>
+  )
+}
+
+/** Согласие клиента — явное действие; сумма сохраняется вместе со статусом. */
+function AgreementSheet({ order, onClose, onSaved }: { order: MobileOrder; onClose: () => void; onSaved: () => void }) {
+  const [amount, setAmount] = useState(String(order.agreedPrice ?? order.price ?? ""))
+  const [withoutPrice, setWithoutPrice] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+
+  async function save() {
+    const number = Number(amount)
+    if (!withoutPrice && (!amount || !Number.isSafeInteger(number) || number <= 0 || number > 2147483647)) {
+      setError("Укажите целую сумму от 1 до 2 147 483 647 ₽ или выберите «Цена ещё не определена».")
+      return
+    }
+    setSaving(true)
+    const result = await apiSend(`/api/orders/${encodeURIComponent(order.id)}`, "PATCH", {
+      status: "agreed",
+      negotiationStatus: "agreed",
+      ...(withoutPrice ? { agreedPrice: null } : { agreedPrice: number }),
+    })
+    setSaving(false)
+    if (!result.ok) {
+      setError(result.error || "Не удалось сохранить согласование")
+      return
+    }
+    toast.success("Договорённость сохранена. Теперь можно собрать рейс.")
+    onSaved()
+  }
+  return (
+    <Sheet
+      open
+      title="Зафиксировать согласование"
+      description="Подтвердите только после согласия клиента. Данные сохранятся в заказе; письмо клиенту автоматически не отправляется."
+      onClose={onClose}
+    >
+      <label className="block text-[13px] text-muted-foreground">
+        Согласованная цена, ₽
+        <input
+          value={amount}
+          onChange={(e) => {
+            setAmount(e.target.value.replace(/[^\d]/g, ""))
+            setError("")
+          }}
+          disabled={withoutPrice}
+          inputMode="numeric"
+          placeholder="Например, 45 000"
+          className={`${inputClass} mt-1 disabled:opacity-50`}
+        />
+      </label>
+      <label className="mt-3 flex min-h-[44px] items-center gap-2 text-[13px] text-foreground">
+        <input
+          type="checkbox"
+          checked={withoutPrice}
+          onChange={(e) => {
+            setWithoutPrice(e.target.checked)
+            setError("")
+          }}
+          className="h-4 w-4"
+        />{" "}
+        Цена ещё не определена
+      </label>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        Форму оплаты, НДС и отсрочку можно уточнить в условиях оплаты заказа. Без цены стоимость рейса и документы могут
+        быть неполными.
+      </p>
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => void save()}
+        disabled={saving}
+        className="mt-3 min-h-[50px] w-full rounded-xl bg-primary px-3 font-semibold text-primary-foreground disabled:opacity-50"
+      >
+        {saving ? "Сохраняю…" : "Сохранить согласование"}
+      </button>
+    </Sheet>
   )
 }
 

@@ -37,10 +37,10 @@ test("принятие рейса записывает смену, старт р
   assert.match(api, /route\.status === "cancelled"/)
 })
 
-test("шаги открываются постепенно, письмо создаётся после сохранения и без автоотправки", () => {
+test("поля заказа видны сразу, письмо создаётся после сохранения и без автоотправки", () => {
   const page = source("app/lm/orders/new/page.tsx")
-  assert.match(page, /visibleSteps >= 2/)
-  assert.match(page, /visibleSteps >= 3/)
+  assert.doesNotMatch(page, /visibleSteps|Далее: груз|Далее: клиент/)
+  for (const group of ["Откуда и куда", "Груз", "Клиент и деньги"]) assert.ok(page.includes(`title="${group}"`))
   assert.match(page, /Сохранить и написать клиенту/)
   assert.match(page, /openEmail && created/)
   assert.match(page, /SendEmailDialog\s+orderId=\{createdOrderId\}\s+defaultOpen/)

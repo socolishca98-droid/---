@@ -176,37 +176,63 @@ export default function ManualRouteBuilderPage() {
   const [error, setError] = useState("")
 
   useEffect(() => {
+    const preOrder = new URLSearchParams(window.location.search).get("orderId")
     Promise.all([
       // На холст попадают только согласованные заказы, ещё не включённые в рейс.
       // legacy «confirmed» в базе — тот же «согласован» (нормализуется в agreed)
       fetch("/api/orders?status=agreed,confirmed&limit=200").then((r) => (r.ok ? r.json() : { orders: [] })),
       fetch("/api/vehicles").then((r) => (r.ok ? r.json() : { vehicles: [] })),
       fetch("/api/drivers?status=all&limit=200").then((r) => (r.ok ? r.json() : { drivers: [] })),
-    ]).then(([oData, vData, dData]) => {
-      const list: OrderItem[] = (oData?.orders ?? []).filter((order: OrderItem) => {
-        if (order.routeId) return false
-        return normalizeOrderStatus(order.status) === "agreed"
-      })
-      setOrders(list)
-      const vList: VehicleItem[] = vData?.vehicles ?? []
-      const dList: DriverItem[] = dData?.drivers ?? []
-      setVehicles(vList)
-      setDrivers(dList)
-      if (vList[0]?.id) {
-        setVehicleId(vList[0].id)
-        const linked = dList.find((driver) => driver.vehicleId === vList[0].id)
-        if (linked?.id) setDriverId(linked.id)
-      }
+      preOrder
+        ? fetch(`/api/orders/${encodeURIComponent(preOrder)}`).then(async (r) => ({
+            ok: r.ok,
+            status: r.status,
+            data: r.ok ? await r.json() : null,
+          }))
+        : Promise.resolve(null),
+    ])
+      .then(([oData, vData, dData, specificData]) => {
+        const list: OrderItem[] = (oData?.orders ?? []).filter((order: OrderItem) => {
+          if (order.routeId || (preOrder && order.id === preOrder)) return false
+          return normalizeOrderStatus(order.status) === "agreed"
+        })
+        // Данные конкретного заказа проверяем отдельно: список мог устареть.
+        const requested: OrderItem | undefined = specificData?.ok ? specificData.data?.order : undefined
+        if (
+          preOrder &&
+          requested?.id === preOrder &&
+          !requested.routeId &&
+          normalizeOrderStatus(requested.status) === "agreed"
+        )
+          list.unshift(requested)
+        setOrders(list)
+        const vList: VehicleItem[] = vData?.vehicles ?? []
+        const dList: DriverItem[] = dData?.drivers ?? []
+        setVehicles(vList)
+        setDrivers(dList)
+        if (!preOrder && vList[0]?.id) {
+          setVehicleId(vList[0].id)
+          const linked = dList.find((driver) => driver.vehicleId === vList[0].id)
+          if (linked?.id) setDriverId(linked.id)
+        }
 
-      const preOrder = new URLSearchParams(window.location.search).get("orderId")
-      if (preOrder && list.some((order) => order.id === preOrder)) {
-        setSelectedOrders([preOrder])
-        setOperations(sequentialOperations([preOrder]))
-      } else if (list[0]?.id) {
-        setSelectedOrders([list[0].id])
-        setOperations(sequentialOperations([list[0].id]))
-      }
-    })
+        if (preOrder) {
+          if (list.some((order) => order.id === preOrder)) {
+            setSelectedOrders([preOrder])
+            setOperations(sequentialOperations([preOrder]))
+          } else {
+            setError(
+              specificData && !specificData.ok && specificData.status !== 404
+                ? "Не удалось загрузить указанный заказ. Обновите страницу и повторите."
+                : "Указанный заказ недоступен для сборки: возможно, он уже включён в рейс или больше не согласован. Проверьте заказ перед выбором другого."
+            )
+          }
+        } else if (list[0]?.id) {
+          setSelectedOrders([list[0].id])
+          setOperations(sequentialOperations([list[0].id]))
+        }
+      })
+      .catch(() => setError("Не удалось загрузить заказы и экипаж. Обновите страницу и повторите."))
   }, [])
 
   const pickedOrders = useMemo(
@@ -445,6 +471,14 @@ export default function ManualRouteBuilderPage() {
 
       <div className="lm-builder px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
         <BuilderModeTabs active="manual" />
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+          >
+            {error}
+          </p>
+        )}
 
         <div className="mt-4 space-y-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(360px,400px)] lg:items-start lg:gap-6 lg:space-y-0">
           {/* ═══════════════ Левая колонка: деньги, карта, плечи ═══════════════ */}

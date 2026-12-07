@@ -38,7 +38,7 @@ export const MOBILE_STAGE_TITLES: Record<OrderStage, string> = {
 
 /** Шаги туннеля: шесть рабочих этапов, «Закрыт» — не шаг, а выход. */
 export const ORDER_PIPELINE: OrderStage[] = ORDER_STAGES.filter(
-  (stage): stage is Exclude<OrderStage, "closed"> => stage !== "closed",
+  (stage): stage is Exclude<OrderStage, "closed"> => stage !== "closed"
 )
 
 export type StepState = "done" | "current" | "todo" | "closed"
@@ -157,16 +157,19 @@ export function nextStep(status: unknown): NextStep | null {
  * подтверждении: логист должен видеть последствие, а не название кнопки.
  */
 export const STATUS_CHANGE_HINTS: Partial<Record<OrderStatus, string>> = {
-  search: "Заказ вернётся в поиск: он снова свободен, срок и назначение сбросятся",
+  search: "Статус вернётся к поиску. Рейс, назначение и срок автоматически не удаляются.",
   negotiation: "Заказ перейдёт в согласование — зафиксируйте цену и условия",
   agreed: "Заказ станет согласованным: его можно ставить в рейс и назначать машину",
   // Обещание должно быть выполнимым: у водителя заказ появляется, когда есть
   // кому ехать. До назначения водителя его в приложении не будет.
   in_route: "Заказ перейдёт в рейс: дальше документы и назначение водителя — у него заказ появится после назначения",
-  documents: "Заказ перейдёт к документам: накладные, счёт, доверенность",
-  assigned: "Заказ станет «Назначен»: работа переходит к водителю и машине",
-  control: "Заказ перейдёт на контроль исполнения — машина считается в пути",
-  delivered: "Заказ закроется как выполненный: он уйдёт в закрытые",
+  documents:
+    "Изменится статус заказа. Сами документы не будут созданы или отправлены автоматически; проверьте их отдельно.",
+  assigned:
+    "Подтвердите, что водитель и машина действительно назначены в рейсе. Изменится статус заказа; назначение этим действием не меняется.",
+  control: "Подтвердите фактический выезд. Изменится статус заказа; сам рейс этим действием не запускается.",
+  delivered:
+    "Подтвердите фактическую выгрузку. Заказ закроется как выполненный; статус рейса этим действием не меняется.",
   cancelled: "Заказ отменится. Вернуть в работу можно только сменой статуса",
   rejected: "Заказ отклонится и уйдёт в закрытые",
   expired: "Заказ закроется как неактуальный: срок прошёл",
@@ -233,9 +236,8 @@ export function orderChecks(order: FlowOrder): OrderCheck[] {
   if (!status || isClosedStatus(status)) return []
 
   const checks: OrderCheck[] = []
-  const crewNeeded = (
-    ["agreed", "in_route", "documents", "assigned", "control"] as OrderStatus[]
-  ).includes(status)
+  const crewNeeded =
+    !order.routeId && (["in_route", "documents", "assigned", "control"] as OrderStatus[]).includes(status)
 
   if (crewNeeded && !order.assignedDriverId) {
     checks.push({
@@ -300,9 +302,9 @@ export function listHint(order: FlowOrder): { text: string; tone: "warn" | "info
   const warn = orderChecks(order).find((check) => check.tone === "warn" && check.id !== "overdue")
   if (warn) return { text: warn.text, tone: "warn" }
 
-  const step = nextStep(order.status)
-  if (!step) return null
-  return { text: `Дальше: ${step.title.toLowerCase()}`, tone: "info" }
+  const action = nextOrderAction(order)
+  if (!action) return null
+  return { text: `Дальше: ${action.title.toLowerCase()}`, tone: "info" }
 }
 
 // ---------------------------------------------------------------------------
@@ -327,7 +329,10 @@ export function daysToDeadline(iso?: string | null, now: Date = new Date()): num
  * Срок словами: «сегодня», «просрочен на 2 дня», «без срока».
  * Текст берём из formatDeadline — на экранах срок должен читаться одинаково.
  */
-export function deadlineState(iso?: string | null, now: Date = new Date()): {
+export function deadlineState(
+  iso?: string | null,
+  now: Date = new Date()
+): {
   text: string
   overdue: boolean
   today: boolean
@@ -397,19 +402,16 @@ export function matchesQuery(order: FlowOrder, query: string): boolean {
  */
 export function filterOrders<T extends FlowOrder>(
   orders: T[],
-  options: { view?: OrderView; stage?: OrderStage | "all"; query?: string; now?: Date },
+  options: { view?: OrderView; stage?: OrderStage | "all"; query?: string; now?: Date }
 ): T[] {
   const { view = "all", stage = "all", query = "", now = new Date() } = options
   return orders.filter(
-    (order) =>
-      matchesView(order, view, now) && matchesStage(order, stage) && matchesQuery(order, query),
+    (order) => matchesView(order, view, now) && matchesStage(order, stage) && matchesQuery(order, query)
   )
 }
 
 /** Счётчики по этапам: сколько заказов придёт, если нажать на этап. */
-export function stageCounters(
-  orders: FlowOrder[],
-): { stage: OrderStage; title: string; count: number }[] {
+export function stageCounters(orders: FlowOrder[]): { stage: OrderStage; title: string; count: number }[] {
   return ORDER_STAGES.map((stage) => ({
     stage,
     title: MOBILE_STAGE_TITLES[stage],
@@ -447,4 +449,65 @@ export function sortOrders<T extends FlowOrder>(orders: T[]): T[] {
     const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : 0
     return bCreated - aCreated
   })
+}
+
+/** Реальные действия после создания заказа; не выдаём смену статуса за выполненную работу. */
+export type OrderAction =
+  | { kind: "start-negotiation"; title: string; detail: string }
+  | { kind: "agreement"; title: string; detail: string }
+  | { kind: "build-route"; title: string; detail: string; href: string }
+  | { kind: "assign"; title: string; detail: string }
+  | { kind: "route"; title: string; detail: string; href: string }
+  | { kind: "documents"; title: string; detail: string; href: string }
+
+export function nextOrderAction(order: FlowOrder): OrderAction | null {
+  const status = normalizeOrderStatus(order.status)
+  if (!status || isClosedStatus(status)) return null
+  if (status === "search")
+    return {
+      kind: "start-negotiation",
+      title: "Начать согласование",
+      detail: "Свяжитесь с клиентом, уточните цену, сроки и условия перевозки.",
+    }
+  if (status === "negotiation")
+    return {
+      kind: "agreement",
+      title: "Зафиксировать договорённость",
+      detail: "После согласия клиента укажите согласованную цену или отметьте, что она ещё не определена.",
+    }
+  if (status === "agreed" && !order.routeId)
+    return {
+      kind: "build-route",
+      title: "Собрать рейс для заказа",
+      detail: "Выберите машину, водителя и проверьте маршрут перед созданием рейса.",
+      href: `/lm/routes/manual?orderId=${encodeURIComponent(order.id)}`,
+    }
+  if (!order.routeId)
+    return {
+      kind: "assign",
+      title: "Назначить водителя и машину",
+      detail:
+        "У заказа нет рейса. Выберите водителя и машину в блоке исполнения; после назначения проверьте созданный рейс.",
+    }
+  const href = `/lm/routes/${encodeURIComponent(order.routeId)}`
+  if (!order.assignedDriverId || !order.assignedVehicleId)
+    return {
+      kind: "route",
+      title: "Проверить водителя и машину в рейсе",
+      detail: "Откройте рейс, проверьте экипаж и назначьте его там. Назначение в заказе и в рейсе может различаться.",
+      href,
+    }
+  if (status === "in_route")
+    return {
+      kind: "documents",
+      title: "Проверить документы рейса",
+      detail: "Откройте документы, проверьте данные и подготовьте нужные бланки. Само открытие не означает отправку.",
+      href: `${href}#documents`,
+    }
+  return {
+    kind: "route",
+    title: "Открыть рейс и проверить исполнение",
+    detail: "Проверьте водителя, точки и фактическое состояние рейса. Завершайте перевозку только после выгрузки.",
+    href,
+  }
 }
