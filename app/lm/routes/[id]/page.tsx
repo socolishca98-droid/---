@@ -9,7 +9,7 @@
 
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { toast } from "sonner"
@@ -123,6 +123,12 @@ export default function LogistRoutePage() {
   const [expenseBusy, setExpenseBusy] = useState(false)
 
   const route = data?.route ?? null
+  const openedDocumentLink = useRef<string | null>(null)
+  useEffect(() => {
+    if (!route?.id || openedDocumentLink.current === route.id || window.location.hash !== "#documents") return
+    openedDocumentLink.current = route.id
+    setDocumentsOpen(true)
+  }, [route?.id])
   const drivers = driversState.data?.drivers ?? []
   const meta = ROUTE_STATUS_META[route?.status ?? "planned"] ?? ROUTE_STATUS_META.planned
 
