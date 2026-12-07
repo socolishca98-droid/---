@@ -1,7 +1,6 @@
 // app/lm/orders/new/page.tsx — создание заказа с телефона.
 //
-// Экран ведёт по шагам, как туннель: сначала «откуда и куда» (без этих двух
-// полей заказа не будет), потом груз, потом клиент и деньги. У каждого поля
+// Все поля доступны сразу: маршрут, груз, клиент и деньги. У каждого поля
 // есть подсказка-пример, а если что-то не так — текст об ошибке появляется
 // под этим полем, а не всплывашкой внизу экрана.
 //
@@ -175,7 +174,6 @@ export default function NewOrderPage() {
   const [saving, setSaving] = useState(false)
   const [focus, setFocus] = useState<FieldName | null>(null)
   const [ownDate, setOwnDate] = useState(false)
-  const [visibleSteps, setVisibleSteps] = useState(1)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
   const [pickedClient, setPickedClient] = useState<string | null>(null)
   const [scanning, setScanning] = useState(false)
@@ -319,27 +317,12 @@ export default function NewOrderPage() {
     return next
   }
 
-  function nextStep() {
-    const found = validate()
-    const relevant =
-      visibleSteps === 1 ? { routeFrom: found.routeFrom, routeTo: found.routeTo } : { weight: found.weight }
-    if (Object.values(relevant).some(Boolean)) {
-      setErrors(found)
-      toast.error("Проверьте выделенные поля")
-      if (found.routeFrom) fromRef.current?.focus()
-      else if (found.routeTo) toRef.current?.focus()
-      return
-    }
-    setVisibleSteps((step) => Math.min(3, step + 1))
-  }
-
   async function submit(openEmail = false) {
     const found = validate()
     setErrors(found)
 
     if (Object.keys(found).length > 0) {
       toast.error("Проверьте выделенные поля")
-      if (found.weight) setVisibleSteps((step) => Math.max(2, step))
       if (found.routeFrom) fromRef.current?.focus()
       else if (found.routeTo) toRef.current?.focus()
       return
@@ -433,7 +416,7 @@ export default function NewOrderPage() {
 
       <div className="space-y-3 px-4 pt-4">
         {/* Шаг 1. Маршрут */}
-        <Step n={1} title="Откуда и куда" hint="Обязательное. Города подставим из прошлых заказов.">
+        <Step title="Откуда и куда" hint="Обязательное. Города подставим из прошлых заказов.">
           <div className="space-y-3">
             <SuggestionField
               label="Откуда"
@@ -470,226 +453,204 @@ export default function NewOrderPage() {
           </div>
         </Step>
 
-        {visibleSteps === 1 && (
-          <button
-            type="button"
-            onClick={nextStep}
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-primary/50 text-primary font-semibold"
-          >
-            Далее: груз →
-          </button>
-        )}
         {/* Шаг 2. Груз */}
-        {visibleSteps >= 2 && (
-          <Step n={2} title="Груз" hint="Можно пропустить: вес и объём уточните позже.">
-            <div className="space-y-3">
+        <Step title="Груз" hint="Можно пропустить: вес и объём уточните позже.">
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Что везём</span>
+              <input
+                value={form.cargoType}
+                onChange={(event) => update("cargoType", event.target.value)}
+                placeholder="Что везём"
+                className={inputClass}
+              />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {cargoSuggestions.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => update("cargoType", item)}
+                  className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
+                    form.cargoType === item
+                      ? "border-primary/40 bg-primary/15 text-primary"
+                      : "border-border text-foreground/90"
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
               <label className="block">
-                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Что везём</span>
+                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Вес, кг</span>
                 <input
-                  value={form.cargoType}
-                  onChange={(event) => update("cargoType", event.target.value)}
-                  placeholder="Что везём"
+                  value={form.weight}
+                  onChange={(event) => update("weight", event.target.value.replace(/[^\d]/g, ""))}
+                  inputMode="numeric"
+                  placeholder="Сколько весит"
+                  className={fieldClass(Boolean(errors.weight))}
+                />
+                {errors.weight ? <ErrorText>{errors.weight}</ErrorText> : null}
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Объём, м³</span>
+                <input
+                  value={form.volume}
+                  onChange={(event) => update("volume", event.target.value.replace(/[^\d.,]/g, ""))}
+                  inputMode="decimal"
+                  placeholder="Сколько кубов"
                   className={inputClass}
                 />
               </label>
+            </div>
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Тип кузова / требования</span>
+              <input
+                value={form.requirements}
+                onChange={(event) => update("requirements", event.target.value)}
+                placeholder="реф. -18°, тент, задн. загр."
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">
+                Дополнительно (ставки, НДС, предоплата)
+              </span>
+              <textarea
+                value={form.notes}
+                onChange={(event) => update("notes", event.target.value)}
+                rows={Math.max(4, form.notes.split("\n").length + 1)}
+                placeholder="Варианты ставок, предоплата 80%, погрузка..."
+                className={`${inputClass} py-2.5`}
+              />
+            </label>
+          </div>
+        </Step>
+
+        {/* Шаг 3. Клиент и деньги */}
+        <Step title="Клиент и деньги" hint="Можно заполнить потом — карточка напомнит.">
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                <User className="h-3.5 w-3.5" /> Клиент
+              </span>
+              <input
+                value={form.clientName}
+                onChange={(event) => update("clientName", event.target.value)}
+                onFocus={() => setFocus("clientName")}
+                onBlur={() => window.setTimeout(() => setFocus(null), 150)}
+                placeholder="Название клиента"
+                className={pickedClient ? `${inputClass} border-success/40` : inputClass}
+              />
+              {pickedClient ? (
+                <span className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-success">
+                  <Check className="h-3.5 w-3.5" /> {pickedClient}
+                </span>
+              ) : (
+                <span className="mt-1.5 block text-[12px] text-muted-foreground/80">
+                  Начните вводить — подставим контакт из справочника
+                </span>
+              )}
+            </label>
+
+            {focus === "clientName" && suggestClients().length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
-                {cargoSuggestions.map((item) => (
+                {suggestClients().map((client) => (
                   <button
-                    key={item}
+                    key={client.id}
                     type="button"
-                    onClick={() => update("cargoType", item)}
-                    className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
-                      form.cargoType === item
-                        ? "border-primary/40 bg-primary/15 text-primary"
-                        : "border-border text-foreground/90"
-                    }`}
+                    onClick={() => {
+                      update("clientName", client.name)
+                      if (client.phone) update("clientContact", client.phone)
+                      setPickedClient(client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника")
+                      setFocus(null)
+                    }}
+                    className="rounded-md border border-border px-3 py-1.5 text-[12.5px] text-foreground"
                   >
-                    {item}
+                    {client.name}
+                    {client.phone ? ` · ${client.phone}` : ""}
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <label className="block">
-                  <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Вес, кг</span>
-                  <input
-                    value={form.weight}
-                    onChange={(event) => update("weight", event.target.value.replace(/[^\d]/g, ""))}
-                    inputMode="numeric"
-                    placeholder="Сколько весит"
-                    className={fieldClass(Boolean(errors.weight))}
-                  />
-                  {errors.weight ? <ErrorText>{errors.weight}</ErrorText> : null}
-                </label>
-                <label className="block">
-                  <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Объём, м³</span>
-                  <input
-                    value={form.volume}
-                    onChange={(event) => update("volume", event.target.value.replace(/[^\d.,]/g, ""))}
-                    inputMode="decimal"
-                    placeholder="Сколько кубов"
-                    className={inputClass}
-                  />
-                </label>
-              </div>
-              <label className="block">
-                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Тип кузова / требования</span>
+            ) : null}
+
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Контакт клиента</span>
+              <div className="space-y-2">
                 <input
-                  value={form.requirements}
-                  onChange={(event) => update("requirements", event.target.value)}
-                  placeholder="реф. -18°, тент, задн. загр."
+                  value={form.clientContact}
+                  onChange={(event) => update("clientContact", event.target.value)}
+                  inputMode="tel"
+                  placeholder="Телефон и имя менеджера"
                   className={inputClass}
                 />
-              </label>
-              <label className="block">
-                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">
-                  Дополнительно (ставки, НДС, предоплата)
-                </span>
-                <textarea
-                  value={form.notes}
-                  onChange={(event) => update("notes", event.target.value)}
-                  rows={Math.max(4, form.notes.split("\n").length + 1)}
-                  placeholder="Варианты ставок, предоплата 80%, погрузка..."
-                  className={`${inputClass} py-2.5`}
-                />
-              </label>
-            </div>
-          </Step>
-        )}
-
-        {visibleSteps === 2 && (
-          <button
-            type="button"
-            onClick={nextStep}
-            className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-primary/50 text-primary font-semibold"
-          >
-            Далее: клиент и деньги →
-          </button>
-        )}
-        {/* Шаг 3. Клиент и деньги */}
-        {visibleSteps >= 3 && (
-          <Step n={3} title="Клиент и деньги" hint="Можно заполнить потом — карточка напомнит.">
-            <div className="space-y-3">
-              <label className="block">
-                <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                  <User className="h-3.5 w-3.5" /> Клиент
-                </span>
                 <input
-                  value={form.clientName}
-                  onChange={(event) => update("clientName", event.target.value)}
-                  onFocus={() => setFocus("clientName")}
-                  onBlur={() => window.setTimeout(() => setFocus(null), 150)}
-                  placeholder="Название клиента"
-                  className={pickedClient ? `${inputClass} border-success/40` : inputClass}
+                  value={form.clientContact2}
+                  onChange={(event) => update("clientContact2", event.target.value)}
+                  inputMode="tel"
+                  placeholder="Второй телефон (если есть)"
+                  className={inputClass}
                 />
-                {pickedClient ? (
-                  <span className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-success">
-                    <Check className="h-3.5 w-3.5" /> {pickedClient}
-                  </span>
-                ) : (
-                  <span className="mt-1.5 block text-[12px] text-muted-foreground/80">
-                    Начните вводить — подставим контакт из справочника
-                  </span>
-                )}
-              </label>
+              </div>
+            </label>
 
-              {focus === "clientName" && suggestClients().length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {suggestClients().map((client) => (
+            <label className="block">
+              <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                <Wallet className="h-3.5 w-3.5" /> Цена, ₽
+              </span>
+              <input
+                value={form.price}
+                onChange={(event) => update("price", event.target.value.replace(/[^\d]/g, ""))}
+                inputMode="numeric"
+                placeholder="Сумма"
+                className={inputClass}
+              />
+            </label>
+
+            <div>
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Выгрузить до</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: "today", label: "Сегодня", days: 0 },
+                  { id: "tomorrow", label: "Завтра", days: 1 },
+                  { id: "plus3", label: "Через 3 дня", days: 3 },
+                ].map((item) => {
+                  const active = !ownDate && form.deadline === isoDay(item.days)
+                  return (
                     <button
-                      key={client.id}
+                      key={item.id}
                       type="button"
-                      onClick={() => {
-                        update("clientName", client.name)
-                        if (client.phone) update("clientContact", client.phone)
-                        setPickedClient(client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника")
-                        setFocus(null)
-                      }}
-                      className="rounded-md border border-border px-3 py-1.5 text-[12.5px] text-foreground"
+                      onClick={() => pickDeadline(item.days)}
+                      className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
+                        active ? "border-primary/40 bg-primary/15 text-primary" : "border-border text-foreground/90"
+                      }`}
                     >
-                      {client.name}
-                      {client.phone ? ` · ${client.phone}` : ""}
+                      {item.label}
                     </button>
-                  ))}
-                </div>
-              ) : null}
-
-              <label className="block">
-                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Контакт клиента</span>
-                <div className="space-y-2">
-                  <input
-                    value={form.clientContact}
-                    onChange={(event) => update("clientContact", event.target.value)}
-                    inputMode="tel"
-                    placeholder="Телефон и имя менеджера"
-                    className={inputClass}
-                  />
-                  <input
-                    value={form.clientContact2}
-                    onChange={(event) => update("clientContact2", event.target.value)}
-                    inputMode="tel"
-                    placeholder="Второй телефон (если есть)"
-                    className={inputClass}
-                  />
-                </div>
-              </label>
-
-              <label className="block">
-                <span className="mb-1.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-                  <Wallet className="h-3.5 w-3.5" /> Цена, ₽
-                </span>
-                <input
-                  value={form.price}
-                  onChange={(event) => update("price", event.target.value.replace(/[^\d]/g, ""))}
-                  inputMode="numeric"
-                  placeholder="Сумма"
-                  className={inputClass}
-                />
-              </label>
-
-              <div>
-                <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Выгрузить до</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: "today", label: "Сегодня", days: 0 },
-                    { id: "tomorrow", label: "Завтра", days: 1 },
-                    { id: "plus3", label: "Через 3 дня", days: 3 },
-                  ].map((item) => {
-                    const active = !ownDate && form.deadline === isoDay(item.days)
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => pickDeadline(item.days)}
-                        className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
-                          active ? "border-primary/40 bg-primary/15 text-primary" : "border-border text-foreground/90"
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    )
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => pickDeadline(null)}
-                    className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
-                      ownDate ? "border-primary/40 bg-primary/15 text-primary" : "border-border text-foreground/90"
-                    }`}
-                  >
-                    Своя дата
-                  </button>
-                </div>
-                {ownDate ? (
-                  <input
-                    type="date"
-                    value={form.deadline}
-                    onChange={(event) => update("deadline", event.target.value)}
-                    className={`${inputClass} mt-2 [color-scheme:dark]`}
-                  />
-                ) : null}
+                  )
+                })}
+                <button
+                  type="button"
+                  onClick={() => pickDeadline(null)}
+                  className={`rounded-md border px-3 py-1.5 text-[12.5px] ${
+                    ownDate ? "border-primary/40 bg-primary/15 text-primary" : "border-border text-foreground/90"
+                  }`}
+                >
+                  Своя дата
+                </button>
               </div>
+              {ownDate ? (
+                <input
+                  type="date"
+                  value={form.deadline}
+                  onChange={(event) => update("deadline", event.target.value)}
+                  className={`${inputClass} mt-2 [color-scheme:dark]`}
+                />
+              ) : null}
             </div>
-          </Step>
-        )}
+          </div>
+        </Step>
 
         {/* Итог перед сохранением: видно, что получится */}
         {readyToSave ? (
@@ -727,13 +688,11 @@ export default function NewOrderPage() {
           type="button"
           disabled={saving}
           onClick={() => void submit(true)}
-          className="flex min-h-[52px] w-full items-center justify-center rounded-xl border border-sky-400/50 bg-sky-500/15 text-[14px] font-semibold text-sky-300 disabled:opacity-40"
+          className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-primary/50 px-3 text-[14px] font-semibold text-primary disabled:opacity-40"
         >
           Сохранить и написать клиенту
         </button>
-        <p className="text-center text-[12px] text-muted-foreground">
-          Сначала сохраним заказ, затем откроем письмо для проверки.
-        </p>
+
         <p className="pb-2 text-center text-[12px] text-muted-foreground/80">
           Водителя и машину назначите в карточке — или соберёте заказ в рейс.
         </p>
@@ -748,13 +707,10 @@ function isoDay(daysFromToday: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-function Step({ n, title, hint, children }: { n: number; title: string; hint: string; children: React.ReactNode }) {
+function Step({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border border-border bg-card shadow-sm/60 p-3.5">
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[12px] font-semibold text-primary">
-          {n}
-        </span>
         <div className="min-w-0">
           <p className="text-[14.5px] font-semibold text-foreground">{title}</p>
           <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{hint}</p>

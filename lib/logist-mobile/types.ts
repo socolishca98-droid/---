@@ -20,6 +20,8 @@ export interface MobileOrder {
   agreedPrice: number | null
   priceNegotiable: boolean
   paymentType: string | null
+  vatType?: string | null
+  deferredDays?: number | null
   clientName: string | null
   clientContact: string | null
   deadline: string | null

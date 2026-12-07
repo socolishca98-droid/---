@@ -18,6 +18,7 @@ const {
   orderSteps,
   progressLabel,
   nextStep,
+  nextOrderAction,
   orderChecks,
   listHint,
   daysToDeadline,
@@ -57,20 +58,20 @@ test("этапы заказа: пройденные, текущий и пред�
   const steps = orderSteps("documents")
   assert.deepEqual(
     steps.map((item) => item.state),
-    ["done", "done", "done", "current", "todo", "todo"],
+    ["done", "done", "done", "current", "todo", "todo"]
   )
   assert.equal(steps[3].title, MOBILE_STAGE_TITLES.documents)
 
   // Первый этап — текущий, остальные впереди
   assert.deepEqual(
     orderSteps("search").map((item) => item.state),
-    ["current", "todo", "todo", "todo", "todo", "todo"],
+    ["current", "todo", "todo", "todo", "todo", "todo"]
   )
 
   // Закрытый заказ: прогресс не рисуем — все шаги закрыты
   assert.deepEqual(
     orderSteps("cancelled").map((item) => item.state),
-    ["closed", "closed", "closed", "closed", "closed", "closed"],
+    ["closed", "closed", "closed", "closed", "closed", "closed"]
   )
 
   // Прежние (легас) значения нормализуются: in_transit — это «на контроле»
@@ -117,8 +118,8 @@ test("следующий шаг: одна понятная кнопка на к�
 })
 
 test("что мешает заказу: подсказки с понятной причиной", () => {
-  // Согласованный заказ без водителя и машины — это стоп
-  const stuck = orderChecks(order({ status: "agreed", price: 0, clientContact: "", deadline: null }))
+  // Заказ без рейса на этапе исполнения: нужен экипаж
+  const stuck = orderChecks(order({ status: "in_route", price: 0, clientContact: "", deadline: null }))
   const ids = stuck.map((item) => item.id)
   assert.ok(ids.includes("driver"))
   assert.ok(ids.includes("vehicle"))
@@ -140,9 +141,9 @@ test("что мешает заказу: подсказки с понятной �
         deadline: futureDeadline,
         assignedDriverId: "driver-1",
         assignedVehicleId: "vehicle-1",
-      }),
+      })
     ),
-    [],
+    []
   )
 
   // На этапе поиска водителя ещё не требует: заказ только ищет машину
@@ -159,7 +160,7 @@ test("что мешает заказу: подсказки с понятной �
 
 test("строка-подсказка в списке: сначала стоп, потом следующий шаг", () => {
   // Мешает водитель → предупреждение важнее плана
-  const warn = listHint(order({ status: "agreed", assignedDriverId: null, assignedVehicleId: "vehicle-1" }))
+  const warn = listHint(order({ status: "in_route", assignedDriverId: null, assignedVehicleId: "vehicle-1" }))
   assert.equal(warn.tone, "warn")
   assert.match(warn.text, /водитель/i)
 
@@ -170,10 +171,10 @@ test("строка-подсказка в списке: сначала стоп, 
       deadline: "2026-10-05T18:00:00.000Z",
       assignedDriverId: "driver-1",
       assignedVehicleId: "vehicle-1",
-    }),
+    })
   )
   assert.equal(late.tone, "info")
-  assert.equal(late.text, "Дальше: машина в пути")
+  assert.equal(late.text, "Дальше: назначить водителя и машину")
 
   // Всё в порядке → показываем следующий шаг
   const plan = listHint(
@@ -182,13 +183,32 @@ test("строка-подсказка в списке: сначала стоп, 
       deadline: "2026-10-10T18:00:00.000Z",
       assignedDriverId: "driver-1",
       assignedVehicleId: "vehicle-1",
-    }),
+      routeId: "route-1",
+    })
   )
   assert.equal(plan.tone, "info")
-  assert.equal(plan.text, "Дальше: машина в пути")
+  assert.equal(plan.text, "Дальше: открыть рейс и проверить исполнение")
 
   // Закрытые заказы в списке ни к чему не зовут
   assert.equal(listHint(order({ status: "delivered" })), null)
+})
+
+test("после создания подсказываем реальные действия, а не только изменение статуса", () => {
+  assert.equal(nextOrderAction(order({ status: "new" })).kind, "start-negotiation")
+  assert.equal(nextOrderAction(order({ status: "negotiation" })).kind, "agreement")
+  const build = nextOrderAction(order({ id: "заказ/1", status: "agreed" }))
+  assert.equal(build.kind, "build-route")
+  assert.equal(build.href, `/lm/routes/manual?orderId=${encodeURIComponent("заказ/1")}`)
+  assert.equal(nextOrderAction(order({ status: "in_route", routeId: null })).kind, "assign")
+  const linkedNoCrew = order({ status: "in_route", routeId: "trip-1", assignedDriverId: null })
+  assert.equal(nextOrderAction(linkedNoCrew).kind, "route")
+  assert.ok(!orderChecks(linkedNoCrew).some((item) => item.id === "driver"))
+  const ready = order({ status: "in_route", routeId: "trip-1", assignedDriverId: "d", assignedVehicleId: "v" })
+  assert.equal(nextOrderAction(ready).href, "/lm/routes/trip-1#documents")
+  assert.equal(nextOrderAction({ ...ready, status: "documents" }).kind, "route")
+  assert.equal(nextOrderAction({ ...ready, status: "control" }).kind, "route")
+  for (const status of ["completed", "cancelled", "rejected", "expired", "unknown"])
+    assert.equal(nextOrderAction({ ...ready, status }), null)
 })
 
 test("срок: сегодня и просрочено считаются по календарным дням", () => {
@@ -238,19 +258,19 @@ test("фильтры вместе: представление, этап и по�
 
   assert.deepEqual(
     filterOrders(orders, { view: "overdue", now: NOW }).map((item) => item.id),
-    ["demo-order-1"],
+    ["demo-order-1"]
   )
   assert.deepEqual(
     filterOrders(orders, { stage: "documents", now: NOW }).map((item) => item.id),
-    ["demo-order-2", "demo-order-3"],
+    ["demo-order-2", "demo-order-3"]
   )
   assert.deepEqual(
     filterOrders(orders, { view: "today", stage: "documents", now: NOW }).map((item) => item.id),
-    ["demo-order-2"],
+    ["demo-order-2"]
   )
   assert.deepEqual(
     filterOrders(orders, { query: "order-4", now: NOW }).map((item) => item.id),
-    ["demo-order-4"],
+    ["demo-order-4"]
   )
 })
 
@@ -283,7 +303,7 @@ test("счётчики этапов честно говорят, сколько 
   // Сумма по этапам равна числу заказов: ни один не потерялся
   assert.equal(
     counters.reduce((sum, item) => sum + item.count, 0),
-    orders.length,
+    orders.length
   )
 })
 
@@ -298,6 +318,6 @@ test("порядок в списке: горящее сверху, закрыт�
 
   assert.deepEqual(
     sorted.map((item) => item.id),
-    ["late", "today", "later", "no-date", "closed"],
+    ["late", "today", "later", "no-date", "closed"]
   )
 })

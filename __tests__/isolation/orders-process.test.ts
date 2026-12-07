@@ -552,6 +552,52 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
     expect(feed.every((row) => row.organizationId === world.orgA)).toBe(true)
   })
 
+  it("мобильное согласование сохраняет цену, статус и историю одной операцией", async () => {
+    const orderId = seedOrder("mobileagree", world.orgA, {
+      status: "negotiation",
+      negotiationStatus: "in_progress",
+      agreedPrice: null,
+    })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${orderId}`, {
+        cookie: cookieA,
+        body: { status: "agreed", negotiationStatus: "agreed", agreedPrice: 23000 },
+      }),
+      routeContext({ id: orderId })
+    )
+    expect(response.status).toBe(200)
+    expect(rowOf("order", orderId)).toMatchObject({
+      status: "agreed",
+      negotiationStatus: "agreed",
+      agreedPrice: 23000,
+      price: 25000,
+    })
+    expect(negotiationRows(orderId).some((row) => row.kind === "price_change" && row.priceOffer === 23000)).toBe(true)
+    expect(negotiationRows(orderId).some((row) => row.kind === "status_change")).toBe(true)
+  })
+
+  it("согласование без установленной цены не выдаёт предварительную цену за согласованную", async () => {
+    const orderId = seedOrder("mobilenoprice", world.orgA, {
+      status: "negotiation",
+      negotiationStatus: "in_progress",
+      agreedPrice: null,
+    })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${orderId}`, {
+        cookie: cookieA,
+        body: { status: "agreed", negotiationStatus: "agreed", agreedPrice: null },
+      }),
+      routeContext({ id: orderId })
+    )
+    expect(response.status).toBe(200)
+    expect(rowOf("order", orderId)).toMatchObject({
+      status: "agreed",
+      negotiationStatus: "agreed",
+      agreedPrice: null,
+      price: 25000,
+    })
+  })
+
   it("итог переговоров переводит заказ: договорились → согласован", async () => {
     const orderId = seedOrder("stage5", world.orgA, { status: "search", negotiationStatus: "new" })
 
