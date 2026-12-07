@@ -16,14 +16,11 @@
 
 import { NextRequest, NextResponse } from "next/server"
 
+import { DISPATCH_KIND, DISPATCH_CANCEL_KIND } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import {
-  NEGOTIATION_KIND_LABELS,
-  isNegotiationKind,
-  type NegotiationKind,
-} from "@/lib/orders/stages"
+import { NEGOTIATION_KIND_LABELS, isNegotiationKind, type NegotiationKind } from "@/lib/orders/stages"
 
 export const dynamic = "force-dynamic"
 
@@ -85,7 +82,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     // org-audit: ok — заказ проверен на принадлежность организации выше (findFirst + scopedWhere)
     const entries = await prisma.orderNegotiation.findMany({
-      where: { orderId: order.id },
+      where: { orderId: order.id, kind: { notIn: [DISPATCH_KIND, DISPATCH_CANCEL_KIND] } },
       orderBy: { createdAt: "desc" },
       take: 500,
     })
@@ -102,18 +99,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         routeTo: order.routeTo,
         clientName: order.clientName,
         clientContact: order.clientContact,
-        nextFollowUpAt: order.nextFollowUpAt
-          ? new Date(order.nextFollowUpAt).toISOString()
-          : null,
+        nextFollowUpAt: order.nextFollowUpAt ? new Date(order.nextFollowUpAt).toISOString() : null,
       },
       entries: entries.map(describeEntry),
     })
   } catch (error) {
     console.error("[orders/negotiation GET] error:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось загрузить согласование" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось загрузить согласование" }, { status: 500 })
   }
 }
 
@@ -143,7 +135,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         success: false,
         error: `Недопустимый тип записи. Доступно: ${MANUAL_KINDS.join(", ")}`,
       },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -151,7 +143,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   if (text && text.length > MAX_TEXT) {
     return NextResponse.json(
       { success: false, error: `Слишком длинный текст (максимум ${MAX_TEXT} символов)` },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -159,10 +151,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   if (body.priceOffer !== undefined && body.priceOffer !== null && body.priceOffer !== "") {
     const parsed = Number(body.priceOffer)
     if (!Number.isFinite(parsed) || parsed < 0) {
-      return NextResponse.json(
-        { success: false, error: "Цена должна быть числом не меньше нуля" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Цена должна быть числом не меньше нуля" }, { status: 400 })
     }
     priceOffer = Math.round(parsed)
   }
@@ -170,15 +159,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   if (kind === "price_offer" && priceOffer === null) {
     return NextResponse.json(
       { success: false, error: "Для предложения цены укажите сумму (priceOffer)" },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
   if (!text && priceOffer === null) {
-    return NextResponse.json(
-      { success: false, error: "Пустая запись: нужен текст или сумма" },
-      { status: 400 },
-    )
+    return NextResponse.json({ success: false, error: "Пустая запись: нужен текст или сумма" }, { status: 400 })
   }
 
   try {
@@ -210,9 +196,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     })
   } catch (error) {
     console.error("[orders/negotiation POST] error:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось добавить запись" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось добавить запись" }, { status: 500 })
   }
 }

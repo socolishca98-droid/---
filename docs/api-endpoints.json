@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:10:02.342Z",
+  "generatedAt": "2026-12-07T17:40:24.355Z",
   "endpoints": [
     {
       "method": "GET",
@@ -325,6 +325,11 @@
       "method": "GET",
       "route": "/api/docs",
       "group": "docs"
+    },
+    {
+      "method": "GET",
+      "route": "/api/document-dispatch",
+      "group": "document-dispatch"
     },
     {
       "method": "GET",
@@ -719,6 +724,21 @@
     {
       "method": "DELETE",
       "route": "/api/orders/:id",
+      "group": "orders"
+    },
+    {
+      "method": "GET",
+      "route": "/api/orders/:id/document-dispatch",
+      "group": "orders"
+    },
+    {
+      "method": "POST",
+      "route": "/api/orders/:id/document-dispatch",
+      "group": "orders"
+    },
+    {
+      "method": "POST",
+      "route": "/api/orders/:id/document-dispatch/:entryId/cancel",
       "group": "orders"
     },
     {

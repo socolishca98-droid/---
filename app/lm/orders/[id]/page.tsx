@@ -42,7 +42,7 @@ import {
 } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
-import { SendEmailDialog } from "@/components/orders/send-email-dialog"
+import { DocumentDispatchHistory } from "@/components/orders/document-dispatch-history"
 import { OrderStatusChip } from "@/components/logist-mobile/order-card"
 import { ConfirmSheet, Sheet } from "@/components/logist-mobile/sheet"
 import { ActionButton, Card, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
@@ -473,11 +473,7 @@ export default function LogistOrderPage() {
                   Акт (PDF)
                 </Link>
               </div>
-              <SendEmailDialog
-                orderId={order.id}
-                triggerLabel="Написать клиенту"
-                triggerClassName="mt-2 flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 text-[13px] font-medium text-sky-300 active:opacity-70"
-              />
+              <DocumentDispatchHistory key={order.id} orderId={order.id} />
               <Link
                 href={`/lm/routes/manual?orderId=${order.id}`}
                 className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-[13.5px] font-semibold text-amber-300 active:opacity-70"

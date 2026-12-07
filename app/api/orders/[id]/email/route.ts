@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 
+import { DISPATCH_KIND, type DispatchPayload } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -95,7 +96,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
   const sent = await sendSmtpMail(mail.config, { to, subject, text: text.trim() })
   if (!sent.ok) {
-    return NextResponse.json({ success: false, error: `Письмо не отправлено: ${sent.error}` }, { status: 502 })
+    return NextResponse.json(
+      { success: false, error: `Отправка не подтверждена: ${sent.error}. Проверьте почту перед повтором.` },
+      { status: 502 }
+    )
   }
 
   // Письмо уже ушло — запись в ленту best-effort: её сбой не должен превращать
@@ -119,11 +123,38 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     console.error("[orders/email] письмо ушло, но запись в ленту не сохранилась:", error)
   }
 
+  let trackingLogged = true
+  if (template === "invoice" || template === "act") {
+    const payload: DispatchPayload = {
+      version: 1,
+      document: template,
+      source: "smtp_template",
+      channel: "email",
+      recipient: to,
+    }
+    try {
+      await prisma.orderNegotiation.create({
+        data: {
+          organizationId: org.organizationId,
+          orderId: order.id,
+          kind: DISPATCH_KIND,
+          text: JSON.stringify(payload),
+          authorId: org.userId,
+          authorName: auth.value.user.name ?? auth.value.user.email ?? null,
+        },
+      })
+    } catch (error) {
+      trackingLogged = false
+      console.error("[orders/email] письмо принято SMTP, но история отправки не сохранена:", error)
+    }
+  }
   return NextResponse.json({
     success: true,
     logged,
-    message: logged
-      ? "Письмо отправлено и записано в ленту заказа"
-      : "Письмо отправлено, но запись в ленту сохранить не удалось",
+    trackingLogged,
+    message:
+      !logged || !trackingLogged
+        ? "Письмо принято почтовым сервером, но не все записи истории сохранены. Не отправляйте повторно, пока не проверите почту."
+        : "Письмо принято почтовым сервером. Доставка получателю не подтверждена.",
   })
 }

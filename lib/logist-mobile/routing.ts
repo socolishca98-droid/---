@@ -57,7 +57,7 @@ export function staffHome(
   role: string | undefined,
   nextParam: string | null,
   userAgent?: string | null,
-  options?: { owner?: boolean },
+  options?: { owner?: boolean }
 ): string {
   void role
   const explicit = safeInternalPath(nextParam)
@@ -74,9 +74,7 @@ export function staffHome(
 /** Открыт ли сайт с телефона/планшета (по User-Agent). */
 export function isMobileDevice(userAgent: string | null | undefined): boolean {
   if (!userAgent) return false
-  return /Android|iPhone|iPod|iPad|Windows Phone|IEMobile|Opera Mini|Mobile Safari|Mobile\b/i.test(
-    userAgent,
-  )
+  return /Android|iPhone|iPod|iPad|Windows Phone|IEMobile|Opera Mini|Mobile Safari|Mobile\b/i.test(userAgent)
 }
 
 /**
@@ -109,6 +107,7 @@ const TAB_SECTIONS = new Set([
  * со страницы «Организация».
  */
 const SECTION_PARENTS: Record<string, string> = {
+  "/lm/documents": "/lm",
   // «Дежурный» снят с показа, но страница жива (переделывается). Родитель —
   // «Главная»: если старую ссылку кто-то откроет, страница уведёт на /lm, и
   // стрелка «назад» не должна вести в «Ещё», где раздела нет.
@@ -164,7 +163,7 @@ export function mobileParentPath(pathname: string): string {
  */
 export function shouldRedirectStaffToMobile(
   pathname: string,
-  options: { role: string | undefined; userAgent: string | null | undefined; wantsFull: boolean },
+  options: { role: string | undefined; userAgent: string | null | undefined; wantsFull: boolean }
 ): string | null {
   if (options.wantsFull) return null
   if (!options.role) return null
