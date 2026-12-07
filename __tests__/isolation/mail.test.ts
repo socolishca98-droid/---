@@ -15,7 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { memoryDb } from "../__mocks__/prisma-memory"
+import { memoryDb, prisma } from "../__mocks__/prisma-memory"
 import { jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 const nodemailerMocks = vi.hoisted(() => ({
@@ -77,7 +77,7 @@ beforeEach(async () => {
     driverId: world.driverA,
   })
   nodemailerMocks.verify.mockReset().mockResolvedValue(true)
-  nodemailerMocks.sendMail.mockReset().mockResolvedValue({ messageId: "test-id" })
+  nodemailerMocks.sendMail.mockReset().mockResolvedValue({ messageId: "test-id", accepted: ["zakaz@example.ru"] })
   nodemailerMocks.close.mockReset()
 })
 
@@ -289,13 +289,62 @@ describe("POST /api/orders/:id/email", () => {
     expect(call.from).toContain("ООО «Ромашка»")
 
     const entries = negotiationRows(world.orderA)
-    expect(entries).toHaveLength(1)
+    expect(entries).toHaveLength(2)
+    expect(entries[1].kind).toBe("document_dispatch")
+    expect(JSON.parse(entries[1].text)).toMatchObject({
+      document: "invoice",
+      source: "smtp_template",
+      recipient: "zakaz@example.ru",
+    })
     expect(entries[0].kind).toBe("email")
     expect(entries[0].text).toContain("zakaz@example.ru")
     expect(entries[0].text).toContain("счёт")
     expect(entries[0].authorName).toBe("Админ А")
     // чужая организация запись не получает
     expect(negotiationRows(world.orderB)).toHaveLength(0)
+  })
+
+  it("письмо принято SMTP, но сбой истории не предлагает отправлять повторно", async () => {
+    await saveMailConnection(world.orgA, MAIL_INPUT)
+    const delegate = prisma.orderNegotiation
+    const original = delegate.create.bind(delegate)
+    const spy = vi.spyOn(delegate, "create").mockImplementation(async (args: any) => {
+      if (args.data.kind === "document_dispatch") throw new Error("database unavailable")
+      return original(args)
+    })
+    try {
+      const response = await sendEmail(cookieA, world.orderA, {
+        to: "zakaz@example.ru",
+        subject: "Счёт",
+        text: "Текст",
+        template: "invoice",
+      })
+      const data = await jsonOf(response)
+      expect(response.status).toBe(200)
+      expect(data.success).toBe(true)
+      expect(data.trackingLogged).toBe(false)
+      expect(data.message).toContain("Не отправляйте повторно")
+      expect(negotiationRows(world.orderA)).toHaveLength(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it("сервер не принял получателя — записи об отправке нет", async () => {
+    await saveMailConnection(world.orgA, MAIL_INPUT)
+    nodemailerMocks.sendMail.mockResolvedValueOnce({
+      messageId: "test-id",
+      accepted: [],
+      rejected: ["zakaz@example.ru"],
+    })
+    const response = await sendEmail(cookieA, world.orderA, {
+      to: "zakaz@example.ru",
+      subject: "Счёт",
+      text: "Текст",
+      template: "invoice",
+    })
+    expect(response.status).toBe(502)
+    expect(negotiationRows(world.orderA)).toHaveLength(0)
   })
 
   it("неудавшаяся отправка — 502 и записи в ленте нет", async () => {

@@ -392,6 +392,15 @@ export default function LogistHomePage() {
           </div>
         ) : null}
 
+        <Link
+          href="/lm/documents"
+          className="mt-3 flex min-h-[52px] items-center gap-3 rounded-xl border border-border bg-card px-4 text-[13.5px] font-semibold text-foreground active:opacity-70"
+        >
+          <FileText className="h-5 w-5 shrink-0 text-amber-400" />{" "}
+          <span className="flex-1">Проверить отправку счетов и актов</span>
+          <ArrowRight className="h-4 w-4" />
+        </Link>
+
         {routes.data?.hasMore && !routes.error ? (
           <p className="mt-2 text-[12px] text-muted-foreground">
             Данные для документов проверены среди последних 50 рейсов.

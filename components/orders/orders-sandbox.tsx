@@ -13,7 +13,6 @@ import {
   Link2,
   StickyNote,
   Trash2,
-  FileText,
   GripVertical,
   Calendar,
   CheckCircle2,
@@ -28,12 +27,6 @@ import {
   Pencil,
   MoreHorizontal,
   Info,
-  FileCheck,
-  FileSignature,
-  FileSpreadsheet,
-  Receipt,
-  UserCheck,
-  Globe,
   Layers,
   Loader2,
   RefreshCw,
@@ -57,7 +50,6 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { Checkbox } from "@/components/ui/checkbox"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -168,14 +160,6 @@ interface CanvasSheet {
   notes: NoteItem[]
   connections: Connection[]
   groups: OrderGroup[]
-}
-
-interface DocumentTemplate {
-  id: string
-  name: string
-  description: string
-  icon: React.ReactNode
-  category: "transport" | "financial" | "legal"
 }
 
 interface AtiOrderFromApi {
@@ -363,65 +347,6 @@ const GROUP_COLORS: {
     border: "border-cyan-500",
     bg: "bg-cyan-500/8",
     text: "text-cyan-300",
-  },
-]
-
-const DOCUMENT_TEMPLATES: DocumentTemplate[] = [
-  {
-    id: "tn",
-    name: "Транспортная накладная",
-    description: "Основной документ",
-    icon: <FileText className="h-4 w-4 text-blue-400" />,
-    category: "transport",
-  },
-  {
-    id: "contract",
-    name: "Договор-заявка",
-    description: "Заявка на перевозку",
-    icon: <FileSignature className="h-4 w-4 text-purple-400" />,
-    category: "legal",
-  },
-  {
-    id: "waybill",
-    name: "Путевой лист",
-    description: "Учёт работы водителя",
-    icon: <Route className="h-4 w-4 text-green-400" />,
-    category: "transport",
-  },
-  {
-    id: "act",
-    name: "Акт выполненных работ",
-    description: "Подтверждение услуг",
-    icon: <FileCheck className="h-4 w-4 text-emerald-400" />,
-    category: "financial",
-  },
-  {
-    id: "invoice",
-    name: "Счёт на оплату",
-    description: "Счёт для оплаты",
-    icon: <Receipt className="h-4 w-4 text-yellow-400" />,
-    category: "financial",
-  },
-  {
-    id: "proxy",
-    name: "Доверенность",
-    description: "Право получения груза",
-    icon: <UserCheck className="h-4 w-4 text-orange-400" />,
-    category: "legal",
-  },
-  {
-    id: "cmr",
-    name: "CMR",
-    description: "Международная накладная",
-    icon: <Globe className="h-4 w-4 text-cyan-400" />,
-    category: "transport",
-  },
-  {
-    id: "ttn",
-    name: "ТТН",
-    description: "Товарно-транспортная",
-    icon: <FileSpreadsheet className="h-4 w-4 text-indigo-400" />,
-    category: "transport",
   },
 ]
 
@@ -3553,57 +3478,18 @@ export function OrdersSandbox() {
 
 // ==================== ВСПОМОГАТЕЛЬНЫЕ КОМПОНЕНТЫ ====================
 function SendDocumentsDialog({ order, onClose }: { order: OrderItem | null; onClose: () => void }) {
-  const [selectedDocs, setSelectedDocs] = useState<string[]>(["tn", "contract"])
-  const [isSending, setIsSending] = useState(false)
-
-  const handleSend = async (): Promise<void> => {
-    setIsSending(true)
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 1000)
-    })
-    setIsSending(false)
-    onClose()
-    toast.success(`Документы отправлены (${selectedDocs.length})`)
-  }
-
   return (
     <Dialog open={!!order} onOpenChange={onClose}>
       <DialogContent className="bg-slate-900 border-slate-700 text-white sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Отправить документы</DialogTitle>
+          <DialogTitle>Отправка документов</DialogTitle>
         </DialogHeader>
-        <div className="space-y-2 py-4">
-          {DOCUMENT_TEMPLATES.map((doc: any) => (
-            <label
-              key={doc.id}
-              className={cn(
-                "flex items-center gap-3 p-3 rounded-lg border cursor-pointer",
-                selectedDocs.includes(doc.id) ? "bg-blue-500/10 border-blue-500/50" : "border-slate-700"
-              )}
-            >
-              <Checkbox
-                checked={selectedDocs.includes(doc.id)}
-                onCheckedChange={() =>
-                  setSelectedDocs((prev) =>
-                    prev.includes(doc.id) ? prev.filter((i: any) => i !== doc.id) : [...prev, doc.id]
-                  )
-                }
-              />
-              <div className="flex items-center gap-2">
-                {doc.icon}
-                <span className="text-sm">{doc.name}</span>
-              </div>
-            </label>
-          ))}
-        </div>
+        <p className="text-sm text-slate-300">
+          Отправка файлов из этого окна не подключена. Предыдущая кнопка не отправляла документы. Письмо по шаблону
+          счёта или акта можно отправить из карточки заказа; внешнюю отправку — отметить вручную.
+        </p>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            Отмена
-          </Button>
-          <Button onClick={() => void handleSend()} disabled={selectedDocs.length === 0 || isSending}>
-            {isSending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-            Отправить
-          </Button>
+          <Button onClick={onClose}>Понятно</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

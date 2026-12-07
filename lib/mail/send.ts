@@ -67,15 +67,18 @@ export async function sendSmtpMail(
 ): Promise<SendResult> {
   const transport = createTransport(config)
   try {
-    await transport.sendMail({
+    const result = await transport.sendMail({
       from: buildFrom(config),
       to: message.to,
       subject: message.subject,
       text: message.text,
     })
+    if (!Array.isArray(result.accepted) || result.accepted.length === 0) {
+      return { ok: false, error: "почтовый сервер не подтвердил приём получателя; проверьте почту перед повтором" }
+    }
     return { ok: true }
   } catch (error) {
-    return { ok: false, error: sanitizeMailError(error, "письмо не ушло") }
+    return { ok: false, error: sanitizeMailError(error, "отправка не подтверждена; проверьте почту перед повтором") }
   } finally {
     transport.close()
   }

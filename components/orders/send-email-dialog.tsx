@@ -252,7 +252,8 @@ export function SendEmailDialog({
         toast.error(data?.error || "Письмо не отправлено")
         return
       }
-      toast.success(data.message || "Письмо отправлено")
+      if (!data.logged || data.trackingLogged === false) toast.warning(data.message)
+      else toast.success(data.message || "Письмо принято почтовым сервером")
       setOpen(false)
       onSent?.()
     } catch {
