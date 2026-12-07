@@ -1,10 +1,11 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, Clock, FileText } from "lucide-react"
 import { toast } from "sonner"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { ErrorState } from "@/components/logist-mobile/ui"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 
@@ -42,12 +43,38 @@ interface PaymentsResponse {
 
 export default function PaymentsPage() {
   const { user } = useAuth()
-  const { data, loading, reload } = useJsonApi<PaymentsResponse>("/api/payments")
+  const { data, error, loading, reload } = useJsonApi<PaymentsResponse>("/api/payments")
   const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("all")
   const [query, setQuery] = useState("")
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null)
+
+  // С главной приходим сразу к конкретной оплате, без ручного поиска.
+  useEffect(() => {
+    const syncOrder = () => {
+      const id = new URLSearchParams(window.location.search).get("orderId")
+      setFocusedOrderId(id)
+      if (id) {
+        setTab("all")
+        setPeriod("all")
+        setQuery("")
+        setExpandedId(id)
+      }
+    }
+    syncOrder()
+    window.addEventListener("popstate", syncOrder)
+    return () => window.removeEventListener("popstate", syncOrder)
+  }, [])
+
+  function showAllPayments() {
+    const url = new URL(window.location.href)
+    url.searchParams.delete("orderId")
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`)
+    setFocusedOrderId(null)
+    setExpandedId(null)
+  }
 
   const orders = useMemo(() => {
     const base = data?.orders ?? []
@@ -77,12 +104,13 @@ export default function PaymentsPage() {
         : tab === "pending"
           ? orders.filter((order) => !order.isPaid)
           : orders
+    const selected = focusedOrderId ? base.filter((order) => order.id === focusedOrderId) : base
     const q = query.trim().toLowerCase()
-    if (!q) return base
-    return base.filter((order) =>
+    if (!q) return selected
+    return selected.filter((order) =>
       `${order.clientName} ${order.routeFrom} ${order.routeTo} ${order.cargoType} ${order.id}`.toLowerCase().includes(q)
     )
-  }, [orders, tab, query])
+  }, [orders, tab, query, focusedOrderId])
 
   async function markPaid(id: string) {
     setBusyId(id)
@@ -111,95 +139,116 @@ export default function PaymentsPage() {
       <LogistHeader title="Оплаты" subtitle="Контроль расчётов с клиентами" userName={user?.name} back />
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
-        {/* Период как в Отчётах */}
-        <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
-          {(
-            [
-              ["7d", "7 дн"],
-              ["30d", "Месяц"],
-              ["all", "Всё"],
-            ] as const
-          ).map(([key, label]) => (
+        {focusedOrderId && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-foreground">
+            <span>Показана оплата выбранного заказа</span>
             <button
-              key={key}
               type="button"
-              onClick={() => setPeriod(key)}
-              aria-pressed={period === key}
-              className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
-                period === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
-              }`}
+              onClick={showAllPayments}
+              className="min-h-[36px] shrink-0 font-semibold text-amber-400 underline underline-offset-2"
             >
-              {label}
+              Все оплаты
             </button>
-          ))}
-        </div>
-
-        {/* Главная карточка как в Отчётах */}
-        <div className="lm-finance-hero rounded-2xl border p-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
-            <span className="text-xs font-semibold text-amber-400">{paidPercent}% собрано</span>
           </div>
-          <p className="mt-1 text-3xl font-bold tracking-tight text-amber-400">
-            {stats.pending.toLocaleString("ru-RU")} ₽
-          </p>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-background">
-            <div
-              className="h-full rounded-full bg-amber-500 transition-all duration-500"
-              style={{ width: `${paidPercent}%` }}
+        )}
+        {!focusedOrderId && (
+          <>
+            {/* Период как в Отчётах */}
+            <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
+              {(
+                [
+                  ["7d", "7 дн"],
+                  ["30d", "Месяц"],
+                  ["all", "Всё"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPeriod(key)}
+                  aria-pressed={period === key}
+                  className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
+                    period === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Главная карточка как в Отчётах */}
+            <div className="lm-finance-hero rounded-2xl border p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
+                <span className="text-xs font-semibold text-amber-400">{paidPercent}% собрано</span>
+              </div>
+              <p className="mt-1 text-3xl font-bold tracking-tight text-amber-400">
+                {stats.pending.toLocaleString("ru-RU")} ₽
+              </p>
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-background">
+                <div
+                  className="h-full rounded-full bg-amber-500 transition-all duration-500"
+                  style={{ width: `${paidPercent}%` }}
+                />
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
+                <div>
+                  <p className="text-[11.5px] text-muted-foreground">Уже оплачено</p>
+                  <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.paid.toLocaleString("ru-RU")} ₽</p>
+                </div>
+                <div>
+                  <p className="text-[11.5px] text-muted-foreground">Всего по заказам</p>
+                  <p className="mt-0.5 text-sm font-semibold text-foreground">
+                    {stats.total.toLocaleString("ru-RU")} ₽
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 3 строгие вкладки */}
+            <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
+              {(
+                [
+                  ["pending", "Ожидают"],
+                  ["paid", "Оплачены"],
+                  ["all", "Все"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  aria-pressed={tab === key}
+                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                    tab === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Поиск */}
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Поиск по клиенту, городу, грузу или заказу..."
+              className="lm-search-field min-h-[44px] w-full rounded-xl px-3 text-[13px] text-foreground outline-none"
             />
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Уже оплачено</p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.paid.toLocaleString("ru-RU")} ₽</p>
-            </div>
-            <div>
-              <p className="text-[11.5px] text-muted-foreground">Всего по заказам</p>
-              <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.total.toLocaleString("ru-RU")} ₽</p>
-            </div>
-          </div>
-        </div>
-
-        {/* 3 строгие вкладки */}
-        <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
-          {(
-            [
-              ["pending", "Ожидают"],
-              ["paid", "Оплачены"],
-              ["all", "Все"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              aria-pressed={tab === key}
-              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-                tab === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Поиск */}
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Поиск по клиенту, городу, грузу или заказу..."
-          className="lm-search-field min-h-[44px] w-full rounded-xl px-3 text-[13px] text-foreground outline-none"
-        />
-
+          </>
+        )}
         {/* Список */}
         {loading ? (
           <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
             Загружаем оплаты...
           </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={reload} />
         ) : filtered.length === 0 ? (
           <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
-            В этом разделе пока пусто
+            {focusedOrderId
+              ? "Оплата этого заказа не найдена. Возможно, сумма ещё не указана или заказ изменился."
+              : "В этом разделе пока пусто"}
           </div>
         ) : (
           <div className="space-y-2">

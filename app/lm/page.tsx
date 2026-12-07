@@ -14,12 +14,12 @@
 "use client"
 
 import Link from "next/link"
-import type { ComponentType } from "react"
+import { useState, type ComponentType } from "react"
 import {
   AlertTriangle,
   ArrowRight,
-  BellRing,
   CheckCircle2,
+  ChevronDown,
   FileText,
   Package,
   Plus,
@@ -45,20 +45,13 @@ import {
   type MobileOrder,
   type MobileRoute,
 } from "@/lib/logist-mobile/types"
-import { formatDeadline, plural, routeTitle } from "@/lib/logist-mobile/format"
-import { missingForDocuments } from "@/lib/documents/missing"
+import { formatDateShort, formatDeadline, plural, routeTitle, shortRef } from "@/lib/logist-mobile/format"
+import { overdueHomePayments, routesWithDocumentIssues, type HomePayment } from "@/lib/logist-mobile/home-attention"
 
 /**
  * Ответ дежурного — только то, что нужно главному экрану: работает ли он,
  * есть ли что смотреть и одной фразой что именно.
  */
-interface DutyHomeDto {
-  settings: { enabled: boolean }
-  due: boolean
-  headline: string
-  items: Array<{ atiLoadId: string; kind: string; title: string }>
-}
-
 /** Строка «что сделать» — показываем только когда есть что делать */
 interface HomeAction {
   key: string
@@ -72,6 +65,9 @@ interface HomeAction {
   count: number
   /** Подпись под цифрой: «заказов просрочено» */
   caption: string
+  details?: Array<{ id: string; href: string; title: string; detail: string }>
+  detailsLabel?: string
+  disclaimer?: string
 }
 
 export default function LogistHomePage() {
@@ -82,7 +78,11 @@ export default function LogistHomePage() {
   const orders = useJsonApi<{ orders: MobileOrder[] }>(user ? "/api/orders?limit=200" : null)
   // includeClosed=1: завершённые рейсы нужны для пункта «рейс закрыт, а для
   // документов не хватает данных» — без флага API отрезает их из списка.
-  const routes = useJsonApi<{ routes: MobileRoute[] }>(user ? "/api/routes?limit=50&includeClosed=1" : null)
+  const routes = useJsonApi<{ routes: MobileRoute[]; hasMore?: boolean }>(
+    user ? "/api/routes?limit=50&includeClosed=1" : null
+  )
+  const payments = useJsonApi<{ orders: HomePayment[] }>(user ? "/api/payments?tab=overdue" : null)
+  const [openAction, setOpenAction] = useState<string | null>(null)
   const drivers = useJsonApi<{ drivers: MobileDriver[] }>(user ? "/api/drivers" : null)
   // Заявки на доступ видят и логист, и админ — решение принимает API (пункт 2.4)
   const staff = useJsonApi<{ pendingCount: number }>(user ? "/api/auth/users?status=pending&pageSize=1" : null)
@@ -109,49 +109,23 @@ export default function LogistHomePage() {
   const routesWithoutDriver = activeRoutes.filter((route) => !route.driver)
   const freeDrivers = driverList.filter((driver) => driver.status === "available")
 
-  // ── B3: рейсы завершены, а для документов не хватает данных ──
-  // Берём те же данные, что печать (lib/documents/missing.ts): реквизиты
-  // здесь не проверяем (их видно в диалоге печати), смотрим по рейсу —
-  // экипаж, цены, клиентов, сроки.
-  const routesAwaitingDocuments = routeList
-    .filter((route) => route.status === "completed")
-    .map((route) => ({
-      route,
-      missing: missingForDocuments({
-        route: {
-          driverName: route.driver?.name ?? null,
-          vehiclePlate: route.vehicle?.plate ?? null,
-          orders: (route.orders ?? []).map((order) => ({
-            clientName: order.clientName ?? null,
-            weightKg: order.weight ?? null,
-            priceRub: order.price ?? null,
-            agreedPriceRub: order.agreedPrice ?? null,
-            deadline: order.deadline ?? null,
-            paymentType: order.paymentType ?? null,
-            vatType: order.vatType ?? null,
-          })),
-        },
-      }),
-    }))
-    .filter((item) => item.missing.length > 0)
+  // Показываем проверку данных, не утверждая, что документы не выданы.
+  // На главном экране API отдаёт до 50 последних рейсов; при неполной выборке
+  // явно указываем её границу и не выдаём цифру за итог всей истории.
+  const routesAwaitingDocuments = routesWithDocumentIssues(routeList)
+  const overduePayments = overdueHomePayments(payments.data?.orders ?? [])
+  const overduePaymentsSum = overduePayments.reduce((sum, order) => sum + order.amount, 0)
 
-  // ── B3: просроченные оплаты — срок прошёл, денег нет ──
-  const now = new Date()
-  const overduePayments = orderList.filter((order) => {
-    if (order.isPaid || !order.dueDate) return false
-    return new Date(order.dueDate).getTime() < now.getTime()
-  })
-  const overduePaymentsSum = overduePayments.reduce((sum, order) => sum + (order.agreedPrice ?? order.price ?? 0), 0)
-
-  const loading = sessionLoading || orders.loading || routes.loading || drivers.loading
+  const loading = sessionLoading || orders.loading || routes.loading || drivers.loading || payments.loading
   const routesLoading = sessionLoading || routes.loading
   const driversLoading = sessionLoading || drivers.loading
   const ordersLoading = sessionLoading || orders.loading
-  const anyError = orders.error || routes.error || drivers.error
+  const paymentsLoading = sessionLoading || payments.loading
+  const anyError = orders.error || routes.error || drivers.error || payments.error
   const staffLoading = sessionLoading || staff.loading
 
   // «Сделать сейчас»: сначала то, что остановит работу (просрочка, заявки),
-  // потом то, что нужно распределить. Больше четырёх строк не показываем.
+  // потом то, что нужно распределить. Пустые пункты не показываем.
   const actions: HomeAction[] = (
     [
       {
@@ -198,28 +172,47 @@ export default function LogistHomePage() {
         key: "docs-missing",
         href: "/lm/routes",
         icon: FileText,
-        title: `${routesAwaitingDocuments.length} ${plural(routesAwaitingDocuments.length, ["рейс", "рейса", "рейсов"])} ждут данные для документов`,
-        hint: "рейс закрыт, а счёт и акт не выйдут",
+        title: "Проверить данные для документов",
+        hint: routes.data?.hasMore
+          ? "Среди последних 50 рейсов есть незаполненные данные."
+          : "В завершённых рейсах есть незаполненные данные.",
         tone: "warn",
         count: routesAwaitingDocuments.length,
-        caption: `${plural(routesAwaitingDocuments.length, ["рейс", "рейса", "рейсов"])} ждут документы`,
+        caption: `${plural(routesAwaitingDocuments.length, ["рейс", "рейса", "рейсов"])}: проверьте данные для счетов и актов`,
+        detailsLabel: "Показать рейсы",
+        disclaimer: `${routes.data?.hasMore ? "Проверены последние 50 рейсов. " : ""}Это проверка данных, а не статуса отправки документов.`,
+        details: routesAwaitingDocuments.map(({ route, missing }) => ({
+          id: route.id,
+          href: `/lm/routes/${encodeURIComponent(route.id)}#documents`,
+          title: `${route.name ? `${route.name} · ` : ""}${routeTitle(route.orders[0]?.routeFrom, route.orders[route.orders.length - 1]?.routeTo)}`,
+          detail: `Рейс ${shortRef(route.id)}${route.completedAt ? ` · завершён ${formatDateShort(route.completedAt)}` : ""}. ${missing.map((item) => item.label).join("; ")}`,
+        })),
       },
       {
         key: "payments-overdue",
         href: "/lm/payments",
         icon: Wallet,
-        title: `${overduePayments.length} ${plural(overduePayments.length, ["оплата", "оплаты", "оплат"])} ${plural(overduePayments.length, ["просрочена", "просрочены", "просрочено"])}`,
-        hint: `на ${overduePaymentsSum.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} ₽ — срок прошёл`,
+        title: "Проверить оплаты",
+        hint: `Срок прошёл, оплата не отмечена: ${overduePaymentsSum.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} ₽.`,
         tone: "danger",
         count: overduePayments.length,
-        caption: `${plural(overduePayments.length, ["оплата", "оплаты", "оплат"])} ${plural(overduePayments.length, ["просрочена", "просрочены", "просрочено"])}`,
+        caption: `${plural(overduePayments.length, ["оплата", "оплаты", "оплат"])}: проверьте поступление`,
+        detailsLabel: "Показать заказы",
+        disclaimer:
+          "Проверьте поступление у клиента или в банке. Если деньги пришли, отметьте оплату на странице заказа.",
+        details: overduePayments.map((order) => ({
+          id: order.id,
+          href: `/lm/payments?orderId=${encodeURIComponent(order.id)}`,
+          title: `${order.clientName || "Клиент не указан"} · ${routeTitle(order.routeFrom, order.routeTo)}`,
+          detail: `Заказ ${shortRef(order.id)} · ${order.amount.toLocaleString("ru-RU")} ₽${order.dueDate ? ` · срок ${formatDateShort(order.dueDate)}` : ""} · ${order.overdueDays} ${plural(order.overdueDays, ["день", "дня", "дней"])} после срока`,
+        })),
       },
     ] as HomeAction[]
   )
     .filter((action) => {
       if (action.key === "pending") return !staffLoading && pendingCount > 0
-      if (action.key === "docs-missing") return !routesLoading && routesAwaitingDocuments.length > 0
-      if (action.key === "payments-overdue") return !ordersLoading && overduePayments.length > 0
+      if (action.key === "docs-missing") return !routesLoading && !routes.error && routesAwaitingDocuments.length > 0
+      if (action.key === "payments-overdue") return !paymentsLoading && !payments.error && overduePayments.length > 0
       if (ordersLoading || routesLoading) return false
       // Убираем строки с нулём: «0 просрочено» — это шум, а не дело
       return !action.title.startsWith("0 ")
@@ -239,6 +232,7 @@ export default function LogistHomePage() {
     routes.reload()
     drivers.reload()
     staff.reload()
+    payments.reload()
   }
 
   return (
@@ -304,25 +298,22 @@ export default function LogistHomePage() {
         <SectionTitle title="Сделать сейчас" />
         {loading ? (
           <ListSkeleton rows={2} />
-        ) : actions.length === 0 ? (
+        ) : actions.length === 0 && !anyError ? (
           <div className="flex min-h-[56px] items-center gap-3 rounded-xl border border-success/25 bg-success/[0.07] px-4">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
-            <span className="text-[13.5px] text-success">Нет срочных действий</span>
+            <span className="text-[13.5px] text-success">
+              {routes.data?.hasMore ? "Среди загруженных данных срочных действий не найдено" : "Нет срочных действий"}
+            </span>
           </div>
-        ) : (
+        ) : actions.length > 0 ? (
           <div className="lm-stagger space-y-2.5">
             {actions.map((action) => {
               const Icon = action.icon
               const tileTone = action.tone === "danger" ? "lm-tile lm-tile-danger" : "lm-tile lm-tile-warn"
 
-              return (
-                <Link
-                  key={action.key}
-                  href={action.href}
-                  aria-label={action.title}
-                  data-count={action.count}
-                  className={`${tileTone} active:opacity-90`}
-                >
+              const expanded = openAction === action.key
+              const content = (
+                <>
                   <span className="lm-tile-badge">
                     <Icon className="h-5.5 w-5.5" />
                   </span>
@@ -332,14 +323,80 @@ export default function LogistHomePage() {
                       <span className="lm-tile-caption">{action.caption}</span>
                     </span>
                     <span className="lm-tile-hint block">{action.hint}</span>
+                    {action.details && (
+                      <span className="mt-1 block text-[12px] font-semibold underline underline-offset-2">
+                        {expanded ? "Свернуть" : action.detailsLabel}
+                      </span>
+                    )}
                   </span>
-                  <ArrowRight className="h-4.5 w-4.5 shrink-0 opacity-80" />
-                </Link>
+                  {action.details ? (
+                    <ChevronDown
+                      className={`h-4.5 w-4.5 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`}
+                    />
+                  ) : (
+                    <ArrowRight className="h-4.5 w-4.5 shrink-0 opacity-80" />
+                  )}
+                </>
+              )
+              return (
+                <div key={action.key}>
+                  {action.details ? (
+                    <button
+                      type="button"
+                      className={`${tileTone} w-full text-left active:opacity-90`}
+                      data-count={action.count}
+                      aria-expanded={expanded}
+                      aria-controls={`action-${action.key}`}
+                      onClick={() => setOpenAction(expanded ? null : action.key)}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    <Link
+                      href={action.href}
+                      aria-label={`${action.title}. ${action.hint}`}
+                      data-count={action.count}
+                      className={`${tileTone} active:opacity-90`}
+                    >
+                      {content}
+                    </Link>
+                  )}
+                  {action.details && expanded && (
+                    <div id={`action-${action.key}`} className="mt-2 rounded-xl border border-border bg-card p-3">
+                      <p className="text-[12.5px] leading-relaxed text-muted-foreground">{action.disclaimer}</p>
+                      <div className="mt-2 max-h-[360px] space-y-2 overflow-y-auto overscroll-contain">
+                        {action.details.map((detail) => (
+                          <Link
+                            key={detail.id}
+                            href={detail.href}
+                            className="block rounded-lg border border-border/70 bg-background/60 px-3 py-2.5 active:opacity-70"
+                          >
+                            <span className="flex items-start gap-2 text-[13.5px] font-semibold text-foreground">
+                              <span className="min-w-0 flex-1 break-words">{detail.title}</span>
+                              <ArrowRight className="mt-0.5 h-4 w-4 shrink-0" />
+                            </span>
+                            <span className="mt-1 block text-[12px] leading-relaxed text-muted-foreground">
+                              {detail.detail}
+                            </span>
+                            <span className="mt-1.5 block text-[12px] font-semibold text-amber-400">
+                              {action.key === "docs-missing" ? "Открыть документы рейса" : "Открыть оплату заказа"} →
+                            </span>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               )
             })}
           </div>
-        )}
+        ) : null}
 
+        {routes.data?.hasMore && !routes.error ? (
+          <p className="mt-2 text-[12px] text-muted-foreground">
+            Данные для документов проверены среди последних 50 рейсов.
+          </p>
+        ) : null}
         {anyError ? (
           <div className="mt-6">
             <ErrorState message={anyError} onRetry={refresh} />
@@ -359,42 +416,6 @@ export default function LogistHomePage() {
               ))}
             </div>
           )}
-
-          {/* B3: рейсы закрыты, а для документов не хватает данных — счёт и акт не выйдут */}
-          {routesAwaitingDocuments.length > 0 ? (
-            <>
-              <SectionTitle title="Ждут данные для документов" action={{ label: "Все рейсы", href: "/lm/routes" }} />
-              <div className="space-y-2.5">
-                {routesAwaitingDocuments.slice(0, 3).map(({ route, missing }) => {
-                  const meta = ROUTE_STATUS_META[route.status] ?? ROUTE_STATUS_META.planned
-                  const first = route.orders?.[0]
-                  const last = route.orders?.[route.orders.length - 1]
-                  return (
-                    <Link
-                      key={route.id}
-                      href={`/lm/routes/${route.id}`}
-                      className="block rounded-xl border border-border bg-card p-4 active:opacity-70"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">
-                          {route.name || (first ? routeTitle(first.routeFrom, last?.routeTo) : "Рейс")}
-                        </p>
-                        <span
-                          className={`inline-flex shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium ${meta.style}`}
-                        >
-                          {meta.label}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-warning">
-                        <FileText className="h-3.5 w-3.5 shrink-0" />
-                        Не хватает: {missing.map((item) => item.label.toLowerCase()).join(", ")}
-                      </p>
-                    </Link>
-                  )
-                })}
-              </div>
-            </>
-          ) : null}
         </div>
         <div className="panel-rise panel-rise-delay-3">
           <SectionTitle title="Активные рейсы" action={{ label: "Все рейсы", href: "/lm/routes" }} />
