@@ -36,8 +36,8 @@ export async function recognizeInBrowser(
 ): Promise<string> {
   const { createWorker } = await import("tesseract.js")
   if (signal.aborted) throw new Error("Распознавание отменено")
-  onProgress("Загружаем распознаватель и русский язык…")
-  const worker = await createWorker("rus", undefined, {
+  onProgress("Загружаем распознаватель и языковые модели…")
+  const worker = await createWorker("rus+eng", undefined, {
     logger: (event) => {
       if (!signal.aborted && event.status === "recognizing text") {
         onProgress(`Читаем текст: ${Math.round(event.progress * 100)}%`)

@@ -27,15 +27,33 @@ export type ScreenshotFields = Partial<
  */
 export function parseScreenshotText(text: string): ScreenshotFields {
   const patch: ScreenshotFields = {}
-  const lines = text
+  const allLines = text
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((line) => line.trim())
     .filter(Boolean)
+  // После карточки на скриншоте может начинаться следующая заявка. Считаем
+  // заголовком только строку с маршрутом и расстоянием/ставкой — обычная
+  // строка маршрута внутри первой карточки не является новой заявкой.
+  let sawHeading = false
+  let sawContacts = false
+  let end = allLines.length
+  for (let i = 0; i < allLines.length; i++) {
+    const line = allLines[i]
+    const heading = /(?:→|->|\s[-–—]\s)/.test(line) && /\d[\d \t]*(?:км|km|руб|₽)/i.test(line)
+    if (heading && (sawHeading || sawContacts)) {
+      end = i
+      break
+    }
+    if (heading) sawHeading = true
+    if (/^КОНТАКТЫ$/i.test(line)) sawContacts = true
+  }
+  const lines = allLines.slice(0, end)
+  text = lines.join("\n")
 
   const cleanCity = (s?: string) =>
     (s ?? "")
       .replace(/^[^А-ЯЁA-Z]+/i, "")
-      .replace(/[ \t]+\d[\d \t.,]*(?:тыс\.?[ \t]*руб|руб|₽|км).*$/i, "")
+      .replace(/[ \t]+\d[\d \t.,]*(?:тыс\.?[ \t]*руб|руб|₽|км|km).*$/i, "")
       .trim()
   const labelValue = (pattern: RegExp) => {
     const index = lines.findIndex((line) => pattern.test(line))
@@ -53,10 +71,9 @@ export function parseScreenshotText(text: string): ScreenshotFields {
   const routeLine = lines.find((line) => {
     if (/^→/.test(line)) return false
     const parts = line.split(/\s*(?:→|->|\s[-–—]\s)\s*/)
-    return (
-      parts.length === 2 &&
-      parts.every((part) => /[А-ЯЁA-Z]/i.test(part) && !/^\s*\d/.test(part) && !/(?:руб|₽|ндс|км|телефон)/i.test(part))
-    )
+    if (parts.length !== 2 || /(?:руб|₽|ндс|км|телефон)/i.test(parts[0])) return false
+    const cities = parts.map(cleanCity)
+    return cities.every((city) => city && /[А-ЯЁA-Z]/i.test(city) && !/(?:руб|₽|ндс|км|телефон)/i.test(city))
   })
   const routeParts = routeLine?.split(/\s*(?:→|->|\s[-–—]\s)\s*/) ?? []
   const arrowIndex = lines.findIndex((line) => /^→\s*[А-ЯЁA-Z]/i.test(line))
@@ -85,13 +102,22 @@ export function parseScreenshotText(text: string): ScreenshotFields {
   const contactStr = allPhones[0] ? `${allPhones[0]}${managerMatch?.[1] ? ` (${managerMatch[1]})` : ""}` : ""
   const contactStr2 = allPhones[1] ?? ""
 
-  const contactsIdx = lines.findIndex((l) => /^КОНТАКТЫ$/i.test(l))
+  const contactsIdx = lines.findIndex((line) => /^КОНТАКТЫ$/i.test(line))
+  const afterContacts = contactsIdx >= 0 ? lines[contactsIdx + 1] : undefined
+  const contactFirm =
+    afterContacts &&
+    /[А-ЯЁA-Z]/i.test(afterContacts) &&
+    !/^(?:код|контакт|телефон|написать)\s*[: ]/i.test(afterContacts) &&
+    !/(?:\+7|8)[ \t\-()]*\d{3}/.test(afterContacts)
+      ? afterContacts
+      : undefined
   const firmLine =
+    contactFirm ??
     lines.find(
-      (l) => /(?:^|\s)(?:ИП|ООО|АО|ПАО)(?![А-ЯЁа-яёA-Za-z])/i.test(l) || /,\s*ИП(?![А-ЯЁа-яёA-Za-z])/i.test(l)
-    ) ?? (contactsIdx >= 0 && /[А-ЯЁA-Z]/i.test(lines[contactsIdx + 1] ?? "") ? lines[contactsIdx + 1] : undefined)
+      (line) => /(?:^|\s)(?:ИП|ООО|АО|ПАО)(?![А-ЯЁа-яёA-Za-z])/i.test(line) || /,\s*ИП(?![А-ЯЁа-яёA-Za-z])/i.test(line)
+    )
 
-  const refMatch = text.match(/(реф\.?\s*[-+]?\d*°?|тент|фургон|изотерм|борт|трал)/i)
+  const refMatch = text.match(/(реф\.?(?:[ \t]*(?:[-+]\d+(?:°[cс]?)?|\d+°[cс]?))?|тент|фургон|изотерм|борт|трал)/i)
   const extraLines = lines
     .filter(
       (l) =>
@@ -99,6 +125,10 @@ export function parseScreenshotText(text: string): ScreenshotFields {
         !/нояб|дек|янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ТракРадар|^\d+\s*т,|м3|м³|МЗ/i.test(l)
     )
     .map((l) => l.replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "").trim())
+  const listingDates = text.match(
+    /\b\d{1,2}(?:[ \t]*[-–—][ \t]*\d{1,2})?[ \t]+(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек)\.?/i
+  )
+  if (listingDates) extraLines.unshift(`Даты в объявлении: ${listingDates[0]}`)
   const notesVal = Array.from(new Set(extraLines)).slice(0, 6).join("\n")
 
   let priceVal = ""

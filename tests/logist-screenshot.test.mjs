@@ -64,6 +64,55 @@ test("стрелка в отдельной строке и форма биржи
   assert.equal(fields.notes, "150 000 руб НДС")
 })
 
+test("снимок биржи: верхняя карточка, искажённые значки, две ставки и латинское имя", () => {
+  const text = `10:10
+© Москва - Ростов-на-Дону 1345 км 235 000 руб
+7-12 дек., ТНП 174,7 руб/км
+20 т, отд.машина , реф. 5
+CompanyTrans (Иванов Иван
+Иванович, ИП)
+СТАВКА
+235 000 руб с НДС 174,7 руб/км
+192 000 руб без НДС 142,8 руб/км
+без торга
+ТРАНСПОРТ
+реф.
+20 / - ТНП
+МАРШРУТ
+RUS 1345 km#abc
+3» Москва — +» Ростов-на-Дону
+КОНТАКТЫ
+CompanyTrans (Иванов Иван Иванович, ИП)
+Код:123456, гр/вл.-пер
+Написать +7 900 123-45-67, Алексей
+Москва - Уфа 1300 км 215 000 руб
+Контакты
++7 901 234-56-78
+40 т, фургон`
+  const fields = parseScreenshotText(text)
+  assert.equal(fields.routeFrom, "Москва")
+  assert.equal(fields.routeTo, "Ростов-на-Дону")
+  assert.equal(fields.weight, "20000")
+  assert.equal(fields.price, "235000")
+  assert.equal(fields.clientName, "CompanyTrans (Иванов Иван Иванович, ИП)")
+  assert.equal(fields.clientContact, "+7 900 123-45-67 (Алексей)")
+  assert.equal(fields.clientContact2, undefined)
+  assert.equal(fields.requirements, "реф.")
+  assert.equal(fields.cargoType, "ТНП")
+  assert.match(fields.notes, /Даты в объявлении: 7-12 дек\./)
+  assert.match(fields.notes, /235 000 руб с НДС/)
+  assert.match(fields.notes, /192 000 руб без НДС/)
+  assert.doesNotMatch(fields.notes, /215 000/)
+})
+
+test("заголовок с цифрами и значками — маршрут, а не ставка", () => {
+  const fields = parseScreenshotText("3» Москва — +» Казань 700 км 60 000 руб\n5 т")
+  assert.equal(fields.routeFrom, "Москва")
+  assert.equal(fields.routeTo, "Казань")
+  assert.equal(fields.price, "60000")
+  assert.equal(fields.weight, "5000")
+})
+
 test("подписи в отдельных строках не подставляют одну и ту же точку вместо маршрута", () => {
   const fields = parseScreenshotText("Откуда:\nЯрославль\nКуда:\nМосква\nВес: 5 т")
   assert.equal(fields.routeFrom, "Ярославль")
