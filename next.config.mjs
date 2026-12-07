@@ -38,9 +38,9 @@ const nextConfig = {
     const isProd = process.env.NODE_ENV === "production"
     const csp = [
       "default-src 'self'",
-      // cdn.jsdelivr.net — браузерный tesseract.js-фолбэк распознавания скриншотов
-      // (app/lm/orders/new): без него браузер блокирует загрузку скрипта
-      "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
+      // Tesseract загружает код воркера с jsDelivr; для его WASM нужен
+      // wasm-unsafe-eval. Это не разрешает выполнение строк как JavaScript.
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",

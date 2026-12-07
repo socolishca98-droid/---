@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireStaffAuth } from "@/lib/api-auth"
 import { buildRateLimitHeaders, checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
+import { parseScreenshotProviderResponse } from "@/lib/logist-mobile/screenshot-provider"
 
 export const dynamic = "force-dynamic"
 
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { success: false, error: "Слишком много запросов на распознавание. Подождите немного." },
-      { status: 429, headers: buildRateLimitHeaders(rateLimit) },
+      { status: 429, headers: buildRateLimitHeaders(rateLimit) }
     )
   }
 
@@ -60,7 +61,7 @@ export async function POST(request: NextRequest) {
           code: "needs_ai_key",
           error: "Распознавание скриншотов не настроено. Заполните поля по скриншоту вручную.",
         },
-        { status: 503 },
+        { status: 503 }
       )
     }
     try {
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
       fd.append("isTable", "true")
       const ocrRes = await fetch("https://api.ocr.space/parse/image", {
         method: "POST",
+        signal: AbortSignal.timeout(20000),
         headers: { apikey: ocrKey },
         body: fd,
       })
@@ -88,7 +90,7 @@ export async function POST(request: NextRequest) {
         code: "needs_ai_key",
         error: "Распознавание скриншотов временно перегружено.",
       },
-      { status: 503 },
+      { status: 503 }
     )
   }
 
@@ -101,6 +103,7 @@ export async function POST(request: NextRequest) {
   try {
     const res = await fetch(endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(20000),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -126,21 +129,17 @@ export async function POST(request: NextRequest) {
       const txt = await res.text().catch(() => "")
       return NextResponse.json(
         { success: false, error: `Ошибка сервиса распознавания (${res.status}): ${txt.slice(0, 120)}` },
-        { status: 502 },
+        { status: 502 }
       )
     }
 
     const data = await res.json()
     const raw = String(data?.choices?.[0]?.message?.content ?? "").trim()
-    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim()
-    const parsed = JSON.parse(cleaned)
+    const parsed = parseScreenshotProviderResponse(raw)
 
     return NextResponse.json({ success: true, fields: parsed })
   } catch (error) {
     console.error("[parse-screenshot] не удалось распознать скриншот:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось распознать скриншот" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось распознать скриншот" }, { status: 500 })
   }
 }

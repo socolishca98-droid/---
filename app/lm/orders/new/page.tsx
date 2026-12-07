@@ -14,7 +14,7 @@
 
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { ArrowRight, Check, Loader2, MapPin, User, Wallet } from "lucide-react"
@@ -24,6 +24,8 @@ import { SendEmailDialog } from "@/components/orders/send-email-dialog"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
+import { parseScreenshotText, normalizeScreenshotFields } from "@/lib/logist-mobile/screenshot-parse"
+import { recognizeInBrowser, runWithDeadline } from "@/lib/logist-mobile/screenshot-ocr"
 
 interface FormState {
   routeFrom: string
@@ -60,105 +62,6 @@ const EMPTY: FormState = {
 /** Что чаще всего везут — подсказки на старте, дальше подставляются свои. */
 const CARGO_HINTS = ["Паллеты", "Продукты", "Стройматериалы", "Оборудование", "Металл"]
 
-/**
- * Разбор текста скриншота в поля заказа.
- *
- * Текст приходит из двух мест: серверной OCR.space (api/orders/parse-screenshot,
- * поле rawText) и браузерного tesseract.js (запасной режим без ключей).
- * Логика одна — иначе два режима заполняли бы форму по-разному.
- * Возвращаем только то, что нашли: пустые поля не затирают уже введённое.
- */
-function parseScreenshotText(text: string): Partial<FormState> {
-  const patch: Partial<FormState> = {}
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-
-  const routeLine = lines
-    .slice(0, 8)
-    .find((l) => /\s+[-–—>→]+\s+/.test(l) && !/руб|НДС|км|^\d/.test(l.split(/\s+[-–—>→]+\s+/)[0]))
-  const routeParts = routeLine ? routeLine.split(/\s+[-–—>→]+\s+/) : []
-  const cleanCity = (s?: string) =>
-    (s ?? "")
-      .replace(/^[^А-ЯЁA-Z]+/i, "")
-      .replace(/^(?:Q\d+|O\d+|\d+)\s*[-–—]?\s*/i, "")
-      .replace(/\s+\d[\d\s.,]*(?:тыс\.?\s*руб|руб|₽|км).*$/i, "")
-      .trim()
-  const routeFromAlt =
-    cleanCity(routeParts[0]) ||
-    cleanCity(lines.find((l) => /\([А-ЯЁа-яёA-Za-z.\s]+\)/.test(l) && !/км|руб|НДС|Код/i.test(l)))
-  const arrowLine = lines.find((l) => /^→\s*[А-ЯЁ]/.test(l))
-  const routeToAlt = cleanCity(routeParts[1]) || cleanCity(arrowLine?.replace(/^→\s*/, ""))
-  const tysMatch = text.match(/(\d+(?:[.,]\d+)?)\s*тыс\.?\s*руб/i)
-  const rubMatch = text.match(/(\d[\d\s]{3,})\s*(?:₽|руб)/i)
-  const weightMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:т(?![а-яё])|тонн|кг)/i)
-  const slashMatch = text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s+([^\n]+)/)
-  const volMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:м3|м³|куб)/i)
-
-  const allPhones = Array.from(
-    new Set(
-      (text.match(/(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}/g) ?? []).map((p) => p.trim())
-    )
-  )
-  const managerMatch = text.match(
-    /(?:\+7|8)[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-()]*\d{2}[\s\-()]*\d{2}[,\s]+([А-ЯЁ][а-яё]{2,20})/
-  )
-  const contactStr = allPhones[0] ? `${allPhones[0]}${managerMatch?.[1] ? ` (${managerMatch[1]})` : ""}` : ""
-  const contactStr2 = allPhones[1] ?? ""
-
-  const contactsIdx = lines.findIndex((l) => /^КОНТАКТЫ$/i.test(l))
-  const firmLine =
-    lines.find((l) => /(?:^|\s)(?:ИП|ООО|АО|ПАО)\b/i.test(l) || /,\s*ИП\b/i.test(l)) ??
-    (contactsIdx >= 0 ? lines[contactsIdx + 1] : undefined)
-
-  const refMatch = text.match(/(реф\.?\s*[-+]?\d*°?|тент|фургон|изотерм|борт|трал)/i)
-  const extraLines = lines
-    .filter(
-      (l) =>
-        /(\d[\d\s.,]*\s*(?:тыс\.?\s*руб|₽|руб).*(?:НДС|нал)|предопл|загр\/выгр|без торга|прям\.дог)/i.test(l) &&
-        !/нояб|дек|янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ТракРадар|^\d+\s*т,|м3|м³|МЗ/i.test(l)
-    )
-    .map((l) => l.replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "").trim())
-  const notesVal = Array.from(new Set(extraLines)).slice(0, 6).join("\n")
-
-  let priceVal = ""
-  if (tysMatch) {
-    priceVal = String(Math.round(parseFloat(tysMatch[1].replace(",", ".")) * 1000))
-  } else if (rubMatch) {
-    priceVal = rubMatch[1].replace(/\s+/g, "")
-  }
-
-  let weightKg = ""
-  if (weightMatch) {
-    const num = parseFloat(weightMatch[1].replace(",", "."))
-    weightKg = /кг/i.test(weightMatch[0]) ? String(Math.round(num)) : String(Math.round(num * 1000))
-  } else if (slashMatch) {
-    weightKg = String(Math.round(parseFloat(slashMatch[1].replace(",", ".")) * 1000))
-  }
-
-  const volVal =
-    volMatch?.[1]?.replace(",", ".") ??
-    (slashMatch?.[2] && /\d/.test(slashMatch[2]) ? slashMatch[2].replace(",", ".") : "")
-  const dateCargoMatch = text.match(
-    /(?:янв|фев|мар|апр|май|июн|июл|авг|сен|окт|нояб|дек)\.?\s*,?\s*([А-ЯЁа-яё][^\n]{2,40})/
-  )
-  const baseCargo = (slashMatch?.[3] ?? dateCargoMatch?.[1] ?? "").replace(/\s+\d+[.,]?\d*\s*руб\/км.*$/i, "").trim()
-
-  if (routeFromAlt) patch.routeFrom = routeFromAlt
-  if (routeToAlt) patch.routeTo = routeToAlt
-  if (weightKg) patch.weight = weightKg
-  if (volVal) patch.volume = volVal
-  if (priceVal) patch.price = priceVal
-  if (firmLine?.trim()) patch.clientName = firmLine.trim()
-  if (contactStr) patch.clientContact = contactStr
-  if (contactStr2) patch.clientContact2 = contactStr2
-  if (baseCargo) patch.cargoType = baseCargo
-  if (refMatch?.[1]?.trim()) patch.requirements = refMatch[1].trim()
-  if (notesVal) patch.notes = notesVal
-  return patch
-}
-
 interface ClientSuggestion {
   id: string
   name: string
@@ -179,67 +82,109 @@ export default function NewOrderPage() {
   const [scanning, setScanning] = useState(false)
   const [scanNote, setScanNote] = useState<string | null>(null)
 
+  const [scanText, setScanText] = useState("")
+  const scanController = useRef<AbortController | null>(null)
+  useEffect(() => () => scanController.current?.abort(), [])
+
   async function handleScreenshotUpload(file: File) {
+    const controller = new AbortController()
+    scanController.current = controller
+    const initialForm = form
     setScanning(true)
-    setScanNote(null)
+    setScanNote("Отправляем изображение на распознавание…")
+    setScanText("")
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result ?? ""))
-        reader.onerror = () => reject(new Error("Не удалось прочитать файл"))
-        reader.readAsDataURL(file)
-      })
-      const res = await apiSend<{ fields?: Partial<FormState>; rawText?: string; code?: string; error?: string }>(
-        "/api/orders/parse-screenshot",
-        "POST",
-        { imageDataUrl: dataUrl }
+      const dataUrl = await runWithDeadline<string>(
+        (signal) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result ?? ""))
+            reader.onerror = () => reject(new Error("Не удалось прочитать изображение"))
+            signal.addEventListener(
+              "abort",
+              () => {
+                reader.abort()
+                reject(new Error("Распознавание отменено"))
+              },
+              { once: true }
+            )
+            reader.readAsDataURL(file)
+          }),
+        15000,
+        controller.signal
       )
-      // Сервер мог вернуть распознанный текст (OCR.space) — разбираем его тем же
-      // разбором, что и браузерный tesseract, иначе распознаётся второй раз бесплатно.
-      if (res.ok && typeof res.data?.rawText === "string" && res.data.rawText.trim()) {
-        const patch = parseScreenshotText(res.data.rawText)
-        setForm((prev) => ({ ...prev, ...patch }))
-        setScanNote("Текст распознан — проверьте и поправьте поля")
+
+      let response: {
+        ok: boolean
+        status: number
+        data: { rawText?: unknown; fields?: unknown; error?: string }
+      } | null = null
+      try {
+        response = await runWithDeadline(
+          async (signal) => {
+            const res = await fetch("/api/orders/parse-screenshot", {
+              method: "POST",
+              credentials: "include",
+              signal,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ imageDataUrl: dataUrl }),
+            })
+            return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) }
+          },
+          25000,
+          controller.signal
+        )
+      } catch {
+        if (controller.signal.aborted) throw new Error("Распознавание отменено")
+      }
+      if (response && [401, 403, 429].includes(response.status)) {
+        throw new Error(response.data.error || "Не удалось выполнить распознавание. Повторите позже.")
+      }
+      let rawText = response?.ok && typeof response.data.rawText === "string" ? response.data.rawText : ""
+      let fields = response?.ok ? normalizeScreenshotFields(response.data.fields) : {}
+      if (!rawText.trim() && !Object.keys(fields).length) {
+        setScanNote("Распознаём на устройстве. При первом запуске нужно загрузить языковую модель…")
+        rawText = await runWithDeadline(
+          (signal) => recognizeInBrowser(dataUrl, signal, setScanNote),
+          90000,
+          controller.signal
+        )
+      }
+      if (controller.signal.aborted) return
+      if (rawText.trim()) {
+        setScanText(rawText.slice(0, 8000))
+        fields = normalizeScreenshotFields(parseScreenshotText(rawText))
+      }
+      const entries = Object.entries(fields) as [keyof typeof fields, string][]
+      if (!entries.length) {
+        setScanNote("Текст не удалось разобрать на поля. Попробуйте более чёткий скриншот или заполните заказ вручную.")
         return
       }
-      if (!res.ok || !res.data?.fields) {
-        // Запасной бесплатный режим без ключей — распознаём текст прямо в браузере
-        setScanNote("Распознаём текст с фото…")
-        const w = window as unknown as {
-          Tesseract?: { recognize: (img: string, lang: string) => Promise<{ data: { text: string } }> }
+      setForm((prev) => {
+        const next = { ...prev }
+        for (const [key, value] of entries) {
+          // Если пользователь успел исправить поле во время распознавания, не перезаписываем его.
+          if (prev[key] === initialForm[key]) next[key] = value
         }
-        if (!w.Tesseract) {
-          await new Promise<void>((resolve, reject) => {
-            const s = document.createElement("script")
-            s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"
-            s.onload = () => resolve()
-            s.onerror = () => reject(new Error("OCR не загрузился"))
-            document.head.appendChild(s)
-          })
-        }
-        const ocr = await w.Tesseract!.recognize(dataUrl, "rus+eng")
-        const patch = parseScreenshotText(String(ocr?.data?.text ?? ""))
-        setForm((prev) => ({ ...prev, ...patch }))
-        setScanNote("Текст распознан — проверьте и поправьте поля")
-        return
-      }
-      const f = res.data.fields
-      setForm((prev) => ({
-        ...prev,
-        routeFrom: f.routeFrom ? String(f.routeFrom) : prev.routeFrom,
-        routeTo: f.routeTo ? String(f.routeTo) : prev.routeTo,
-        cargoType: f.cargoType ? String(f.cargoType) : prev.cargoType,
-        weight: f.weight ? String(f.weight) : prev.weight,
-        volume: f.volume ? String(f.volume) : prev.volume,
-        price: f.price ? String(f.price) : prev.price,
-        clientName: f.clientName ? String(f.clientName) : prev.clientName,
-        clientContact: f.clientContact ? String(f.clientContact) : prev.clientContact,
-      }))
-      setScanNote("Поля заполнены с фото — проверьте и сохраните")
-    } catch {
-      setScanNote("Не удалось обработать изображение")
+        return next
+      })
+      const missingRoute = !fields.routeFrom || !fields.routeTo
+      setScanNote(
+        missingRoute
+          ? "Некоторые поля заполнены. Проверьте маршрут: один или оба адреса не распознаны."
+          : "Поля заполнены по скриншоту. Проверьте их перед сохранением."
+      )
+    } catch (error) {
+      setScanNote(
+        controller.signal.aborted
+          ? "Распознавание отменено. Можно выбрать скриншот ещё раз."
+          : `${error instanceof Error ? error.message : "Не удалось распознать изображение"}. Попробуйте ещё раз или заполните поля вручную.`
+      )
     } finally {
-      setScanning(false)
+      if (scanController.current === controller) {
+        scanController.current = null
+        setScanning(false)
+      }
     }
   }
 
@@ -396,8 +341,8 @@ export default function NewOrderPage() {
             <p className="text-[13.5px] font-semibold text-amber-300">
               {scanning ? "Распознаём заявку…" : "Заполнить по фото / скриншоту"}
             </p>
-            <p className="text-[11.5px] text-muted-foreground">
-              {scanNote ?? "Выберите скриншот или фото — поля заполнятся сами"}
+            <p role="status" aria-live="polite" className="text-[11.5px] text-muted-foreground">
+              {scanNote ?? "Выберите скриншот. Проверьте распознанные поля перед сохранением."}
             </p>
           </div>
           <input
@@ -412,6 +357,23 @@ export default function NewOrderPage() {
             }}
           />
         </label>
+        {scanning && (
+          <button
+            type="button"
+            onClick={() => scanController.current?.abort()}
+            className="mt-2 min-h-[44px] text-sm font-medium text-primary"
+          >
+            Отменить распознавание
+          </button>
+        )}
+        {scanText && !scanning && (
+          <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer py-2">Показать распознанный текст</summary>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border border-border p-3">
+              {scanText}
+            </pre>
+          </details>
+        )}
       </div>
 
       <div className="space-y-3 px-4 pt-4">
