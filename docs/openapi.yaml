@@ -27,6 +27,7 @@ tags:
   - name: clients
   - name: dashboard
   - name: docs
+  - name: document-dispatch
   - name: drivers
   - name: eta
   - name: expenses
@@ -964,6 +965,20 @@ paths:
       tags: [docs]
       summary: docs
       x-source: app/api/docs/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/document-dispatch:
+    get:
+      tags: [document-dispatch]
+      summary: document-dispatch
+      x-source: app/api/document-dispatch/route.ts
       responses:
         '200':
           description: Успех
@@ -2106,6 +2121,66 @@ paths:
       x-source: app/api/orders/[id]/route.ts
       parameters:
         - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/:id/document-dispatch:
+    get:
+      tags: [orders]
+      summary: orders/:id/document-dispatch
+      x-source: app/api/orders/[id]/document-dispatch/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [orders]
+      summary: orders/:id/document-dispatch
+      x-source: app/api/orders/[id]/document-dispatch/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/:id/document-dispatch/:entryId/cancel:
+    post:
+      tags: [orders]
+      summary: orders/:id/document-dispatch/:entryId/cancel
+      x-source: app/api/orders/[id]/document-dispatch/[entryId]/cancel/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: entryId
           in: path
           required: true
           schema: { type: string }
