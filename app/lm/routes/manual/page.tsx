@@ -180,9 +180,18 @@ export default function ManualRouteBuilderPage() {
     Promise.all([
       // На холст попадают только согласованные заказы, ещё не включённые в рейс.
       // legacy «confirmed» в базе — тот же «согласован» (нормализуется в agreed)
-      fetch("/api/orders?status=agreed,confirmed&limit=200").then((r) => (r.ok ? r.json() : { orders: [] })),
-      fetch("/api/vehicles").then((r) => (r.ok ? r.json() : { vehicles: [] })),
-      fetch("/api/drivers?status=all&limit=200").then((r) => (r.ok ? r.json() : { drivers: [] })),
+      fetch("/api/orders?status=agreed,confirmed&limit=200").then((r) => {
+        if (!r.ok) throw new Error("Не удалось загрузить заказы")
+        return r.json()
+      }),
+      fetch("/api/vehicles").then((r) => {
+        if (!r.ok) throw new Error("Не удалось загрузить машины")
+        return r.json()
+      }),
+      fetch("/api/drivers?status=all&limit=200").then((r) => {
+        if (!r.ok) throw new Error("Не удалось загрузить водителей")
+        return r.json()
+      }),
       preOrder
         ? fetch(`/api/orders/${encodeURIComponent(preOrder)}`).then(async (r) => ({
             ok: r.ok,
@@ -232,7 +241,11 @@ export default function ManualRouteBuilderPage() {
           setOperations(sequentialOperations([list[0].id]))
         }
       })
-      .catch(() => setError("Не удалось загрузить заказы и экипаж. Обновите страницу и повторите."))
+      .catch((error) =>
+        setError(
+          `${error instanceof Error && error.message.startsWith("Не удалось") ? error.message : "Не удалось загрузить заказы и экипаж"}. Обновите страницу и повторите.`
+        )
+      )
   }, [])
 
   const pickedOrders = useMemo(

@@ -27,6 +27,7 @@ import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
 
 export type ClientFormValues = {
   name: string
+  clientKind: string
   inn: string
   kpp: string
   address: string
@@ -71,6 +72,7 @@ function withLegacyOption(
 
 export const EMPTY_CLIENT: ClientFormValues = {
   name: "",
+  clientKind: "",
   inn: "",
   kpp: "",
   address: "",
@@ -93,6 +95,7 @@ export function clientToForm(client: Record<string, unknown> | null): ClientForm
 
   return {
     name: pick("name"),
+    clientKind: pick("clientKind"),
     inn: pick("inn"),
     kpp: pick("kpp"),
     address: pick("address"),
@@ -137,6 +140,7 @@ export function ClientFormDialog({ open, onOpenChange, clientId, initial, onSave
     try {
       const payload: Record<string, unknown> = {
         name: values.name,
+        clientKind: values.clientKind || null,
         inn: values.inn || null,
         kpp: values.kpp || null,
         address: values.address || null,
@@ -194,6 +198,18 @@ export function ClientFormDialog({ open, onOpenChange, clientId, initial, onSave
             </p>
           </div>
 
+          <div className="space-y-2">
+            <Label>Тип клиента</Label>
+            <select
+              value={values.clientKind}
+              onChange={(event) => update("clientKind", event.target.value)}
+              className="min-h-[40px] w-full rounded-md border bg-background px-3 text-sm"
+            >
+              <option value="">Не указан</option>
+              <option value="business">Организация / ИП</option>
+              <option value="individual">Физическое лицо</option>
+            </select>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label>ИНН</Label>

@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url)
 const {
   parseScreenshotText,
   normalizeScreenshotFields,
+  parseScreenshotRates,
 } = require("../.test-build/lib/logist-mobile/screenshot-parse.js")
 const { runWithDeadline } = require("../.test-build/lib/logist-mobile/screenshot-ocr.js")
 const { parseScreenshotProviderResponse } = require("../.test-build/lib/logist-mobile/screenshot-provider.js")
@@ -93,7 +94,12 @@ CompanyTrans (Иванов Иван Иванович, ИП)
   assert.equal(fields.routeFrom, "Москва")
   assert.equal(fields.routeTo, "Ростов-на-Дону")
   assert.equal(fields.weight, "20000")
-  assert.equal(fields.price, "235000")
+  assert.equal(fields.price, undefined)
+  assert.deepEqual(
+    parseScreenshotRates(text).map((item) => item.amount),
+    ["235000", "192000"]
+  )
+  assert.equal(fields.distance, "1345")
   assert.equal(fields.clientName, "CompanyTrans (Иванов Иван Иванович, ИП)")
   assert.equal(fields.clientContact, "+7 900 123-45-67 (Алексей)")
   assert.equal(fields.clientContact2, undefined)
@@ -111,6 +117,36 @@ test("заголовок с цифрами и значками — маршру�
   assert.equal(fields.routeTo, "Казань")
   assert.equal(fields.price, "60000")
   assert.equal(fields.weight, "5000")
+})
+
+test("дата в виде 08/12/2026 не становится массой, объёмом или грузом", () => {
+  const fields = parseScreenshotText("Москва - Казань 800 км 70 000 руб\nПогрузка 08/12/2026\nЦена 70 000 руб")
+  assert.equal(fields.weight, undefined)
+  assert.equal(fields.volume, undefined)
+  assert.equal(fields.cargoType, undefined)
+  assert.equal(fields.distance, "800")
+})
+
+test("разные варианты ставок требуют выбора, повтор и цена за километр не добавляют вариант", () => {
+  const text = "Москва - Казань\n235 000 руб с НДС 174,7 руб/км\n192 тыс. руб без НДС\n235 000 руб с НДС"
+  assert.equal(parseScreenshotText(text).price, undefined)
+  const rates = parseScreenshotRates(text)
+  assert.deepEqual(
+    rates.map((item) => item.amount),
+    ["235000", "192000"]
+  )
+  assert.match(rates[0].label, /с НДС/)
+  assert.match(rates[1].label, /без НДС/)
+})
+
+test("вторая карточка без расстояния и ставки в заголовке не подмешивается", () => {
+  const text =
+    "Москва - Казань 800 км 70 000 руб\nМосква - Тула\nСтавка 30 000 руб\nВес 5 т\nКОНТАКТЫ\nООО Другой\n+7 900 000 11 22"
+  const fields = parseScreenshotText(text)
+  assert.equal(fields.price, "70000")
+  assert.equal(fields.weight, undefined)
+  assert.equal(fields.clientName, undefined)
+  assert.equal(fields.clientContact, undefined)
 })
 
 test("подписи в отдельных строках не подставляют одну и ту же точку вместо маршрута", () => {

@@ -108,13 +108,15 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     // чужой заказ не отличим от несуществующего: ищем внутри своей организации
     const order = await prisma.order.findFirst({
       where: scopedWhere(__org.organizationId, { id }),
+      include: { client: { select: { clientKind: true } } },
     })
 
     if (!order) {
       return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
 
-    return NextResponse.json({ success: true, order })
+    const { client, ...rest } = order
+    return NextResponse.json({ success: true, order: { ...rest, clientKind: client?.clientKind ?? null } })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order GET error"
     console.error("[Order API] GET Error:", message)

@@ -501,6 +501,9 @@ export default function LogistOrderPage() {
                   <p className="text-[15px] font-semibold text-foreground">
                     {order.clientName?.trim() || "Клиент не указан"}
                   </p>
+                  {order.clientKind === "individual" && (
+                    <p className="mt-1 text-xs font-semibold text-primary">Физическое лицо</p>
+                  )}
                   {/* Вторая строка — только когда есть что сказать. Раньше под
                       «Клиент не указан» стояло ещё «контакт не указан»: две
                       строки об одном и том же, и обе бесполезны. */}
@@ -1066,7 +1069,7 @@ function EditSheet({
     }
     const priceValue = price.replace(/[^\d]/g, "")
     if (priceValue) payload.price = Number(priceValue)
-    if (deadline) payload.deadline = new Date(`${deadline}T18:00:00`).toISOString()
+    payload.deadline = deadline ? new Date(`${deadline}T18:00:00`).toISOString() : null
 
     const result = await apiSend(`/api/orders/${order.id}`, "PATCH", payload)
     setSaving(false)

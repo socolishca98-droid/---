@@ -19,6 +19,7 @@ type RouteParams = { params: Promise<{ clientId: string }> }
 
 const EDITABLE_FIELDS = [
   "name",
+  "clientKind",
   "inn",
   "kpp",
   "address",
@@ -71,13 +72,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ success: false, error: "Некорректное тело запроса" }, { status: 400 })
     }
 
-    const unknown = Object.keys(body).filter(
-      (key) => !(EDITABLE_FIELDS as readonly string[]).includes(key),
-    )
+    const unknown = Object.keys(body).filter((key) => !(EDITABLE_FIELDS as readonly string[]).includes(key))
     if (unknown.length > 0) {
       return NextResponse.json(
         { success: false, error: `Неизвестные поля клиента: ${unknown.join(", ")}` },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -115,7 +114,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (!result.ok) {
       return NextResponse.json(
         { success: false, error: result.error, ordersCount: result.ordersCount },
-        { status: result.code === "not_found" ? 404 : 409 },
+        { status: result.code === "not_found" ? 404 : 409 }
       )
     }
 

@@ -23,6 +23,7 @@ export interface MobileOrder {
   vatType?: string | null
   deferredDays?: number | null
   clientName: string | null
+  clientKind?: "individual" | "business" | null
   clientContact: string | null
   deadline: string | null
   dueDate: string | null
@@ -245,6 +246,7 @@ export const LOADING_TYPE_LABELS: Record<string, string> = {
 export interface MobileClient {
   id: string
   name: string
+  clientKind?: "individual" | "business" | null
   inn: string | null
   kpp?: string | null
   address: string | null

@@ -247,6 +247,27 @@ describe("ручное создание заказа (POST /api/orders)", () => 
     expect(order.weight).toBe(18000)
   })
 
+  it("ручной заказ без срока сохраняется без выдуманной даты, запятая и тип клиента не теряются", async () => {
+    const response = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: {
+          routeFrom: "Москва",
+          routeTo: "Тверь",
+          volume: "12,5",
+          clientName: "Петров Иван",
+          clientKind: "individual",
+        },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    expect(rowOf("order", data.order.id).deadline).toBeNull()
+    expect(rowOf("order", data.order.id).volume).toBe(12.5)
+    const client = memoryDb.rows("client").find((row) => row.name === "Петров Иван")
+    expect(client?.clientKind).toBe("individual")
+  })
+
   it("на строку накопленной базы заказ у организации один", async () => {
     const cacheId = seedCacheRow("cache8")
     const body = {

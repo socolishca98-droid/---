@@ -10,7 +10,7 @@ import {
 /** Допустимые значения статуса заказа: канон + прежние (для обратной совместимости). */
 const ORDER_STATUS_VALUES = [...ORDER_STATUSES] as [string, ...string[]]
 const LEGACY_ORDER_STATUS_VALUES = Object.keys(LEGACY_ORDER_STATUS_MAP).filter(
-  (value) => !(ORDER_STATUSES as readonly string[]).includes(value),
+  (value) => !(ORDER_STATUSES as readonly string[]).includes(value)
 ) as [string, ...string[]]
 const NEGOTIATION_STATUS_VALUES = [...NEGOTIATION_STATUSES] as [string, ...string[]]
 
@@ -73,17 +73,11 @@ export const registerSchema = z
       .transform((value) => value.replace(/\s+/g, " ").trim())
       .optional()
       .or(z.literal("")),
-    inviteCode: z
-      .string()
-      .trim()
-      .max(20, "Код приглашения слишком длинный")
-      .optional()
-      .or(z.literal("")),
+    inviteCode: z.string().trim().max(20, "Код приглашения слишком длинный").optional().or(z.literal("")),
     // Согласие на обработку персональных данных (152-ФЗ). Без него регистрация
     // невозможна: согласие — правовое основание обработки, а не формальность.
     acceptedTerms: z.literal(true, {
-      error:
-        "Примите условия: согласие на обработку персональных данных и пользовательское соглашение",
+      error: "Примите условия: согласие на обработку персональных данных и пользовательское соглашение",
     }),
   })
   .superRefine((value, ctx) => {
@@ -113,15 +107,8 @@ export type RegisterInput = z.infer<typeof registerSchema>
  * Организация не передаётся — она берётся из карточки водителя на сервере.
  */
 export const driverLoginSchema = z.object({
-  phone: z
-    .string({ error: "Укажите телефон" })
-    .trim()
-    .min(5, "Укажите телефон")
-    .max(30, "Телефон слишком длинный"),
-  password: z
-    .string({ error: "Укажите пароль" })
-    .min(1, "Укажите пароль")
-    .max(128, "Пароль слишком длинный"),
+  phone: z.string({ error: "Укажите телефон" }).trim().min(5, "Укажите телефон").max(30, "Телефон слишком длинный"),
+  password: z.string({ error: "Укажите пароль" }).min(1, "Укажите пароль").max(128, "Пароль слишком длинный"),
 })
 
 // -------------------- Drivers --------------------
@@ -167,35 +154,58 @@ export const createVehicleSchema = z.object({
   type: z.string().trim().min(1, "Type required").max(50),
   brand: z.string().trim().max(50).optional().or(z.literal("")).or(z.null()),
   model: z.string().trim().max(50).optional().or(z.literal("")).or(z.null()),
-  year: z.union([z.string(), z.number()]).optional().transform((v) => {
-    if (v === undefined || v === "") return undefined
-    const n = typeof v === "string" ? parseInt(v, 10) : v
-    return isNaN(n) ? undefined : n
-  }).pipe(z.number().int().min(1900).max(2100).optional().or(z.undefined())),
-  capacity: z.union([z.string(), z.number()]).transform((v) => {
-    if (typeof v === "string") return parseInt(v, 10)
-    return v
-  }).pipe(z.number().int().min(1, "Capacity min 1").max(100000)),
-  volume: z.union([z.string(), z.number(), z.null(), z.undefined()]).optional().transform((v) => {
-    if (v === null || v === undefined || v === "") return undefined
-    const n = typeof v === "string" ? parseFloat(v) : v
-    return isNaN(n as number) ? undefined : (n as number)
-  }).pipe(z.number().min(0).optional().or(z.undefined())),
-  length: z.union([z.string(), z.number(), z.null(), z.undefined()]).optional().transform((v) => {
-    if (v === null || v === undefined || v === "") return undefined
-    const n = typeof v === "string" ? parseFloat(v) : v
-    return isNaN(n as number) ? undefined : (n as number)
-  }).pipe(z.number().min(0).optional().or(z.undefined())),
-  width: z.union([z.string(), z.number(), z.null(), z.undefined()]).optional().transform((v) => {
-    if (v === null || v === undefined || v === "") return undefined
-    const n = typeof v === "string" ? parseFloat(v) : v
-    return isNaN(n as number) ? undefined : (n as number)
-  }).pipe(z.number().min(0).optional().or(z.undefined())),
-  height: z.union([z.string(), z.number(), z.null(), z.undefined()]).optional().transform((v) => {
-    if (v === null || v === undefined || v === "") return undefined
-    const n = typeof v === "string" ? parseFloat(v) : v
-    return isNaN(n as number) ? undefined : (n as number)
-  }).pipe(z.number().min(0).optional().or(z.undefined())),
+  year: z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((v) => {
+      if (v === undefined || v === "") return undefined
+      const n = typeof v === "string" ? parseInt(v, 10) : v
+      return isNaN(n) ? undefined : n
+    })
+    .pipe(z.number().int().min(1900).max(2100).optional().or(z.undefined())),
+  capacity: z
+    .union([z.string(), z.number()])
+    .transform((v) => {
+      if (typeof v === "string") return parseInt(v, 10)
+      return v
+    })
+    .pipe(z.number().int().min(1, "Capacity min 1").max(100000)),
+  volume: z
+    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return undefined
+      const n = typeof v === "string" ? parseFloat(v) : v
+      return isNaN(n as number) ? undefined : (n as number)
+    })
+    .pipe(z.number().min(0).optional().or(z.undefined())),
+  length: z
+    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return undefined
+      const n = typeof v === "string" ? parseFloat(v) : v
+      return isNaN(n as number) ? undefined : (n as number)
+    })
+    .pipe(z.number().min(0).optional().or(z.undefined())),
+  width: z
+    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return undefined
+      const n = typeof v === "string" ? parseFloat(v) : v
+      return isNaN(n as number) ? undefined : (n as number)
+    })
+    .pipe(z.number().min(0).optional().or(z.undefined())),
+  height: z
+    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .optional()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return undefined
+      const n = typeof v === "string" ? parseFloat(v) : v
+      return isNaN(n as number) ? undefined : (n as number)
+    })
+    .pipe(z.number().min(0).optional().or(z.undefined())),
   features: z.union([z.array(z.string()), z.string()]).optional(),
   status: z.enum(["available", "in_use", "maintenance"]).optional(),
   // Учёт топлива: бак, паспортный расход, текущий остаток (всё опционально)
@@ -214,30 +224,47 @@ export const createOrderSchema = z.object({
   sourceId: z.string().max(100).optional().or(z.null()),
   routeFrom: z.string().trim().min(1, "routeFrom required").max(200),
   routeTo: z.string().trim().min(1, "routeTo required").max(200),
-  distance: z.union([z.string(), z.number()]).optional().transform((v) => {
-    if (v === undefined) return 0
-    const n = typeof v === "string" ? parseInt(v, 10) : v
-    return isNaN(n as number) ? 0 : (n as number)
-  }).pipe(z.number().int().min(0).max(100000)),
-  weight: z.union([z.string(), z.number()]).optional().transform((v) => {
-    if (v === undefined) return 0
-    const n = typeof v === "string" ? parseInt(v, 10) : v
-    return isNaN(n as number) ? 0 : (n as number)
-  }).pipe(z.number().int().min(0).max(1000000)),
-  volume: z.union([z.string(), z.number(), z.null()]).optional().transform((v) => {
-    if (v === null || v === undefined || v === "") return undefined
-    const n = typeof v === "string" ? parseFloat(v) : v
-    return isNaN(n as number) ? undefined : (n as number)
-  }).pipe(z.number().min(0).optional().or(z.undefined())),
+  distance: z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((v) => {
+      if (v === undefined) return 0
+      const n = typeof v === "string" ? parseInt(v, 10) : v
+      return isNaN(n as number) ? 0 : (n as number)
+    })
+    .pipe(z.number().int().min(0).max(100000)),
+  weight: z
+    .union([z.string(), z.number()])
+    .optional()
+    .transform((v) => {
+      if (v === undefined) return 0
+      const n = typeof v === "string" ? parseInt(v, 10) : v
+      return isNaN(n as number) ? 0 : (n as number)
+    })
+    .pipe(z.number().int().min(0).max(1000000)),
+  volume: z
+    .union([z.string(), z.number(), z.null()])
+    .optional()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return undefined
+      const n = typeof v === "string" ? Number(v.trim().replace(",", ".")) : v
+      return isNaN(n as number) ? undefined : (n as number)
+    })
+    .pipe(z.number().min(0).optional().or(z.undefined())),
   cargoType: z.string().trim().max(100).optional().default("Груз"),
-  price: z.union([z.string(), z.number(), z.null()]).optional().transform((v) => {
-    if (v === null || v === undefined || v === "") return 0
-    const n = typeof v === "string" ? parseInt(v, 10) : v
-    return isNaN(n as number) ? 0 : (n as number)
-  }).pipe(z.number().int().min(0)),
+  price: z
+    .union([z.string(), z.number(), z.null()])
+    .optional()
+    .transform((v) => {
+      if (v === null || v === undefined || v === "") return 0
+      const n = typeof v === "string" ? parseInt(v, 10) : v
+      return isNaN(n as number) ? 0 : (n as number)
+    })
+    .pipe(z.number().int().min(0)),
   clientName: z.string().trim().max(100).optional().or(z.literal("")).or(z.null()),
+  clientKind: z.enum(["individual", "business"]).nullable().optional(),
   clientContact: z.string().trim().max(200).optional().default(""),
-  deadline: z.string().or(z.date()).optional(),
+  deadline: z.string().or(z.date()).nullable().optional(),
   assignedDriverId: z.cuid().optional().or(z.literal("")).or(z.null()),
   assignedVehicleId: z.cuid().optional().or(z.literal("")).or(z.null()),
   routeId: z.string().max(100).optional().or(z.literal("")).or(z.null()),
@@ -308,18 +335,22 @@ export const createRouteSchema = z.object({
   notes: z.string().max(1000).optional(),
   /** Существующие заказы организации, которые включаются в рейс (обычно согласованные). */
   orderIds: z.array(z.string().min(1)).max(50).optional(),
-  orders: z.array(z.object({
-    routeFrom: z.string().min(1),
-    routeTo: z.string().min(1),
-    distance: z.number().optional(),
-    weight: z.number().optional(),
-    price: z.number().optional(),
-    cargo: z.string().optional(),
-    clientCompany: z.string().optional(),
-    clientPhone: z.string().optional(),
-    groupId: z.string().optional().or(z.null()),
-    atiCacheId: z.string().optional().or(z.null()),
-  })).optional(),
+  orders: z
+    .array(
+      z.object({
+        routeFrom: z.string().min(1),
+        routeTo: z.string().min(1),
+        distance: z.number().optional(),
+        weight: z.number().optional(),
+        price: z.number().optional(),
+        cargo: z.string().optional(),
+        clientCompany: z.string().optional(),
+        clientPhone: z.string().optional(),
+        groupId: z.string().optional().or(z.null()),
+        atiCacheId: z.string().optional().or(z.null()),
+      })
+    )
+    .optional(),
 })
 
 export const addLoadSchema = z.object({
@@ -394,7 +425,10 @@ export const maintenanceSchema = z.object({
 })
 
 // -------------------- Generic helper --------------------
-export async function parseBody<T>(req: Request, schema: z.ZodType<T>): Promise<{ success: true; data: T } | { success: false; error: ReturnType<typeof formatZodError> }> {
+export async function parseBody<T>(
+  req: Request,
+  schema: z.ZodType<T>
+): Promise<{ success: true; data: T } | { success: false; error: ReturnType<typeof formatZodError> }> {
   try {
     const body = await req.json()
     const parsed = schema.safeParse(body)
@@ -419,9 +453,7 @@ export async function parseBody<T>(req: Request, schema: z.ZodType<T>): Promise<
  * организация в теле запроса не принимается — она берётся из сессии.
  */
 export const createInviteSchema = z.object({
-  role: z
-    .enum(["admin", "logist"], { error: "Роль: admin или logist" })
-    .default("logist"),
+  role: z.enum(["admin", "logist"], { error: "Роль: admin или logist" }).default("logist"),
   /** null/не задано = бессрочный код */
   expiresInDays: z
     .number({ error: "Срок действия — число дней" })
@@ -471,9 +503,7 @@ export const pushSubscribeSchema = z.object({
 
 /** Отписка: браузер знает только свой endpoint. */
 export const pushUnsubscribeSchema = z.object({
-  endpoint: z
-    .url("Некорректный адрес push-сервиса")
-    .max(2000, "Слишком длинный адрес push-сервиса"),
+  endpoint: z.url("Некорректный адрес push-сервиса").max(2000, "Слишком длинный адрес push-сервиса"),
 })
 
 export type PushSubscribeInput = z.infer<typeof pushSubscribeSchema>
