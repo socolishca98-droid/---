@@ -23,12 +23,14 @@ const ROLES = ["Логист", "Бухгалтерия", "Директор", "М
 
 export function ClientDetailsPanel({
   clientId,
+  initialClientKind,
   initialInn,
   initialKpp,
   initialAddress,
   onSaved,
 }: {
   clientId: string
+  initialClientKind?: "individual" | "business" | null
   initialInn?: string | null
   initialKpp?: string | null
   initialAddress?: string | null
@@ -36,6 +38,7 @@ export function ClientDetailsPanel({
   onSaved?: () => void
 }) {
   const storageKey = `client_extra_${clientId}`
+  const [clientKind, setClientKind] = useState(initialClientKind ?? "")
   const [inn, setInn] = useState(initialInn ?? "")
   const [kpp, setKpp] = useState(initialKpp ?? "")
   const [address, setAddress] = useState(initialAddress ?? "")
@@ -52,10 +55,11 @@ export function ClientDetailsPanel({
   // Реквизиты приходят из базы — если на другом устройстве их уже заполнили,
   // именно они здесь и окажутся.
   useEffect(() => {
+    setClientKind(initialClientKind ?? "")
     setInn(initialInn ?? "")
     setKpp(initialKpp ?? "")
     setAddress(initialAddress ?? "")
-  }, [initialInn, initialKpp, initialAddress])
+  }, [initialClientKind, initialInn, initialKpp, initialAddress])
 
   // Локальная часть (счёт, контакты по ролям) — отдельно от базы.
   useEffect(() => {
@@ -89,6 +93,7 @@ export function ClientDetailsPanel({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          clientKind: clientKind || null,
           inn: inn.trim(),
           kpp: kpp.trim(),
           address: address.trim(),
@@ -135,6 +140,18 @@ export function ClientDetailsPanel({
             {saved ? "Сохранено" : "Сохранить"}
           </button>
         </div>
+        <label className="mt-3 block text-xs text-muted-foreground">
+          Тип клиента
+          <select
+            value={clientKind}
+            onChange={(event) => setClientKind(event.target.value as "" | "individual" | "business")}
+            className="mt-1 min-h-[42px] w-full rounded-xl border border-border bg-background px-3 text-foreground"
+          >
+            <option value="">Не указан</option>
+            <option value="business">Организация / ИП</option>
+            <option value="individual">Физическое лицо</option>
+          </select>
+        </label>
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           <input
             value={inn}
@@ -165,8 +182,8 @@ export function ClientDetailsPanel({
         />
         {error ? <p className="mt-2 text-[11.5px] font-medium text-red-400">{error}</p> : null}
         <p className="mt-2 text-[10.5px] leading-snug text-muted-foreground">
-          ИНН, КПП и адрес сохраняются в карточке клиента — видны на всех устройствах.
-          Расчётный счёт хранится только на этом телефоне.
+          ИНН, КПП и адрес сохраняются в карточке клиента — видны на всех устройствах. Расчётный счёт хранится только на
+          этом телефоне.
         </p>
       </div>
 
@@ -196,7 +213,9 @@ export function ClientDetailsPanel({
               className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-foreground"
             >
               {ROLES.map((r) => (
-                <option key={r} value={r}>{r}</option>
+                <option key={r} value={r}>
+                  {r}
+                </option>
               ))}
             </select>
             <input
@@ -232,7 +251,8 @@ export function ClientDetailsPanel({
                 <div className="min-w-0">
                   <p className="font-semibold text-amber-400">{c.role}</p>
                   <p className="truncate text-foreground">
-                    {c.name || "Без имени"}{c.phone ? ` · ${c.phone}` : ""}
+                    {c.name || "Без имени"}
+                    {c.phone ? ` · ${c.phone}` : ""}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">

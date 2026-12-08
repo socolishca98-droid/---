@@ -24,7 +24,12 @@ import { SendEmailDialog } from "@/components/orders/send-email-dialog"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
-import { parseScreenshotText, normalizeScreenshotFields } from "@/lib/logist-mobile/screenshot-parse"
+import {
+  parseScreenshotText,
+  normalizeScreenshotFields,
+  parseScreenshotRates,
+  type ScreenshotRate,
+} from "@/lib/logist-mobile/screenshot-parse"
 import { recognizeInBrowser, runWithDeadline } from "@/lib/logist-mobile/screenshot-ocr"
 
 interface FormState {
@@ -33,10 +38,12 @@ interface FormState {
   cargoType: string
   requirements: string
   notes: string
+  distance: string
   weight: string
   volume: string
   price: string
   clientName: string
+  clientKind: "" | "individual" | "business"
   clientContact: string
   clientContact2: string
   deadline: string
@@ -50,10 +57,12 @@ const EMPTY: FormState = {
   cargoType: "",
   requirements: "",
   notes: "",
+  distance: "",
   weight: "",
   volume: "",
   price: "",
   clientName: "",
+  clientKind: "",
   clientContact: "",
   clientContact2: "",
   deadline: "",
@@ -67,6 +76,7 @@ interface ClientSuggestion {
   name: string
   phone: string | null
   contactName: string | null
+  clientKind?: "individual" | "business" | null
 }
 
 export default function NewOrderPage() {
@@ -83,6 +93,8 @@ export default function NewOrderPage() {
   const [scanNote, setScanNote] = useState<string | null>(null)
 
   const [scanText, setScanText] = useState("")
+  const [scanRates, setScanRates] = useState<ScreenshotRate[]>([])
+  const [rateNeedsChoice, setRateNeedsChoice] = useState(false)
   const scanController = useRef<AbortController | null>(null)
   useEffect(() => () => scanController.current?.abort(), [])
 
@@ -93,6 +105,8 @@ export default function NewOrderPage() {
     setScanning(true)
     setScanNote("Отправляем изображение на распознавание…")
     setScanText("")
+    setScanRates([])
+    setRateNeedsChoice(false)
     try {
       const dataUrl = await runWithDeadline<string>(
         (signal) =>
@@ -117,7 +131,7 @@ export default function NewOrderPage() {
       let response: {
         ok: boolean
         status: number
-        data: { rawText?: unknown; fields?: unknown; error?: string }
+        data: { rawText?: unknown; fields?: unknown; priceOptions?: unknown; error?: string }
       } | null = null
       try {
         response = await runWithDeadline(
@@ -151,12 +165,28 @@ export default function NewOrderPage() {
         )
       }
       if (controller.signal.aborted) return
+      let rates: ScreenshotRate[] = []
       if (rawText.trim()) {
         setScanText(rawText.slice(0, 8000))
         fields = normalizeScreenshotFields(parseScreenshotText(rawText))
+        rates = parseScreenshotRates(rawText)
+      } else if (Array.isArray(response?.data.priceOptions)) {
+        const values = response.data.priceOptions as Array<{ amount?: unknown; label?: unknown }>
+        rates = values
+          .flatMap((entry) => {
+            const amount = normalizeScreenshotFields({ price: entry?.amount }).price
+            if (!amount) return []
+            return [{ amount, label: typeof entry.label === "string" ? entry.label.slice(0, 100) : `${amount} ₽` }]
+          })
+          .filter((item, index, all) => all.findIndex((entry) => entry.amount === item.amount) === index)
+      }
+      if (rates.length > 1) {
+        setScanRates(rates)
+        setRateNeedsChoice(true)
+        delete fields.price
       }
       const entries = Object.entries(fields) as [keyof typeof fields, string][]
-      if (!entries.length) {
+      if (!entries.length && rates.length <= 1) {
         setScanNote("Текст не удалось разобрать на поля. Попробуйте более чёткий скриншот или заполните заказ вручную.")
         return
       }
@@ -218,9 +248,14 @@ export default function NewOrderPage() {
   }, [recentOrders.data])
 
   function update(field: FieldName, value: string) {
-    setForm((prev) => ({ ...prev, [field]: value }))
+    setForm((prev) => ({
+      ...prev,
+      [field]: value,
+      ...(field === "clientName" && value !== prev.clientName ? { clientKind: "" } : {}),
+    }))
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }))
     if (field === "clientName") setPickedClient(null)
+    if (field === "price") setRateNeedsChoice(false)
   }
 
   function suggestAddress(field: "routeFrom" | "routeTo"): string[] {
@@ -258,6 +293,7 @@ export default function NewOrderPage() {
       next.routeTo = "Откуда и куда совпадают — проверьте адреса"
     }
     const weight = Number(form.weight || 0)
+    if (rateNeedsChoice) next.price = "Выберите подходящую ставку или введите её вручную"
     if (weight > 40000) next.weight = "Больше 40 тонн в одну машину не влезет — проверьте вес"
     return next
   }
@@ -279,10 +315,12 @@ export default function NewOrderPage() {
       routeTo: form.routeTo.trim(),
       cargoType: form.cargoType.trim() || "Груз",
       requirements: [form.requirements.trim(), form.notes.trim()].filter(Boolean).join(" · ") || undefined,
+      distance: form.distance.trim() || 0,
       weight: form.weight.trim() || 0,
       volume: form.volume.trim() || undefined,
       price: form.price.trim() || 0,
       clientName: form.clientName.trim() || undefined,
+      clientKind: form.clientKind || undefined,
       clientContact: [form.clientContact.trim(), form.clientContact2.trim()].filter(Boolean).join(" · ").slice(0, 200),
     }
     if (form.deadline.trim()) {
@@ -443,6 +481,18 @@ export default function NewOrderPage() {
                 </button>
               ))}
             </div>
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">
+                Расстояние, км (проверьте по маршруту)
+              </span>
+              <input
+                value={form.distance}
+                onChange={(event) => update("distance", event.target.value.replace(/[^\d]/g, ""))}
+                inputMode="numeric"
+                placeholder="Не указано"
+                className={inputClass}
+              />
+            </label>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="block">
                 <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Вес, кг</span>
@@ -525,6 +575,7 @@ export default function NewOrderPage() {
                     onClick={() => {
                       update("clientName", client.name)
                       if (client.phone) update("clientContact", client.phone)
+                      setForm((previous) => ({ ...previous, clientKind: client.clientKind ?? "" }))
                       setPickedClient(client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника")
                       setFocus(null)
                     }}
@@ -536,6 +587,24 @@ export default function NewOrderPage() {
                 ))}
               </div>
             ) : null}
+
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Тип клиента</span>
+              <select
+                value={form.clientKind}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, clientKind: event.target.value as FormState["clientKind"] }))
+                }
+                className={inputClass}
+              >
+                <option value="">Не указан</option>
+                <option value="business">Организация / ИП</option>
+                <option value="individual">Физическое лицо</option>
+              </select>
+              <span className="text-xs text-muted-foreground">
+                Выбирается вручную. Выбранный тип сохранится и в карточке клиента.
+              </span>
+            </label>
 
             <label className="block">
               <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Контакт клиента</span>
@@ -570,6 +639,29 @@ export default function NewOrderPage() {
               />
             </label>
 
+            {scanRates.length > 1 && (
+              <div className="rounded-xl border border-warning/40 p-3">
+                <p className="text-sm font-semibold">Найдено несколько ставок — выберите подходящую</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {scanRates.map((rate) => (
+                    <button
+                      key={rate.amount}
+                      type="button"
+                      onClick={() => update("price", rate.amount)}
+                      className="min-h-[44px] rounded-lg border border-border px-3 text-sm"
+                    >
+                      {rate.label}
+                    </button>
+                  ))}
+                </div>
+                {rateNeedsChoice && (
+                  <p className="mt-2 text-xs text-warning">
+                    Проверьте НДС и условия. Можно также ввести сумму вручную.
+                  </p>
+                )}
+              </div>
+            )}
+            {errors.price && <ErrorText>{errors.price}</ErrorText>}
             <div>
               <span className="mb-1.5 block text-[12.5px] text-muted-foreground">Выгрузить до</span>
               <div className="flex flex-wrap gap-1.5">

@@ -7,6 +7,7 @@ export type ScreenshotFields = Partial<
     | "cargoType"
     | "requirements"
     | "notes"
+    | "distance"
     | "weight"
     | "volume"
     | "price"
@@ -16,6 +17,58 @@ export type ScreenshotFields = Partial<
     string
   >
 >
+
+export type ScreenshotRate = { amount: string; label: string }
+
+/** Данные только первой карточки: не переносим чужой груз, если начинается второй маршрут. */
+export function firstScreenshotCard(text: string): string {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  let firstRoute = ""
+  let sawContacts = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (/^КОНТАКТЫ$/i.test(line)) sawContacts = true
+    const parts = line.split(/\s*(?:→|->|\s[-–—]\s)\s*/)
+    if (parts.length !== 2 || /руб|₽|ндс/i.test(parts[0])) continue
+    const normalize = (s: string) =>
+      s
+        .replace(/^[^А-ЯЁA-Z]+/i, "")
+        .replace(/[ \t]+\d[\d \t.,]*(?:км|km|руб|₽).*$/i, "")
+        .trim()
+        .toLowerCase()
+    const a = normalize(parts[0]),
+      b = normalize(parts[1])
+    if (!a || !b || !/[а-яё]/i.test(a) || !/[а-яё]/i.test(b) || /руб|₽|ндс/i.test(b)) continue
+    const key = `${a}|${b}`
+    if (firstRoute && key !== firstRoute) return lines.slice(0, i).join("\n")
+    if (!firstRoute && sawContacts) return lines.slice(0, i).join("\n")
+    firstRoute = firstRoute || key
+  }
+  return lines.join("\n")
+}
+
+/** Учитываем варианты ставок, игнорируем рубли за километр и повтор той же суммы. */
+export function parseScreenshotRates(text: string): ScreenshotRate[] {
+  const result = new Map<string, ScreenshotRate>()
+  for (const line of firstScreenshotCard(text).split("\n")) {
+    const pattern = /(\d[\d \t]*(?:[.,]\d+)?)[ \t]*(тыс\.?[ \t]*)?(?:руб(?:лей|ля)?|₽)(?![ \t]*\/)/gi
+    for (const match of line.matchAll(pattern)) {
+      const value = Number(match[1].replace(/[ \t]/g, "").replace(",", ".")) * (match[2] ? 1000 : 1)
+      if (!Number.isFinite(value) || value <= 0 || value > 2147483647) continue
+      const amount = String(Math.round(value))
+      const tail = line
+        .slice((match.index ?? 0) + match[0].length)
+        .match(/^[ \t]*(с ндс|без ндс|включая ндс|наличные|безнал)/i)?.[1]
+      const label = `${Number(amount).toLocaleString("ru-RU")} ₽${tail ? ` ${tail}` : ""}`
+      const previous = result.get(amount)
+      if (!previous || tail) result.set(amount, { amount, label })
+    }
+  }
+  return [...result.values()]
+}
 
 /**
  * Разбор текста скриншота в поля заказа.
@@ -27,28 +80,11 @@ export type ScreenshotFields = Partial<
  */
 export function parseScreenshotText(text: string): ScreenshotFields {
   const patch: ScreenshotFields = {}
-  const allLines = text
+  text = firstScreenshotCard(text)
+  const lines = text
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-  // После карточки на скриншоте может начинаться следующая заявка. Считаем
-  // заголовком только строку с маршрутом и расстоянием/ставкой — обычная
-  // строка маршрута внутри первой карточки не является новой заявкой.
-  let sawHeading = false
-  let sawContacts = false
-  let end = allLines.length
-  for (let i = 0; i < allLines.length; i++) {
-    const line = allLines[i]
-    const heading = /(?:→|->|\s[-–—]\s)/.test(line) && /\d[\d \t]*(?:км|km|руб|₽)/i.test(line)
-    if (heading && (sawHeading || sawContacts)) {
-      end = i
-      break
-    }
-    if (heading) sawHeading = true
-    if (/^КОНТАКТЫ$/i.test(line)) sawContacts = true
-  }
-  const lines = allLines.slice(0, end)
-  text = lines.join("\n")
 
   const cleanCity = (s?: string) =>
     (s ?? "")
@@ -85,10 +121,13 @@ export function parseScreenshotText(text: string): ScreenshotFields {
       : "")
   const routeToAlt =
     cleanCity(routeParts[1]) || cleanCity(arrowIndex >= 0 ? lines[arrowIndex].replace(/^→\s*/, "") : "")
-  const tysMatch = text.match(/(\d+(?:[.,]\d+)?)\s*тыс\.?\s*руб/i)
-  const rubMatch = text.match(/(\d[\d \t]{2,})[ \t]*(?:₽|руб)/i)
+  const rates = parseScreenshotRates(text)
+  const distance = text.match(/(\d[\d \t]{0,8})[ \t]*(?:км|km)(?![а-яёa-z])/i)
   const weightMatch = text.match(/(\d[\d \t]*(?:[.,]\d+)?)[ \t]*(?:тонн[а-яё]*|т(?![а-яё])|кг)/i)
-  const slashMatch = text.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s+([^\n]+)/)
+  // Биржевой формат «20 / 82 груз» допустим только без продолжения даты /2026.
+  const slashMatch = text.match(
+    /(?:^|\n)[ \t]*(\d+(?:[.,]\d+)?)[ \t]*\/[ \t]*(\d+(?:[.,]\d+)?)(?![\d/.-])[ \t]+([А-Яа-яЁёA-Za-z][^\n]*)/i
+  )
   const volMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(?:м3|м³|куб)/i)
 
   const allPhones = Array.from(
@@ -131,12 +170,7 @@ export function parseScreenshotText(text: string): ScreenshotFields {
   if (listingDates) extraLines.unshift(`Даты в объявлении: ${listingDates[0]}`)
   const notesVal = Array.from(new Set(extraLines)).slice(0, 6).join("\n")
 
-  let priceVal = ""
-  if (tysMatch) {
-    priceVal = String(Math.round(parseFloat(tysMatch[1].replace(",", ".")) * 1000))
-  } else if (rubMatch) {
-    priceVal = rubMatch[1].replace(/\s+/g, "")
-  }
+  const priceVal = rates.length === 1 ? rates[0].amount : ""
 
   let weightKg = ""
   if (weightMatch) {
@@ -157,6 +191,7 @@ export function parseScreenshotText(text: string): ScreenshotFields {
   const parsed = parseOrderText(text).fields
   if (routeFromLabel || routeFromAlt) patch.routeFrom = routeFromLabel || routeFromAlt
   if (routeToLabel || routeToAlt) patch.routeTo = routeToLabel || routeToAlt
+  if (distance) patch.distance = distance[1].replace(/[ \t]/g, "")
   if (weightKg) patch.weight = weightKg
   if (volVal) patch.volume = volVal
   if (priceVal) patch.price = priceVal
@@ -180,6 +215,7 @@ export function normalizeScreenshotFields(value: unknown): ScreenshotFields {
     "cargoType",
     "requirements",
     "notes",
+    "distance",
     "weight",
     "volume",
     "price",
@@ -192,7 +228,7 @@ export function normalizeScreenshotFields(value: unknown): ScreenshotFields {
     if (typeof item !== "string" && typeof item !== "number") continue
     const text = String(item).trim()
     if (!text || text.length > 1000) continue
-    if (key === "weight" || key === "volume" || key === "price") {
+    if (key === "distance" || key === "weight" || key === "volume" || key === "price") {
       const normalized = text.replace(/\s/g, "").replace(",", ".")
       if (!/^\d+(?:\.\d+)?$/.test(normalized) || !Number.isFinite(Number(normalized))) continue
       fields[key] = normalized

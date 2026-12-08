@@ -8,10 +8,12 @@ export const dynamic = "force-dynamic"
 const SYSTEM_PROMPT = `Ты — парсер скриншотов грузоперевозок (в том числе карточек с биржи АТИ.СУ).
 Если видны несколько карточек, извлеки данные только первой (верхней) заявки, не смешивай их.
 Не угадывай значения, которые не видны. Даты погрузки и диапазоны не превращай в срок выгрузки.
-Извлеки из изображения данные груза и верни СТРОГО валидный JSON без markdown-обёртки:
+Если есть разные суммы за перевозку, верни ВСЕ варианты в priceOptions с суммой и условиями; price оставь пустым. Цена за километр — не ставка перевозки.
+Верни СТРОГО валидный JSON без markdown-обёртки:
 {
   "routeFrom": "город погрузки (строка или пусто)",
   "routeTo": "город выгрузки (строка или пусто)",
+  "distance": "расстояние в км целым числом (или пусто)",
   "cargoType": "наименование груза / тип кузова (строка или пусто)",
   "weight": "вес в кг числом (например 5000, если 5 т — переведи в 5000, или пусто)",
   "volume": "объём в м3 числом (например 32, или пусто)",
@@ -20,7 +22,8 @@ const SYSTEM_PROMPT = `Ты — парсер скриншотов грузопе
   "clientContact": "телефон или контакт (или пусто)",
   "clientContact2": "второй телефон, если указан (или пусто)",
   "requirements": "тип кузова и требования (или пусто)",
-  "notes": "варианты ставок, НДС, даты и условия из объявления, без догадок (или пусто)"
+  "notes": "варианты ставок, НДС, даты и условия из объявления, без догадок (или пусто)",
+  "priceOptions": [{"amount": "число рублей", "label": "сумма и условия из объявления"}]
 }`
 
 export async function POST(request: NextRequest) {
@@ -142,7 +145,11 @@ export async function POST(request: NextRequest) {
     const raw = String(data?.choices?.[0]?.message?.content ?? "").trim()
     const parsed = parseScreenshotProviderResponse(raw)
 
-    return NextResponse.json({ success: true, fields: parsed })
+    const options =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>).priceOptions
+        : undefined
+    return NextResponse.json({ success: true, fields: parsed, priceOptions: options })
   } catch (error) {
     console.error("[parse-screenshot] не удалось распознать скриншот:", error)
     return NextResponse.json({ success: false, error: "Не удалось распознать скриншот" }, { status: 500 })

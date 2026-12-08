@@ -457,7 +457,7 @@ model Order {
   clientId          String?
   client            Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
   expenses          RouteExpense[]
-  deadline          DateTime
+  deadline          DateTime?
   // Канон жизненного цикла — lib/orders/stages.ts:
   //   search → negotiation → agreed → in_route → documents → assigned → control → delivered
   //   (+ cancelled / rejected / expired). Прежние значения («new», «confirmed»,
@@ -1235,6 +1235,8 @@ model Client {
   /// По нему ищутся дубли при импорте: «ООО "Ромашка"» и «ромашка» — один клиент.
   /// Уникален внутри организации.
   nameKey        String
+  /// Тип клиента задаётся человеком; null — не определён.
+  clientKind     String?
   inn            String?
   kpp            String?
   address        String?

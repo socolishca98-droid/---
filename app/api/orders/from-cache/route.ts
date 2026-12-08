@@ -46,7 +46,7 @@ function publicOrder(order: {
   cargoType: string
   clientName: string | null
   clientContact: string
-  deadline: Date
+  deadline: Date | null
   createdAt: Date
 }) {
   const status = normalizeOrderStatus(order.status) ?? "search"
@@ -56,7 +56,7 @@ function publicOrder(order: {
     stage: orderStageOf(status),
     statusLabel: orderStatusLabel(status),
     createdAt: order.createdAt.toISOString(),
-    deadline: order.deadline.toISOString(),
+    deadline: order.deadline?.toISOString() ?? null,
   }
 }
 

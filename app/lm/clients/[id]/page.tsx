@@ -45,17 +45,18 @@ export default function LogistClientPage() {
   const client = data?.client
   const stats = data?.stats
   const phones =
-    Array.isArray(client?.phones) && client.phones.length > 0
-      ? client.phones
-      : client?.phone
-        ? [client.phone]
-        : []
+    Array.isArray(client?.phones) && client.phones.length > 0 ? client.phones : client?.phone ? [client.phone] : []
   const tel = telHref(phones[0] ?? null)
   const wa = whatsappHref(phones[0] ?? null)
 
   return (
     <>
-      <LogistHeader title={client?.name ?? "Клиент"} subtitle={client?.inn ? `ИНН ${client.inn}` : undefined} back userName={user?.name} />
+      <LogistHeader
+        title={client?.name ?? "Клиент"}
+        subtitle={client?.inn ? `ИНН ${client.inn}` : undefined}
+        back
+        userName={user?.name}
+      />
 
       <div className="px-4 pt-4">
         {error ? (
@@ -94,6 +95,9 @@ export default function LogistClientPage() {
               </div>
             ) : null}
 
+            {client.clientKind === "individual" && (
+              <p className="mt-3 text-sm font-semibold text-primary">Физическое лицо</p>
+            )}
             <Card className="mt-3 space-y-2">
               {client.contactName ? (
                 <Line icon={<User className="h-4 w-4" />} label="Контакт" value={client.contactName} />
@@ -151,7 +155,11 @@ export default function LogistClientPage() {
 
             <SectionTitle
               title="Заказы клиента"
-              action={<Link href="/lm/orders" className="text-primary">Все заказы</Link>}
+              action={
+                <Link href="/lm/orders" className="text-primary">
+                  Все заказы
+                </Link>
+              }
             />
 
             <div className="space-y-2.5">
@@ -192,6 +200,7 @@ export default function LogistClientPage() {
 
             <ClientDetailsPanel
               clientId={client.id}
+              initialClientKind={client.clientKind}
               initialInn={client.inn}
               initialKpp={client.kpp}
               initialAddress={client.address}

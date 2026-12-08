@@ -40,6 +40,7 @@ export type ClientRecord = {
   id: string
   name: string
   nameKey: string
+  clientKind: string | null
   inn: string | null
   kpp: string | null
   address: string | null
@@ -106,6 +107,7 @@ const CLIENT_SELECT = {
   id: true,
   name: true,
   nameKey: true,
+  clientKind: true,
   inn: true,
   kpp: true,
   address: true,
@@ -290,6 +292,12 @@ export function pickClientFields(input: Record<string, unknown>): {
     const name = cleanClientName(input.name)
     if (!name) errors.push("Название клиента не может быть пустым")
     else data.name = name
+  }
+
+  if ("clientKind" in input) {
+    if (input.clientKind === null || input.clientKind === "") data.clientKind = null
+    else if (input.clientKind === "individual" || input.clientKind === "business") data.clientKind = input.clientKind
+    else errors.push("Неизвестный тип клиента")
   }
 
   if ("inn" in input) {
@@ -662,6 +670,7 @@ export async function importClients(params: {
 
 type OrderClientSnapshot = {
   id: string
+  clientKind: string | null
   phone: string | null
   paymentType: string | null
   vatType: string | null
@@ -672,6 +681,7 @@ type OrderClientSnapshot = {
 
 const ORDER_CLIENT_SELECT = {
   id: true,
+  clientKind: true,
   phone: true,
   paymentType: true,
   vatType: true,
@@ -733,6 +743,7 @@ export async function ensureOrderClient(params: {
   orderId: string
   clientName: string | null | undefined
   clientContact?: string | null
+  clientKind?: "individual" | "business" | null
   /** Уже привязанная карточка (заказ с clientId) — берём её, а не ищем по имени. */
   clientId?: string | null
   /** Платёжные условия, которые программа только что увидела (заказ/платежи). */
@@ -776,6 +787,7 @@ export async function ensureOrderClient(params: {
           organizationId,
           name,
           nameKey,
+          clientKind: params.clientKind ?? null,
           phone: phones[0] ?? null,
           phones: serializePhones(phones),
           contactName,
@@ -801,6 +813,7 @@ export async function ensureOrderClient(params: {
 
   // Карточка есть: дозаполняем ТОЛЬКО пустые поля
   const patch: Record<string, unknown> = {}
+  if (params.clientKind && existing.clientKind !== params.clientKind) patch.clientKind = params.clientKind
   if (!existing.paymentType && paymentType) patch.paymentType = paymentType
   if (!existing.vatType && vatType) patch.vatType = vatType
   if (existing.deferredDays === null && deferredDays !== null) patch.deferredDays = deferredDays

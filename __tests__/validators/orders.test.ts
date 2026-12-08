@@ -46,4 +46,9 @@ describe("domain validators P1-6", () => {
       expect(res.data.capacity).toBe(5000)
     }
   })
+  it("сохраняет объём с десятичной запятой", () => {
+    const result = createOrderSchema.safeParse({ routeFrom: "Москва", routeTo: "Казань", volume: "12,5" })
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.volume).toBe(12.5)
+  })
 })

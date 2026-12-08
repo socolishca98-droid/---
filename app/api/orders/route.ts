@@ -102,6 +102,7 @@ export async function POST(request: NextRequest) {
       cargoType,
       price,
       clientName,
+      clientKind,
       clientContact,
       deadline,
       assignedDriverId,
@@ -128,7 +129,7 @@ export async function POST(request: NextRequest) {
             code: "already_taken",
             orderId: taken.id,
           },
-          { status: 409 },
+          { status: 409 }
         )
       }
     }
@@ -140,10 +141,7 @@ export async function POST(request: NextRequest) {
         select: { id: true },
       })
       if (!driver) {
-        return NextResponse.json(
-          { success: false, error: "Водитель не найден" },
-          { status: 404 },
-        )
+        return NextResponse.json({ success: false, error: "Водитель не найден" }, { status: 404 })
       }
     }
     if (assignedVehicleId) {
@@ -152,10 +150,7 @@ export async function POST(request: NextRequest) {
         select: { id: true },
       })
       if (!vehicle) {
-        return NextResponse.json(
-          { success: false, error: "Машина не найдена" },
-          { status: 404 },
-        )
+        return NextResponse.json({ success: false, error: "Машина не найдена" }, { status: 404 })
       }
     }
     // Рейс из тела запроса тоже проверяется: заказ своей организации
@@ -166,10 +161,7 @@ export async function POST(request: NextRequest) {
         select: { id: true },
       })
       if (!ownRoute) {
-        return NextResponse.json(
-          { success: false, error: "Рейс не найден" },
-          { status: 404 },
-        )
+        return NextResponse.json({ success: false, error: "Рейс не найден" }, { status: 404 })
       }
     }
 
@@ -206,7 +198,7 @@ export async function POST(request: NextRequest) {
           price: price || 0,
           clientName,
           clientContact: clientContact || "",
-          deadline: deadline ? new Date(deadline as any) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          deadline: deadline ? new Date(deadline as any) : null,
           // Этап заказа определяется тем, что уже известно (канон — lib/orders/stages.ts):
           // назначен водитель → «Назначение», заказ в рейсе → «Маршрут»,
           // иначе заказ, заведённый вручную, начинается с «Согласования».
@@ -248,6 +240,7 @@ export async function POST(request: NextRequest) {
           orderId: order.id,
           clientName,
           clientContact,
+          clientKind,
         })
       } catch (clientError) {
         console.error("[Orders API] не удалось привязать клиента к заказу:", clientError)

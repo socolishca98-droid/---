@@ -11,13 +11,7 @@ import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { orderStatusLabel } from "@/lib/orders/stages"
 import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
@@ -59,8 +53,6 @@ type Card = {
   orders: CardOrder[]
   photos: Array<{ id: string; url: string; type: string; createdAt: string }>
 }
-
-
 
 function money(value: number) {
   return `${Math.round(value).toLocaleString("ru-RU")} ₽`
@@ -132,6 +124,14 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
 
   const contactRows: Array<[string, string | null]> = client
     ? [
+        [
+          "Тип клиента",
+          client.clientKind === "individual"
+            ? "Физическое лицо"
+            : client.clientKind === "business"
+              ? "Организация / ИП"
+              : null,
+        ],
         ["Контактное лицо", client.contactName],
         [phones.length > 1 ? "Телефоны" : "Телефон", phones.length ? phones.join(", ") : null],
         ["E-mail", client.email],
@@ -199,9 +199,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                 <div className="rounded-lg border p-3">
                   <div className="text-xs text-muted-foreground">Выручка</div>
                   <div className="text-lg font-semibold">{money(stats.revenueRub)}</div>
-                  <div className="text-xs text-muted-foreground">
-                    без отменённых заказов
-                  </div>
+                  <div className="text-xs text-muted-foreground">без отменённых заказов</div>
                 </div>
                 <div className="rounded-lg border p-3">
                   <div className="text-xs text-muted-foreground">Получено</div>
@@ -216,9 +214,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                   <div className="text-xs text-muted-foreground">Долг</div>
                   <div
                     className={
-                      stats.overdueRub > 0
-                        ? "text-lg font-semibold text-destructive"
-                        : "text-lg font-semibold"
+                      stats.overdueRub > 0 ? "text-lg font-semibold text-destructive" : "text-lg font-semibold"
                     }
                   >
                     {money(stats.unpaidRub)}
@@ -247,7 +243,9 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                     <Phone className="h-3 w-3" />
                     {phone}
                     {phones.length > 1 && (
-                      <span className="text-[10px] text-muted-foreground">{index === 0 ? "осн." : `№${index + 1}`}</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {index === 0 ? "осн." : `№${index + 1}`}
+                      </span>
                     )}
                   </a>
                 ))}
@@ -269,8 +267,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                   <div className="text-xs font-medium text-muted-foreground">История заказов</div>
                   {card.orders.length === 0 ? (
                     <div className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                      Заказов пока нет. При импорте базы заказы привязываются к карточкам
-                      по названию клиента.
+                      Заказов пока нет. При импорте базы заказы привязываются к карточкам по названию клиента.
                     </div>
                   ) : (
                     <ScrollArea className="h-48 rounded-lg border">
@@ -287,10 +284,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                               <span>{date(order.createdAt)}</span>
                               <span>{orderStatusLabel(order.status)}</span>
                               {order.driverName && <span>{order.driverName}</span>}
-                              <Badge
-                                variant={order.isPaid ? "secondary" : "outline"}
-                                className="text-[10px]"
-                              >
+                              <Badge variant={order.isPaid ? "secondary" : "outline"} className="text-[10px]">
                                 {order.isPaid ? "оплачен" : "не оплачен"}
                               </Badge>
                             </div>

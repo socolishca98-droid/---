@@ -59,6 +59,7 @@ export async function POST(request: NextRequest) {
 
     const allowed = [
       "name",
+      "clientKind",
       "inn",
       "kpp",
       "address",
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
     if (unknown.length > 0) {
       return NextResponse.json(
         { success: false, error: `Неизвестные поля клиента: ${unknown.join(", ")}` },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
     if (!result.ok) {
       return NextResponse.json(
         { success: false, error: result.error, errors: result.errors },
-        { status: result.code === "duplicate" ? 409 : 400 },
+        { status: result.code === "duplicate" ? 409 : 400 }
       )
     }
 
