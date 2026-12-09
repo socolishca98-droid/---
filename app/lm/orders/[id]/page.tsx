@@ -698,11 +698,7 @@ export default function LogistOrderPage() {
                   label="Создан"
                   value={formatDateTime(order.createdAt)}
                 />
-                <Row
-                  icon={<Banknote className="h-4 w-4" />}
-                  label="Оплата"
-                  value={paymentOrderLabel(order)}
-                />
+                <Row icon={<Banknote className="h-4 w-4" />} label="Оплата" value={paymentOrderLabel(order)} />
                 <Row icon={<Package className="h-4 w-4" />} label="Этап" value={orderStageLabel(order.status)} />
               </div>
             </Card>

@@ -246,7 +246,9 @@ export function PaymentsView() {
 
       toast.success(
         row.isPaid
-          ? (isNonPayableStatus(row.status) ? "Отметка об оплате снята" : "Отметка об оплате снята — заказ снова в списке к получению")
+          ? isNonPayableStatus(row.status)
+            ? "Отметка об оплате снята"
+            : "Отметка об оплате снята — заказ снова в списке к получению"
           : `Оплата зафиксирована: ${money(row.amount)}`
       )
       await load({ quiet: true })

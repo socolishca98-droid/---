@@ -316,10 +316,13 @@ test("дни между датами считаются по календарю,
 
 test("отказ, отмена и истечение не образуют долг, факт оплаты сохраняется", () => {
   const invalid = ["cancelled", "rejected", "expired", " cancelled "].map((status, i) =>
-    buildPaymentRow(order({ id: `invalid-${i}`, status, price: 10000, dueDate: new Date("2026-09-01") }), NOW),
+    buildPaymentRow(order({ id: `invalid-${i}`, status, price: 10000, dueDate: new Date("2026-09-01") }), NOW)
   )
   const paid = buildPaymentRow(order({ id: "paid-cancelled", status: "cancelled", isPaid: true, price: 5000 }), NOW)
-  const delivered = buildPaymentRow(order({ id: "delivered", status: "completed", price: 3000, dueDate: new Date("2026-09-01") }), NOW)
+  const delivered = buildPaymentRow(
+    order({ id: "delivered", status: "completed", price: 3000, dueDate: new Date("2026-09-01") }),
+    NOW
+  )
   for (const row of invalid) {
     assert.equal(row.overdueDays, 0)
     assert.equal(row.isOverdue, false)

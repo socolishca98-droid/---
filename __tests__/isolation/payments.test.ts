@@ -455,9 +455,15 @@ describe("выгрузка для бухгалтерии (GET /api/payments/expo
 describe("отменённые заказы и оплаты", () => {
   it("неоплаченные исключены из вкладок, долгов, выгрузки и напоминаний; оплаченная история сохранена", async () => {
     const excluded = ["cancelled", "rejected", "expired", " cancelled "].map((status, index) =>
-      seedOrder(`excluded${index}`, { status, dueDate: PAST, price: 10000 + index }),
+      seedOrder(`excluded${index}`, { status, dueDate: PAST, price: 10000 + index })
     )
-    const paid = seedOrder("cancelled-paid", { status: "cancelled", isPaid: true, paidAt: TODAY, price: 40000, dueDate: PAST })
+    const paid = seedOrder("cancelled-paid", {
+      status: "cancelled",
+      isPaid: true,
+      paidAt: TODAY,
+      price: 40000,
+      dueDate: PAST,
+    })
     const delivered = seedOrder("valid-delivered", { status: "delivered", dueDate: PAST, price: 20000 })
     const active = seedOrder("valid-active", { status: "in_route", price: 30000 })
 
@@ -471,7 +477,9 @@ describe("отменённые заказы и оплаты", () => {
       expect(data.debtors[0].debt).toBe(50000)
     }
     const all = await listPayments(cookieA, "?tab=all")
-    expect(all.data.orders.map((row: { id: string }) => row.id)).toEqual(expect.arrayContaining([paid, delivered, active]))
+    expect(all.data.orders.map((row: { id: string }) => row.id)).toEqual(
+      expect.arrayContaining([paid, delivered, active])
+    )
     const response = await exportGet(makeRequest("GET", "/api/payments/export?tab=all", { cookie: cookieA }))
     const csv = await response.text()
     expect(response.headers.get("x-payments-count")).toBe("3")
@@ -491,14 +499,13 @@ describe("отменённые заказы и оплаты", () => {
   })
 })
 
-
 describe("смена статуса и крайние случаи оплаты", () => {
   it("после отмены через API заказ исчезает из задолженности и не создаёт напоминание", async () => {
     const id = seedOrder("cancel-transition", { status: "agreed", dueDate: PAST, price: 45000 })
     expect((await listPayments(cookieA, "?tab=overdue")).data.orders.map((row: { id: string }) => row.id)).toContain(id)
     const response = await orderPatch(
       makeRequest("PATCH", `/api/orders/${id}`, { cookie: cookieA, body: { status: "cancelled" } }),
-      routeContext({ id }),
+      routeContext({ id })
     )
     expect(response.status).toBe(200)
     const after = await listPayments(cookieA, "?tab=all")
@@ -511,10 +518,16 @@ describe("смена статуса и крайние случаи оплаты"
   })
 
   it("отмена уже оплаченного заказа сохраняет дату, сумму и историю в оплатах", async () => {
-    const id = seedOrder("paid-cancel-transition", { status: "agreed", isPaid: true, paidAt: TODAY, dueDate: PAST, price: 45000 })
+    const id = seedOrder("paid-cancel-transition", {
+      status: "agreed",
+      isPaid: true,
+      paidAt: TODAY,
+      dueDate: PAST,
+      price: 45000,
+    })
     const response = await orderPatch(
       makeRequest("PATCH", `/api/orders/${id}`, { cookie: cookieA, body: { status: "cancelled" } }),
-      routeContext({ id }),
+      routeContext({ id })
     )
     expect(response.status).toBe(200)
     const after = await listPayments(cookieA, "?tab=paid")

@@ -309,7 +309,11 @@ export default function PaymentsPage() {
                       }`}
                     >
                       {isPaid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-                      {isPaid ? (isNonPayableStatus(order.status) ? `Оплачено · ${orderStatusLabel(order.status)}` : "Оплачено") : "Ожидает оплаты"}
+                      {isPaid
+                        ? isNonPayableStatus(order.status)
+                          ? `Оплачено · ${orderStatusLabel(order.status)}`
+                          : "Оплачено"
+                        : "Ожидает оплаты"}
                     </span>
 
                     <div className="flex items-center gap-2">

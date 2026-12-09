@@ -158,10 +158,7 @@ export interface OrderPaymentState {
  * Тон «unknown» — когда по заказу нет условий оплаты: не «оплачен» и не
  * «долг», а «непонятно». Показывать его как просрочку нельзя — это вранье.
  */
-export function orderPaymentState(
-  order: HistoryOrder,
-  now: Date = new Date(),
-): OrderPaymentState {
+export function orderPaymentState(order: HistoryOrder, now: Date = new Date()): OrderPaymentState {
   const row = buildPaymentRow(order as PaymentOrderInput, now)
   const amount = orderAmount(order as PaymentOrderInput)
 
@@ -193,10 +190,7 @@ export function orderPaymentState(
 }
 
 /** Подпись состояния оплаты словами — общая с разделом «Платежи». */
-export function orderPaymentStateText(
-  order: HistoryOrder,
-  now: Date = new Date(),
-): string {
+export function orderPaymentStateText(order: HistoryOrder, now: Date = new Date()): string {
   const row = buildPaymentRow(order as PaymentOrderInput, now)
   return paymentStateLabel(row)
 }
@@ -211,11 +205,7 @@ export function orderOverdueDays(order: HistoryOrder, now: Date = new Date()): n
 // ---------------------------------------------------------------------------
 
 /** Попадает ли рейс в выбранный период. */
-export function inHistoryPeriod(
-  route: HistoryRoute,
-  days: number | null,
-  now: Date = new Date(),
-): boolean {
+export function inHistoryPeriod(route: HistoryRoute, days: number | null, now: Date = new Date()): boolean {
   if (days === null) return true
   const date = routeHistoryDate(route)
   if (!date) return true // без даты не прячем: логист должен увидеть рейс
@@ -232,7 +222,7 @@ export function inHistoryPeriod(
 export function filterHistoryRoutes(
   routes: readonly HistoryRoute[],
   filters: HistoryFilters,
-  now: Date = new Date(),
+  now: Date = new Date()
 ): HistoryRoute[] {
   const filtered = routes.filter((route) => {
     if (!inHistoryPeriod(route, filters.days, now)) return false
@@ -269,10 +259,7 @@ export interface HistorySummary {
   overdueCount: number
 }
 
-export function historySummary(
-  routes: readonly HistoryRoute[],
-  now: Date = new Date(),
-): HistorySummary {
+export function historySummary(routes: readonly HistoryRoute[], now: Date = new Date()): HistorySummary {
   const summary: HistorySummary = {
     routes: routes.length,
     orders: 0,
