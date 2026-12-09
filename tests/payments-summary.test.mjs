@@ -18,6 +18,7 @@ import {
   overdueDaysFor,
   overdueReminderText,
   paymentDueDate,
+  paymentOrderLabel,
   paymentStateLabel,
   paymentTypeLabel,
   vatLabel,
@@ -311,4 +312,42 @@ test("выгрузка для бухгалтерии: заголовки, сум
 test("дни между датами считаются по календарю, а не часами", () => {
   assert.equal(daysBetween(new Date("2026-09-14T23:00:00"), new Date("2026-09-15T01:00:00")), 1)
   assert.equal(daysBetween(new Date("2026-09-14T01:00:00"), new Date("2026-09-14T23:00:00")), 0)
+})
+
+test("отказ, отмена и истечение не образуют долг, факт оплаты сохраняется", () => {
+  const invalid = ["cancelled", "rejected", "expired", " cancelled "].map((status, i) =>
+    buildPaymentRow(order({ id: `invalid-${i}`, status, price: 10000, dueDate: new Date("2026-09-01") }), NOW)
+  )
+  const paid = buildPaymentRow(order({ id: "paid-cancelled", status: "cancelled", isPaid: true, price: 5000 }), NOW)
+  const delivered = buildPaymentRow(
+    order({ id: "delivered", status: "completed", price: 3000, dueDate: new Date("2026-09-01") }),
+    NOW
+  )
+  for (const row of invalid) {
+    assert.equal(row.overdueDays, 0)
+    assert.equal(row.isOverdue, false)
+    assert.notEqual(paymentStateLabel(row), "Ожидает оплаты")
+  }
+  const rows = [...invalid, paid, delivered]
+  const totals = buildPaymentsSummary(rows)
+  assert.equal(totals.totalOrders, 2)
+  assert.equal(totals.totalPaid, 5000)
+  assert.equal(totals.totalPending, 3000)
+  assert.equal(totals.totalOverdue, 3000)
+  assert.equal(buildDebtors(rows)[0].debt, 3000)
+  const csv = buildAccountingCsv(rows)
+  assert.match(csv, /paid-cancelled/)
+  assert.match(csv, /Оплачен · Отменён/)
+  assert.doesNotMatch(csv, /invalid-/)
+})
+
+test("карточки заказа и клиента не показывают отменённый заказ неоплаченным", () => {
+  for (const status of ["cancelled", "rejected", "expired", " cancelled "]) {
+    assert.equal(paymentOrderLabel({ status, isPaid: false }), "Оплата не требуется")
+    assert.equal(paymentOrderLabel({ status, isPaid: true }), "Оплачен")
+  }
+  for (const status of ["delivered", "completed", "in_route"]) {
+    assert.equal(paymentOrderLabel({ status, isPaid: false }), "Не оплачен")
+    assert.equal(paymentOrderLabel({ status, isPaid: true }), "Оплачен")
+  }
 })

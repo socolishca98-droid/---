@@ -28,12 +28,7 @@ import {
   periodBuckets,
   previousPeriod,
 } from "../.test-build/lib/reports/aggregate.js"
-import {
-  buildInsights,
-  buildReportText,
-  formatChange,
-  percentChange,
-} from "../.test-build/lib/reports/insights.js"
+import { buildInsights, buildReportText, formatChange, percentChange } from "../.test-build/lib/reports/insights.js"
 
 const NOW = new Date("2026-09-25T12:00:00")
 
@@ -166,7 +161,7 @@ test("интервалы периода идут подряд — на граф�
   assert.equal(buckets.length, 7)
   assert.deepEqual(
     buckets.map((bucket) => bucket.label),
-    ["19.09", "20.09", "21.09", "22.09", "23.09", "24.09", "25.09"],
+    ["19.09", "20.09", "21.09", "22.09", "23.09", "24.09", "25.09"]
   )
 
   const months = buildPeriod("30d", { from: "2026-01-15", to: "2026-03-15", now: NOW })
@@ -186,10 +181,7 @@ test("интервалы периода идут подряд — на граф�
 
 test("итог считает деньги, пробег и топливо; маржа и километр — честные числа", () => {
   const kpi = buildKpi({
-    orders: [
-      order({ price: 100000 }),
-      order({ id: "order-2", price: null, agreedPrice: 140000, distance: 400 }),
-    ],
+    orders: [order({ price: 100000 }), order({ id: "order-2", price: null, agreedPrice: 140000, distance: 400 })],
     expenses: [
       expense({ amount: 20000, liters: 300 }),
       expense({ id: "expense-2", type: "toll", amount: 5000, liters: null }),
@@ -245,12 +237,22 @@ test("разбивка по дням складывает выручку и ра
   const series = buildSeries(
     [
       order({ createdAt: new Date("2026-09-24T09:00:00"), deliveredAt: new Date("2026-09-24T20:00:00"), price: 50000 }),
-      order({ id: "o2", createdAt: new Date("2026-09-25T09:00:00"), deliveredAt: new Date("2026-09-25T20:00:00"), price: 70000 }),
+      order({
+        id: "o2",
+        createdAt: new Date("2026-09-25T09:00:00"),
+        deliveredAt: new Date("2026-09-25T20:00:00"),
+        price: 70000,
+      }),
       // Вне периода — в отчёт не попадает
-      order({ id: "o3", createdAt: new Date("2026-09-01T09:00:00"), deliveredAt: new Date("2026-09-01T20:00:00"), price: 999999 }),
+      order({
+        id: "o3",
+        createdAt: new Date("2026-09-01T09:00:00"),
+        deliveredAt: new Date("2026-09-01T20:00:00"),
+        price: 999999,
+      }),
     ],
     [expense({ spentAt: new Date("2026-09-25T08:00:00"), amount: 12000 })],
-    period,
+    period
   )
 
   assert.equal(series.length, 7)
@@ -408,10 +410,7 @@ test("машины: выручка, расходы и себестоимость
       route({ startOdometer: 10000, endOdometer: 11000, vehicleId: "vehicle-1" }),
       route({ id: "route-2", startOdometer: 20000, endOdometer: 20800, vehicleId: "vehicle-1" }),
     ],
-    expenses: [
-      expense({ amount: 18000 }),
-      expense({ id: "e2", routeId: "route-2", amount: 6000 }),
-    ],
+    expenses: [expense({ amount: 18000 }), expense({ id: "e2", routeId: "route-2", amount: 6000 })],
   })
 
   const first = rows.find((row) => row.vehicleId === "vehicle-1")
@@ -441,10 +440,7 @@ test("парк: простой, загрузка и рейсы в минус", (
       { vehicleId: "vehicle-1", plate: "А123ВС77" },
       { vehicleId: "vehicle-2", plate: "В456ЕК50" },
     ],
-    routes: [
-      route({ id: "route-1" }),
-      route({ id: "route-2", name: "Рейс: Казань — Уфа" }),
-    ],
+    routes: [route({ id: "route-1" }), route({ id: "route-2", name: "Рейс: Казань — Уфа" })],
     orders: [order({ price: 100000, routeId: "route-1" }), order({ id: "o2", price: 20000, routeId: "route-2" })],
     expenses: [
       expense({ routeId: "route-1", amount: 40000 }),
@@ -455,7 +451,10 @@ test("парк: простой, загрузка и рейсы в минус", (
   assert.equal(block.vehiclesTotal, 3)
   assert.equal(block.vehiclesUsed, 2)
   assert.equal(block.utilizationPercent, 67)
-  assert.deepEqual(block.idleVehicles.map((vehicle) => vehicle.plate), ["С789МН99"])
+  assert.deepEqual(
+    block.idleVehicles.map((vehicle) => vehicle.plate),
+    ["С789МН99"]
+  )
   assert.equal(block.unprofitableRoutes.length, 1)
   assert.equal(block.unprofitableRoutes[0].routeId, "route-2")
   assert.equal(block.unprofitableRoutes[0].profitRub, -15000)
@@ -477,7 +476,7 @@ test("оплаты: получено, отсрочка, ожидание, про
       order({ id: "p4", price: 20000, isPaid: false, clientName: "Ромашка" }),
       order({ id: "p5", price: 0, isPaid: false, clientName: "Пустой" }),
     ],
-    NOW,
+    NOW
   )
 
   assert.equal(block.paidRub, 100000)
@@ -502,7 +501,7 @@ test("отсрочка считается от даты доставки, а н�
         deferredDays: 30,
       }),
     ],
-    NOW,
+    NOW
   )
 
   assert.equal(block.deferredRub, 40000)
@@ -622,7 +621,10 @@ test("пустой период не выдумывает числа", () => {
   assert.equal(report.finance.revenueRub, 0)
   assert.equal(report.finance.marginPercent, null)
   assert.equal(report.series.length, 7)
-  assert.equal(report.series.every((point) => point.revenueRub === 0), true)
+  assert.equal(
+    report.series.every((point) => point.revenueRub === 0),
+    true
+  )
   assert.equal(report.clients.top.length, 0)
   assert.equal(report.drivers.length, 0)
   assert.equal(report.fleet.utilizationPercent, null)
@@ -651,7 +653,7 @@ test("разбор: просрочка, убыточный рейс и зави�
       ],
     },
     period,
-    NOW,
+    NOW
   )
 
   const insights = buildInsights({ report, periodLabel: period.label, companyName: "ООО Тест" })
@@ -693,12 +695,18 @@ test("разбор: тонкая маржа и рост расходов отм�
       ...input,
       // Расходы съедают почти всю выручку текущего периода, прошлый — прибыльный
       expenses: [
-        expense({ id: "e1", routeId: "route-1", amount: 110000, liters: 2000, spentAt: new Date("2026-09-19T10:00:00") }),
+        expense({
+          id: "e1",
+          routeId: "route-1",
+          amount: 110000,
+          liters: 2000,
+          spentAt: new Date("2026-09-19T10:00:00"),
+        }),
         expense({ id: "e2", routeId: "route-2", amount: 60000, liters: 900, spentAt: new Date("2026-09-22T10:00:00") }),
       ],
     },
     period,
-    NOW,
+    NOW
   )
 
   const insights = buildInsights({ report, periodLabel: period.label })
@@ -755,4 +763,20 @@ test("текстовый отчёт по пустому периоду не вр
   assert.match(text, /За период нет данных/)
   assert.match(text, /Расходов за период нет/)
   assert.ok(!/999/.test(text), "чужие числа в отчёт не попадают")
+})
+
+test("отчёт не считает долг отменённых, но сохраняет фактическую оплату", () => {
+  const cancelled = ["cancelled", "rejected", "expired"].map((status, i) =>
+    order({ id: `c${i}`, status, price: 10000, isPaid: false, dueDate: new Date("2026-09-01") })
+  )
+  const paid = order({ status: "cancelled", price: 20000, isPaid: true })
+  const delivered = order({ status: "delivered", price: 5000, isPaid: false, dueDate: new Date("2026-09-01") })
+  const payments = buildPaymentsBlock([...cancelled, paid, delivered], NOW)
+  assert.equal(payments.paidRub, 20000)
+  assert.equal(payments.overdueRub, 5000)
+  assert.equal(payments.overdueCount, 1)
+  assert.equal(payments.overdueClients[0].debtRub, 5000)
+  const clients = buildClientsBlock([delivered], [...cancelled, paid, delivered], NOW)
+  assert.equal(clients.top[0].debtRub, 5000)
+  assert.equal(clients.top[0].overdueRub, 5000)
 })

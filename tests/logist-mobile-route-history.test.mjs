@@ -114,18 +114,24 @@ test("фильтр: по машине и водителю отбирает то�
   const byVehicle = filterHistoryRoutes(routes, { days: null, vehicleId: "vehicle-1" }, NOW)
   assert.deepEqual(byVehicle.map((r) => r.id).sort(), ["a", "c"])
   const byDriver = filterHistoryRoutes(routes, { days: null, driverId: "driver-2" }, NOW)
-  assert.deepEqual(byDriver.map((r) => r.id), ["c"])
+  assert.deepEqual(
+    byDriver.map((r) => r.id),
+    ["c"]
+  )
   const byBoth = filterHistoryRoutes(routes, { days: null, vehicleId: "vehicle-1", driverId: "driver-1" }, NOW)
-  assert.deepEqual(byBoth.map((r) => r.id), ["a"])
+  assert.deepEqual(
+    byBoth.map((r) => r.id),
+    ["a"]
+  )
 })
 
 test("фильтр: свежие рейсы идут первыми", () => {
-  const routes = [
-    route({ id: "old", startedAt: daysAgo(20) }),
-    route({ id: "new", startedAt: daysAgo(1) }),
-  ]
+  const routes = [route({ id: "old", startedAt: daysAgo(20) }), route({ id: "new", startedAt: daysAgo(1) })]
   const sorted = filterHistoryRoutes(routes, { days: null }, NOW)
-  assert.deepEqual(sorted.map((r) => r.id), ["new", "old"])
+  assert.deepEqual(
+    sorted.map((r) => r.id),
+    ["new", "old"]
+  )
 })
 
 test("маршрут одной строкой: точки без повторов, в порядке поездки", () => {
@@ -213,7 +219,10 @@ test("состояние рейса словами", () => {
 })
 
 test("периоды на экране: неделя, месяц, 3 месяца, всё время", () => {
-  assert.deepEqual(HISTORY_PERIODS.map((p) => p.days), [7, 30, 90, null])
+  assert.deepEqual(
+    HISTORY_PERIODS.map((p) => p.days),
+    [7, 30, 90, null]
+  )
 })
 
 test("подпись даты: без года для этого года, с годом — для прошлых", () => {
@@ -221,4 +230,19 @@ test("подпись даты: без года для этого года, с г
   assert.equal(routeHistoryDateLabel(thisYear, NOW), routeHistoryDateLabel(thisYear, NOW))
   const past = route({ startedAt: new Date("2024-03-10T09:00:00.000Z") })
   assert.match(routeHistoryDateLabel(past, NOW), /2024$/)
+})
+
+test("отменённый заказ в истории рейса не показан как долг", () => {
+  const cancelled = order({ status: "cancelled", dueDate: daysAgo(5) })
+  const paid = order({ id: "paid", status: "cancelled", isPaid: true, price: 20000 })
+  const delivered = order({ id: "delivered", dueDate: daysAgo(5), price: 30000 })
+  assert.equal(orderPaymentState(cancelled, NOW).label, "Отменён")
+  assert.equal(orderPaymentState(cancelled, NOW).amount, 0)
+  assert.equal(orderOverdueDays(cancelled, NOW), 0)
+  assert.equal(orderPaymentState(paid, NOW).label, "Оплачен · Отменён")
+  const summary = historySummary([route({ orders: [cancelled, paid, delivered] })], NOW)
+  assert.equal(summary.amount, 50000)
+  assert.equal(summary.paidAmount, 20000)
+  assert.equal(summary.overdueAmount, 30000)
+  assert.equal(summary.unknownCount, 0)
 })

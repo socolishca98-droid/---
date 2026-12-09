@@ -10,10 +10,11 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as paymentsGet, PATCH as paymentsPatch, POST as paymentsPost } from "@/app/api/payments/route"
 import { GET as exportGet } from "@/app/api/payments/export/route"
+import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
 
 let world: World
 let cookieA: string
@@ -448,5 +449,100 @@ describe("выгрузка для бухгалтерии (GET /api/payments/expo
   it("без сессии — 401", async () => {
     const response = await exportGet(makeRequest("GET", "/api/payments/export"))
     expect(response.status).toBe(401)
+  })
+})
+
+describe("отменённые заказы и оплаты", () => {
+  it("неоплаченные исключены из вкладок, долгов, выгрузки и напоминаний; оплаченная история сохранена", async () => {
+    const excluded = ["cancelled", "rejected", "expired", " cancelled "].map((status, index) =>
+      seedOrder(`excluded${index}`, { status, dueDate: PAST, price: 10000 + index })
+    )
+    const paid = seedOrder("cancelled-paid", {
+      status: "cancelled",
+      isPaid: true,
+      paidAt: TODAY,
+      price: 40000,
+      dueDate: PAST,
+    })
+    const delivered = seedOrder("valid-delivered", { status: "delivered", dueDate: PAST, price: 20000 })
+    const active = seedOrder("valid-active", { status: "in_route", price: 30000 })
+
+    for (const tab of ["all", "pending", "deferred", "overdue", "paid"]) {
+      const { data } = await listPayments(cookieA, `?tab=${tab}`)
+      for (const id of excluded) expect(data.orders.map((row: { id: string }) => row.id)).not.toContain(id)
+      expect(data.stats.totalOrders).toBe(3)
+      expect(data.stats.totalPending).toBe(50000)
+      expect(data.stats.totalPaid).toBe(40000)
+      expect(data.stats.totalOverdue).toBe(20000)
+      expect(data.debtors[0].debt).toBe(50000)
+    }
+    const all = await listPayments(cookieA, "?tab=all")
+    expect(all.data.orders.map((row: { id: string }) => row.id)).toEqual(
+      expect.arrayContaining([paid, delivered, active])
+    )
+    const response = await exportGet(makeRequest("GET", "/api/payments/export?tab=all", { cookie: cookieA }))
+    const csv = await response.text()
+    expect(response.headers.get("x-payments-count")).toBe("3")
+    expect(csv).toContain(paid)
+    expect(csv).toContain("Оплачен · Отменён")
+    for (const id of excluded) expect(csv).not.toContain(id)
+
+    for (const id of excluded) {
+      const single = await remind(cookieA, { orderId: id })
+      expect(single.data.created).toBe(0)
+    }
+    const bulk = await remind(cookieA, { allOverdue: true })
+    expect(bulk.data.created).toBe(1)
+    expect(remindersOf(world.orgA).map((row) => row.orderId)).toEqual([delivered])
+    expect(memoryDb.find("order", paid)?.isPaid).toBe(true)
+    expect(memoryDb.find("order", paid)?.paidAt).toEqual(TODAY)
+  })
+})
+
+describe("смена статуса и крайние случаи оплаты", () => {
+  it("после отмены через API заказ исчезает из задолженности и не создаёт напоминание", async () => {
+    const id = seedOrder("cancel-transition", { status: "agreed", dueDate: PAST, price: 45000 })
+    expect((await listPayments(cookieA, "?tab=overdue")).data.orders.map((row: { id: string }) => row.id)).toContain(id)
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${id}`, { cookie: cookieA, body: { status: "cancelled" } }),
+      routeContext({ id })
+    )
+    expect(response.status).toBe(200)
+    const after = await listPayments(cookieA, "?tab=all")
+    expect(after.data.orders.map((row: { id: string }) => row.id)).not.toContain(id)
+    expect(after.data.stats.totalPending).toBe(0)
+    expect(after.data.debtors).toHaveLength(0)
+    expect((await remind(cookieA, { orderId: id })).data.created).toBe(0)
+    expect(memoryDb.find("order", id)?.price).toBe(45000)
+    expect(memoryDb.find("order", id)?.isPaid).toBe(false)
+  })
+
+  it("отмена уже оплаченного заказа сохраняет дату, сумму и историю в оплатах", async () => {
+    const id = seedOrder("paid-cancel-transition", {
+      status: "agreed",
+      isPaid: true,
+      paidAt: TODAY,
+      dueDate: PAST,
+      price: 45000,
+    })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${id}`, { cookie: cookieA, body: { status: "cancelled" } }),
+      routeContext({ id })
+    )
+    expect(response.status).toBe(200)
+    const after = await listPayments(cookieA, "?tab=paid")
+    expect(after.data.orders).toHaveLength(1)
+    expect(after.data.orders[0]).toMatchObject({ id, status: "cancelled", isPaid: true, amount: 45000 })
+    expect(after.data.stats.totalPaid).toBe(45000)
+    expect(after.data.stats.totalPending).toBe(0)
+    expect(memoryDb.find("order", id)?.paidAt).toEqual(TODAY)
+    expect((await remind(cookieA, { orderId: id })).data.created).toBe(0)
+  })
+
+  it("по заказу без суммы напоминания не создаются", async () => {
+    const id = seedOrder("zero-reminder", { price: 0, dueDate: PAST })
+    expect((await remind(cookieA, { orderId: id })).data.created).toBe(0)
+    expect((await remind(cookieA, { allOverdue: true })).data.created).toBe(0)
+    expect(remindersOf(world.orgA)).toHaveLength(0)
   })
 })

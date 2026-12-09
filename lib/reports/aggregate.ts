@@ -15,7 +15,7 @@
 
 import { parseDateValue, toLocalDateKey } from "../dates"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
-import { overdueDaysFor, paymentDueDate } from "../payments/summary"
+import { isVisiblePayment, overdueDaysFor, paymentDueDate } from "../payments/summary"
 import { EXPENSE_TYPE_LABELS, orderAmount } from "../trips/history"
 
 export type ReportPreset = "7d" | "30d" | "90d" | "year" | "month" | "custom"
@@ -221,20 +221,7 @@ export type ReportResult = {
 const MS_DAY = 24 * 60 * 60 * 1000
 
 /** Названия месяцев в отчётах — коротко и по-русски. */
-const MONTHS_SHORT = [
-  "янв",
-  "фев",
-  "мар",
-  "апр",
-  "май",
-  "июн",
-  "июл",
-  "авг",
-  "сен",
-  "окт",
-  "ноя",
-  "дек",
-]
+const MONTHS_SHORT = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
 
 export function startOfDay(date: Date): Date {
   const copy = new Date(date)
@@ -265,7 +252,7 @@ export function daysBetween(from: Date, to: Date): number {
 /** Период отчёта: пресеты плюс произвольные даты. */
 export function buildPeriod(
   preset: ReportPreset = "30d",
-  options: { from?: string | Date | null; to?: string | Date | null; now?: Date } = {},
+  options: { from?: string | Date | null; to?: string | Date | null; now?: Date } = {}
 ): ReportPeriod {
   const now = options.now ?? new Date()
   // Дату «2026-09-28» читаем как локальный календарный день: new Date() сделал
@@ -391,10 +378,7 @@ export function periodBuckets(period: ReportPeriod): Array<{ key: string; label:
       seen.add(key)
       buckets.push({ key, label: bucketLabel(key, period.group) })
     }
-    cursor =
-      period.group === "month"
-        ? addMonths(cursor, 1)
-        : addDays(cursor, period.group === "week" ? 7 : 1)
+    cursor = period.group === "month" ? addMonths(cursor, 1) : addDays(cursor, period.group === "week" ? 7 : 1)
   }
 
   return buckets
@@ -427,7 +411,7 @@ export function buildKpi(params: {
 
   const delivered = orders.filter((order) => normalizeOrderStatus(order.status) === "delivered")
   const cancelled = orders.filter((order) =>
-    ["cancelled", "rejected", "expired"].includes(normalizeOrderStatus(order.status) ?? ""),
+    ["cancelled", "rejected", "expired"].includes(normalizeOrderStatus(order.status) ?? "")
   )
 
   return {
@@ -452,7 +436,7 @@ export function buildKpi(params: {
 export function buildSeries(
   orders: ReportOrder[],
   expenses: ReportExpense[],
-  period: ReportPeriod,
+  period: ReportPeriod
 ): ReportSeriesPoint[] {
   const buckets = periodBuckets(period)
   const points = new Map<string, ReportSeriesPoint>()
@@ -528,7 +512,7 @@ export function buildOrdersBlock(orders: ReportOrder[]): ReportResult["orders"] 
 
   const withDeadline = orders.filter((order) => order.deliveredAt && order.deadline)
   const onTimeCount = withDeadline.filter(
-    (order) => (order.deliveredAt as Date).getTime() <= (order.deadline as Date).getTime(),
+    (order) => (order.deliveredAt as Date).getTime() <= (order.deadline as Date).getTime()
   ).length
   const lateCount = withDeadline.length - onTimeCount
 
@@ -579,23 +563,21 @@ export function clientKeyOf(order: Pick<ReportOrder, "clientId" | "clientName">)
 export function buildClientsBlock(
   orders: ReportOrder[],
   paymentOrders: ReportOrder[],
-  now: Date = new Date(),
+  now: Date = new Date()
 ): ReportResult["clients"] {
   const clients = new Map<string, ReportResult["clients"]["top"][number]>()
 
   for (const order of orders) {
     const key = clientKeyOf(order)
-    const client =
-      clients.get(key) ??
-      {
-        key,
-        clientId: order.clientId ?? null,
-        name: (order.clientName ?? "Клиент не указан").trim() || "Клиент не указан",
-        orders: 0,
-        revenueRub: 0,
-        debtRub: 0,
-        overdueRub: 0,
-      }
+    const client = clients.get(key) ?? {
+      key,
+      clientId: order.clientId ?? null,
+      name: (order.clientName ?? "Клиент не указан").trim() || "Клиент не указан",
+      orders: 0,
+      revenueRub: 0,
+      debtRub: 0,
+      overdueRub: 0,
+    }
 
     client.orders += 1
     client.revenueRub += orderAmount(order)
@@ -604,6 +586,7 @@ export function buildClientsBlock(
   }
 
   for (const order of paymentOrders) {
+    if (!isVisiblePayment(order)) continue
     const amount = orderAmount(order)
     if (amount <= 0) continue
 
@@ -644,20 +627,18 @@ export function buildDriversBlock(params: {
 
   const ensure = (driverId: string, name?: string | null) => {
     const known = drivers.find((driver) => driver.id === driverId)
-    const row =
-      rows.get(driverId) ??
-      {
-        driverId,
-        name: name ?? known?.name ?? "Водитель",
-        routes: 0,
-        orders: 0,
-        revenueRub: 0,
-        distanceKm: 0,
-        expensesRub: 0,
-        profitRub: 0,
-        avgOrderRub: 0,
-        onTimePercent: null,
-      }
+    const row = rows.get(driverId) ?? {
+      driverId,
+      name: name ?? known?.name ?? "Водитель",
+      routes: 0,
+      orders: 0,
+      revenueRub: 0,
+      distanceKm: 0,
+      expensesRub: 0,
+      profitRub: 0,
+      avgOrderRub: 0,
+      onTimePercent: null,
+    }
     rows.set(driverId, row)
     return row
   }
@@ -676,7 +657,7 @@ export function buildDriversBlock(params: {
     row.distanceKm +=
       typeof route.startOdometer === "number" && typeof route.endOdometer === "number"
         ? Math.max(0, route.endOdometer - route.startOdometer)
-        : route.totalDistance ?? 0
+        : (route.totalDistance ?? 0)
     row.expensesRub += expensesByRoute.get(route.id) ?? 0
   }
 
@@ -689,7 +670,7 @@ export function buildDriversBlock(params: {
     const own = withDeadline.filter((order) => order.assignedDriverId === row.driverId)
     if (own.length) {
       const onTime = own.filter(
-        (order) => (order.deliveredAt as Date).getTime() <= (order.deadline as Date).getTime(),
+        (order) => (order.deliveredAt as Date).getTime() <= (order.deadline as Date).getTime()
       ).length
       row.onTimePercent = ratio(onTime, own.length, 0)
     }
@@ -715,19 +696,17 @@ export function buildVehiclesBlock(params: {
 
   const ensure = (vehicleId: string) => {
     const known = vehicles.find((vehicle) => vehicle.id === vehicleId)
-    const row =
-      rows.get(vehicleId) ??
-      {
-        vehicleId,
-        plate: known?.plate ?? "Без номера",
-        routes: 0,
-        orders: 0,
-        distanceKm: 0,
-        revenueRub: 0,
-        expensesRub: 0,
-        profitRub: 0,
-        costPerKmRub: null,
-      }
+    const row = rows.get(vehicleId) ?? {
+      vehicleId,
+      plate: known?.plate ?? "Без номера",
+      routes: 0,
+      orders: 0,
+      distanceKm: 0,
+      revenueRub: 0,
+      expensesRub: 0,
+      profitRub: 0,
+      costPerKmRub: null,
+    }
     rows.set(vehicleId, row)
     return row
   }
@@ -739,7 +718,7 @@ export function buildVehiclesBlock(params: {
     row.distanceKm +=
       typeof route.startOdometer === "number" && typeof route.endOdometer === "number"
         ? Math.max(0, route.endOdometer - route.startOdometer)
-        : route.totalDistance ?? 0
+        : (route.totalDistance ?? 0)
     row.expensesRub += expensesByRoute.get(route.id) ?? 0
   }
 
@@ -812,10 +791,7 @@ export function buildFleetBlock(params: {
 }
 
 /** Оплаты: получено, ждём, просрочено, средний срок оплаты и должники. */
-export function buildPaymentsBlock(
-  orders: ReportOrder[],
-  now: Date = new Date(),
-): ReportResult["payments"] {
+export function buildPaymentsBlock(orders: ReportOrder[], now: Date = new Date()): ReportResult["payments"] {
   let paidRub = 0
   let pendingRub = 0
   let overdueRub = 0
@@ -825,6 +801,7 @@ export function buildPaymentsBlock(
   const debtors = new Map<string, { name: string; debtRub: number; overdueRub: number; orders: number }>()
 
   for (const order of orders) {
+    if (!isVisiblePayment(order)) continue
     const amount = orderAmount(order)
     if (amount <= 0) continue
 
@@ -850,14 +827,12 @@ export function buildPaymentsBlock(
     }
 
     const key = clientKeyOf(order)
-    const debtor =
-      debtors.get(key) ??
-      {
-        name: (order.clientName ?? "Клиент не указан").trim() || "Клиент не указан",
-        debtRub: 0,
-        overdueRub: 0,
-        orders: 0,
-      }
+    const debtor = debtors.get(key) ?? {
+      name: (order.clientName ?? "Клиент не указан").trim() || "Клиент не указан",
+      debtRub: 0,
+      overdueRub: 0,
+      orders: 0,
+    }
     debtor.debtRub += amount
     debtor.orders += 1
     if (overdueDays > 0) debtor.overdueRub += amount
@@ -889,14 +864,12 @@ export function buildReport(input: ReportInput, period: ReportPeriod, now: Date 
     .sort((a, b) => orderAttributionDate(a).getTime() - orderAttributionDate(b).getTime())
 
   const previousOrders = input.orders.filter((order) =>
-    inRange(orderAttributionDate(order), previous.from, previous.to),
+    inRange(orderAttributionDate(order), previous.from, previous.to)
   )
 
-  const routesInPeriod = input.routes.filter((route) =>
-    inRange(routeAttributionDate(route), period.from, period.to),
-  )
+  const routesInPeriod = input.routes.filter((route) => inRange(routeAttributionDate(route), period.from, period.to))
   const previousRoutes = input.routes.filter((route) =>
-    inRange(routeAttributionDate(route), previous.from, previous.to),
+    inRange(routeAttributionDate(route), previous.from, previous.to)
   )
 
   // Расход привязан к рейсу: в период попадают и расходы рейсов периода,
@@ -905,12 +878,10 @@ export function buildReport(input: ReportInput, period: ReportPeriod, now: Date 
   const previousRouteIds = new Set(previousRoutes.map((route) => route.id))
 
   const expensesInPeriod = input.expenses.filter(
-    (expense) =>
-      routeIdsInPeriod.has(expense.routeId) || inRange(expense.spentAt, period.from, period.to),
+    (expense) => routeIdsInPeriod.has(expense.routeId) || inRange(expense.spentAt, period.from, period.to)
   )
   const previousExpenses = input.expenses.filter(
-    (expense) =>
-      previousRouteIds.has(expense.routeId) || inRange(expense.spentAt, previous.from, previous.to),
+    (expense) => previousRouteIds.has(expense.routeId) || inRange(expense.spentAt, previous.from, previous.to)
   )
 
   const vehicles = input.vehicles ?? []

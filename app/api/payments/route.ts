@@ -21,6 +21,7 @@ import {
   buildPaymentsSummary,
   buildPaymentRow,
   isOverdueRow,
+  isVisiblePayment,
   normalizePaymentType,
   overdueReminderText,
   paymentDueDate,
@@ -150,6 +151,7 @@ export async function GET(request: NextRequest) {
 
     // Заказ с нулевой суммой в оплатах смысла не имеет: выставлять нечего.
     const allRows = orders
+      .filter(isVisiblePayment)
       .map((order) => buildPaymentRow(order, now, reminders.get(order.id)))
       .filter((row) => row.amount > 0)
 
@@ -391,8 +393,9 @@ export async function POST(request: NextRequest) {
 
     const reminders = await loadReminders(org.organizationId)
     const overdueRows = orders
+      .filter(isVisiblePayment)
       .map((order) => buildPaymentRow(order, now, reminders.get(order.id)))
-      .filter((row) => isOverdueRow(row))
+      .filter((row) => row.amount > 0 && isOverdueRow(row))
 
     if (overdueRows.length === 0) {
       return NextResponse.json({
