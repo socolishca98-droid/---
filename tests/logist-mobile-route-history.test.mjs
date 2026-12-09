@@ -222,3 +222,18 @@ test("подпись даты: без года для этого года, с г
   const past = route({ startedAt: new Date("2024-03-10T09:00:00.000Z") })
   assert.match(routeHistoryDateLabel(past, NOW), /2024$/)
 })
+
+test("отменённый заказ в истории рейса не показан как долг", () => {
+  const cancelled = order({ status: "cancelled", dueDate: daysAgo(5) })
+  const paid = order({ id: "paid", status: "cancelled", isPaid: true, price: 20000 })
+  const delivered = order({ id: "delivered", dueDate: daysAgo(5), price: 30000 })
+  assert.equal(orderPaymentState(cancelled, NOW).label, "Отменён")
+  assert.equal(orderPaymentState(cancelled, NOW).amount, 0)
+  assert.equal(orderOverdueDays(cancelled, NOW), 0)
+  assert.equal(orderPaymentState(paid, NOW).label, "Оплачен · Отменён")
+  const summary = historySummary([route({ orders: [cancelled, paid, delivered] })], NOW)
+  assert.equal(summary.amount, 50000)
+  assert.equal(summary.paidAmount, 20000)
+  assert.equal(summary.overdueAmount, 30000)
+  assert.equal(summary.unknownCount, 0)
+})

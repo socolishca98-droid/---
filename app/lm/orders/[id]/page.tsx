@@ -57,7 +57,7 @@ import {
   type OrderStatus,
 } from "@/lib/orders/stages"
 import { STATUS_CHANGE_HINTS, nextOrderAction, orderChecks, type CheckFix } from "@/lib/logist-mobile/order-flow"
-import { paymentTypeLabel } from "@/lib/payments/summary"
+import { paymentOrderLabel, paymentTypeLabel } from "@/lib/payments/summary"
 import { type MobileClient, type MobileDriver, type MobileOrder, type MobileVehicle } from "@/lib/logist-mobile/types"
 import {
   formatDateShort,
@@ -701,7 +701,7 @@ export default function LogistOrderPage() {
                 <Row
                   icon={<Banknote className="h-4 w-4" />}
                   label="Оплата"
-                  value={order.isPaid ? "оплачен" : "не оплачен"}
+                  value={paymentOrderLabel(order)}
                 />
                 <Row icon={<Package className="h-4 w-4" />} label="Этап" value={orderStageLabel(order.status)} />
               </div>

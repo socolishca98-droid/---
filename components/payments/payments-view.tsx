@@ -36,7 +36,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PaymentTermsDialog, type PaymentTermsTarget } from "./payment-terms-dialog"
 import { TableSkeleton, KpiSkeleton } from "@/components/ui/skeletons"
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
-import { fetchJsonCached, peekCache } from "@/lib/client-cache"
+import { fetchJsonCached } from "@/lib/client-cache"
+import { isNonPayableStatus } from "@/lib/payments/summary"
+import { orderStatusLabel } from "@/lib/orders/stages"
 
 type PaymentRow = {
   id: string
@@ -197,10 +199,10 @@ export function PaymentsView() {
         params.set("tab", activeTab === "debtors" ? "pending" : activeTab)
         if (activeSearch.trim()) params.set("q", activeSearch.trim())
 
-        // Через кеш: возврат на вкладку рисуется мгновенно из памяти,
-        // а свежие суммы подставляются, когда ответит сервер
+        // Статус заказа мог измениться на другом экране. Для денег всегда
+        // запрашиваем актуальные данные, не выдавая кеш за свежий ответ.
         const data = await fetchJsonCached<PaymentsPayload>(`/api/payments?${params.toString()}`, {
-          force: options?.quiet === true,
+          force: true,
         })
 
         setOrders(data.orders ?? [])
@@ -217,13 +219,7 @@ export function PaymentsView() {
   )
 
   useEffect(() => {
-    // Смена вкладки: если данные уже приносили — показываем сразу, без скелетона.
-    // Поиск применяется по кнопке или Enter (там load вызывается явно).
-    const params = new URLSearchParams()
-    params.set("tab", tab === "debtors" ? "pending" : tab)
-    if (search.trim()) params.set("q", search.trim())
-    if (peekCache(`/api/payments?${params.toString()}`)) setIsLoading(false)
-
+    // Поиск применяется по кнопке или Enter; при смене вкладки данные обновляются.
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
@@ -250,7 +246,7 @@ export function PaymentsView() {
 
       toast.success(
         row.isPaid
-          ? "Отметка об оплате снята — заказ снова в списке к получению"
+          ? (isNonPayableStatus(row.status) ? "Отметка об оплате снята" : "Отметка об оплате снята — заказ снова в списке к получению")
           : `Оплата зафиксирована: ${money(row.amount)}`
       )
       await load({ quiet: true })
@@ -665,7 +661,7 @@ export function PaymentsView() {
                       {row.isPaid ? (
                         <Badge variant="outline" className="border-emerald-500/30 text-emerald-600">
                           <CheckCircle className="mr-1 h-3 w-3" />
-                          Оплачен
+                          {isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"}
                         </Badge>
                       ) : row.isOverdue ? (
                         <Badge variant="outline" className="border-destructive/40 text-destructive">

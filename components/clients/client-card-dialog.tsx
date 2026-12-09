@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { orderStatusLabel } from "@/lib/orders/stages"
-import { paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
+import { paymentOrderLabel, paymentTypeLabel, vatLabel } from "@/lib/payments/summary"
 
 import { ClientFormDialog, clientToForm } from "./client-form-dialog"
 
@@ -285,7 +285,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                               <span>{orderStatusLabel(order.status)}</span>
                               {order.driverName && <span>{order.driverName}</span>}
                               <Badge variant={order.isPaid ? "secondary" : "outline"} className="text-[10px]">
-                                {order.isPaid ? "оплачен" : "не оплачен"}
+                                {paymentOrderLabel(order)}
                               </Badge>
                             </div>
                           </div>

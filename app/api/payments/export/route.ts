@@ -17,6 +17,7 @@ import {
   buildPaymentRow,
   buildPaymentsSummary,
   isOverdueRow,
+  isVisiblePayment,
   type PaymentRow,
 } from "@/lib/payments/summary"
 
@@ -75,6 +76,7 @@ export async function GET(request: NextRequest) {
 
     const now = new Date()
     let rows: PaymentRow[] = orders
+      .filter(isVisiblePayment)
       .map((order) => buildPaymentRow(order, now))
       .filter((row) => row.amount > 0)
 

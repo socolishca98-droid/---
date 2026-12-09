@@ -15,7 +15,7 @@
 
 import { parseDateValue, toLocalDateKey } from "../dates"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
-import { overdueDaysFor, paymentDueDate } from "../payments/summary"
+import { isVisiblePayment, overdueDaysFor, paymentDueDate } from "../payments/summary"
 import { EXPENSE_TYPE_LABELS, orderAmount } from "../trips/history"
 
 export type ReportPreset = "7d" | "30d" | "90d" | "year" | "month" | "custom"
@@ -604,6 +604,7 @@ export function buildClientsBlock(
   }
 
   for (const order of paymentOrders) {
+    if (!isVisiblePayment(order)) continue
     const amount = orderAmount(order)
     if (amount <= 0) continue
 
@@ -825,6 +826,7 @@ export function buildPaymentsBlock(
   const debtors = new Map<string, { name: string; debtRub: number; overdueRub: number; orders: number }>()
 
   for (const order of orders) {
+    if (!isVisiblePayment(order)) continue
     const amount = orderAmount(order)
     if (amount <= 0) continue
 

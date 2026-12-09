@@ -9,6 +9,25 @@
 //
 // Модуль чистый: без Prisma и Next, поэтому проверяется тестами без базы.
 
+import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
+
+/** Отказ, отмена и истёкшая заявка не создают долг. */
+export function isNonPayableStatus(status: unknown): boolean {
+  const normalized = normalizeOrderStatus(status)
+  return normalized === "cancelled" || normalized === "rejected" || normalized === "expired"
+}
+
+/** Сохраняем оплаченные отменённые заказы как факт платежа, но не создаём фиктивный долг. */
+export function isVisiblePayment(order: { status?: string | null; isPaid?: boolean | null }): boolean {
+  return Boolean(order.isPaid) || !isNonPayableStatus(order.status)
+}
+
+/** Краткая подпись в карточках заказа и клиента, где сумма не должна выглядеть долгом. */
+export function paymentOrderLabel(order: { status?: string | null; isPaid?: boolean | null }): string {
+  if (order.isPaid) return "Оплачен"
+  return isNonPayableStatus(order.status) ? "Оплата не требуется" : "Не оплачен"
+}
+
 export type PaymentOrderInput = {
   id: string
   clientId?: string | null
@@ -214,7 +233,7 @@ export function isDeferredOrder(order: PaymentOrderInput): boolean {
 
 /** Сколько дней оплата уже просрочена (0 — не просрочена или уже оплачена). */
 export function overdueDaysFor(order: PaymentOrderInput, now: Date = new Date()): number {
-  if (order.isPaid) return 0
+  if (order.isPaid || isNonPayableStatus(order.status)) return 0
   const due = paymentDueDate(order)
   if (!due) return 0
   const diff = daysBetween(due, now)
@@ -269,7 +288,8 @@ export function buildPaymentsSummary(rows: PaymentRow[]): PaymentsSummary {
 
   const paymentTerms: number[] = []
 
-  for (const row of rows) {
+  const visibleRows = rows.filter(isVisiblePayment)
+  for (const row of visibleRows) {
     totalRevenue += row.amount
 
     if (row.isPaid) {
@@ -307,7 +327,7 @@ export function buildPaymentsSummary(rows: PaymentRow[]): PaymentsSummary {
     deferredCount,
     overdueCount,
     paidCount,
-    totalOrders: rows.length,
+    totalOrders: visibleRows.length,
     avgPaymentDays:
       paymentTerms.length > 0
         ? Math.round(paymentTerms.reduce((sum, value) => sum + value, 0) / paymentTerms.length)
@@ -325,7 +345,7 @@ export function buildDebtors(rows: PaymentRow[]): Debtor[] {
   const groups = new Map<string, Debtor>()
 
   for (const row of rows) {
-    if (row.isPaid || row.amount <= 0) continue
+    if (row.isPaid || !isVisiblePayment(row) || row.amount <= 0) continue
 
     const key = row.clientId ?? `name:${normNameKey(row.clientName)}`
     const current: Debtor = groups.get(key) ?? {
@@ -419,7 +439,8 @@ function csvCell(value: unknown): string {
 }
 
 export function paymentStateLabel(row: PaymentRow): string {
-  if (row.isPaid) return "Оплачен"
+  if (row.isPaid) return isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"
+  if (isNonPayableStatus(row.status)) return orderStatusLabel(row.status)
   if (row.isOverdue) return `Просрочен на ${row.overdueDays} дн.`
   if (row.dueDate) return "Ожидает оплаты"
   return "Срок не задан"
@@ -434,7 +455,7 @@ export function buildAccountingCsv(rows: PaymentRow[]): string {
   const lines: string[] = []
   lines.push(ACCOUNTING_COLUMNS.map((column) => csvCell(column.title)).join(";"))
 
-  for (const row of rows) {
+  for (const row of rows.filter(isVisiblePayment)) {
     const values: Record<string, unknown> = {
       orderId: row.id,
       createdAt: csvDate(row.createdAt),
@@ -476,5 +497,5 @@ export function overdueReminderText(row: PaymentRow): { title: string; message: 
 
 /** Оплата считается просроченной, только если срок прошёл и денег нет. */
 export function isOverdueRow(row: PaymentRow): boolean {
-  return !row.isPaid && row.isOverdue
+  return !row.isPaid && !isNonPayableStatus(row.status) && row.isOverdue
 }

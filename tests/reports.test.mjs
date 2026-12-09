@@ -756,3 +756,17 @@ test("текстовый отчёт по пустому периоду не вр
   assert.match(text, /Расходов за период нет/)
   assert.ok(!/999/.test(text), "чужие числа в отчёт не попадают")
 })
+
+test("отчёт не считает долг отменённых, но сохраняет фактическую оплату", () => {
+  const cancelled = ["cancelled", "rejected", "expired"].map((status, i) => order({ id: `c${i}`, status, price: 10000, isPaid: false, dueDate: new Date("2026-09-01") }))
+  const paid = order({ status: "cancelled", price: 20000, isPaid: true })
+  const delivered = order({ status: "delivered", price: 5000, isPaid: false, dueDate: new Date("2026-09-01") })
+  const payments = buildPaymentsBlock([...cancelled, paid, delivered], NOW)
+  assert.equal(payments.paidRub, 20000)
+  assert.equal(payments.overdueRub, 5000)
+  assert.equal(payments.overdueCount, 1)
+  assert.equal(payments.overdueClients[0].debtRub, 5000)
+  const clients = buildClientsBlock([delivered], [...cancelled, paid, delivered], NOW)
+  assert.equal(clients.top[0].debtRub, 5000)
+  assert.equal(clients.top[0].overdueRub, 5000)
+})

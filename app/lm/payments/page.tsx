@@ -8,6 +8,8 @@ import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ErrorState } from "@/components/logist-mobile/ui"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
+import { isNonPayableStatus } from "@/lib/payments/summary"
+import { orderStatusLabel } from "@/lib/orders/stages"
 
 interface PaymentRow {
   id: string
@@ -307,7 +309,7 @@ export default function PaymentsPage() {
                       }`}
                     >
                       {isPaid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-                      {isPaid ? "Оплачено" : "Ожидает оплаты"}
+                      {isPaid ? (isNonPayableStatus(order.status) ? `Оплачено · ${orderStatusLabel(order.status)}` : "Оплачено") : "Ожидает оплаты"}
                     </span>
 
                     <div className="flex items-center gap-2">

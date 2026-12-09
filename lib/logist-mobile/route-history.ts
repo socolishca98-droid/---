@@ -16,6 +16,7 @@
 
 import {
   buildPaymentRow,
+  isNonPayableStatus,
   overdueDaysFor,
   orderAmount,
   paymentStateLabel,
@@ -165,7 +166,10 @@ export function orderPaymentState(
   const amount = orderAmount(order as PaymentOrderInput)
 
   if (row.isPaid) {
-    return { label: "Оплачен", tone: "paid", amount, dueDate: row.dueDate, overdueDays: 0 }
+    return { label: paymentStateLabel(row), tone: "paid", amount, dueDate: row.dueDate, overdueDays: 0 }
+  }
+  if (isNonPayableStatus(row.status)) {
+    return { label: paymentStateLabel(row), tone: "unknown", amount: 0, dueDate: null, overdueDays: 0 }
   }
   if (row.isOverdue) {
     return {
@@ -298,7 +302,7 @@ export function historySummary(
         summary.overdueCount += 1
         debtors.add(order.clientId || order.clientName || order.id)
       } else if (state.tone === "wait") summary.waitingAmount += state.amount
-      else summary.unknownCount += 1
+      else if (!isNonPayableStatus(order.status)) summary.unknownCount += 1
     }
   }
 
