@@ -31,9 +31,9 @@ export function isValidHost(value: string): boolean {
   return value.split(".").every((part) => label.test(part))
 }
 
-/** Порт SMTP: 465 (SSL) / 587 (STARTTLS) — обычные, но разрешаем весь диапазон. */
+/** Только распространённые SMTP-порты: настройки не должны сканировать произвольные службы. */
 export function isValidPort(value: number): boolean {
-  return Number.isInteger(value) && value >= 1 && value <= 65535
+  return Number.isInteger(value) && [25, 465, 587, 2525].includes(value)
 }
 
 /**

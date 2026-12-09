@@ -12,7 +12,7 @@
 // Реквизиты клиента (если есть в карточке) в письмо НЕ подставляем: письмо
 // видит тот, кому оно адресовано, а не весь отдел клиента.
 
-import { formatDateLong, formatWeight, orderDocumentNumber, orderPrice, paymentTerms } from "../documents/build"
+import { formatWeight, orderDocumentNumber, orderPrice, paymentTerms } from "../documents/build"
 import { amountInWords } from "../documents/money-words"
 import { vatBreakdown } from "../documents/vat"
 import type { CarrierRequisites, DocumentOrder } from "../documents/types"
@@ -77,6 +77,7 @@ function priceLines(order: DocumentOrder): string[] {
     return ["Цена по заказу не задана — заполните её и поправьте письмо перед отправкой."]
   }
   const vat = vatBreakdown(order.vatType, price)
+  if (!vat.confirmed) return ["НДС и итоговая сумма не согласованы — уточните до отправки счёта или акта."]
   const payable = vat.grossAmount
   const lines = [`Итого: ${payable.toLocaleString("ru-RU")} ₽`, vat.label, `Сумма прописью: ${amountInWords(payable)}`]
   const terms = paymentTerms(order)
@@ -86,15 +87,13 @@ function priceLines(order: DocumentOrder): string[] {
 
 /** Счёт на оплату. */
 export function buildInvoiceLetter(order: DocumentOrder, carrier: CarrierRequisites): MailLetter {
-  const serviceDate = new Date(order.deadline ?? order.createdAt)
   const number = orderDocumentNumber(order, "invoice")
-  const dateStr = formatDateLong(serviceDate) ?? serviceDate.toLocaleDateString("ru-RU")
   const subject = `Счёт на оплату № ${number}`
 
   const body = [
     greeting(),
     "",
-    `Выставляем счёт на оплату № ${number} от ${dateStr} за перевозку груза по маршруту ${
+    `Выставляем счёт на оплату № ${number} за перевозку груза по маршруту ${
       order.routeFrom
     }${ROUTE_DASH}${order.routeTo}.`,
     "",
@@ -116,15 +115,13 @@ export function buildInvoiceLetter(order: DocumentOrder, carrier: CarrierRequisi
 
 /** Акт выполненных работ. */
 export function buildActLetter(order: DocumentOrder, carrier: CarrierRequisites): MailLetter {
-  const serviceDate = new Date(order.deadline ?? order.createdAt)
   const number = orderDocumentNumber(order, "act")
-  const dateStr = formatDateLong(serviceDate) ?? serviceDate.toLocaleDateString("ru-RU")
   const subject = `Акт выполненных работ № ${number}`
 
   const body = [
     greeting(),
     "",
-    `Высылаем акт выполненных работ № ${number} от ${dateStr} за перевозку груза по маршруту ${
+    `Высылаем акт выполненных работ № ${number} за перевозку груза по маршруту ${
       order.routeFrom
     }${ROUTE_DASH}${order.routeTo}.`,
     "",

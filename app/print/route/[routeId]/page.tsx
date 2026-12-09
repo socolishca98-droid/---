@@ -68,6 +68,10 @@ function PrintRouteDocumentsContent() {
     void load()
   }, [load])
 
+  const hasVatDrafts = documents.some(
+    (doc) => (doc.kind === "invoice" || doc.kind === "act") && doc.notes.some((note) => note.includes("ЧЕРНОВИК: НДС"))
+  )
+
   return (
     <div className="min-h-screen bg-neutral-200 py-6 print:bg-white print:py-0">
       <div className="no-print mx-auto mb-6 flex max-w-[210mm] flex-wrap items-center gap-3 px-4">
@@ -81,12 +85,20 @@ function PrintRouteDocumentsContent() {
           {isLoading ? "Готовлю документы…" : `Документов к печати: ${documents.length}`}
         </span>
 
-        <Button size="sm" onClick={() => window.print()} disabled={isLoading || documents.length === 0}>
+        <Button size="sm" onClick={() => window.print()} disabled={isLoading || documents.length === 0 || hasVatDrafts}>
           <Printer className="mr-2 h-4 w-4" />
           Печать / PDF
         </Button>
       </div>
 
+      {hasVatDrafts ? (
+        <p className="no-print mx-auto mb-4 max-w-[210mm] rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+          Укажите согласованный НДС в заказах до печати счетов и актов. Остальные документы можно распечатать отдельно.
+        </p>
+      ) : null}
+      {hasVatDrafts ? (
+        <p className="hidden print:block">Счета и акты с несогласованным НДС не готовы к печати.</p>
+      ) : null}
       {/* Что дозаполнить — до печати, а не после: на бумаге пустая строка уже
           не объяснит, куда идти. На печать этот блок не попадает. */}
       {!isLoading && missing.length > 0 ? (
@@ -134,7 +146,12 @@ function PrintRouteDocumentsContent() {
         </div>
       ) : (
         documents.map((document, index) => (
-          <PrintDocumentSheet key={`${document.kind}-${document.number}-${index}`} document={document} index={index} />
+          <div
+            key={`${document.kind}-${document.number}-${index}`}
+            className={document.notes.some((note) => note.includes("ЧЕРНОВИК: НДС")) ? "print:hidden" : ""}
+          >
+            <PrintDocumentSheet document={document} index={index} />
+          </div>
         ))
       )}
     </div>

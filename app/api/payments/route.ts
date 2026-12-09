@@ -320,6 +320,7 @@ export async function PATCH(request: NextRequest) {
     // Клиентская база: платёжные условия, которые логист только что ввёл,
     // дозаполняют карточку клиента — если её там нет (владелец: «любую
     // информацию об организации — в базу, если её там нет»). Сбой не роняет.
+    let clientWarning: string | undefined
     if ("paymentType" in data || "vatType" in data || "deferredDays" in data) {
       try {
         const row = updated as unknown as {
@@ -339,13 +340,15 @@ export async function PATCH(request: NextRequest) {
         })
       } catch (clientSyncError) {
         console.error("[api/payments] не удалось дополнить карточку клиента:", clientSyncError)
+        clientWarning =
+          "Условия оплаты сохранены в заказе, но карточка клиента не обновлена. Проверьте привязку клиента."
       }
     }
 
     const reminders = await loadReminders(org.organizationId)
     const row = buildPaymentRow(updated as OrderRow, new Date(), reminders.get(orderId))
 
-    return NextResponse.json({ success: true, order: row })
+    return NextResponse.json({ success: true, order: row, ...(clientWarning ? { warning: clientWarning } : {}) })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Не удалось обновить оплату"
     console.error("[api/payments PATCH] Error:", message)

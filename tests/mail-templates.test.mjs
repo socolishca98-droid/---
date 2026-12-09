@@ -123,3 +123,9 @@ test("единый вход buildLetter: счёт/акт/произвольно�
   assert.equal(buildLetter("custom", o, CARRIER).subject, buildCustomLetter(o, CARRIER).subject)
   assert.throws(() => buildLetter("passport", o, CARRIER), /Неизвестный вид/)
 })
+
+test("дата создания письма не выдаётся за дату счёта или акта", () => {
+  for (const letter of [buildInvoiceLetter(order(), CARRIER), buildActLetter(order(), CARRIER)]) {
+    assert.doesNotMatch(letter.text, /№ [^\s]+ от [0-9]/)
+  }
+})

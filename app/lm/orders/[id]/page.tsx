@@ -58,7 +58,7 @@ import {
 } from "@/lib/orders/stages"
 import { STATUS_CHANGE_HINTS, nextOrderAction, orderChecks, type CheckFix } from "@/lib/logist-mobile/order-flow"
 import { paymentTypeLabel } from "@/lib/payments/summary"
-import { type MobileDriver, type MobileOrder, type MobileVehicle } from "@/lib/logist-mobile/types"
+import { type MobileClient, type MobileDriver, type MobileOrder, type MobileVehicle } from "@/lib/logist-mobile/types"
 import {
   formatDateShort,
   formatDateTime,
@@ -93,6 +93,11 @@ export default function LogistOrderPage() {
   const [draftVehicleId, setDraftVehicleId] = useState("")
   const [moreOpen, setMoreOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
+  const [clientSelectOpen, setClientSelectOpen] = useState(false)
+  const [clientQuery, setClientQuery] = useState("")
+  const clientsState = useJsonApi<{ clients: MobileClient[] }>(
+    clientSelectOpen ? `/api/clients?limit=100&search=${encodeURIComponent(clientQuery.trim())}` : null
+  )
   const [copied, setCopied] = useState<string | null>(null)
 
   const order = orderState.data?.order ?? null
@@ -184,6 +189,20 @@ export default function LogistOrderPage() {
       return
     }
     toast.success(`Статус заказа: ${orderStatusLabel(target)}`)
+    orderState.reload()
+  }
+
+  async function chooseClient(clientId: string) {
+    if (!orderId || busy) return
+    setBusy("client")
+    const result = await apiSend(`/api/orders/${orderId}/client`, "POST", { clientId })
+    setBusy(null)
+    if (!result.ok) {
+      toast.error(result.error || "Не удалось привязать клиента")
+      return
+    }
+    toast.success("Клиент привязан к заказу")
+    setClientSelectOpen(false)
     orderState.reload()
   }
 
@@ -514,6 +533,18 @@ export default function LogistOrderPage() {
                 <OrderStatusChip status={order.status} />
               </div>
 
+              {!order.clientId ? (
+                <button
+                  type="button"
+                  className="mt-2 text-sm font-medium text-primary underline"
+                  onClick={() => {
+                    setClientQuery("")
+                    setClientSelectOpen(true)
+                  }}
+                >
+                  Выбрать карточку клиента
+                </button>
+              ) : null}
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {tel ? (
                   <a
@@ -883,6 +914,46 @@ export default function LogistOrderPage() {
         onConfirm={() => confirm && void changeStatus(confirm)}
         onClose={() => setConfirm(null)}
       />
+
+      <Sheet
+        open={clientSelectOpen}
+        title="Выберите клиента"
+        description="Проверьте имя, ИНН и телефон: похожие названия не означают одного клиента."
+        onClose={() => setClientSelectOpen(false)}
+      >
+        <input
+          aria-label="Поиск клиента"
+          value={clientQuery}
+          onChange={(event) => setClientQuery(event.target.value)}
+          placeholder="Имя, ИНН или телефон"
+          className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
+        />
+        <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+          {clientsState.loading ? (
+            <p className="text-sm">Загрузка…</p>
+          ) : clientsState.error ? (
+            <p className="text-sm text-destructive">{clientsState.error}</p>
+          ) : (clientsState.data?.clients ?? []).length === 0 ? (
+            <p className="text-sm">Клиенты не найдены</p>
+          ) : (
+            (clientsState.data?.clients ?? []).map((client) => (
+              <button
+                key={client.id}
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void chooseClient(client.id)}
+                className="block w-full rounded-xl border border-border p-3 text-left text-sm"
+              >
+                <span className="font-semibold">{client.name}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {[client.inn ? `ИНН ${client.inn}` : null, client.phone].filter(Boolean).join(" · ") ||
+                    "ИНН и телефон не указаны — проверьте клиента"}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </Sheet>
 
       <PaymentTermsDialog
         open={paymentTermsOpen}

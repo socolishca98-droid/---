@@ -64,9 +64,7 @@ function cleanupIfNeeded(): void {
   if (store.size < 1000) return
   const n = now()
   for (const [k, v] of store.entries()) {
-    const expired =
-      (v.blockedUntil ? v.blockedUntil < n : false) ||
-      n - v.firstAttempt > WINDOW_MS * 2
+    const expired = v.blockedUntil ? v.blockedUntil <= n : n - v.firstAttempt > WINDOW_MS * 2
     if (expired) store.delete(k)
   }
   // If still too large, clear oldest half
@@ -96,10 +94,7 @@ export type RateLimitResult = {
   currentCount: number
 }
 
-export function checkRateLimit(
-  key: string,
-  config: RateLimitConfig = DEFAULT_CONFIG,
-): RateLimitResult {
+export function checkRateLimit(key: string, config: RateLimitConfig = DEFAULT_CONFIG): RateLimitResult {
   cleanupIfNeeded()
   const n = now()
   const entry = store.get(key)
@@ -126,7 +121,7 @@ export function checkRateLimit(
   }
 
   // If window expired, reset
-  if (n - entry.firstAttempt > config.windowMs) {
+  if ((entry.blockedUntil && entry.blockedUntil <= n) || n - entry.firstAttempt >= config.windowMs) {
     // treat as new window
     store.delete(key)
     return {
@@ -159,37 +154,35 @@ export function checkRateLimit(
   }
 }
 
-export function recordFailure(
-  key: string,
-  config: RateLimitConfig = DEFAULT_CONFIG,
-): RateLimitResult {
+export function recordFailure(key: string, config: RateLimitConfig = DEFAULT_CONFIG): RateLimitResult {
   const n = now()
   const existing = store.get(key)
-
-  if (!existing || n - existing.firstAttempt > WINDOW_MS) {
-    // new window
-    const entry: Entry = { count: 1, firstAttempt: n }
-    store.set(key, entry)
+  if (existing?.blockedUntil && existing.blockedUntil > n) {
     return {
-      allowed: true,
-      remaining: MAX_ATTEMPTS - 1,
-      resetAt: n + WINDOW_MS,
-      currentCount: 1,
+      allowed: false,
+      remaining: 0,
+      resetAt: existing.blockedUntil,
+      retryAfter: Math.ceil((existing.blockedUntil - n) / 1000),
+      currentCount: existing.count,
     }
   }
-
-  existing.count += 1
-  if (existing.count >= MAX_ATTEMPTS) {
-    existing.blockedUntil = n + BLOCK_MS
+  if (
+    !existing ||
+    (existing.blockedUntil && existing.blockedUntil <= n) ||
+    n - existing.firstAttempt >= config.windowMs
+  ) {
+    store.set(key, { count: 1, firstAttempt: n })
+    return { allowed: true, remaining: Math.max(0, config.max - 1), resetAt: n + config.windowMs, currentCount: 1 }
   }
+  existing.count += 1
+  if (existing.count >= config.max) existing.blockedUntil = n + config.blockMs
   store.set(key, existing)
-
-  const isBlocked = existing.count >= MAX_ATTEMPTS
+  const isBlocked = existing.count >= config.max
   return {
     allowed: !isBlocked,
-    remaining: Math.max(0, MAX_ATTEMPTS - existing.count),
-    resetAt: existing.blockedUntil ?? existing.firstAttempt + WINDOW_MS,
-    retryAfter: isBlocked ? Math.ceil(BLOCK_MS / 1000) : undefined,
+    remaining: Math.max(0, config.max - existing.count),
+    resetAt: existing.blockedUntil ?? existing.firstAttempt + config.windowMs,
+    retryAfter: isBlocked ? Math.ceil(config.blockMs / 1000) : undefined,
     currentCount: existing.count,
   }
 }
@@ -198,9 +191,9 @@ export function resetRateLimit(key: string): void {
   store.delete(key)
 }
 
-export function buildRateLimitHeaders(result: RateLimitResult): Record<string, string> {
+export function buildRateLimitHeaders(result: RateLimitResult, limit = MAX_ATTEMPTS): Record<string, string> {
   const headers: Record<string, string> = {
-    "X-RateLimit-Limit": String(MAX_ATTEMPTS),
+    "X-RateLimit-Limit": String(limit),
     "X-RateLimit-Remaining": String(result.remaining),
     "X-RateLimit-Reset": String(Math.ceil(result.resetAt / 1000)),
   }
@@ -220,7 +213,6 @@ export const RATE_LIMIT_CONFIG = {
   MAX_ATTEMPTS,
   BLOCK_MS,
 }
-
 
 // ---------------------------------------------------------------------------
 // Общий счётчик в Redis (Upstash) — для serverless и нескольких инстансов
@@ -252,7 +244,7 @@ if blockedUntil > now then
   return {0, math.ceil((blockedUntil - now) / 1000), blockedUntil, count}
 end
 
-if count > 0 and now - firstAttempt > windowMs then
+if count > 0 and ((blockedUntil > 0 and blockedUntil <= now) or now - firstAttempt >= windowMs) then
   count = 0
   firstAttempt = now
 end
@@ -281,7 +273,9 @@ return {allowed, retryAfter, firstAttempt + windowMs, count}
 `
 
 function upstashConfig(): { url: string; token: string } | null {
-  const url = String(process.env.UPSTASH_REDIS_REST_URL ?? "").trim().replace(/\/+$/, "")
+  const url = String(process.env.UPSTASH_REDIS_REST_URL ?? "")
+    .trim()
+    .replace(/\/+$/, "")
   const token = String(process.env.UPSTASH_REDIS_REST_TOKEN ?? "").trim()
   if (!url || !token) return null
   return { url, token }
@@ -289,7 +283,9 @@ function upstashConfig(): { url: string; token: string } | null {
 
 /** Режим лимитера: upstash, если он явно включён или ключи заданы. */
 export function rateLimitBackend(): RateLimitBackend {
-  const driver = String(process.env.RATE_LIMIT_DRIVER ?? "").trim().toLowerCase()
+  const driver = String(process.env.RATE_LIMIT_DRIVER ?? "")
+    .trim()
+    .toLowerCase()
   if (driver === "memory") return "memory"
   if (driver === "upstash" || upstashConfig()) return "upstash"
   return "memory"
@@ -336,7 +332,7 @@ function toRateLimitResult(raw: unknown): RateLimitResult {
 async function upstashHit(
   key: string,
   shouldCount: boolean,
-  config: RateLimitConfig = DEFAULT_CONFIG,
+  config: RateLimitConfig = DEFAULT_CONFIG
 ): Promise<RateLimitResult> {
   const result = await upstashCommand([
     "EVAL",
@@ -364,7 +360,7 @@ function logBackendFallback(action: string, error: unknown): void {
  */
 export async function checkRateLimitAsync(
   key: string,
-  config: RateLimitConfig = DEFAULT_CONFIG,
+  config: RateLimitConfig = DEFAULT_CONFIG
 ): Promise<RateLimitResult> {
   if (rateLimitBackend() === "upstash") {
     try {
@@ -379,7 +375,7 @@ export async function checkRateLimitAsync(
 /** Засчитать неудачную попытку. Блокирует, когда попыток слишком много. */
 export async function recordFailureAsync(
   key: string,
-  config: RateLimitConfig = DEFAULT_CONFIG,
+  config: RateLimitConfig = DEFAULT_CONFIG
 ): Promise<RateLimitResult> {
   if (rateLimitBackend() === "upstash") {
     try {

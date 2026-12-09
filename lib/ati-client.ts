@@ -137,13 +137,11 @@ function filterLoad(item: any, filters: ScanFilters): boolean {
   return true
 }
 
-let globalSeenIds: Set<string> = new Set()
-
-function addIfNew(load: any, filters: ScanFilters): boolean {
+function addIfNew(load: any, filters: ScanFilters, seenIds: Set<string>): boolean {
   const id = String(load.id)
-  if (globalSeenIds.has(id)) return false
+  if (seenIds.has(id)) return false
   if (!filterLoad(load, filters)) return false
-  globalSeenIds.add(id)
+  seenIds.add(id)
   return true
 }
 
@@ -174,8 +172,7 @@ function makeCityKey(route: string | null | undefined): string | null {
 
 function normalizeGeoToCityKey(geo: any): string | null {
   if (!geo) return null
-  const base: string =
-    (geo.fullName as string | undefined) || (geo.name as string | undefined) || ""
+  const base: string = (geo.fullName as string | undefined) || (geo.name as string | undefined) || ""
   return makeCityKey(base)
 }
 
@@ -204,7 +201,7 @@ async function fetchBoardIds(token: string, organizationId: string): Promise<str
 /** Площадки организации с названиями — чтобы честно показать источник грузов. */
 export async function fetchBoardInfo(
   token: string,
-  organizationId: string,
+  organizationId: string
 ): Promise<Array<{ id: string; name: string }>> {
   const res = await atiFetch(
     `${ATI_API_BASE}/v2/boards/public/boards/canView`,
@@ -213,11 +210,11 @@ export async function fetchBoardInfo(
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     },
-    organizationId,
+    organizationId
   )
   if (!res.ok) throw new Error(atiHttpError(res.status, "Список площадок"))
   const data: any = await res.json()
-  const rows = Array.isArray(data) ? data : data?.boards ?? data?.items ?? []
+  const rows = Array.isArray(data) ? data : (data?.boards ?? data?.items ?? [])
   return rows
     .map((board: any) => ({
       id: String(board?.id ?? board?.Id ?? ""),
@@ -238,11 +235,11 @@ async function fetchLoadsByBoards(token: string, organizationId: string): Promis
       cache: "no-store",
       signal: AbortSignal.timeout(20_000),
     },
-    organizationId,
+    organizationId
   )
   if (!res.ok) throw new Error(atiHttpError(res.status, "Поиск грузов"))
   const data: any = await res.json()
-  return Array.isArray(data) ? data : data?.loads ?? data?.items ?? []
+  return Array.isArray(data) ? data : (data?.loads ?? data?.items ?? [])
 }
 
 // =============================================================================
@@ -261,7 +258,7 @@ export async function scanAtiLoads(params?: any) {
   }
 
   const customFilters: ScanFilters = params?.filters || DEFAULT_FILTERS
-  globalSeenIds = new Set()
+  const seenIds = new Set<string>()
 
   // Города профиля расписания (ATI id) → ключи имён: официальный поиск по
   // площадкам не фильтрует гео на сервере, поэтому отбираем по ответу.
@@ -284,22 +281,18 @@ export async function scanAtiLoads(params?: any) {
   // по региону базы отдаёт тысячи. Ручной поиск по умолчанию остаётся на
   // площадках: его запускает человек кнопкой, и источник он выбирает сам.
   const source: "boards" | "exchange" | "both" =
-    params?.source === "exchange" || params?.source === "both"
-      ? params.source
-      : params?.manualMode
-        ? "boards"
-        : "both"
+    params?.source === "exchange" || params?.source === "both" ? params.source : params?.manualMode ? "boards" : "both"
 
   try {
     // Ручной поиск
     if (params?.manualMode) {
       if (source === "both") {
         const [boardsResult, exchangeResult] = await Promise.all([
-          manualSearch(params, customFilters, token, organizationId).catch((error: any) => ({
+          manualSearch(params, customFilters, token, organizationId, seenIds).catch((error: any) => ({
             success: false,
             error: error?.message ?? "Площадки не ответили",
           })),
-          exchangeManualSearch(params, customFilters, token, organizationId).catch((error: any) => ({
+          exchangeManualSearch(params, customFilters, token, organizationId, seenIds).catch((error: any) => ({
             success: false,
             error: error?.message ?? "Биржа не ответила",
           })),
@@ -323,10 +316,7 @@ export async function scanAtiLoads(params?: any) {
             boards: (boardsResult as any)?.found ?? 0,
             exchange: (exchangeResult as any)?.found ?? 0,
           },
-          errors: [
-            (boardsResult as any)?.error,
-            (exchangeResult as any)?.error,
-          ].filter(Boolean),
+          errors: [(boardsResult as any)?.error, (exchangeResult as any)?.error].filter(Boolean),
           // Масштаб выдачи со стороны биржи: сколько грузов ATI обещает по
           // такому фильтру и до какой страницы мы дошли. Без этого экран
           // показывал «Найдено: 106» и молчал, что по фильтру их 187, —
@@ -339,9 +329,9 @@ export async function scanAtiLoads(params?: any) {
         }
       }
       if (source === "exchange") {
-        return await exchangeManualSearch(params, customFilters, token, organizationId)
+        return await exchangeManualSearch(params, customFilters, token, organizationId, seenIds)
       }
-      return await manualSearch(params, customFilters, token, organizationId)
+      return await manualSearch(params, customFilters, token, organizationId, seenIds)
     }
 
     const boards = await fetchBoardIds(token, organizationId)
@@ -376,12 +366,10 @@ export async function scanAtiLoads(params?: any) {
         // Город профиля — это и «откуда», и «куда»: груз, который везёт домой
         // в город базы, маршруту нужен не меньше, чем груз из базы. Раньше
         // матчился только город отправления, и обратка в кэш не попадала.
-        const hit =
-          (fromKey !== null && cityKeys.includes(fromKey)) ||
-          (toKey !== null && cityKeys.includes(toKey))
+        const hit = (fromKey !== null && cityKeys.includes(fromKey)) || (toKey !== null && cityKeys.includes(toKey))
         if (!hit) continue
       }
-      if (addIfNew(load, customFilters)) picked.push(load)
+      if (addIfNew(load, customFilters, seenIds)) picked.push(load)
     }
 
     const { rows: saved, created, updated } = await saveToCache(picked, organizationId)
@@ -431,6 +419,7 @@ async function manualSearch(
   filters: ScanFilters,
   token: string,
   organizationId: string,
+  seenIds: Set<string>
 ) {
   const fromCityKey = normalizeGeoToCityKey(params.fromGeo)
   const toCityKey = normalizeGeoToCityKey(params.toGeo)
@@ -449,8 +438,7 @@ async function manualSearch(
   const geoQueries = [fromName, toName].filter((v): v is string => Boolean(v))
   const geoPoints =
     geoQueries.length > 0 ? await geocodeAddresses(geoQueries) : new Map<string, { lat: number; lng: number } | null>()
-  const centerOf = (name: string | null) =>
-    name ? geoPoints.get(name) ?? null : null
+  const centerOf = (name: string | null) => (name ? (geoPoints.get(name) ?? null) : null)
 
   const fromQuery: GeoQuery = {
     cityKey: fromCityKey,
@@ -474,7 +462,7 @@ async function manualSearch(
     if (!match.ok) continue
     if (match.fromReason === "city" || match.toReason === "city") byCity += 1
     else byRadius += 1
-    if (addIfNew(load, filters)) allLoads.push(load)
+    if (addIfNew(load, filters, seenIds)) allLoads.push(load)
   }
 
   const { rows: saved, created, updated } = await saveToCache(allLoads, organizationId)
@@ -515,6 +503,7 @@ async function exchangeManualSearch(
   filters: ScanFilters,
   token: string,
   organizationId: string,
+  seenIds: Set<string>
 ) {
   const fromId = Number(params?.fromCityId ?? params?.fromGeo?.id) || 0
   const toId = Number(params?.toCityId ?? params?.toGeo?.id) || 0
@@ -546,7 +535,7 @@ async function exchangeManualSearch(
 
   const picked: any[] = []
   for (const load of exchange.loads) {
-    if (addIfNew(load, filters)) picked.push(load)
+    if (addIfNew(load, filters, seenIds)) picked.push(load)
   }
   const pageStartUsed = Math.max(1, Number(params?.pageStart) || 1)
   // Попросили продолжение, а биржа не отдала ни одного груза — значит
@@ -579,7 +568,9 @@ async function exchangeManualSearch(
  * Нужно, когда интерфейс прислал только текст («Ярославль»).
  */
 function findCityIdByName(name: unknown): number | null {
-  const text = String(name ?? "").trim().toLowerCase()
+  const text = String(name ?? "")
+    .trim()
+    .toLowerCase()
   if (!text) return null
   const first = text.split(",")[0].trim()
   const hit = CITIES.find((city: any) => {
@@ -595,7 +586,7 @@ function findCityIdByName(name: unknown): number | null {
 
 async function saveToCache(
   rawLoads: any[],
-  organizationId: string,
+  organizationId: string
 ): Promise<{ rows: any[]; created: number; updated: number }> {
   const now = new Date()
   if (rawLoads.length === 0) return { rows: [], created: 0, updated: 0 }

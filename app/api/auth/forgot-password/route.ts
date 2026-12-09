@@ -13,12 +13,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
-import {
-  buildRateLimitHeaders,
-  checkRateLimitAsync,
-  getClientIp,
-  recordFailureAsync,
-} from "@/lib/rate-limiter"
+import { buildRateLimitHeaders, getClientIp, recordFailureAsync } from "@/lib/rate-limiter"
 import { DEFAULT_RESET_TTL_MINUTES, issuePasswordResetToken } from "@/lib/password-reset"
 import { appUrl, buildPasswordResetEmail, sendEmail } from "@/lib/mailer"
 import { PRODUCT_NAME } from "@/lib/auth/constants"
@@ -32,7 +27,7 @@ export const dynamic = "force-dynamic"
 const NEUTRAL_RESPONSE = {
   success: true,
   message:
-    "Если такой адрес зарегистрирован, письмо со ссылкой уже отправлено. Проверьте почту и папку «Спам».",
+    "Если такой адрес зарегистрирован, проверьте почту и папку «Спам». Если письмо не пришло, обратитесь к администратору.",
 }
 
 /** Грубая проверка адреса: точную валидацию делает почтовый сервис. */
@@ -43,18 +38,14 @@ export async function POST(request: NextRequest) {
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json(
-      { success: false, error: "Некорректный запрос" },
-      { status: 400 },
-    )
+    return NextResponse.json({ success: false, error: "Некорректный запрос" }, { status: 400 })
   }
 
-  const email = String(body.email ?? "").trim().toLowerCase()
+  const email = String(body.email ?? "")
+    .trim()
+    .toLowerCase()
   if (!EMAIL_PATTERN.test(email)) {
-    return NextResponse.json(
-      { success: false, error: "Укажите адрес электронной почты" },
-      { status: 400 },
-    )
+    return NextResponse.json({ success: false, error: "Укажите адрес электронной почты" }, { status: 400 })
   }
 
   // Ограничитель: считаем каждый запрос, потому что каждый запрос — письмо
@@ -67,7 +58,7 @@ export async function POST(request: NextRequest) {
         error: "Слишком много запросов восстановления. Повторите позже",
         code: "rate_limited",
       },
-      { status: 429, headers: buildRateLimitHeaders(rateLimit) },
+      { status: 429, headers: buildRateLimitHeaders(rateLimit) }
     )
   }
 
@@ -79,13 +70,14 @@ export async function POST(request: NextRequest) {
 
     // Нет аккаунта или он отключён — отвечаем как при успехе, но письмо не шлём
     if (user && user.email && user.status !== "suspended") {
+      const baseUrl = appUrl()
       const issued = await issuePasswordResetToken({
         userId: user.id,
         organizationId: user.organizationId,
         requestIp: getClientIp(request),
       })
 
-      const resetUrl = `${appUrl()}/reset-password?token=${encodeURIComponent(issued.token)}`
+      const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(issued.token)}`
 
       const mail = await sendEmail(
         buildPasswordResetEmail({
@@ -93,31 +85,13 @@ export async function POST(request: NextRequest) {
           resetUrl,
           expiresInMinutes: DEFAULT_RESET_TTL_MINUTES,
           productName: PRODUCT_NAME,
-        }),
+        })
       )
 
       if (!mail.ok) {
-        // Письмо не ушло (почтовый сервис не настроен или лежит) — молчать нельзя:
-        // иначе человек будет ждать письма, которое не придёт никогда.
+        // Детали только в журнале, ответ одинаков для всех адресов.
         console.error("[forgot-password] письмо не отправлено:", mail.error)
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              "Не удалось отправить письмо. Обратитесь к администратору — он сменит пароль вручную",
-            code: "mail_failed",
-          },
-          { status: 502 },
-        )
-      }
-
-      if (mail.driver === "console") {
-        // В консольном режиме письма нет вне сервера: говорим честно, куда смотреть
-        return NextResponse.json({
-          ...NEUTRAL_RESPONSE,
-          notice:
-            "Отправка писем не подключена (MAIL_DRIVER=console): ссылка для сброса записана в журнал сервера",
-        })
+        return NextResponse.json(NEUTRAL_RESPONSE)
       }
     }
 
@@ -125,9 +99,6 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Не удалось создать ссылку"
     console.error("[forgot-password] error:", message)
-    return NextResponse.json(
-      { success: false, error: "Не удалось выполнить запрос. Попробуйте позже" },
-      { status: 500 },
-    )
+    return NextResponse.json(NEUTRAL_RESPONSE)
   }
 }

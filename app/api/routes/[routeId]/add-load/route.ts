@@ -13,10 +13,7 @@ type RouteParams = {
   params: Promise<{ routeId: string }>
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: RouteParams
-) {
+export async function POST(request: NextRequest, { params }: RouteParams) {
   const auth = await requireStaff(request)
   if (!auth.ok) return auth.response
   const org = requireOrganization(auth.value)
@@ -25,10 +22,7 @@ export async function POST(
     const { routeId } = await params
 
     if (!routeId) {
-      return NextResponse.json(
-        { success: false, error: "Route ID is required" },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: "Route ID is required" }, { status: 400 })
     }
 
     const body = await request.json()
@@ -84,17 +78,11 @@ export async function POST(
     })[]
 
     if (!route && existingOrders.length === 0) {
-      return NextResponse.json(
-        { success: false, error: "Активный маршрут не найден" },
-        { status: 404 }
-      )
+      return NextResponse.json({ success: false, error: "Активный маршрут не найден" }, { status: 404 })
     }
 
     if (route?.status === "cancelled" || route?.status === "completed") {
-      return NextResponse.json(
-        { success: false, error: "Рейс закрыт — догруз добавить нельзя" },
-        { status: 409 }
-      )
+      return NextResponse.json({ success: false, error: "Рейс закрыт — догруз добавить нельзя" }, { status: 409 })
     }
 
     // исторический routeId без строки Route — добираем запись
@@ -181,15 +169,13 @@ export async function POST(
           overloadApprovedById: overloadApproved === true ? auth.value.user.id : null,
           overloadApprovedAt: overloadApproved === true ? new Date() : null,
           overloadNote:
-            overloadApproved === true && typeof overloadNote === "string"
-              ? overloadNote.slice(0, 500)
-              : null,
+            overloadApproved === true && typeof overloadNote === "string" ? overloadNote.slice(0, 500) : null,
           proposedToDriver: proposeToDriver,
           proposedAt: proposeToDriver ? new Date() : null,
           routeSequence,
           assignedDriverId: driverId,
           assignedVehicleId: vehicleId,
-          deadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          deadline: null,
         },
       })
 
@@ -232,9 +218,6 @@ export async function POST(
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error"
     console.error("[Route Add Load] Error:", message)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

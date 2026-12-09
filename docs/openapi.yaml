@@ -2133,6 +2133,25 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/orders/:id/client:
+    post:
+      tags: [orders]
+      summary: orders/:id/client
+      x-source: app/api/orders/[id]/client/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/orders/:id/document-dispatch:
     get:
       tags: [orders]

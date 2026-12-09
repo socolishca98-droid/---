@@ -262,7 +262,9 @@ export const createOrderSchema = z.object({
     })
     .pipe(z.number().int().min(0)),
   clientName: z.string().trim().max(100).optional().or(z.literal("")).or(z.null()),
+  clientId: z.string().trim().max(100).optional().or(z.literal("")).or(z.null()),
   clientKind: z.enum(["individual", "business"]).nullable().optional(),
+  vatType: z.enum(["none", "included", "vat20", "vat10"]).nullable().optional(),
   clientContact: z.string().trim().max(200).optional().default(""),
   deadline: z.string().or(z.date()).nullable().optional(),
   assignedDriverId: z.cuid().optional().or(z.literal("")).or(z.null()),

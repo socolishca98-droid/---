@@ -134,7 +134,7 @@ test("сумма прописью: округление копеек арифм�
 // НДС
 // ---------------------------------------------------------------------------
 
-test("НДС: ставки считаются из vatType, неизвестное — «без НДС»", () => {
+test("НДС: неизвестное условие не превращается в «без НДС»", () => {
   const none = vatBreakdown("none", 1000)
   assert.equal(none.vatAmount, 0)
   assert.equal(none.grossAmount, 1000)
@@ -152,7 +152,8 @@ test("НДС: ставки считаются из vatType, неизвестно
   // неизвестное условие — не придумываем ставку
   const unknown = vatBreakdown("какой-то текст", 1000)
   assert.equal(unknown.vatAmount, 0)
-  assert.equal(unknown.label, "Без НДС")
+  assert.equal(unknown.confirmed, false)
+  assert.match(unknown.label, /не согласован/)
 })
 
 test("НДС включён в стоимость: налог выделяется из суммы", () => {
@@ -262,4 +263,12 @@ test("бланки честно помечены произвольной фор
   assert.ok(invoice.notes.some((note) => note.includes("произвольной форме")))
   const act = buildAct(order(), CARRIER)
   assert.ok(act.notes.some((note) => note.includes("произвольной форме")))
+})
+
+test("счёт с неуказанным НДС не выдаёт готовую сумму и помечен черновиком", () => {
+  const doc = buildInvoice(order({ vatType: null }), CARRIER)
+  const total = doc.blocks.find((block) => block.title === "Итого")
+  assert.equal(total.fields.find((field) => field.label === "Сумма к оплате").value, null)
+  assert.match(doc.notes.join(" "), /ЧЕРНОВИК/)
+  assert.doesNotMatch(doc.notes.join(" "), /Без НДС/)
 })

@@ -119,23 +119,25 @@ export default function LogistSearchPage() {
 
   async function takeLoad(load: MobileAtiLoad) {
     setTaking(load.id)
-    const result = await apiSend<{ order?: { id: string }; message?: string; contacts?: { phone?: string | null } }>(
-      "/api/orders/from-cache",
-      "POST",
-      {
-        cacheId: load.id,
-        // fetchContacts НЕ передаём намеренно: ATI.SU делает замечания за
-        // автоматический сбор контактных данных. Телефон фрахтователя
-        // добирается отдельной кнопкой «Узнать телефон», когда логист сам
-        // решает звонить.
-      }
-    )
+    const result = await apiSend<{
+      order?: { id: string }
+      message?: string
+      warning?: string
+      contacts?: { phone?: string | null }
+    }>("/api/orders/from-cache", "POST", {
+      cacheId: load.id,
+      // fetchContacts НЕ передаём намеренно: ATI.SU делает замечания за
+      // автоматический сбор контактных данных. Телефон фрахтователя
+      // добирается отдельной кнопкой «Узнать телефон», когда логист сам
+      // решает звонить.
+    })
     setTaking(null)
 
     if (!result.ok) {
       toast.error(result.error || "Не удалось взять груз")
       return
     }
+    if (result.data?.warning) toast.warning(result.data.warning)
     const orderId = result.data?.order?.id
     // Телефона здесь может не быть: он не тянется автоматически. Если он
     // уже был добыт кнопкой «Узнать телефон» раньше — он в грузе.

@@ -111,9 +111,7 @@ export async function dutySettingsFor(organizationId: string): Promise<{
     },
   })
   const basePoint =
-    settings?.baseLat != null && settings?.baseLng != null
-      ? { lat: settings.baseLat, lng: settings.baseLng }
-      : null
+    settings?.baseLat != null && settings?.baseLng != null ? { lat: settings.baseLat, lng: settings.baseLng } : null
   return {
     settings: normalizeDutySettings({
       enabled: settings?.dutyEnabled ?? true,
@@ -145,9 +143,7 @@ export async function awayVehicles(organizationId: string): Promise<AwayVehicle[
   for (const route of routes) {
     const plate = route.vehicle?.plate ?? null
     if (!plate) continue
-    const orders = [...(route.orders ?? [])].sort(
-      (a, b) => (a.routeSequence ?? 0) - (b.routeSequence ?? 0),
-    )
+    const orders = [...(route.orders ?? [])].sort((a, b) => (a.routeSequence ?? 0) - (b.routeSequence ?? 0))
     const pending = orders.filter((order) => order.status !== "delivered" && order.status !== "completed")
     const city = (pending.length > 0 ? pending[pending.length - 1] : orders[orders.length - 1])?.routeTo
     if (!city) continue
@@ -176,7 +172,7 @@ function parseFeed(raw: string | null): DutyItem[] {
         Boolean(item) &&
         typeof item === "object" &&
         typeof (item as DutyItem).atiLoadId === "string" &&
-        typeof (item as DutyItem).score === "number",
+        typeof (item as DutyItem).score === "number"
     )
   } catch {
     return []
@@ -266,6 +262,7 @@ export async function getDutyState(organizationId: string, now: Date = new Date(
 
 export interface DutyRunResult {
   ran: boolean
+  scanFailed?: boolean
   reason: string
   poolSize: number
   freshCount: number
@@ -281,7 +278,7 @@ export interface DutyRunResult {
  */
 export async function runDuty(
   organizationId: string,
-  options: { force?: boolean; now?: Date; scan?: boolean } = {},
+  options: { force?: boolean; now?: Date; scan?: boolean } = {}
 ): Promise<DutyRunResult> {
   const now = options.now ?? new Date()
   const config = await dutySettingsFor(organizationId)
@@ -306,6 +303,7 @@ export async function runDuty(
   })
 
   let note = ""
+  let scanFailed = false
   if (options.scan !== false) {
     // Свежий сбор с биржи — тем же путём, что кнопка «Собрать». Ошибку биржи
     // не глотаем: дежурный обязан сказать «биржа не ответила», а не сделать
@@ -314,7 +312,9 @@ export async function runDuty(
       const { scanForOrganization } = await import("@/lib/ati/duty-scan")
       const result = await scanForOrganization(organizationId)
       note = result.note
+      scanFailed = !result.ok
     } catch (error) {
+      scanFailed = true
       note = error instanceof Error ? error.message : "Биржа не ответила"
     }
   }
@@ -395,9 +395,7 @@ export async function runDuty(
     }
   }
 
-  const seenNow = pool
-    .map((load) => load.loadId || load.id)
-    .filter((atiLoadId) => knownIds.has(atiLoadId))
+  const seenNow = pool.map((load) => load.loadId || load.id).filter((atiLoadId) => knownIds.has(atiLoadId))
   for (let index = 0; index < seenNow.length; index += 500) {
     await prisma.dutySeen.updateMany({
       where: { organizationId, atiLoadId: { in: seenNow.slice(index, index + 500) } },
@@ -420,7 +418,8 @@ export async function runDuty(
 
   return {
     ran: true,
-    reason: "Посмотрел биржу",
+    scanFailed,
+    reason: scanFailed ? "Биржа недоступна" : "Посмотрел биржу",
     poolSize: pool.length,
     freshCount: fresh.length,
     itemsCount: items.length,

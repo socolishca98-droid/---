@@ -284,7 +284,7 @@ export function buildTtn(
       {
         title: "Перевозка",
         fields: [
-          { label: "Дата погрузки", value: formatDate(order.deadline) },
+          { label: "Дата погрузки", value: null },
           { label: "Срок доставки", value: formatDate(order.deadline) },
           { label: "Порядковый номер в рейсе", value: String(orderIndex + 1) },
           { label: "Рейс", value: orBlank(route.name) ?? routeDocumentNumber(route, 0) },
@@ -411,7 +411,7 @@ export function buildContract(
         title: "Предмет заявки",
         fields: [
           { label: "Маршрут", value: `${order.routeFrom} — ${order.routeTo}` },
-          { label: "Дата погрузки", value: formatDateLong(order.deadline) },
+          { label: "Дата погрузки", value: null },
           {
             label: "Стоимость перевозки",
             value: formatMoney(price) ?? "по договорённости",
@@ -465,7 +465,7 @@ export function buildInvoice(order: DocumentOrder, carrier: CarrierRequisites): 
   const price = orderPrice(order)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
-  const amount = price !== null ? vat.grossAmount : null
+  const amount = price !== null && vat.confirmed ? vat.grossAmount : null
 
   const totalRow: DocumentBlock = {
     title: "Итого",
@@ -499,9 +499,12 @@ export function buildInvoice(order: DocumentOrder, carrier: CarrierRequisites): 
     ],
     tables: price !== null ? [invoiceServiceRow(order, price)] : [],
     notes: [
-      price === null
-        ? "Цена перевозки по заказу не задана: укажите её в заказе до печати — счёт без суммы недействителен."
-        : `Условие налогообложения: ${vat.label}.`,
+      ...(price === null
+        ? ["Цена перевозки по заказу не задана: укажите её в заказе до печати — счёт без суммы недействителен."]
+        : []),
+      vat.confirmed
+        ? `Условие налогообложения: ${vat.label}.`
+        : "ЧЕРНОВИК: НДС не согласован, сумму к оплате нужно уточнить до отправки.",
       `Назначение платежа: оплата перевозки груза по маршруту ${order.routeFrom} — ${order.routeTo}, ${orderDocumentNumber(order, "invoice")}.`,
       NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
@@ -543,7 +546,7 @@ export function buildAct(order: DocumentOrder, carrier: CarrierRequisites): Prin
   const price = orderPrice(order)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
-  const amount = price !== null ? vat.grossAmount : null
+  const amount = price !== null && vat.confirmed ? vat.grossAmount : null
 
   const totalRow: DocumentBlock = {
     title: "Итого",
@@ -576,10 +579,13 @@ export function buildAct(order: DocumentOrder, carrier: CarrierRequisites): Prin
     ],
     tables: price !== null ? [actServiceRow(order, price)] : [],
     notes: [
-      price === null
-        ? "Цена перевозки по заказу не задана: укажите её в заказе до печати — акт без суммы недействителен."
-        : `Условие налогообложения: ${vat.label}.`,
-      `Услуги оказаны: ${formatDate(order.deadline) ?? "дата не указана"}. Претензий по объёму и качеству работ не имею (заполняется при подписании).`,
+      ...(price === null
+        ? ["Цена перевозки по заказу не задана: укажите её в заказе до печати — акт без суммы недействителен."]
+        : []),
+      vat.confirmed
+        ? `Условие налогообложения: ${vat.label}.`
+        : "ЧЕРНОВИК: НДС не согласован, сумму к оплате нужно уточнить до отправки.",
+      "Дата оказания услуг: не указана — заполните по факту. Претензии по объёму и качеству работ уточняются при подписании.",
       NON_STANDARD_FORM_NOTE,
     ].filter(Boolean),
     signatures: [

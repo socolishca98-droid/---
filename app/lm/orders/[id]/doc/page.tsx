@@ -122,8 +122,7 @@ export default function OrderDocumentPage() {
     )
   }
 
-  const dateSource = order.deadline ?? order.createdAt
-  const dateStr = new Date(dateSource).toLocaleDateString("ru-RU")
+  const dateStr = new Date().toLocaleDateString("ru-RU")
   const number = orderDocumentNumber(order, docType)
   const title = docType === "act" ? `Акт выполненных работ № ${number}` : `Счёт на оплату № ${number}`
 
@@ -147,13 +146,13 @@ export default function OrderDocumentPage() {
     paymentType: order.paymentType,
     vatType: order.vatType,
     deferredDays: order.deferredDays,
-    deadline: dateSource ? new Date(dateSource) : null,
+    deadline: order.deadline ? new Date(order.deadline) : null,
     notes: null,
   }
   const price = orderPrice(documentOrder)
   const gross = price ?? 0
   const vat = vatBreakdown(order.vatType, gross)
-  const payable = price !== null ? vat.grossAmount : null
+  const payable = price !== null && vat.confirmed ? vat.grossAmount : null
   const terms = paymentTerms(documentOrder)
 
   return (
@@ -192,6 +191,7 @@ export default function OrderDocumentPage() {
           <button
             type="button"
             onClick={() => window.print()}
+            disabled={!vat.confirmed}
             className="lm-hero-primary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 text-sm font-semibold"
           >
             <Printer className="h-4 w-4" />
@@ -200,16 +200,24 @@ export default function OrderDocumentPage() {
         </div>
       </div>
 
+      {!vat.confirmed ? (
+        <p className="mx-auto mb-3 max-w-3xl rounded-lg bg-amber-100 p-3 text-sm text-amber-900 print:hidden">
+          Черновик: укажите согласованный НДС в условиях заказа до печати и отправки.
+        </p>
+      ) : null}
+      {!vat.confirmed ? <p className="hidden print:block">Документ не готов: НДС не согласован.</p> : null}
       <div className="mx-auto mb-2 max-w-3xl text-xs text-muted-foreground print:hidden">
         Предпросмотр: нажмите на любой текст в бланке (услуга, сумма, заказчик, реквизиты), чтобы поправить перед
         печатью.
       </div>
 
-      <div className="mx-auto max-w-3xl rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm sm:p-10 print:border-0 print:p-0 print:shadow-none">
+      <div
+        className={`mx-auto max-w-3xl rounded-xl border border-zinc-300 bg-white p-4 text-zinc-900 shadow-sm sm:p-10 print:border-0 print:p-0 print:shadow-none ${!vat.confirmed ? "print:hidden" : ""}`}
+      >
         <div className="border-b border-zinc-300 pb-4">
           <p className="text-xs uppercase tracking-wider text-zinc-500">{carrierName}</p>
           <h1 className="mt-1 text-xl font-bold text-zinc-900">
-            {title} от {dateStr}
+            {title} · дата формирования {dateStr}
           </h1>
         </div>
 

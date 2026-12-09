@@ -24,6 +24,8 @@ const nodemailerMocks = vi.hoisted(() => ({
   close: vi.fn(),
 }))
 
+vi.mock("node:dns/promises", () => ({ lookup: vi.fn().mockResolvedValue([{ address: "8.8.8.8", family: 4 }]) }))
+
 vi.mock("nodemailer", () => ({
   default: {
     createTransport: () => ({
@@ -68,6 +70,8 @@ const MAIL_INPUT = {
 
 beforeEach(async () => {
   world = seedWorld()
+  await prisma.order.update({ where: { id: world.orderA }, data: { vatType: "none" } })
+  await prisma.order.update({ where: { id: world.orderB }, data: { vatType: "none" } })
   cookieA = await sessionCookie({ userId: world.adminA, role: "admin", kind: "staff" })
   cookieB = await sessionCookie({ userId: world.adminB, role: "admin", kind: "staff" })
   cookieDriverA = await sessionCookie({
@@ -265,6 +269,18 @@ describe("POST /api/orders/:id/email", () => {
     expect(data.code).toBe("mail_not_connected")
     expect(nodemailerMocks.sendMail).not.toHaveBeenCalled()
     expect(negotiationRows(world.orderA)).toHaveLength(0)
+  })
+
+  it("счёт с несогласованным НДС не отправляется, обычное письмо доступно", async () => {
+    await prisma.order.update({ where: { id: world.orderA }, data: { vatType: null } })
+    await saveMailConnection(world.orgA, MAIL_INPUT)
+    const body = { to: "zakaz@example.ru", subject: "Счёт", text: "Текст", template: "invoice" }
+    const blocked = await sendEmail(cookieA, world.orderA, body)
+    expect(blocked.status).toBe(400)
+    expect((await jsonOf(blocked)).code).toBe("vat_not_confirmed")
+    expect(nodemailerMocks.sendMail).not.toHaveBeenCalled()
+    const custom = await sendEmail(cookieA, world.orderA, { ...body, template: "custom" })
+    expect(custom.status).toBe(200)
   })
 
   it("отправленное письмо записывается в ленту заказа", async () => {

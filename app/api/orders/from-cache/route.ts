@@ -172,7 +172,6 @@ export async function POST(request: NextRequest) {
     const contactName: string | null = cache.contactName || null
     const contactEmail: string | null = null
 
-    const loadingDate = cache.loadingDate instanceof Date ? cache.loadingDate : null
     const created = await prisma.order.create({
       data: {
         organizationId: org.organizationId,
@@ -193,8 +192,8 @@ export async function POST(request: NextRequest) {
         clientName: cache.firmName || null,
         clientContact: contactPhone || "",
         clientFirmId: cache.firmId ? String(cache.firmId) : null,
-        // срок: дата погрузки из карточки груза, иначе неделя на согласование
-        deadline: loadingDate ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        // Дата погрузки не является сроком доставки.
+        deadline: null,
         status: "search",
         negotiationStatus: "new",
         takenAt: new Date(),
@@ -223,9 +222,10 @@ export async function POST(request: NextRequest) {
 
     // Клиентская база: заказ из общей базы тоже заводит недостающую карточку
     // (владелец: «создаётся заказ — создаётся карточка клиента»). Сбой не роняет.
+    let clientWarning: string | undefined
     if (created.clientName) {
       try {
-        await ensureOrderClient({
+        const linked = await ensureOrderClient({
           organizationId: org.organizationId,
           orderId: created.id,
           clientName: created.clientName,
@@ -234,8 +234,10 @@ export async function POST(request: NextRequest) {
           paymentType: cache.paymentType || null,
           vatType: cache.vatIncluded ? "included" : null,
         })
+        if (!linked) clientWarning = "Заказ сохранён без привязки к клиенту. Проверьте карточку клиента."
       } catch (clientError) {
         console.error("[orders/from-cache] не удалось привязать клиента к заказу:", clientError)
+        clientWarning = "Заказ сохранён без привязки к клиенту. Проверьте карточку клиента."
       }
     }
 
@@ -259,6 +261,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       order: publicOrder(created),
+      ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {
         name: contactName,
         phone: contactPhone,

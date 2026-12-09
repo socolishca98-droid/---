@@ -31,6 +31,7 @@ import { POST as takeFromCachePost } from "@/app/api/orders/from-cache/route"
 import { GET as sandboxGet, DELETE as sandboxDelete } from "@/app/api/ati/sandbox/route"
 import { GET as negotiationGet, POST as negotiationPost } from "@/app/api/orders/[id]/negotiation/route"
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
+import { POST as selectOrderClient } from "@/app/api/orders/[id]/client/route"
 import { POST as ordersPost } from "@/app/api/orders/route"
 import { POST as routesPost } from "@/app/api/routes/route"
 
@@ -794,47 +795,162 @@ describe("заказ заводит карточку клиента (POST /api/o
     expect(order.clientId).toBe(card.id)
   })
 
-  it("повторный заказ на того же клиента (другая правовая форма) дубль не плодит", async () => {
-    const createdIds: string[] = []
-    for (const clientName of ["ООО Ромашка", "ромашка", "Ромашка ООО"]) {
-      const response = await ordersPost(
-        makeRequest("POST", "/api/orders", {
-          cookie: cookieA,
-          body: { ...ATI_SCREENSHOT, clientName, clientContact: "" },
-        })
-      )
-      expect(response.status).toBe(200)
-      createdIds.push((await jsonOf(response)).order.id)
-    }
-
-    const cards = memoryDb
-      .rows("client")
-      .filter((row) => row.organizationId === world.orgA && row.nameKey === "ромашка")
-    expect(cards).toHaveLength(1)
-
-    const createdIdsSet = new Set(createdIds)
-    const orders = memoryDb.rows("order").filter((row) => createdIdsSet.has(String(row.id)))
-    expect(orders).toHaveLength(3)
-    expect(orders.every((row) => row.clientId === cards[0].id)).toBe(true)
+  it("повторный заказ требует явного выбора похожей карточки", async () => {
+    const first = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: { ...ATI_SCREENSHOT, clientName: "ООО Ромашка", clientContact: "" },
+      })
+    )
+    expect(first.status).toBe(200)
+    const card = memoryDb.rows("client").find((row) => row.organizationId === world.orgA && row.nameKey === "ромашка")!
+    const withoutChoice = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: { ...ATI_SCREENSHOT, clientName: "Ромашка", clientContact: "" },
+      })
+    )
+    expect(withoutChoice.status).toBe(409)
+    expect((await jsonOf(withoutChoice)).code).toBe("client_selection_required")
+    const chosen = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: { ...ATI_SCREENSHOT, clientName: "Ромашка", clientContact: "", clientId: card.id },
+      })
+    )
+    expect(chosen.status).toBe(200)
+    expect(rowOf("order", (await jsonOf(chosen)).order.id).clientId).toBe(card.id)
   })
 
-  it("клиент из импорта уже в базе — заказ привязывается к существующей карточке", async () => {
+  it("карточку другой организации нельзя выбрать", async () => {
+    const foreignId = cid("otherclient")
     memoryDb.insert("client", {
-      id: cid("existing"),
+      id: foreignId,
+      organizationId: world.orgB,
+      name: "Уралтранслогистик Парк Сервисез",
+      nameKey: "уралтранслогистик парк сервисез",
+    })
+    const response = await ordersPost(
+      makeRequest("POST", "/api/orders", { cookie: cookieA, body: { ...ATI_SCREENSHOT, clientId: foreignId } })
+    )
+    expect(response.status).toBe(400)
+  })
+
+  it("клиент из импорта привязывается только после явного выбора", async () => {
+    const existingId = cid("existing")
+    memoryDb.insert("client", {
+      id: existingId,
       organizationId: world.orgA,
       name: "Уралтранслогистик Парк Сервисез",
-      nameKey: "уралтранслогистик парк сервисез", // nameKey — как считает импорт (normalize.ts)
+      nameKey: "уралтранслогистик парк сервисез",
       phone: "+79222092357",
       source: "import",
     })
-
-    const response = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieA, body: ATI_SCREENSHOT }))
+    const response = await ordersPost(
+      makeRequest("POST", "/api/orders", { cookie: cookieA, body: { ...ATI_SCREENSHOT, clientId: existingId } })
+    )
     const data = await jsonOf(response)
-
     expect(response.status).toBe(200)
-    const cards = memoryDb.rows("client").filter((row) => row.organizationId === world.orgA)
-    expect(cards).toHaveLength(1)
-    expect(rowOf("order", data.order.id).clientId).toBe(cards[0].id)
+    expect(rowOf("order", data.order.id).clientId).toBe(existingId)
+  })
+
+  it("похожее имя из ATI не привязывает заказ и не дописывает чужой телефон", async () => {
+    const existingId = cid("sameclient")
+    memoryDb.insert("client", {
+      id: existingId,
+      organizationId: world.orgA,
+      name: "Ромашка",
+      nameKey: "ромашка",
+      phone: "+70000000000",
+      source: "import",
+    })
+    const cacheId = seedCacheRow("sameclientload")
+    const response = await takeFromCachePost(
+      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId } })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    expect(data.warning).toMatch(/без привязки/)
+    expect(rowOf("order", data.order.id).clientId ?? null).toBeNull()
+    expect(rowOf("client", existingId).phone).toBe("+70000000000")
+  })
+
+  it("смена имени заказчика отцепляет прежнюю карточку и не переносит контакт в одноимённую", async () => {
+    const oldId = cid("oldclient")
+    const newId = cid("newclient")
+    memoryDb.insert("client", {
+      id: oldId,
+      organizationId: world.orgA,
+      name: "Старый",
+      nameKey: "старый",
+      source: "order",
+    })
+    memoryDb.insert("client", {
+      id: newId,
+      organizationId: world.orgA,
+      name: "Ромашка",
+      nameKey: "ромашка",
+      phone: "+70000000000",
+      source: "order",
+    })
+    const id = seedOrder("renameclient", world.orgA, { clientId: oldId, clientName: "Старый" })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${id}`, {
+        cookie: cookieA,
+        body: { clientName: "Ромашка", clientContact: "+79991112233" },
+      }),
+      routeContext({ id })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(200)
+    expect(data.warning).toMatch(/не привязан/)
+    expect(rowOf("order", id).clientId).toBeNull()
+    expect(rowOf("client", newId).phone).toBe("+70000000000")
+    expect(rowOf("client", oldId).phone).toBeFalsy()
+  })
+
+  it("после проверки клиент выбирается явно, без переноса контактов в его карточку", async () => {
+    const clientId = cid("selected")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "Ромашка",
+      nameKey: "ромашка",
+      phone: "+70000000000",
+    })
+    const orderId = seedOrder("selection", world.orgA, {
+      clientId: null,
+      clientName: "Ромашка",
+      clientContact: "+79999999999",
+    })
+    const response = await selectOrderClient(
+      makeRequest("POST", `/api/orders/${orderId}/client`, { cookie: cookieA, body: { clientId } }),
+      routeContext({ id: orderId })
+    )
+    expect(response.status).toBe(200)
+    expect(rowOf("order", orderId).clientId).toBe(clientId)
+    expect(rowOf("client", clientId).phone).toBe("+70000000000")
+  })
+
+  it("нельзя привязать чужого клиента или изменить чужой заказ", async () => {
+    const ownClient = cid("ownclient")
+    const foreignClient = cid("foreignclient")
+    memoryDb.insert("client", { id: ownClient, organizationId: world.orgA, name: "Один", nameKey: "один" })
+    memoryDb.insert("client", { id: foreignClient, organizationId: world.orgB, name: "Два", nameKey: "два" })
+    const ownOrder = seedOrder("ownorder", world.orgA, { clientId: null })
+    const foreignOrder = seedOrder("foreignorder", world.orgB, { clientId: null })
+    const foreign = await selectOrderClient(
+      makeRequest("POST", `/api/orders/${ownOrder}/client`, { cookie: cookieA, body: { clientId: foreignClient } }),
+      routeContext({ id: ownOrder })
+    )
+    expect(foreign.status).toBe(404)
+    const wrongOrder = await selectOrderClient(
+      makeRequest("POST", `/api/orders/${foreignOrder}/client`, { cookie: cookieA, body: { clientId: ownClient } }),
+      routeContext({ id: foreignOrder })
+    )
+    expect(wrongOrder.status).toBe(404)
+    expect(rowOf("order", ownOrder).clientId).toBeNull()
+    expect(rowOf("order", foreignOrder).clientId).toBeNull()
   })
 
   it("клиент создаётся только в своей организации: чужая база не пополняется", async () => {

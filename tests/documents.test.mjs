@@ -214,7 +214,7 @@ test("договор-заявка: маршрут, стоимость и пор�
   const subject = contract.blocks.find((block) => block.title === "Предмет заявки")
   const fields = Object.fromEntries(subject.fields.map((f) => [f.label, f.value]))
   assert.equal(fields["Маршрут"], "Ярославль — Москва")
-  assert.equal(fields["Дата погрузки"], "30 сентября 2026 г.")
+  assert.equal(fields["Дата погрузки"], null)
   assert.equal(fields["Стоимость перевозки"], "45 000 ₽")
   assert.equal(fields["Порядок оплаты"], "безналичный расчёт, НДС 22%, отсрочка 5 дн.")
 

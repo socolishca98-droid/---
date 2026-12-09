@@ -31,30 +31,26 @@ test("профиль получает города из адреса базы, �
   assert.match(
     CONFIG,
     /cities: JSON\.stringify\(baseCities\)/,
-    "автосоздание профиля должно писать города базы, иначе скан без фильтра по региону",
+    "автосоздание профиля должно писать города базы, иначе скан без фильтра по региону"
   )
   assert.match(
     CONFIG,
     /regionOfBaseAddress\(base\)/,
-    "адрес базы должен превращаться в города профиля — для любого города, не только из словаря",
+    "адрес базы должен превращаться в города профиля — для любого города, не только из словаря"
   )
   assert.match(
     CONFIG,
     /parseProfileCities\(profile\.cities\)\.length > 0\) continue/,
-    "уже созданные пустые профили должны лечиться на чтении",
+    "уже созданные пустые профили должны лечиться на чтении"
   )
 })
 
 test("плановый сбор идёт и по площадкам, и по общей бирже", () => {
-  assert.match(
-    SCHEDULE,
-    /source: "both" as const/,
-    "профиль расписания должен требовать оба источника",
-  )
+  assert.match(SCHEDULE, /source: "both" as const/, "профиль расписания должен требовать оба источника")
   assert.match(
     CLIENT,
-    /params\?\.manualMode\s*\n\s*\?\s*"boards"\s*\n\s*:\s*"both"/,
-    "без явного источника плановый скан должен брать оба источника",
+    /params\?\.manualMode\s*\?\s*"boards"\s*:\s*"both"/,
+    "без явного источника плановый скан должен брать оба источника"
   )
   assert.match(MOBILE, /manualMode: false,[\s\S]{0,80}source: "both"/, "кнопка «Собрать» на телефоне шлёт источник")
   assert.match(DESKTOP, /manualMode: false,[\s\S]{0,80}source: "both"/, "кнопка «Собрать» на компьютере шлёт источник")
@@ -68,8 +64,11 @@ test("режим сборки меняет объём обхода биржи", 
 })
 
 test("«собрано» считается по новым грузам, а не по всем найденным", () => {
-  assert.match(CLIENT, /return \{ rows: result, created: toCreate\.length, updated: toUpdate\.length \}/,
-    "saveToCache должен отделять новые строки от обновлённых")
+  assert.match(
+    CLIENT,
+    /return \{ rows: result, created: toCreate\.length, updated: toUpdate\.length \}/,
+    "saveToCache должен отделять новые строки от обновлённых"
+  )
   assert.match(CLIENT, /count: created,/, "в отчёте сбора count — это новые грузы")
   assert.match(MOBILE, /Новых грузов нет/, "экран должен честно сказать, когда новых грузов не прибавилось")
   assert.match(DESKTOP, /Новых грузов нет/, "компьютер должен честно сказать, когда новых грузов не прибавилось")
@@ -79,7 +78,7 @@ test("скан без городов профиля берёт регион из
   assert.match(
     SCAN_ROUTE,
     /regionOfBaseAddress\(settings\?\.baseAddress\)/,
-    "пустой профиль не должен отправлять сборщика «во всю страну»",
+    "пустой профиль не должен отправлять сборщика «во всю страну»"
   )
   assert.match(SCAN_ROUTE, /scanParamsForProfile/, "плановый сбор должен брать настройки из профиля организации")
 })

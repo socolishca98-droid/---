@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T19:28:23.333Z",
+  "generatedAt": "2026-12-09T18:39:32.298Z",
   "endpoints": [
     {
       "method": "GET",
@@ -724,6 +724,11 @@
     {
       "method": "DELETE",
       "route": "/api/orders/:id",
+      "group": "orders"
+    },
+    {
+      "method": "POST",
+      "route": "/api/orders/:id/client",
       "group": "orders"
     },
     {

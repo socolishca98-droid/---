@@ -244,12 +244,26 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         assignedVehicleId: true,
         isPaid: true,
         archivedAt: true,
+        clientId: true,
+        clientName: true,
       },
     })
 
     if (!existing) {
       return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
+
+    if ("clientName" in otherFields && otherFields.clientName !== null && typeof otherFields.clientName !== "string") {
+      return NextResponse.json({ success: false, error: "Имя клиента указано неверно" }, { status: 400 })
+    }
+    const clientNameChanged =
+      "clientName" in otherFields &&
+      String(otherFields.clientName ?? "")
+        .trim()
+        .toLocaleLowerCase("ru-RU") !==
+        String(existing.clientName ?? "")
+          .trim()
+          .toLocaleLowerCase("ru-RU")
 
     // Архив: строка/Date → Date, null/"" → снять архив. Значение проверяем
     // здесь, чтобы в базу не ушло «Invalid date».
@@ -381,6 +395,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           ...(nextDriverId !== undefined && { assignedDriverId: nextDriverId }),
           ...(nextVehicleId !== undefined && { assignedVehicleId: nextVehicleId }),
           ...otherFields,
+          ...(clientNameChanged ? { clientId: null } : {}),
         },
       })
 
@@ -523,6 +538,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // дозаполняет карточку клиента, если её там нет. Платёжные условия через
     // этот роут не меняются (они принадлежат /api/payments) — там та же
     // синхронизация. Существующие значения не трогаем. Сбой не роняет заказ.
+    let clientWarning: string | undefined
     if (["clientName", "clientContact"].some((key) => Object.prototype.hasOwnProperty.call(otherFields, key))) {
       try {
         const row = updatedOrder as {
@@ -530,15 +546,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           clientName?: string | null
           clientContact?: string | null
         }
-        await ensureOrderClient({
+        const linked = await ensureOrderClient({
           organizationId: __org.organizationId,
           orderId: id,
           clientId: row.clientId ?? null,
           clientName: row.clientName ?? null,
           clientContact: row.clientContact ?? null,
         })
+        if (!linked && row.clientName)
+          clientWarning = "Заказ сохранён, но клиент не привязан. Проверьте карточку клиента."
       } catch (clientSyncError) {
         console.error("[orders/[id]] не удалось дополнить карточку клиента:", clientSyncError)
+        clientWarning = "Заказ сохранён, но клиент не привязан. Проверьте карточку клиента."
       }
     }
 
@@ -616,7 +635,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    return NextResponse.json({ success: true, order: updatedOrder })
+    return NextResponse.json({
+      success: true,
+      order: updatedOrder,
+      ...(clientWarning ? { warning: clientWarning } : {}),
+    })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order PATCH error"
     console.error("[Order API] PATCH Error:", message)

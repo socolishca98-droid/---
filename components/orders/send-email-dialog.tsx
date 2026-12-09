@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 
+import { vatBreakdown } from "@/lib/documents/vat"
 import { buildLetter, MAIL_TEMPLATE_LABELS, type MailTemplateKind } from "@/lib/mail/templates"
 import type { DocumentOrder } from "@/lib/documents/types"
 
@@ -229,7 +230,9 @@ export function SendEmailDialog({
   }
 
   const notConnected = mailStatus !== null && !mailStatus.connected
+  const vatBlocked = template !== "custom" && (!rawOrder || !vatBreakdown(rawOrder.vatType, 0).confirmed)
   const canSend =
+    !vatBlocked &&
     !loading &&
     !sending &&
     !notConnected &&
@@ -304,6 +307,11 @@ export function SendEmailDialog({
               </div>
             ) : null}
 
+            {vatBlocked ? (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                Сначала укажите согласованный НДС в условиях оплаты заказа. Обычное письмо доступно.
+              </p>
+            ) : null}
             <div className="flex flex-wrap gap-1.5">
               {(Object.keys(MAIL_TEMPLATE_LABELS) as MailTemplateKind[]).map((kind) => (
                 <button
