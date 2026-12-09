@@ -63,3 +63,30 @@ test("пароль Postgres передаётся через PGPASSWORD, а не 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("SQLite backup читает незакрытый WAL и восстановление сохраняет данные", () => {
+  const dir = mkdtempSync(join(tmpdir(), "loginex-wal-backup-test-"))
+  try {
+    const source = join(dir, "live.db")
+    const target = join(dir, "backup.db")
+    const program = `
+import sqlite3, sys, subprocess
+c = sqlite3.connect(sys.argv[1])
+c.execute('pragma journal_mode=WAL')
+c.execute('pragma wal_autocheckpoint=0')
+c.execute('create table t(v text)')
+c.execute("insert into t values ('uncheckpointed')")
+c.commit()
+subprocess.run(['node', '--input-type=module', '-e', "import {backupSqlite} from './scripts/db-backup.mjs'; backupSqlite('file:'+process.argv[1],process.argv[2])", sys.argv[1], sys.argv[2]], check=True)
+r = sqlite3.connect(sys.argv[2])
+assert r.execute('pragma integrity_check').fetchone()[0] == 'ok'
+assert r.execute('select v from t').fetchone()[0] == 'uncheckpointed'
+r.close()
+c.close()
+`
+    const check = spawnSync("python3", ["-c", program, source, target], { cwd: process.cwd(), encoding: "utf8" })
+    assert.equal(check.status, 0, check.stderr)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
