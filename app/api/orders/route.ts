@@ -281,7 +281,6 @@ export async function POST(request: NextRequest) {
           clientId: clientId || undefined,
           clientContact,
           clientKind,
-          requireExplicitMatch: true,
         })
         if (!linkedClientId)
           clientWarning =

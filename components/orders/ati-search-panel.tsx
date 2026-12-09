@@ -529,6 +529,7 @@ export function AtiSearchPanel() {
         error?: string
         code?: string
         message?: string
+        warning?: string
         order?: {
           id: string
           status: string
@@ -545,6 +546,7 @@ export function AtiSearchPanel() {
       }
 
       if (data.success) {
+        if (data.warning) toast.warning(data.warning)
         setContactInfo({
           phone: data.contacts?.phone ?? load.contactPhone,
           name: data.contacts?.name ?? load.contactName,

@@ -1952,6 +1952,7 @@ export default function RouteAssistantPage() {
         const result = await apiSend<{
           order: { id: string }
           code?: string
+          warning?: string
         }>("/api/orders/from-cache", "POST", {
           cacheId: leg.load.id,
           // fetchContacts НЕ передаём намеренно: ATI.SU делает замечания за
@@ -1961,6 +1962,7 @@ export default function RouteAssistantPage() {
           // эффект отправки маршрута.
         })
         if (result.ok && result.data?.order) {
+          if (result.data.warning) toast.warning(result.data.warning)
           orderIds.push(result.data.order.id)
         } else if (result.data?.code === "already_taken" && result.data?.order?.id) {
           // Груз уже взят в работу раньше (например, с экрана биржи) —

@@ -222,9 +222,10 @@ export async function POST(request: NextRequest) {
 
     // Клиентская база: заказ из общей базы тоже заводит недостающую карточку
     // (владелец: «создаётся заказ — создаётся карточка клиента»). Сбой не роняет.
+    let clientWarning: string | undefined
     if (created.clientName) {
       try {
-        await ensureOrderClient({
+        const linked = await ensureOrderClient({
           organizationId: org.organizationId,
           orderId: created.id,
           clientName: created.clientName,
@@ -233,8 +234,10 @@ export async function POST(request: NextRequest) {
           paymentType: cache.paymentType || null,
           vatType: cache.vatIncluded ? "included" : null,
         })
+        if (!linked) clientWarning = "Заказ сохранён без привязки к клиенту. Проверьте карточку клиента."
       } catch (clientError) {
         console.error("[orders/from-cache] не удалось привязать клиента к заказу:", clientError)
+        clientWarning = "Заказ сохранён без привязки к клиенту. Проверьте карточку клиента."
       }
     }
 
@@ -258,6 +261,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       order: publicOrder(created),
+      ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {
         name: contactName,
         phone: contactPhone,

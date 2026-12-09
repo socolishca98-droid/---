@@ -23,6 +23,7 @@ export interface MobileOrder {
   vatType?: string | null
   deferredDays?: number | null
   clientName: string | null
+  clientId?: string | null
   clientKind?: "individual" | "business" | null
   clientContact: string | null
   deadline: string | null

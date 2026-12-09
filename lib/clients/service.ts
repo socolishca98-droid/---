@@ -730,13 +730,13 @@ async function linkOrderClient(organizationId: string, orderId: string, clientId
  * в общей базе организации, если её там нет»). Существующие значения НЕ
  * перезаписываются.
  *
- * Имя и телефон разбираются той же логикой, что в импорте: «ООО Ромашка»
- * и «ромашка» — одна карточка, клиентская строка «+7 922 209-23-57
+ * Имя и телефон разбираются той же логикой, что в импорте. Совпадающее
+ * нормализованное имя не является доказательством личности: существующую
+ * карточку разрешено привязать только по явно выбранному clientId. Строка «+7 922 209-23-57
  * (Гирева)» раскладывается на телефон и контакт.
  *
- * Гонки (два параллельных заказа на нового клиента) гасятся уникальным
- * индексом (organizationId, nameKey): проигравший создаёт ничего и берёт
- * существующую карточку.
+ * При гонке создания по уникальному nameKey второй заказ не привязывается
+ * автоматически к найденной карточке.
  */
 export async function ensureOrderClient(params: {
   organizationId: string
@@ -744,7 +744,6 @@ export async function ensureOrderClient(params: {
   clientName: string | null | undefined
   clientContact?: string | null
   clientKind?: "individual" | "business" | null
-  requireExplicitMatch?: boolean
   /** Уже привязанная карточка (заказ с clientId) — берём её, а не ищем по имени. */
   clientId?: string | null
   /** Платёжные условия, которые программа только что увидела (заказ/платежи). */
@@ -770,6 +769,7 @@ export async function ensureOrderClient(params: {
       select: ORDER_CLIENT_SELECT,
     })) as OrderClientSnapshot | null
   }
+  if (params.clientId && !existing) throw new Error("Выбранная карточка клиента не найдена")
   if (!existing && nameKey) {
     existing = (await prisma.client.findFirst({
       where: scopedWhere(organizationId, { nameKey }),
@@ -777,7 +777,7 @@ export async function ensureOrderClient(params: {
     })) as OrderClientSnapshot | null
   }
 
-  if (existing && params.requireExplicitMatch && !params.clientId)
+  if (existing && !params.clientId)
     throw new Error("Клиент с таким именем появился одновременно: требуется выбор карточки")
 
   if (!existing && !nameKey) return null
@@ -812,8 +812,7 @@ export async function ensureOrderClient(params: {
         select: ORDER_CLIENT_SELECT,
       })) as OrderClientSnapshot | null
       if (!existing) throw new Error("Не удалось создать или найти карточку клиента")
-      if (params.requireExplicitMatch && !params.clientId)
-        throw new Error("Клиент с таким именем появился одновременно: требуется выбор карточки")
+      if (!params.clientId) throw new Error("Клиент с таким именем появился одновременно: требуется выбор карточки")
     }
   }
 
