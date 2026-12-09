@@ -44,6 +44,7 @@ interface FormState {
   price: string
   clientName: string
   clientKind: "" | "individual" | "business"
+  vatType: "" | "none" | "included" | "vat20" | "vat10"
   clientContact: string
   clientContact2: string
   deadline: string
@@ -63,6 +64,7 @@ const EMPTY: FormState = {
   price: "",
   clientName: "",
   clientKind: "",
+  vatType: "",
   clientContact: "",
   clientContact2: "",
   deadline: "",
@@ -89,6 +91,7 @@ export default function NewOrderPage() {
   const [ownDate, setOwnDate] = useState(false)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
   const [pickedClient, setPickedClient] = useState<string | null>(null)
+  const [pickedClientId, setPickedClientId] = useState<string | null>(null)
   const [scanning, setScanning] = useState(false)
   const [scanNote, setScanNote] = useState<string | null>(null)
 
@@ -178,7 +181,10 @@ export default function NewOrderPage() {
             if (!amount) return []
             return [{ amount, label: typeof entry.label === "string" ? entry.label.slice(0, 100) : `${amount} ₽` }]
           })
-          .filter((item, index, all) => all.findIndex((entry) => entry.amount === item.amount) === index)
+          .filter(
+            (item, index, all) =>
+              all.findIndex((entry) => entry.amount === item.amount && entry.label === item.label) === index
+          )
       }
       if (rates.length > 1) {
         setScanRates(rates)
@@ -254,7 +260,10 @@ export default function NewOrderPage() {
       ...(field === "clientName" && value !== prev.clientName ? { clientKind: "" } : {}),
     }))
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }))
-    if (field === "clientName") setPickedClient(null)
+    if (field === "clientName") {
+      setPickedClient(null)
+      setPickedClientId(null)
+    }
     if (field === "price") setRateNeedsChoice(false)
   }
 
@@ -320,7 +329,9 @@ export default function NewOrderPage() {
       volume: form.volume.trim() || undefined,
       price: form.price.trim() || 0,
       clientName: form.clientName.trim() || undefined,
+      clientId: pickedClientId || undefined,
       clientKind: form.clientKind || undefined,
+      vatType: form.vatType || undefined,
       clientContact: [form.clientContact.trim(), form.clientContact2.trim()].filter(Boolean).join(" · ").slice(0, 200),
     }
     if (form.deadline.trim()) {
@@ -328,7 +339,7 @@ export default function NewOrderPage() {
       payload.deadline = new Date(`${form.deadline}T18:00:00`).toISOString()
     }
 
-    const result = await apiSend<{ order?: { id: string } }>("/api/orders", "POST", payload)
+    const result = await apiSend<{ order?: { id: string }; warning?: string }>("/api/orders", "POST", payload)
     setSaving(false)
 
     if (!result.ok) {
@@ -338,6 +349,7 @@ export default function NewOrderPage() {
 
     toast.success("Заказ создан — в карточке подскажем, что дальше")
     const created = result.data?.order?.id
+    if (result.data?.warning) toast.warning(result.data.warning)
     if (openEmail && created) setCreatedOrderId(created)
     else router.replace(created ? `/lm/orders/${created}` : "/lm/orders")
   }
@@ -576,6 +588,7 @@ export default function NewOrderPage() {
                       update("clientName", client.name)
                       if (client.phone) update("clientContact", client.phone)
                       setForm((previous) => ({ ...previous, clientKind: client.clientKind ?? "" }))
+                      setPickedClientId(client.id)
                       setPickedClient(client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника")
                       setFocus(null)
                     }}
@@ -639,13 +652,31 @@ export default function NewOrderPage() {
               />
             </label>
 
+            <label className="block">
+              <span className="mb-1.5 block text-[12.5px] text-muted-foreground">
+                Условие НДС (выберите после согласования)
+              </span>
+              <select
+                value={form.vatType}
+                onChange={(event) =>
+                  setForm((prev) => ({ ...prev, vatType: event.target.value as FormState["vatType"] }))
+                }
+                className={inputClass}
+              >
+                <option value="">Не согласован</option>
+                <option value="none">Без НДС</option>
+                <option value="included">НДС включён в сумму</option>
+                <option value="vat20">НДС 22% сверху</option>
+                <option value="vat10">НДС 10% сверху</option>
+              </select>
+            </label>
             {scanRates.length > 1 && (
               <div className="rounded-xl border border-warning/40 p-3">
                 <p className="text-sm font-semibold">Найдено несколько ставок — выберите подходящую</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {scanRates.map((rate) => (
                     <button
-                      key={rate.amount}
+                      key={`${rate.amount}:${rate.label}`}
                       type="button"
                       onClick={() => update("price", rate.amount)}
                       className="min-h-[44px] rounded-lg border border-border px-3 text-sm"

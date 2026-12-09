@@ -17,14 +17,7 @@
 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
-import {
-  AlertTriangle,
-  ArrowRight,
-  Bot,
-  CheckCircle2,
-  Loader2,
-  Wand2,
-} from "lucide-react"
+import { AlertTriangle, ArrowRight, Bot, CheckCircle2, Loader2, Wand2 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -39,10 +32,17 @@ const EXAMPLE_TEXT = `Звонили из «Север-Строй», срочн�
 Машина нужна тент. Обещают 60 тысяч, контакт Сергей +7 910 123-45-67`
 
 export function TextParsePanel() {
-    const [text, setText] = useState("")
+  const [text, setText] = useState("")
   const [fields, setFields] = useState<ParsedFields | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [parsed, setParsed] = useState(false)
+  const [pickedClientId, setPickedClientId] = useState<string | null>(null)
+  const [candidate, setCandidate] = useState<{
+    id: string
+    name: string
+    phone: string | null
+    inn: string | null
+  } | null>(null)
 
   const distanceHint = useMemo(() => {
     if (!fields?.routeFrom || !fields?.routeTo) return null
@@ -60,6 +60,8 @@ export function TextParsePanel() {
     }
     const result = parseOrderText(text)
     setFields(result.fields)
+    setPickedClientId(null)
+    setCandidate(null)
     setWarnings(result.warnings)
     setParsed(true)
   }
@@ -88,16 +90,19 @@ export function TextParsePanel() {
           cargoType: fields.cargoType.trim() || "Груз",
           price: fields.price ? Number(fields.price) : 0,
           clientName: fields.clientName.trim() || undefined,
+          clientId: pickedClientId || undefined,
           clientContact: fields.clientContact.trim() || undefined,
           deadline: fields.deadline ? new Date(fields.deadline).toISOString() : undefined,
         }),
       })
       const data = await response.json()
       if (!response.ok || !data.success) {
+        if (data.code === "client_selection_required" && data.client) setCandidate(data.client)
         toast.error(data.error || "Не удалось создать заказ")
         return
       }
 
+      if (data.warning) toast.warning(data.warning)
       const order = data.order
       toast.success("Заказ разборчив: карточка уже в песочнице", {
         description: "Груз, маршрут и вес встали в нужные поля — проверьте и планируйте рейс",
@@ -120,7 +125,7 @@ export function TextParsePanel() {
             loadingDate: fields.deadline ? fields.deadline.slice(0, 10) : undefined,
             status: "negotiation",
           },
-        }),
+        })
       )
       window.dispatchEvent(new CustomEvent("tms:orders-tab", { detail: "orders" }))
     } catch {
@@ -141,9 +146,8 @@ export function TextParsePanel() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Вставьте текст письма или сообщения клиента. Разбор идёт по правилам —
-            без внешних сервисов: система только <strong>предлагает</strong> поля,
-            заказ создаётся по кнопке и всегда начинается с этапа «Согласование».
+            Вставьте текст письма или сообщения клиента. Разбор идёт по правилам — без внешних сервисов: система только{" "}
+            <strong>предлагает</strong> поля, заказ создаётся по кнопке и всегда начинается с этапа «Согласование».
           </p>
           <Textarea
             rows={9}
@@ -204,7 +208,13 @@ export function TextParsePanel() {
                   <Input
                     id={`parse-${key}`}
                     value={fields[key]}
-                    onChange={(event) => set(key, event.target.value)}
+                    onChange={(event) => {
+                      if (key === "clientName") {
+                        setPickedClientId(null)
+                        setCandidate(null)
+                      }
+                      set(key, event.target.value)
+                    }}
                     placeholder="—"
                   />
                 </div>
@@ -237,6 +247,25 @@ export function TextParsePanel() {
               </div>
             )}
 
+            {candidate ? (
+              <div className="rounded-lg border border-amber-400 p-3 text-sm">
+                Найден похожий клиент: {candidate.name} {candidate.inn ? `· ИНН ${candidate.inn}` : ""}{" "}
+                {candidate.phone ? `· ${candidate.phone}` : ""}. Проверьте, что это тот же клиент, и выберите карточку
+                либо уточните имя.
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="ml-2"
+                  onClick={() => {
+                    set("clientName", candidate.name)
+                    setPickedClientId(candidate.id)
+                    setCandidate(null)
+                  }}
+                >
+                  Выбрать клиента
+                </Button>
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center gap-3">
               <Button onClick={() => void handleCreate()} disabled={creating}>
                 {creating ? (

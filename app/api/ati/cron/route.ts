@@ -6,10 +6,8 @@
 // города, радиус, минимальный вес, типы кузова и интервал запуска. Профили с
 // autoScanInterval = 0 сами не запускаются — только вручную.
 //
-// Доступ (на выбор):
-//   1. Authorization: Bearer <CRON_SECRET>  — для внешнего планировщика
-//   2. ?secret=<CRON_SECRET>                — для планировщиков, не умеющих заголовки
-//   3. активная сессия сотрудника (admin/logist) — для ручного запуска из интерфейса
+// Глобальный планировщик доступен только по секрету в Authorization.
+// Ручной запуск дежурного ограничен организацией через /api/logist/duty.
 //
 // Было: process.env.CRON_SECRET || "your-secret-key" — без переменной окружения
 // секрет становился публично известной строкой, то есть эндпоинт был открыт всем.
@@ -20,7 +18,7 @@ import { timingSafeEqual } from "node:crypto"
 import { scanAtiLoads, cleanExpiredCache } from "@/lib/ati-client"
 import { getActiveAtiToken } from "@/lib/ati/connection"
 import { prisma } from "@/lib/prisma"
-import { loadStaffSession } from "@/lib/auth/session"
+import { runDuty } from "@/lib/logist-mobile/duty-service"
 import { getDueScanProfiles, markProfileScanned, scanParamsForProfile } from "@/lib/ati/scan-schedule"
 import { cleanupPasswordResetTokens } from "@/lib/password-reset"
 
@@ -34,7 +32,7 @@ export const dynamic = "force-dynamic"
  */
 export const maxDuration = 60
 
-const ACTIONS = ["all", "scan", "clean"] as const
+const ACTIONS = ["all", "scan", "clean", "duty"] as const
 type Action = (typeof ACTIONS)[number]
 
 function secretMatches(provided: string | null | undefined): boolean {
@@ -46,9 +44,7 @@ function secretMatches(provided: string | null | undefined): boolean {
   return timingSafeEqual(a, b)
 }
 
-async function isAllowed(request: NextRequest): Promise<
-  { ok: true } | { ok: false; response: NextResponse }
-> {
+async function isAllowed(request: NextRequest): Promise<{ ok: true } | { ok: false; response: NextResponse }> {
   if (!process.env.CRON_SECRET) {
     return {
       ok: false,
@@ -57,35 +53,51 @@ async function isAllowed(request: NextRequest): Promise<
           success: false,
           error: "Cron отключён: не задан CRON_SECRET в окружении",
         },
-        { status: 503 },
+        { status: 503 }
       ),
     }
   }
 
   const authHeader = request.headers.get("authorization")
   const bearer = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null
-  const querySecret = request.nextUrl.searchParams.get("secret")
-
-  if (secretMatches(bearer) || secretMatches(querySecret)) {
-    return { ok: true }
-  }
-
-  // Ручной запуск из интерфейса — по сессии сотрудника
-  const staff = await loadStaffSession(request)
-  if (staff) return { ok: true }
+  if (secretMatches(bearer)) return { ok: true }
 
   return {
     ok: false,
     response: NextResponse.json(
-      { success: false, error: "Недоступно: требуется CRON_SECRET или сессия сотрудника" },
-      { status: 401 },
+      { success: false, error: "Недоступно: требуется CRON_SECRET в заголовке Authorization" },
+      { status: 401 }
     ),
   }
 }
 
-function resolveAction(value: string | null | undefined, fallback: Action = "all"): Action {
-  const action = String(value ?? fallback)
-  return (ACTIONS as readonly string[]).includes(action) ? (action as Action) : "all"
+function resolveAction(value: string | null | undefined): Action | null {
+  const action = String(value ?? "all")
+  return (ACTIONS as readonly string[]).includes(action) ? (action as Action) : null
+}
+
+async function runScheduledDuty() {
+  const connections = await prisma.atiConnection.findMany({
+    where: { status: { in: ["active", "unverified"] } },
+    select: { organizationId: true },
+    orderBy: { createdAt: "asc" },
+  })
+  let ran = 0,
+    skipped = 0,
+    failed = 0
+  for (const { organizationId } of connections) {
+    if (!organizationId) continue
+    try {
+      const result = await runDuty(organizationId)
+      if (result.scanFailed) failed += 1
+      else if (result.ran) ran += 1
+      else skipped += 1
+    } catch (error) {
+      failed += 1
+      captureRouteError("api/ati/cron", error)
+    }
+  }
+  return { ran, skipped, failed }
 }
 
 /**
@@ -174,6 +186,12 @@ async function runActions(action: Action, mode: string) {
     mode,
   }
 
+  if (action === "duty") {
+    const duty = await runScheduledDuty()
+    if (duty.failed > 0) throw new Error(`Не удалось запустить дежурного для ${duty.failed} организаций`)
+    results.duty = duty
+  }
+
   if (action === "clean" || action === "all") {
     console.log("[CRON] Starting cleanup...")
     results.cleanup = await cleanExpiredCache()
@@ -194,10 +212,11 @@ export async function GET(request: NextRequest) {
   if (!access.ok) return access.response
 
   const action = resolveAction(request.nextUrl.searchParams.get("action"))
+  if (!action) return NextResponse.json({ success: false, error: "Неизвестное действие" }, { status: 400 })
 
   try {
     const results = await runActions(action, "fast")
-    console.log("[CRON] Complete:", results)
+    console.log("[CRON] Complete:", action)
     return NextResponse.json({ success: true, ...results })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error"
@@ -217,6 +236,7 @@ export async function POST(request: NextRequest) {
       mode?: string
     }
     const action = resolveAction(body.action)
+    if (!action) return NextResponse.json({ success: false, error: "Неизвестное действие" }, { status: 400 })
     const mode = body.mode === "fast" || body.mode === "full" ? body.mode : "normal"
 
     const results = await runActions(action, mode)

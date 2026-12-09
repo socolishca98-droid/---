@@ -807,7 +807,7 @@ export async function POST(request: NextRequest) {
             priceNegotiable: !payload.price || payload.price === 0,
             clientName: payload.clientCompany || null,
             clientContact: payload.clientPhone || "",
-            deadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            deadline: null,
             // заказ сразу в рейсе: согласование пройдено до сборки маршрута
             status: "in_route",
             priority: "needs_clarification",

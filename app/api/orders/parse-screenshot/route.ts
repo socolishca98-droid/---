@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireStaffAuth } from "@/lib/api-auth"
-import { buildRateLimitHeaders, checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
+import { buildRateLimitHeaders, recordFailureAsync, getClientIp } from "@/lib/rate-limiter"
 import { parseScreenshotProviderResponse } from "@/lib/logist-mobile/screenshot-provider"
 
 export const dynamic = "force-dynamic"
@@ -30,30 +30,55 @@ export async function POST(request: NextRequest) {
   const auth = await requireStaffAuth(request)
   if (auth.error) return auth.error
 
-  let body: { imageDataUrl?: string }
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ success: false, error: "Некорректный JSON" }, { status: 400 })
-  }
-
   // Вызов внешнего сервиса с деньгами за запрос — не больше 20 скриншотов
   // на сотрудника за 10 минут: квота не выгорает от одного лишнего пальца.
   const rateLimitKey = `parse-screenshot:${getClientIp(request)}:${auth.user.id}`
-  const rateLimit = await checkRateLimitAsync(rateLimitKey, {
-    max: 20,
+  // Лимитер блокирует на max-й попытке; первые 20 разрешены, 21-я отклоняется.
+  const rateLimit = await recordFailureAsync(rateLimitKey, {
+    max: 21,
     windowMs: 10 * 60 * 1000,
     blockMs: 10 * 60 * 1000,
   })
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { success: false, error: "Слишком много запросов на распознавание. Подождите немного." },
-      { status: 429, headers: buildRateLimitHeaders(rateLimit) }
+      { status: 429, headers: buildRateLimitHeaders(rateLimit, 20) }
     )
   }
 
+  const maxBodyBytes = 8 * 1024 * 1024
+  const length = Number(request.headers.get("content-length"))
+  if (Number.isFinite(length) && length > maxBodyBytes)
+    return NextResponse.json({ success: false, error: "Изображение слишком большое" }, { status: 413 })
+  let body: { imageDataUrl?: string }
+  try {
+    const reader = request.body?.getReader()
+    if (!reader) throw new Error("empty")
+    const chunks: Uint8Array[] = []
+    let size = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxBodyBytes) {
+        await reader.cancel()
+        return NextResponse.json({ success: false, error: "Изображение слишком большое" }, { status: 413 })
+      }
+      chunks.push(value)
+    }
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    body = JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    return NextResponse.json({ success: false, error: "Некорректный JSON" }, { status: 400 })
+  }
+
   const imageDataUrl = typeof body?.imageDataUrl === "string" ? body.imageDataUrl.trim() : ""
-  if (!imageDataUrl.startsWith("data:image/")) {
+  if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(imageDataUrl)) {
     return NextResponse.json({ success: false, error: "Передайте изображение (data:image/...)" }, { status: 400 })
   }
 

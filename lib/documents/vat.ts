@@ -32,6 +32,8 @@ const INCLUDED_RATE: number = VAT_RATES.vat20
 export type VatBreakdown = {
   /** Код из заказа: none | vat20 | vat10 | included | другое/не задано. */
   vatType: string | null
+  /** Условие по НДС явно известно, а не угадано. */
+  confirmed: boolean
   /** Ставка доли (0.22 = 22%). 0 — «без НДС». */
   rate: number
   /** Сумма НДС в рублях (0 — налога нет). */
@@ -53,10 +55,7 @@ function fmt(value: number): string {
 /**
  * Разбор НДС по vatType заказа.
  *
- * unknown / не задано → «без НДС»: врать в платёжном документе нельзя, а
- * угадывать ставку — тем более. Отсутствие vatType означает, что условие по
- * налогу не согласовано, и счёт печатается без налога (при необходимости
- * логист правит условие в заказе до печати).
+ * Неизвестное условие не означает «без НДС»: в документе требуется уточнение.
  */
 export function vatBreakdown(vatType: string | null | undefined, gross: number): VatBreakdown {
   const raw = (vatType ?? "").trim().toLowerCase()
@@ -72,9 +71,11 @@ export function vatBreakdown(vatType: string | null | undefined, gross: number):
     included: false,
   }
 
-  if (raw === "none" || raw === "without_vat" || raw === "0" || raw === "") {
-    return withoutVat
+  if (raw === "none" || raw === "without_vat" || raw === "no_vat" || raw === "0") {
+    return { ...withoutVat, confirmed: true }
   }
+  const unknown = { ...withoutVat, confirmed: false, label: "НДС не согласован — уточните до отправки документа" }
+  if (!raw) return unknown
 
   if (raw === "included" || raw === "with_vat") {
     // НДС включён в стоимость: net = gross / (1 + ставка)
@@ -82,6 +83,7 @@ export function vatBreakdown(vatType: string | null | undefined, gross: number):
     const vatAmount = Math.round((amount - net) * 100) / 100
     return {
       vatType: raw,
+      confirmed: true,
       rate: INCLUDED_RATE,
       vatAmount,
       netAmount: net,
@@ -98,13 +100,14 @@ export function vatBreakdown(vatType: string | null | undefined, gross: number):
         ? VAT_RATES.vat10
         : null
 
-  if (rate === null) return withoutVat
+  if (rate === null) return unknown
 
   // Цена без НДС: налог сверху
   const vatAmount = Math.round(amount * rate * 100) / 100
   const grossAmount = Math.round((amount + vatAmount) * 100) / 100
   return {
     vatType: raw,
+    confirmed: true,
     rate,
     vatAmount,
     netAmount: amount,

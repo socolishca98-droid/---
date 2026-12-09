@@ -45,9 +45,12 @@ test("хост SMTP: имя хоста и IP, но не URL с путём", () =
   assert.equal(isValidHost(""), false)
 })
 
-test("порт: целое 1..65535", () => {
+test("порт: разрешены только используемые для SMTP", () => {
   assert.equal(isValidPort(465), true)
   assert.equal(isValidPort(587), true)
+  assert.equal(isValidPort(25), true)
+  assert.equal(isValidPort(2525), true)
+  assert.equal(isValidPort(5432), false)
   assert.equal(isValidPort(0), false)
   assert.equal(isValidPort(65536), false)
   assert.equal(isValidPort(587.5), false)

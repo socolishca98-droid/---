@@ -61,11 +61,7 @@ describe("rate limiter P1-2", () => {
 // serverless — счётчик в памяти одного инстанса перебор паролей не остановит.
 // ---------------------------------------------------------------------------
 
-const UPSTASH_ENV = [
-  "UPSTASH_REDIS_REST_URL",
-  "UPSTASH_REDIS_REST_TOKEN",
-  "RATE_LIMIT_DRIVER",
-] as const
+const UPSTASH_ENV = ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "RATE_LIMIT_DRIVER"] as const
 
 let savedUpstashEnv: Record<string, string | undefined>
 
@@ -189,4 +185,34 @@ describe("rate limiter: общий счётчик в Redis", () => {
     expect(afterFailure.currentCount).toBe(1)
     expect(checkRateLimit(key).currentCount).toBe(1)
   })
+})
+
+describe("настроенные лимиты", () => {
+  it("использует переданный лимит, а не лимит входа", () => {
+    const key = "custom-rate-limit-test"
+    const config = { max: 3, windowMs: 10_000, blockMs: 20_000 }
+    resetRateLimit(key)
+    expect(recordFailure(key, config).allowed).toBe(true)
+    expect(recordFailure(key, config).allowed).toBe(true)
+    expect(recordFailure(key, config).allowed).toBe(false)
+    expect(checkRateLimit(key, config).allowed).toBe(false)
+    resetRateLimit(key)
+  })
+})
+
+it("после истечения блокировки начинается новое окно даже при длинном windowMs", () => {
+  vi.useFakeTimers()
+  try {
+    const key = "expiry-config-test"
+    const config = { max: 2, windowMs: 60_000, blockMs: 1000 }
+    resetRateLimit(key)
+    recordFailure(key, config)
+    recordFailure(key, config)
+    vi.advanceTimersByTime(1000)
+    expect(checkRateLimit(key, config).allowed).toBe(true)
+    expect(recordFailure(key, config).currentCount).toBe(1)
+    resetRateLimit(key)
+  } finally {
+    vi.useRealTimers()
+  }
 })

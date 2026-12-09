@@ -172,7 +172,6 @@ export async function POST(request: NextRequest) {
     const contactName: string | null = cache.contactName || null
     const contactEmail: string | null = null
 
-    const loadingDate = cache.loadingDate instanceof Date ? cache.loadingDate : null
     const created = await prisma.order.create({
       data: {
         organizationId: org.organizationId,
@@ -193,8 +192,8 @@ export async function POST(request: NextRequest) {
         clientName: cache.firmName || null,
         clientContact: contactPhone || "",
         clientFirmId: cache.firmId ? String(cache.firmId) : null,
-        // срок: дата погрузки из карточки груза, иначе неделя на согласование
-        deadline: loadingDate ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        // Дата погрузки не является сроком доставки.
+        deadline: null,
         status: "search",
         negotiationStatus: "new",
         takenAt: new Date(),

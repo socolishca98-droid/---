@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 
+import { vatBreakdown } from "@/lib/documents/vat"
 import { DISPATCH_KIND, type DispatchPayload } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
 import { requireStaff } from "@/lib/auth/session"
@@ -83,10 +84,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   // Чужой заказ неотличим от несуществующего: ищем внутри организации.
   const order = await prisma.order.findFirst({
     where: scopedWhere(org.organizationId, { id }),
-    select: { id: true, routeFrom: true, routeTo: true },
+    select: { id: true, routeFrom: true, routeTo: true, vatType: true },
   })
   if (!order) {
     return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
+  }
+
+  if ((template === "invoice" || template === "act") && !vatBreakdown(order.vatType, 0).confirmed) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: "vat_not_confirmed",
+        error: "Сначала согласуйте и укажите НДС в условиях заказа. Произвольное письмо по-прежнему доступно.",
+      },
+      { status: 400 }
+    )
   }
 
   const mail = await getMailSendConfig(org.organizationId)

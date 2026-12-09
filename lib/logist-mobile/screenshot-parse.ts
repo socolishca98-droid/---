@@ -31,6 +31,7 @@ export function firstScreenshotCard(text: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (/^КОНТАКТЫ$/i.test(line)) sawContacts = true
+    if (/^(?:погрузка|выгрузка|загрузка|разгрузка|груз|цена|условия|оплата|ставка)\s*[-–—:]/i.test(line)) continue
     const parts = line.split(/\s*(?:→|->|\s[-–—]\s)\s*/)
     if (parts.length !== 2 || /руб|₽|ндс/i.test(parts[0])) continue
     const normalize = (s: string) =>
@@ -43,7 +44,7 @@ export function firstScreenshotCard(text: string): string {
       b = normalize(parts[1])
     if (!a || !b || !/[а-яё]/i.test(a) || !/[а-яё]/i.test(b) || /руб|₽|ндс/i.test(b)) continue
     const key = `${a}|${b}`
-    if (firstRoute && key !== firstRoute) return lines.slice(0, i).join("\n")
+    if (firstRoute && (key !== firstRoute || sawContacts)) return lines.slice(0, i).join("\n")
     if (!firstRoute && sawContacts) return lines.slice(0, i).join("\n")
     firstRoute = firstRoute || key
   }
@@ -61,10 +62,11 @@ export function parseScreenshotRates(text: string): ScreenshotRate[] {
       const amount = String(Math.round(value))
       const tail = line
         .slice((match.index ?? 0) + match[0].length)
-        .match(/^[ \t]*(с ндс|без ндс|включая ндс|наличные|безнал)/i)?.[1]
+        .match(/^[ \t]*(?:[-–—:]\s*)?(с ндс|без ндс|включая ндс|наличные|безнал)/i)?.[1]
       const label = `${Number(amount).toLocaleString("ru-RU")} ₽${tail ? ` ${tail}` : ""}`
-      const previous = result.get(amount)
-      if (!previous || tail) result.set(amount, { amount, label })
+      const key = `${amount}|${tail?.toLowerCase() ?? ""}`
+      if (tail) result.delete(`${amount}|`)
+      if (tail || ![...result.keys()].some((item) => item.startsWith(`${amount}|`))) result.set(key, { amount, label })
     }
   }
   return [...result.values()]

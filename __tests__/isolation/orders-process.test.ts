@@ -794,47 +794,63 @@ describe("заказ заводит карточку клиента (POST /api/o
     expect(order.clientId).toBe(card.id)
   })
 
-  it("повторный заказ на того же клиента (другая правовая форма) дубль не плодит", async () => {
-    const createdIds: string[] = []
-    for (const clientName of ["ООО Ромашка", "ромашка", "Ромашка ООО"]) {
-      const response = await ordersPost(
-        makeRequest("POST", "/api/orders", {
-          cookie: cookieA,
-          body: { ...ATI_SCREENSHOT, clientName, clientContact: "" },
-        })
-      )
-      expect(response.status).toBe(200)
-      createdIds.push((await jsonOf(response)).order.id)
-    }
-
-    const cards = memoryDb
-      .rows("client")
-      .filter((row) => row.organizationId === world.orgA && row.nameKey === "ромашка")
-    expect(cards).toHaveLength(1)
-
-    const createdIdsSet = new Set(createdIds)
-    const orders = memoryDb.rows("order").filter((row) => createdIdsSet.has(String(row.id)))
-    expect(orders).toHaveLength(3)
-    expect(orders.every((row) => row.clientId === cards[0].id)).toBe(true)
+  it("повторный заказ требует явного выбора похожей карточки", async () => {
+    const first = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: { ...ATI_SCREENSHOT, clientName: "ООО Ромашка", clientContact: "" },
+      })
+    )
+    expect(first.status).toBe(200)
+    const card = memoryDb.rows("client").find((row) => row.organizationId === world.orgA && row.nameKey === "ромашка")!
+    const withoutChoice = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: { ...ATI_SCREENSHOT, clientName: "Ромашка", clientContact: "" },
+      })
+    )
+    expect(withoutChoice.status).toBe(409)
+    expect((await jsonOf(withoutChoice)).code).toBe("client_selection_required")
+    const chosen = await ordersPost(
+      makeRequest("POST", "/api/orders", {
+        cookie: cookieA,
+        body: { ...ATI_SCREENSHOT, clientName: "Ромашка", clientContact: "", clientId: card.id },
+      })
+    )
+    expect(chosen.status).toBe(200)
+    expect(rowOf("order", (await jsonOf(chosen)).order.id).clientId).toBe(card.id)
   })
 
-  it("клиент из импорта уже в базе — заказ привязывается к существующей карточке", async () => {
+  it("карточку другой организации нельзя выбрать", async () => {
+    const foreignId = cid("otherclient")
     memoryDb.insert("client", {
-      id: cid("existing"),
+      id: foreignId,
+      organizationId: world.orgB,
+      name: "Уралтранслогистик Парк Сервисез",
+      nameKey: "уралтранслогистик парк сервисез",
+    })
+    const response = await ordersPost(
+      makeRequest("POST", "/api/orders", { cookie: cookieA, body: { ...ATI_SCREENSHOT, clientId: foreignId } })
+    )
+    expect(response.status).toBe(400)
+  })
+
+  it("клиент из импорта привязывается только после явного выбора", async () => {
+    const existingId = cid("existing")
+    memoryDb.insert("client", {
+      id: existingId,
       organizationId: world.orgA,
       name: "Уралтранслогистик Парк Сервисез",
-      nameKey: "уралтранслогистик парк сервисез", // nameKey — как считает импорт (normalize.ts)
+      nameKey: "уралтранслогистик парк сервисез",
       phone: "+79222092357",
       source: "import",
     })
-
-    const response = await ordersPost(makeRequest("POST", "/api/orders", { cookie: cookieA, body: ATI_SCREENSHOT }))
+    const response = await ordersPost(
+      makeRequest("POST", "/api/orders", { cookie: cookieA, body: { ...ATI_SCREENSHOT, clientId: existingId } })
+    )
     const data = await jsonOf(response)
-
     expect(response.status).toBe(200)
-    const cards = memoryDb.rows("client").filter((row) => row.organizationId === world.orgA)
-    expect(cards).toHaveLength(1)
-    expect(rowOf("order", data.order.id).clientId).toBe(cards[0].id)
+    expect(rowOf("order", data.order.id).clientId).toBe(existingId)
   })
 
   it("клиент создаётся только в своей организации: чужая база не пополняется", async () => {

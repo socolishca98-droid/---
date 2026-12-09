@@ -9,7 +9,8 @@
 //
 // Запуск: npm run test:isolation
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import * as mailer from "@/lib/mailer"
 
 import { hashPassword } from "@/lib/auth/password"
 import { getMailOutbox, resetMailOutbox } from "@/lib/mailer"
@@ -67,7 +68,7 @@ beforeEach(async () => {
 describe("восстановление пароля", () => {
   it("письмо со ссылкой приходит, пароль меняется, вход работает новым", async () => {
     const forgot = await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }),
+      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } })
     )
     expect(forgot.status).toBe(200)
     const forgotPayload = await jsonOf(forgot)
@@ -79,7 +80,7 @@ describe("восстановление пароля", () => {
     expect(token.length).toBeGreaterThan(30)
 
     const check = await resetPasswordGet(
-      makeRequest("GET", `/api/auth/reset-password?token=${encodeURIComponent(token)}`),
+      makeRequest("GET", `/api/auth/reset-password?token=${encodeURIComponent(token)}`)
     )
     expect(check.status).toBe(200)
     expect((await jsonOf(check)).valid).toBe(true)
@@ -87,7 +88,7 @@ describe("восстановление пароля", () => {
     const reset = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token, password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(reset.status).toBe(200)
     expect((await jsonOf(reset)).success).toBe(true)
@@ -96,70 +97,64 @@ describe("восстановление пароля", () => {
     const oldLogin = await loginPost(
       makeRequest("POST", "/api/auth/login", {
         body: { email: "admin@a.test", password: OLD_PASSWORD },
-      }),
+      })
     )
     expect(oldLogin.status).toBe(401)
 
     const newLogin = await loginPost(
       makeRequest("POST", "/api/auth/login", {
         body: { email: "admin@a.test", password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(newLogin.status).toBe(200)
   })
 
   it("ссылка работает один раз", async () => {
-    await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }),
-    )
+    await forgotPasswordPost(makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }))
     const token = tokenFromMailbox()
 
     const first = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token, password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(first.status).toBe(200)
 
     const second = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token, password: "ЕщёОдинПароль789" },
-      }),
+      })
     )
     expect(second.status).toBe(400)
     expect((await jsonOf(second)).error).toMatch(/уже была использована/)
   })
 
   it("новый запрос отменяет прежнюю ссылку", async () => {
-    await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }),
-    )
+    await forgotPasswordPost(makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }))
     const firstToken = tokenFromMailbox()
 
-    await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }),
-    )
+    await forgotPasswordPost(makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }))
     const secondToken = tokenFromMailbox()
     expect(secondToken).not.toBe(firstToken)
 
     const stale = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token: firstToken, password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(stale.status).toBe(400)
 
     const fresh = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token: secondToken, password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(fresh.status).toBe(200)
   })
 
   it("несуществующий адрес: тот же ответ и ни одного письма", async () => {
     const response = await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "нет-такого@a.test" } }),
+      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "нет-такого@a.test" } })
     )
 
     expect(response.status).toBe(200)
@@ -167,19 +162,49 @@ describe("восстановление пароля", () => {
     expect(getMailOutbox()).toHaveLength(0)
   })
 
+  it("сбой доставки даёт такой же ответ, как неизвестный адрес", async () => {
+    const spy = vi.spyOn(mailer, "sendEmail").mockResolvedValue({ ok: false, driver: "resend", error: "unavailable" })
+    try {
+      const existing = await forgotPasswordPost(
+        makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } })
+      )
+      const unknown = await forgotPasswordPost(
+        makeRequest("POST", "/api/auth/forgot-password", { body: { email: "no-user@a.test" } })
+      )
+      expect(existing.status).toBe(200)
+      expect(await jsonOf(existing)).toEqual(await jsonOf(unknown))
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it("неожиданная ошибка отправки не выдаёт существование адреса", async () => {
+    const spy = vi.spyOn(mailer, "sendEmail").mockRejectedValue(new Error("transport failed"))
+    try {
+      const existing = await forgotPasswordPost(
+        makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } })
+      )
+      const unknown = await forgotPasswordPost(
+        makeRequest("POST", "/api/auth/forgot-password", { body: { email: "no-user@a.test" } })
+      )
+      expect(existing.status).toBe(200)
+      expect(await jsonOf(existing)).toEqual(await jsonOf(unknown))
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it("успешная смена пароля закрывает прежние сессии", async () => {
     const cookie = await sessionCookie({ userId: world.adminA, role: "admin", kind: "staff" })
     expect(memoryDb.rows("session").some((row) => row.userId === world.adminA)).toBe(true)
 
-    await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }),
-    )
+    await forgotPasswordPost(makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }))
     const token = tokenFromMailbox()
 
     const reset = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token, password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(reset.status).toBe(200)
 
@@ -191,13 +216,11 @@ describe("восстановление пароля", () => {
   })
 
   it("слабый пароль не принимается", async () => {
-    await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }),
-    )
+    await forgotPasswordPost(makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@a.test" } }))
     const token = tokenFromMailbox()
 
     const weak = await resetPasswordPost(
-      makeRequest("POST", "/api/auth/reset-password", { body: { token, password: "123" } }),
+      makeRequest("POST", "/api/auth/reset-password", { body: { token, password: "123" } })
     )
     expect(weak.status).toBe(400)
     expect((await jsonOf(weak)).error).toMatch(/8 символов/)
@@ -206,7 +229,7 @@ describe("восстановление пароля", () => {
     const good = await resetPasswordPost(
       makeRequest("POST", "/api/auth/reset-password", {
         body: { token, password: NEW_PASSWORD },
-      }),
+      })
     )
     expect(good.status).toBe(200)
   })
@@ -216,7 +239,7 @@ describe("восстановление пароля", () => {
     expect(check.status).toBe(400)
 
     const reset = await resetPasswordPost(
-      makeRequest("POST", "/api/auth/reset-password", { body: { password: NEW_PASSWORD } }),
+      makeRequest("POST", "/api/auth/reset-password", { body: { password: NEW_PASSWORD } })
     )
     expect(reset.status).toBe(400)
   })
@@ -225,7 +248,7 @@ describe("восстановление пароля", () => {
     // Пользователь второй организации есть в базе, но его адрес другой:
     // проверяем, что нейтральный ответ не зависит от организации
     const response = await forgotPasswordPost(
-      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@b.test" } }),
+      makeRequest("POST", "/api/auth/forgot-password", { body: { email: "admin@b.test" } })
     )
     expect(response.status).toBe(200)
 
@@ -233,7 +256,7 @@ describe("восстановление пароля", () => {
     // принадлежит её пользователю, а не нашему
     const token = tokenFromMailbox()
     const check = await resetPasswordGet(
-      makeRequest("GET", `/api/auth/reset-password?token=${encodeURIComponent(token)}`),
+      makeRequest("GET", `/api/auth/reset-password?token=${encodeURIComponent(token)}`)
     )
     expect(check.status).toBe(200)
     expect(memoryDb.rows("passwordResetToken").every((row) => row.userId === world.adminB)).toBe(true)

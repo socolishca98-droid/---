@@ -6,6 +6,7 @@ import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
 import { ensureOrderClient } from "@/lib/clients/service"
+import { clientNameKey } from "@/lib/clients/normalize"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -102,7 +103,9 @@ export async function POST(request: NextRequest) {
       cargoType,
       price,
       clientName,
+      clientId,
       clientKind,
+      vatType,
       clientContact,
       deadline,
       assignedDriverId,
@@ -114,6 +117,39 @@ export async function POST(request: NextRequest) {
       negotiationStatus,
       nextFollowUpAt,
     } = parsed.data
+
+    if (clientKind && !clientName?.trim())
+      return NextResponse.json({ success: false, error: "Укажите имя клиента для выбранного типа" }, { status: 400 })
+    if (clientId) {
+      const selected = await prisma.client.findFirst({
+        where: scopedWhere(org.organizationId, { id: clientId }),
+        select: { id: true, nameKey: true },
+      })
+      if (!selected || !clientName || selected.nameKey !== clientNameKey(clientName))
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Выбранная карточка клиента не найдена или имя изменилось. Выберите клиента заново.",
+          },
+          { status: 400 }
+        )
+    } else if (clientName && clientNameKey(clientName)) {
+      const sameName = await prisma.client.findFirst({
+        where: scopedWhere(org.organizationId, { nameKey: clientNameKey(clientName) }),
+        select: { id: true, name: true, phone: true, inn: true },
+      })
+      if (sameName)
+        return NextResponse.json(
+          {
+            success: false,
+            code: "client_selection_required",
+            client: sameName,
+            error:
+              "Найден клиент с похожим именем. Выберите его в подсказках и проверьте контакты; для другого клиента уточните имя.",
+          },
+          { status: 409 }
+        )
+    }
 
     // Заказ на строку накопленной базы может быть у организации только один
     if (atiCacheId) {
@@ -197,6 +233,8 @@ export async function POST(request: NextRequest) {
           cargoType: cargoType || "Груз",
           price: price || 0,
           clientName,
+          clientId: clientId || null,
+          vatType: vatType ?? null,
           clientContact: clientContact || "",
           deadline: deadline ? new Date(deadline as any) : null,
           // Этап заказа определяется тем, что уже известно (канон — lib/orders/stages.ts):
@@ -233,21 +271,28 @@ export async function POST(request: NextRequest) {
     // Клиентская база: карточка есть — заказ сразу попадает в историю,
     // карточки нет — заводим (владелец: «если у заказа в базе такого клиента
     // нет, она создаётся вместе с заказом»). Сбой не роняет сам заказ.
+    let clientWarning: string | undefined
     if (clientName) {
       try {
-        await ensureOrderClient({
+        const linkedClientId = await ensureOrderClient({
           organizationId: org.organizationId,
           orderId: order.id,
           clientName,
+          clientId: clientId || undefined,
           clientContact,
           clientKind,
+          requireExplicitMatch: true,
         })
+        if (!linkedClientId)
+          clientWarning =
+            "Заказ сохранён, но клиент не привязан. Проверьте карточку заказа перед повторными действиями."
       } catch (clientError) {
         console.error("[Orders API] не удалось привязать клиента к заказу:", clientError)
+        clientWarning = "Заказ сохранён, но клиент не привязан. Проверьте карточку заказа перед повторными действиями."
       }
     }
 
-    return NextResponse.json({ success: true, order })
+    return NextResponse.json({ success: true, order, ...(clientWarning ? { warning: clientWarning } : {}) })
   } catch (error: any) {
     console.error("[Orders API] POST Error:", error)
     captureRouteError("api/orders", error)

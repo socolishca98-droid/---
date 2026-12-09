@@ -744,6 +744,7 @@ export async function ensureOrderClient(params: {
   clientName: string | null | undefined
   clientContact?: string | null
   clientKind?: "individual" | "business" | null
+  requireExplicitMatch?: boolean
   /** Уже привязанная карточка (заказ с clientId) — берём её, а не ищем по имени. */
   clientId?: string | null
   /** Платёжные условия, которые программа только что увидела (заказ/платежи). */
@@ -776,6 +777,9 @@ export async function ensureOrderClient(params: {
     })) as OrderClientSnapshot | null
   }
 
+  if (existing && params.requireExplicitMatch && !params.clientId)
+    throw new Error("Клиент с таким именем появился одновременно: требуется выбор карточки")
+
   if (!existing && !nameKey) return null
 
   if (!existing) {
@@ -807,7 +811,9 @@ export async function ensureOrderClient(params: {
         where: scopedWhere(organizationId, { nameKey }),
         select: ORDER_CLIENT_SELECT,
       })) as OrderClientSnapshot | null
-      if (!existing) return null
+      if (!existing) throw new Error("Не удалось создать или найти карточку клиента")
+      if (params.requireExplicitMatch && !params.clientId)
+        throw new Error("Клиент с таким именем появился одновременно: требуется выбор карточки")
     }
   }
 

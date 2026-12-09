@@ -228,3 +228,28 @@ test("ответ модели с markdown JSON или без обёртки пр
   assert.deepEqual(parseScreenshotProviderResponse("```\n" + JSON.stringify(value) + "\n```"), value)
   assert.throws(() => parseScreenshotProviderResponse("это не JSON"))
 })
+
+test("карточки с одинаковым маршрутом не смешиваются после контактов", () => {
+  const text =
+    "Москва - Казань 800 км 70 000 руб\nКОНТАКТЫ\nООО Первый\n+7 900 111-11-11\nМосква - Казань\nВес 10 т\nКОНТАКТЫ\nООО Второй\n+7 900 222-22-22"
+  const fields = parseScreenshotText(text)
+  assert.equal(fields.weight, undefined)
+  assert.equal(fields.clientContact2, undefined)
+  assert.equal(fields.clientName, "ООО Первый")
+})
+
+test("погрузка с дефисом не отрезает первую карточку", () => {
+  const fields = parseScreenshotText(
+    "Москва - Казань 800 км 70 000 руб\nПогрузка - верхняя\nКОНТАКТЫ\nООО Первый\n+7 900 111-11-11"
+  )
+  assert.equal(fields.clientName, "ООО Первый")
+})
+
+test("одинаковые суммы с разным НДС — разные варианты", () => {
+  const text = "Москва - Казань\n100 000 руб с НДС\n100 000 руб без НДС"
+  assert.equal(parseScreenshotText(text).price, undefined)
+  assert.deepEqual(
+    parseScreenshotRates(text).map((rate) => rate.label),
+    ["100 000 ₽ с НДС", "100 000 ₽ без НДС"]
+  )
+})

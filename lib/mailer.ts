@@ -7,8 +7,7 @@
 //
 //   console (по умолчанию) — письмо не уходит наружу, а пишется в журнал
 //   приложения и в исходящий ящик процесса (getMailOutbox). Для разработки,
-//   песочницы и первого выката: восстановление пароля работает end-to-end,
-//   а ссылку администратор видит в логах и может передать вручную.
+//   и песочницы; в production консольный драйвер запрещён.
 //
 //   unisender — Unisender (российский сервис, платежи в рублях, 152-ФЗ).
 //   Задайте MAIL_DRIVER=unisender, UNISENDER_API_KEY, UNISENDER_LIST_ID и
@@ -17,8 +16,8 @@
 //   resend — Resend (зарубежный сервис). MAIL_DRIVER=resend + RESEND_API_KEY.
 //
 // Если драйвер не настроен или письмо не ушло, восстановление пароля не
-// ломается молча: функция возвращает результат, а маршрут объясняет человеку,
-// что письмо не отправлено и нужно обратиться к администратору.
+// функция возвращает результат, сбой виден в журнале. Публичный ответ
+// одинаковый для существующих и несуществующих адресов.
 //
 // Переменные окружения:
 //   MAIL_DRIVER     console | unisender | resend   (по умолчанию console)
@@ -29,6 +28,7 @@
 //   APP_URL         адрес приложения для ссылок в письмах (https://…)
 
 import "server-only"
+import { isIP } from "node:net"
 
 export type OutgoingEmail = {
   to: string
@@ -38,8 +38,7 @@ export type OutgoingEmail = {
 }
 
 export type MailResult =
-  | { ok: true; driver: MailDriver; messageId?: string }
-  | { ok: false; driver: MailDriver; error: string }
+  { ok: true; driver: MailDriver; messageId?: string } | { ok: false; driver: MailDriver; error: string }
 
 export type MailDriver = "console" | "unisender" | "resend"
 
@@ -59,7 +58,9 @@ export function resetMailOutbox(): void {
 }
 
 export function mailDriver(): MailDriver {
-  const raw = String(process.env.MAIL_DRIVER ?? "").trim().toLowerCase()
+  const raw = String(process.env.MAIL_DRIVER ?? "")
+    .trim()
+    .toLowerCase()
   if (raw === "unisender" || raw === "resend") return raw
   return "console"
 }
@@ -75,9 +76,29 @@ export function mailFrom(): string {
 /** Адрес приложения для ссылок в письмах. */
 export function appUrl(): string {
   const raw =
-    String(process.env.APP_URL ?? "").trim() ||
-    String(process.env.NEXTAUTH_URL ?? "").trim() ||
-    "http://localhost:3000"
+    String(process.env.APP_URL ?? "").trim() || String(process.env.NEXTAUTH_URL ?? "").trim() || "http://localhost:3000"
+  if (process.env.NODE_ENV === "production") {
+    let url: URL
+    try {
+      url = new URL(raw)
+    } catch {
+      throw new Error("APP_URL должен быть публичным HTTPS-адресом приложения")
+    }
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.hostname === "localhost" ||
+      url.hostname.endsWith(".localhost") ||
+      url.hostname.endsWith(".local") ||
+      url.hostname.endsWith(".internal") ||
+      isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0
+    ) {
+      throw new Error("APP_URL должен быть публичным HTTPS-адресом приложения")
+    }
+  }
   return raw.replace(/\/+$/, "")
 }
 
@@ -89,12 +110,18 @@ export async function sendEmail(email: OutgoingEmail): Promise<MailResult> {
     return { ok: false, driver, error: "Не указан получатель письма" }
   }
 
+  if (driver === "console" && process.env.NODE_ENV === "production") {
+    return { ok: false, driver, error: "Консольный режим отправки недоступен в production" }
+  }
   if (driver === "console") {
     outbox.push({ ...email, to })
     if (outbox.length > OUTBOX_LIMIT) outbox.shift()
     console.log(
       `[mailer:console] письмо «${email.subject}» → ${to}\n` +
-        `${email.text.split("\n").map((line) => `    ${line}`).join("\n")}`,
+        `${email.text
+          .split("\n")
+          .map((line) => `    ${line}`)
+          .join("\n")}`
     )
     return { ok: true, driver }
   }
@@ -138,9 +165,7 @@ async function sendViaUnisender(email: OutgoingEmail, to: string): Promise<MailR
     cache: "no-store",
   })
 
-  const data = (await response.json().catch(() => null)) as
-    | { result?: { email_id?: string }; error?: string }
-    | null
+  const data = (await response.json().catch(() => null)) as { result?: { email_id?: string }; error?: string } | null
 
   if (!response.ok || data?.error) {
     return { ok: false, driver: "unisender", error: data?.error || `Unisender ответил ${response.status}` }
@@ -180,11 +205,7 @@ async function sendViaResend(email: OutgoingEmail, to: string): Promise<MailResu
 }
 
 function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\n/g, "<br />")
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br />")
 }
 
 /** Письмо восстановления пароля. Ссылка ведёт на страницу смены пароля. */

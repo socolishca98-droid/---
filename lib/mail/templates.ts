@@ -77,6 +77,7 @@ function priceLines(order: DocumentOrder): string[] {
     return ["Цена по заказу не задана — заполните её и поправьте письмо перед отправкой."]
   }
   const vat = vatBreakdown(order.vatType, price)
+  if (!vat.confirmed) return ["НДС и итоговая сумма не согласованы — уточните до отправки счёта или акта."]
   const payable = vat.grossAmount
   const lines = [`Итого: ${payable.toLocaleString("ru-RU")} ₽`, vat.label, `Сумма прописью: ${amountInWords(payable)}`]
   const terms = paymentTerms(order)
@@ -86,7 +87,7 @@ function priceLines(order: DocumentOrder): string[] {
 
 /** Счёт на оплату. */
 export function buildInvoiceLetter(order: DocumentOrder, carrier: CarrierRequisites): MailLetter {
-  const serviceDate = new Date(order.deadline ?? order.createdAt)
+  const serviceDate = new Date()
   const number = orderDocumentNumber(order, "invoice")
   const dateStr = formatDateLong(serviceDate) ?? serviceDate.toLocaleDateString("ru-RU")
   const subject = `Счёт на оплату № ${number}`
@@ -116,7 +117,7 @@ export function buildInvoiceLetter(order: DocumentOrder, carrier: CarrierRequisi
 
 /** Акт выполненных работ. */
 export function buildActLetter(order: DocumentOrder, carrier: CarrierRequisites): MailLetter {
-  const serviceDate = new Date(order.deadline ?? order.createdAt)
+  const serviceDate = new Date()
   const number = orderDocumentNumber(order, "act")
   const dateStr = formatDateLong(serviceDate) ?? serviceDate.toLocaleDateString("ru-RU")
   const subject = `Акт выполненных работ № ${number}`

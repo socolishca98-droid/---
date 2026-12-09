@@ -60,7 +60,7 @@ export function validateMailInput(input: {
   if (!isValidHost(host)) {
     return "Укажите имя SMTP-сервера без «https://» и пути, например smtp.yandex.ru"
   }
-  if (!isValidPort(input.port)) return "Порт должен быть целым числом от 1 до 65535"
+  if (!isValidPort(input.port)) return "Разрешены только SMTP-порты 25, 465, 587 и 2525"
   if (typeof input.secure !== "boolean") return "Не указано, нужен ли SSL/TLS (secure)"
   const username = input.username.trim()
   if (!username || username.length > 255) return "Укажите логин (обычно адрес ящика)"
