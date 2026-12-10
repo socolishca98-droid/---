@@ -143,6 +143,18 @@ describe("список оплат (GET /api/payments)", () => {
     expect(overdueRow.isOverdue).toBe(true)
   })
 
+  it("условие предоплаты видно, но не означает фактически полученную сумму", async () => {
+    const id = seedOrder("prepay-condition", { price: 20000, paymentType: "prepay", isPaid: false })
+    const { response, data } = await listPayments(cookieA)
+    const row = data.orders.find((item: { id: string }) => item.id === id)
+    expect(response.status).toBe(200)
+    expect(row.paymentType).toBe("prepay")
+    expect(row.isPaid).toBe(false)
+    expect(data.stats.totalPending).toBe(20000)
+    const csvResponse = await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))
+    expect(await csvResponse.text()).toContain("Предоплата")
+  })
+
   it("чужие заказы и нулевые суммы в оплаты не попадают", async () => {
     const mineId = seedOrder("mine", { price: 20000 })
     const foreignId = seedOrder("foreign", { price: 999000, organizationId: world.orgB })

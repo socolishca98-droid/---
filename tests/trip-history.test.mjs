@@ -52,16 +52,17 @@ test("пробег считается по одометру, если его з�
 test("пробег без одометра: берётся плановый, потом сумма заказов, иначе ноль", () => {
   assert.equal(tripDistanceKm({ totalDistance: 900 }).distanceKm, 900)
   assert.equal(
-    tripDistanceKm({ orders: [{ id: "o1", distance: 300 }, { id: "o2", distance: 200 }] })
-      .distanceKm,
-    500,
+    tripDistanceKm({
+      orders: [
+        { id: "o1", distance: 300 },
+        { id: "o2", distance: 200 },
+      ],
+    }).distanceKm,
+    500
   )
   assert.equal(tripDistanceKm({}).distanceKm, 0)
   // одометр «назад» — это опечатка, а не отрицательный пробег
-  assert.equal(
-    tripDistanceKm({ startOdometer: 200000, endOdometer: 150000, totalDistance: 700 }).distanceKm,
-    700,
-  )
+  assert.equal(tripDistanceKm({ startOdometer: 200000, endOdometer: 150000, totalDistance: 700 }).distanceKm, 700)
 })
 
 test("итог рейса: заработок, расходы, топливо и что осталось", () => {
@@ -129,7 +130,7 @@ test("расходы группируются по видам, дорогие с
 
   assert.deepEqual(
     groups.map((group) => group.type),
-    ["repair", "fuel", "toll", "other"],
+    ["repair", "fuel", "toll", "other"]
   )
 
   const fuel = groups.find((group) => group.type === "fuel")
@@ -210,4 +211,17 @@ test("расход топлива на 100 км считается только 
   assert.equal(fuelConsumptionPer100Km({ liters: 300, distanceKm: 1200 }), 25)
   assert.equal(fuelConsumptionPer100Km({ liters: 0, distanceKm: 1200 }), null)
   assert.equal(fuelConsumptionPer100Km({ liters: 300, distanceKm: 0 }), null)
+})
+
+test("отмена заказа исключается из выручки рейса, расходы не исчезают", () => {
+  const summary = buildTripSummary({
+    route: { id: "r" },
+    orders: [
+      { id: "done", status: "delivered", price: 10000, agreedPrice: 12000 },
+      { id: "cancelled", status: "cancelled", price: 7000 },
+    ],
+    expenses: [{ id: "e", amount: 3000 }],
+  })
+  assert.equal(summary.revenueRub, 12000)
+  assert.equal(summary.profitRub, 9000)
 })

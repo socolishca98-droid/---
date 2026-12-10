@@ -7,7 +7,7 @@
 //          разобранные на клиенте (таблица не должна превращаться в CSV обратно).
 //   apply не задано → предпросмотр: что распозналось и что будет сделано
 //   apply = true    → сам импорт: карточки создаются/дополняются,
-//                     существующие заказы привязываются к клиенту по имени.
+//                     существующие заказы по имени автоматически не связываются.
 // В обоих случаях ответ: { success, applied, preview, plan, result? }.
 
 import { NextRequest, NextResponse } from "next/server"
@@ -41,7 +41,12 @@ function sanitizeRows(input: unknown): string[][] | undefined {
           : typeof cell === "string" || typeof cell === "number" || typeof cell === "boolean"
             ? String(cell)
             : ""
-      row.push(value.replace(/\r\n|\r|\n/g, " ").trim().slice(0, MAX_CELL))
+      row.push(
+        value
+          .replace(/\r\n|\r|\n/g, " ")
+          .trim()
+          .slice(0, MAX_CELL)
+      )
     }
     rows.push(row)
   }
@@ -67,7 +72,10 @@ export async function POST(request: NextRequest) {
     const rows = sanitizeRows(body.rows)
 
     if (!rows && !text.trim()) {
-      return NextResponse.json({ success: false, error: "Файл пуст: вставьте данные или выберите файл" }, { status: 400 })
+      return NextResponse.json(
+        { success: false, error: "Файл пуст: вставьте данные или выберите файл" },
+        { status: 400 }
+      )
     }
 
     const mode: ImportMode = body.mode === "add" ? "add" : "merge"

@@ -5,7 +5,7 @@ import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { OCCUPYING_ORDER_STATUSES } from "@/lib/orders/stages"
-import { REVENUE_ORDER_STATUSES } from "@/lib/orders/revenue"
+import { orderRevenueForOrganization } from "@/lib/orders/revenue-query"
 import { countOnlineDrivers, gpsAgeSeconds, isDriverOnline } from "@/lib/fleet/presence"
 
 // Заказ занимает водителя/машину, пока он в рейсе, на документах, назначен или на контроле
@@ -13,11 +13,10 @@ import { countOnlineDrivers, gpsAgeSeconds, isDriverOnline } from "@/lib/fleet/p
 const ACTIVE_ORDER_STATUSES = OCCUPYING_ORDER_STATUSES
 
 export async function GET(request: NextRequest) {
-  const __auth = await requireStaffAuth(request);
-  if (__auth.error) return __auth.error;
-  const __org = requireStaffOrganization(__auth.user);
-  if (!__org.ok) return __org.response;
-
+  const __auth = await requireStaffAuth(request)
+  if (__auth.error) return __auth.error
+  const __org = requireStaffOrganization(__auth.user)
+  if (!__org.ok) return __org.response
 
   try {
     const [allDrivers, activeShifts, activeOrders] = await Promise.all([
@@ -47,14 +46,13 @@ export async function GET(request: NextRequest) {
           routeTo: true,
           cargoType: true,
           price: true,
+          agreedPrice: true,
           assignedDriverId: true,
         },
       }),
     ])
 
-    const shiftMap = new Map(
-      activeShifts.map((s: any) => [s.driverId, s]),
-    )
+    const shiftMap = new Map(activeShifts.map((s: any) => [s.driverId, s]))
 
     const orderMap = new Map<string, (typeof activeOrders)[number]>()
     activeOrders.forEach((o: any) => {
@@ -109,7 +107,7 @@ export async function GET(request: NextRequest) {
         routeFrom: (order as any)?.routeFrom || null,
         routeTo: (order as any)?.routeTo || null,
         cargoType: (order as any)?.cargoType || null,
-        orderPrice: (order as any)?.price || null,
+        orderPrice: order?.agreedPrice ?? order?.price ?? null,
         // Присутствие объяснимо: вместе с флагом отдаём саму метку и её
         // возраст, чтобы карта писала «точка 5 мин назад», а не просто «онлайн»
         lastGpsUpdate: driver.lastGpsUpdate ? driver.lastGpsUpdate.toISOString() : null,
@@ -123,14 +121,13 @@ export async function GET(request: NextRequest) {
     // ничего не говорит о том, что телефон водителя в сети
     const online = countOnlineDrivers(allDrivers, nowDate)
     const inRoute = drivers.filter((d: any) =>
-      ["driving", "in_transit", "loading", "unloading", "busy"].includes(d.status),
+      ["driving", "in_transit", "loading", "unloading", "busy"].includes(d.status)
     ).length
 
     const todayStart = new Date()
     todayStart.setHours(0, 0, 0, 0)
 
-    const [completedToday, newToday, totalOrders, activeOrdersCount, revenueSum, activeAlerts] =
-      await Promise.all([
+    const [completedToday, newToday, totalOrders, activeOrdersCount, revenueSum, activeAlerts] = await Promise.all([
       prisma.order.count({
         where: scopedWhere(__org.organizationId, {
           status: "delivered",
@@ -151,12 +148,7 @@ export async function GET(request: NextRequest) {
       // Выручка и тревоги считались настоящими только на дашборде, а сводка
       // карты получала зашитые нули. Берём те же канонические правила:
       // выручка — lib/orders/revenue.ts, тревоги — необработанные SOS.
-      prisma.order.aggregate({
-        _sum: { price: true },
-        where: scopedWhere(__org.organizationId, {
-          status: { in: [...REVENUE_ORDER_STATUSES] },
-        }),
-      }),
+      orderRevenueForOrganization(__org.organizationId),
       prisma.sosAlert.count({
         where: scopedWhere(__org.organizationId, { status: "active" }),
       }),
@@ -175,17 +167,17 @@ export async function GET(request: NextRequest) {
           completedToday,
           newToday,
         },
-        revenue: revenueSum._sum.price || 0,
+        revenue: revenueSum,
         alerts: activeAlerts,
       },
     })
   } catch (error: any) {
     console.warn("[Drivers Locations] Safe fallback notice:", error?.message || error)
     return NextResponse.json(
-      { 
-        success: false, 
-        error: "Внутренняя ошибка сервера", 
-        drivers: [], 
+      {
+        success: false,
+        error: "Внутренняя ошибка сервера",
+        drivers: [],
         stats: {
           online: 0,
           inRoute: 0,
@@ -193,9 +185,9 @@ export async function GET(request: NextRequest) {
           orders: { total: 0, active: 0, completedToday: 0, newToday: 0 },
           revenue: 0,
           alerts: 0,
-        }
+        },
       },
-      { status: 200 },
+      { status: 200 }
     )
   }
 }

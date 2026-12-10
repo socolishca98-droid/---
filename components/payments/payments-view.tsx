@@ -37,7 +37,7 @@ import { PaymentTermsDialog, type PaymentTermsTarget } from "./payment-terms-dia
 import { TableSkeleton, KpiSkeleton } from "@/components/ui/skeletons"
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 import { fetchJsonCached } from "@/lib/client-cache"
-import { isNonPayableStatus } from "@/lib/payments/summary"
+import { isNonPayableStatus, needsRefundReview } from "@/lib/payments/summary"
 import { orderStatusLabel } from "@/lib/orders/stages"
 
 type PaymentRow = {
@@ -120,6 +120,7 @@ const PAYMENT_LABELS: Record<string, string> = {
   cash: "Наличные",
   bank: "Безнал",
   card: "Карта",
+  prepay: "Предоплата — условие",
 }
 
 const VAT_LABELS: Record<string, string> = {
@@ -431,6 +432,10 @@ export function PaymentsView() {
 
   return (
     <div className="space-y-4">
+      <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+        Частичные предоплаты и возвраты пока не учитываются в суммах. Отметки и остатки сверьте с платежными
+        документами.
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Оплаты</h1>
@@ -663,7 +668,11 @@ export function PaymentsView() {
                       {row.isPaid ? (
                         <Badge variant="outline" className="border-emerald-500/30 text-emerald-600">
                           <CheckCircle className="mr-1 h-3 w-3" />
-                          {isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"}
+                          {needsRefundReview(row)
+                            ? "Оплачен · Отменён · Проверить возврат"
+                            : isNonPayableStatus(row.status)
+                              ? `Оплачен · ${orderStatusLabel(row.status)}`
+                              : "Оплачен"}
                         </Badge>
                       ) : row.isOverdue ? (
                         <Badge variant="outline" className="border-destructive/40 text-destructive">
@@ -685,6 +694,16 @@ export function PaymentsView() {
                       )}
                     </div>
 
+                    {row.paymentType === "prepay" && (
+                      <p className="text-xs text-amber-700 dark:text-amber-400">
+                        Предоплата указана как условие. Сумму и факт поступления сверьте вручную.
+                      </p>
+                    )}
+                    {needsRefundReview(row) && (
+                      <p className="text-xs text-amber-700 dark:text-amber-400">
+                        Проверьте сумму полученной оплаты и возврат вручную: система не хранит их отдельно.
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
                       <MapPin className="h-3.5 w-3.5 text-primary" />
                       <span className="text-foreground">{row.routeFrom}</span>

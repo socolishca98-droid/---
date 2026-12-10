@@ -1,3 +1,5 @@
+import { csvCell } from "../csv-cell"
+
 // lib/payments/summary.ts
 //
 // Оплаты по заказам (задача 6).
@@ -15,6 +17,11 @@ import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
 export function isNonPayableStatus(status: unknown): boolean {
   const normalized = normalizeOrderStatus(status)
   return normalized === "cancelled" || normalized === "rejected" || normalized === "expired"
+}
+
+/** Оплату отменённого заказа нужно сверить с возвратом, не предполагая его сумму или выполнение. */
+export function needsRefundReview(order: { status?: string | null; isPaid?: boolean | null }): boolean {
+  return Boolean(order.isPaid) && normalizeOrderStatus(order.status) === "cancelled"
 }
 
 /** Сохраняем оплаченные отменённые заказы как факт платежа, но не создаём фиктивный долг. */
@@ -260,7 +267,10 @@ export function buildPaymentRow(order: PaymentOrderInput, now: Date = new Date()
     status: order.status ?? null,
     createdAt: order.createdAt ?? null,
     amount: orderAmount(order),
-    paymentType: normalizePaymentType(order.paymentType),
+    // «prepay» — историческое условие, а не подтверждение получения денег.
+    paymentType:
+      normalizePaymentType(order.paymentType) ??
+      (order.paymentType?.trim().toLowerCase() === "prepay" ? "prepay" : null),
     vatType: order.vatType ?? null,
     deferredDays: typeof order.deferredDays === "number" ? order.deferredDays : 0,
     dueDate,
@@ -290,7 +300,7 @@ export function buildPaymentsSummary(rows: PaymentRow[]): PaymentsSummary {
 
   const visibleRows = rows.filter(isVisiblePayment)
   for (const row of visibleRows) {
-    totalRevenue += row.amount
+    if (!isNonPayableStatus(row.status)) totalRevenue += row.amount
 
     if (row.isPaid) {
       totalPaid += row.amount
@@ -432,13 +442,8 @@ function csvDate(date: Date | null | undefined): string {
   return `${day}.${month}.${date.getFullYear()}`
 }
 
-function csvCell(value: unknown): string {
-  const text = value === null || value === undefined ? "" : String(value)
-  if (/[";\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`
-  return text
-}
-
 export function paymentStateLabel(row: PaymentRow): string {
+  if (needsRefundReview(row)) return "Оплачен · Отменён · Проверить возврат"
   if (row.isPaid) return isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"
   if (isNonPayableStatus(row.status)) return orderStatusLabel(row.status)
   if (row.isOverdue) return `Просрочен на ${row.overdueDays} дн.`

@@ -8,7 +8,7 @@ import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ErrorState } from "@/components/logist-mobile/ui"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
-import { isNonPayableStatus } from "@/lib/payments/summary"
+import { isNonPayableStatus, needsRefundReview } from "@/lib/payments/summary"
 import { orderStatusLabel } from "@/lib/orders/stages"
 
 interface PaymentRow {
@@ -141,6 +141,9 @@ export default function PaymentsPage() {
       <LogistHeader title="Оплаты" subtitle="Контроль расчётов с клиентами" userName={user?.name} back />
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
+        <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+          Частичные предоплаты и возвраты пока не учитываются в суммах. Сверьте остатки с платёжными документами.
+        </div>
         {focusedOrderId && (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-foreground">
             <span>Показана оплата выбранного заказа</span>
@@ -280,6 +283,16 @@ export default function PaymentsPage() {
                     </span>
                   </button>
 
+                  {order.paymentType === "prepay" && (
+                    <p className="mt-2 text-xs text-amber-400">
+                      Предоплата указана как условие. Сумму и факт поступления сверьте вручную.
+                    </p>
+                  )}
+                  {needsRefundReview(order) && (
+                    <p className="mt-2 text-xs text-amber-400">
+                      Проверьте сумму полученной оплаты и возврат вручную: система не хранит их отдельно.
+                    </p>
+                  )}
                   {expandedId === order.id && (
                     <div className="mt-2.5 rounded-xl border border-border/60 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
                       <p>
@@ -310,9 +323,11 @@ export default function PaymentsPage() {
                     >
                       {isPaid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
                       {isPaid
-                        ? isNonPayableStatus(order.status)
-                          ? `Оплачено · ${orderStatusLabel(order.status)}`
-                          : "Оплачено"
+                        ? needsRefundReview(order)
+                          ? "Оплачено · Отменён · Проверить возврат"
+                          : isNonPayableStatus(order.status)
+                            ? `Оплачено · ${orderStatusLabel(order.status)}`
+                            : "Оплачено"
                         : "Ожидает оплаты"}
                     </span>
 

@@ -4,7 +4,8 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { notify } from "@/lib/notifications/create"
+import { createHash } from "node:crypto"
+import { createNotification, deliverNotificationPush, type NotificationInput } from "@/lib/notifications/create"
 
 import { SOS_LABELS } from "@/lib/sos-labels"
 import { requireDriver } from "@/lib/auth/session"
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
 
       try {
         const existing = await prisma.sosAlert.findFirst({
-          where: scopedWhere(org.organizationId, { sosClientId }),
+          where: scopedWhere(org.organizationId, { sosClientId, driverId }),
           select: { id: true },
         })
         duplicateId = existing?.id ?? null
@@ -118,47 +119,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Создаём SOS алерт. organizationId — явно в каждом вызове create:
-    // статический аудит изоляции читает именно литерал, и «передача через
-    // spread» за его взглядом не проходит. Если код выкатился раньше миграции
-    // sosClientId — повторяем без метки (сигнал важнее метки; create атомарен).
-    let sos: { id: string }
-    try {
-      sos = await prisma.sosAlert.create({
-        data: {
-          organizationId: org.organizationId,
-          driverId,
-          type,
-          latitude,
-          longitude,
-          message: message || null,
-          orderId: linkedOrder?.id ?? null,
-          status: "active",
-          ...(typeof sosClientId === "string" && /^[\w-]{8,128}$/.test(sosClientId) ? { sosClientId } : {}),
-        },
-      })
-    } catch (createError) {
-      console.warn("[SOS API] создание с sosClientId не удалось — пробуем без метки:", createError)
-      sos = await prisma.sosAlert.create({
-        data: {
-          organizationId: org.organizationId,
-          driverId,
-          type,
-          latitude,
-          longitude,
-          message: message || null,
-          orderId: linkedOrder?.id ?? null,
-          status: "active",
-        },
-      })
-    }
-
-    // Создаём уведомление для логистов
     const sosLabel = SOS_LABELS[type] || SOS_LABELS.other
-
-    // Уведомление адресовано роли («всем логистам») — пуш уйдёт каждому
-    // логисту организации, иначе сигнал увидел бы только тот, кто открыл экран.
-    await notify({
+    const validClientId = typeof sosClientId === "string" && /^[\w-]{8,128}$/.test(sosClientId) ? sosClientId : null
+    // Устойчивый первичный ключ обеспечивает дедупликацию одновременных повторов
+    // без опасной миграции или изменения уже существующих записей.
+    const stableId = validClientId
+      ? `sos-${createHash("sha256")
+          .update(JSON.stringify([org.organizationId, driverId, validClientId]))
+          .digest("hex")}`
+      : undefined
+    const notificationFor = (sosId: string): NotificationInput => ({
       organizationId: org.organizationId,
       userId: "all_logists",
       userRole: "logist",
@@ -169,24 +139,82 @@ export async function POST(request: NextRequest) {
       }${noGps ? " (⚠️ GPS нет — координат нет)" : ""}`,
       driverId,
       orderId: linkedOrder?.id ?? null,
-      sosId: sos.id,
+      sosId,
       priority: "critical",
     })
 
-    // Добавляем сообщение в чат как системное уведомление
-    await prisma.chatMessage.create({
-      data: {
-        organizationId: org.organizationId,
-        senderId: driverId,
-        senderRole: "driver",
-        senderName: driver.name,
-        recipientId: null, // Для всех логистов
-        content: `🆘 SOS: ${sosLabel}${message ? ` - ${message}` : ""}${noGps ? " (координаты неизвестны)" : ""}`,
-        type: "alert",
-        isImportant: true,
-        importantReason: "SOS сигнал",
-      },
-    })
+    // Алерт, уведомление и сообщение чата фиксируются вместе. Push отправляем
+    // только после коммита, иначе сеть может удерживать транзакцию базы.
+    const createSignal = (withClientId: boolean) =>
+      prisma.$transaction(async (tx) => {
+        const alert = await tx.sosAlert.create({
+          data: {
+            ...(stableId ? { id: stableId } : {}),
+            organizationId: org.organizationId,
+            driverId,
+            type,
+            latitude,
+            longitude,
+            message: message || null,
+            orderId: linkedOrder?.id ?? null,
+            status: "active",
+            ...(withClientId && validClientId ? { sosClientId: validClientId } : {}),
+          },
+          select: { id: true },
+        })
+        await createNotification(tx, notificationFor(alert.id), { push: false })
+        await tx.chatMessage.create({
+          data: {
+            organizationId: org.organizationId,
+            senderId: driverId,
+            senderRole: "driver",
+            senderName: driver.name,
+            recipientId: null,
+            content: `🆘 SOS: ${sosLabel}${message ? ` - ${message}` : ""}${noGps ? " (координаты неизвестны)" : ""}`,
+            type: "alert",
+            isImportant: true,
+            importantReason: "SOS сигнал",
+          },
+        })
+        return alert
+      })
+    let sos: { id: string }
+    try {
+      try {
+        sos = await createSignal(true)
+      } catch (error) {
+        const candidate = error as { code?: string; message?: string; meta?: unknown }
+        const detail = `${candidate.message ?? ""} ${JSON.stringify(candidate.meta ?? {})}`
+        // Только отсутствие конкретного столбца — не маскируем другие ошибки.
+        if (validClientId && candidate.code === "P2022" && /sosClientId/i.test(detail)) {
+          sos = await createSignal(false)
+        } else {
+          throw error
+        }
+      }
+    } catch (error) {
+      if (stableId && (error as { code?: string }).code === "P2002") {
+        const existing = await prisma.sosAlert.findFirst({
+          where: scopedWhere(org.organizationId, { id: stableId, driverId }),
+          select: { id: true },
+        })
+        if (existing) {
+          return NextResponse.json({
+            success: true,
+            duplicate: true,
+            sosId: existing.id,
+            message: "Сигнал уже был получен — повторный не создаём",
+          })
+        }
+      }
+      throw error
+    }
+    try {
+      await deliverNotificationPush(notificationFor(sos.id))
+    } catch (error) {
+      // Записи сохранены: ошибка push не должна провоцировать новый SOS.
+      console.error("[SOS API] ошибка доставки push:", error)
+    }
 
     // Событие в таймлайне рейса (если SOS связан с заказом, у которого есть маршрут)
     try {

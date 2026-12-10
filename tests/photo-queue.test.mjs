@@ -13,9 +13,7 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
-const { createPhotoQueue, createMemoryStorage } = require(
-  "../.test-build/lib/offline/photo-queue.js"
-)
+const { createPhotoQueue, createMemoryStorage } = require("../.test-build/lib/offline/photo-queue.js")
 
 /** Файл, который водитель снял на телефон */
 function fakePhoto(name = "receipt.jpg") {
@@ -258,4 +256,26 @@ test("неизвестный результат отправки считает�
   await queue.process()
 
   assert.equal(await queue.pendingCount(), 1, "сомнительный ответ — фото не удаляем")
+})
+
+test("прерванная загрузка фото повторяется с прежним идентификатором после таймаута", async () => {
+  const clock = fakeClock()
+  const storage = createMemoryStorage()
+  const sent = []
+  const queue = createPhotoQueue({
+    storage,
+    now: clock.now,
+    upload: async (item) => {
+      sent.push(item.id)
+      return { ok: true, photo: {} }
+    },
+  })
+  const item = await queue.enqueue({ ...fakePhoto(), id: "photo-retry-123" })
+  await storage.put({ ...item, status: "uploading", lastAttemptAt: clock.now() })
+  await queue.process()
+  assert.deepEqual(sent, [])
+  clock.advance(120_000)
+  await queue.process()
+  assert.deepEqual(sent, ["photo-retry-123"])
+  assert.equal(await queue.pendingCount(), 0)
 })

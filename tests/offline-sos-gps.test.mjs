@@ -287,7 +287,7 @@ test("SOS без GPS всё равно уходит: логисту видно, 
   assert.equal(result.sent, 1)
 })
 
-test("SOS: отказ сервера (4xx) убирает сигнал из очереди навсегда", async () => {
+test("SOS: отказ сервера сохраняет сигнал в очереди и показывает ошибку", async () => {
   const rejected = []
   const queue = createSosQueue({
     storage: createMemorySosStorage(),
@@ -299,7 +299,7 @@ test("SOS: отказ сервера (4xx) убирает сигнал из оч
   const result = await queue.process()
 
   assert.equal(result.rejected, 1)
-  assert.equal(await queue.pendingCount(), 0, "бессмысленный повтор не держим")
+  assert.equal(await queue.pendingCount(), 1, "отклонённый SOS не теряется")
   assert.deepEqual(rejected, [{ type: "unknown", error: "Неизвестный тип сигнала" }])
 })
 
@@ -364,4 +364,61 @@ test("два одновременных process() не отправляют од
   assert.equal(first.sent, 1)
   assert.equal(second.sent, 1)
   assert.equal(await queue.pendingCount(), 0)
+})
+
+test("SOS: после прерванной отправки сигнал повторяется с тем же ID по истечении аренды", async () => {
+  const clock = fakeClock()
+  const storage = createMemorySosStorage()
+  const seed = createSosQueue({ storage, now: clock.now, send: async () => ({ ok: true }) })
+  const item = await seed.enqueue({ id: "sos-recovery-123", type: "breakdown" })
+  await storage.put({ ...item, status: "sending", lastAttemptAt: clock.now() })
+  const sent = []
+  const queue = createSosQueue({
+    storage,
+    now: clock.now,
+    send: async (value) => {
+      sent.push(value.id)
+      return { ok: true }
+    },
+  })
+  await queue.process()
+  assert.deepEqual(sent, [])
+  clock.advance(120_000)
+  await queue.process()
+  assert.deepEqual(sent, [item.id])
+  assert.equal(await queue.pendingCount(), 0)
+})
+
+test("SOS: HTTP 401/403/408/425/429 не удаляют сигнал", async () => {
+  const { sendQueuedSos } = require("../.test-build/lib/offline/sos-queue.js")
+  const original = globalThis.fetch
+  try {
+    for (const status of [401, 403, 408, 425, 429]) {
+      globalThis.fetch = async () => ({ ok: false, status, json: async () => ({ error: "временно" }) })
+      const queue = createSosQueue({ storage: createMemorySosStorage(), send: sendQueuedSos })
+      await queue.enqueue({ type: "breakdown" })
+      await queue.process()
+      assert.equal(await queue.pendingCount(), 1, `HTTP ${status}`)
+    }
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test("SOS: HTTP 200 без подтверждения success не удаляет сигнал", async () => {
+  const { sendQueuedSos } = require("../.test-build/lib/offline/sos-queue.js")
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: false, error: "не принято" }),
+    })
+    const queue = createSosQueue({ storage: createMemorySosStorage(), send: sendQueuedSos })
+    await queue.enqueue({ type: "breakdown" })
+    await queue.process()
+    assert.equal(await queue.pendingCount(), 1)
+  } finally {
+    globalThis.fetch = original
+  }
 })

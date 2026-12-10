@@ -49,6 +49,8 @@ export type NewQueuedSos = {
   latitude?: number | null
   longitude?: number | null
   locationUnavailable?: boolean
+  /** Момент нажатия до получения GPS. */
+  capturedAt?: number
   /** Живой тап уже неудачно отправлен (ответ не получен / сервер 5xx) —
    *  учитываем как попытку, чтобы не бить повтором сразу */
   attemptedAt?: number | null
@@ -147,7 +149,7 @@ export function createSosQueue(options: SosQueueOptions): SosQueue {
       latitude: sos.latitude ?? null,
       longitude: sos.longitude ?? null,
       locationUnavailable: Boolean(sos.locationUnavailable),
-      capturedAt: now(),
+      capturedAt: sos.capturedAt ?? now(),
       attempts: sos.initialError ? 1 : 0,
       lastAttemptAt: sos.attemptedAt ?? null,
       status: "pending",
@@ -184,13 +186,11 @@ export function createSosQueue(options: SosQueueOptions): SosQueue {
       return "sent"
     }
 
+    // Даже отклонённый SOS нельзя молча уничтожать: сохраняем его на устройстве
+    // и показываем ошибку. Повтор идёт с ограниченной частотой.
     if (result.permanent) {
-      await storage.remove(item.id)
       for (const listener of rejectedListeners) listener(item, result)
-      await notify()
-      return "rejected"
     }
-
     await storage.put({
       ...item,
       status: "pending",
@@ -199,7 +199,7 @@ export function createSosQueue(options: SosQueueOptions): SosQueue {
       lastError: result.error,
     })
     await notify()
-    return "retry"
+    return result.permanent ? "rejected" : "retry"
   }
 
   async function process(): Promise<{ sent: number; pending: number; rejected: number }> {
@@ -207,7 +207,13 @@ export function createSosQueue(options: SosQueueOptions): SosQueue {
 
     inFlight = (async () => {
       const time = now()
-      const items = (await snapshot()).filter((item) => item.status === "pending")
+      // После перезапуска вкладки незавершённая отправка освобождается по таймауту.
+      // Повтор сохраняет clientEventId; сервер должен дедуплицировать его.
+      const items = (await snapshot()).filter(
+        (item) =>
+          item.status === "pending" ||
+          (item.status === "sending" && (!item.lastAttemptAt || time - item.lastAttemptAt >= 120_000))
+      )
 
       let sent = 0
       let rejected = 0
@@ -322,9 +328,21 @@ export function createIndexedDbStorage(): SosStorage {
       const transaction = db.transaction(DB_STORE, mode)
       const request = run(transaction.objectStore(DB_STORE))
 
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error ?? new Error("Ошибка IndexedDB"))
-      transaction.oncomplete = () => db.close()
+      let result: T
+      request.onsuccess = () => {
+        result = request.result
+      }
+      request.onerror = () => {
+        /* ошибка приведёт к abort транзакции */
+      }
+      transaction.oncomplete = () => {
+        db.close()
+        resolve(result)
+      }
+      transaction.onabort = () => {
+        db.close()
+        reject(transaction.error ?? new Error("Транзакция IndexedDB отменена"))
+      }
     })
   }
 
@@ -344,11 +362,14 @@ export function createIndexedDbStorage(): SosStorage {
 
 /** Отправка одного сигнала: тот же эндпоинт, что и в живом нажатии. */
 export async function sendQueuedSos(item: QueuedSos): Promise<SosResult> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 12_000)
   try {
     const response = await fetch("/api/m/sos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
+      signal: controller.signal,
       body: JSON.stringify({
         // driverId не передаём: сигнал привязывается к водителю из сессии
         orderId: item.orderId ?? undefined,
@@ -366,7 +387,7 @@ export async function sendQueuedSos(item: QueuedSos): Promise<SosResult> {
     })
     const payload = await response.json().catch(() => ({}))
 
-    if (response.ok) {
+    if (response.ok && payload?.success === true) {
       return {
         ok: true,
         message: typeof payload?.message === "string" ? payload.message : undefined,
@@ -374,7 +395,8 @@ export async function sendQueuedSos(item: QueuedSos): Promise<SosResult> {
       }
     }
 
-    const permanent = response.status >= 400 && response.status < 500
+    const permanent =
+      response.status >= 400 && response.status < 500 && ![401, 403, 408, 425, 429].includes(response.status)
     return {
       ok: false,
       error: payload?.error || `код ${response.status}`,
@@ -385,6 +407,8 @@ export async function sendQueuedSos(item: QueuedSos): Promise<SosResult> {
       ok: false,
       error: error instanceof Error ? error.message : "нет связи",
     }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -423,4 +447,93 @@ export async function clearSosQueue(): Promise<void> {
   const queue = getSosQueue()
   if (!queue) return
   await queue.clear()
+}
+
+/** Сохраняет SOS до сетевого запроса. Успех — только подтверждение сервера. */
+export async function sendSosOrQueue(
+  input: NewQueuedSos,
+  acquireLocation?: () => Promise<{ latitude: number; longitude: number } | null>
+): Promise<{ sent: true; duplicate: boolean } | { sent: false; queued: boolean; error: string }> {
+  const id = input.id ?? defaultCreateId()
+  const time = input.capturedAt ?? Date.now()
+  const queue = getSosQueue()
+  let saved = false
+  let item: QueuedSos
+  try {
+    if (!queue) throw new Error("Очередь недоступна")
+    // Отодвигаем автоматический повтор, пока идёт первая попытка.
+    item = await queue.enqueue({
+      ...input,
+      id,
+      capturedAt: time,
+      attemptedAt: time,
+      initialError: "Ожидается ответ сервера",
+    })
+    saved = true
+  } catch {
+    // Даже без IndexedDB надо попробовать отправить экстренный сигнал.
+    item = {
+      id,
+      type: input.type,
+      orderId: input.orderId ?? null,
+      message: input.message ?? null,
+      latitude: input.latitude ?? null,
+      longitude: input.longitude ?? null,
+      locationUnavailable: Boolean(input.locationUnavailable),
+      capturedAt: time,
+      attempts: 0,
+      lastAttemptAt: null,
+      status: "pending",
+      lastError: null,
+    }
+  }
+  if (acquireLocation) {
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const location = await Promise.race([
+      acquireLocation().catch(() => null),
+      new Promise<null>((resolve) => {
+        timeout = setTimeout(() => resolve(null), 6000)
+      }),
+    ])
+    if (timeout) clearTimeout(timeout)
+    if (location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
+      item = { ...item, latitude: location.latitude, longitude: location.longitude, locationUnavailable: false }
+      if (saved) {
+        // Если обновление не удалось, SOS уже лежит в очереди без координат.
+        await queue
+          ?.enqueue({
+            ...input,
+            ...location,
+            locationUnavailable: false,
+            id,
+            capturedAt: time,
+            attemptedAt: time,
+            initialError: "Ожидается ответ сервера",
+          })
+          .catch(() => {})
+      }
+    }
+  }
+  const result = await sendQueuedSos(item)
+  if (result.ok) {
+    if (saved) await queue?.remove(id).catch((error) => console.error("[SOS] Не удалось очистить очередь:", error))
+    return { sent: true, duplicate: Boolean(result.duplicate) }
+  }
+  // Запись уже была надёжно сохранена до отправки. Обновить причину ошибки
+  // полезно, но её сбой не должен превращать сохранённый сигнал в потерянный.
+  if (saved) {
+    await queue
+      ?.enqueue({
+        ...input,
+        id,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        locationUnavailable: item.locationUnavailable,
+        capturedAt: time,
+        attemptedAt: time,
+        initialError: result.error,
+      })
+      .catch(() => {})
+  }
+  return { sent: false, queued: saved, error: result.error }
 }

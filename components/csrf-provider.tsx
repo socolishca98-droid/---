@@ -9,6 +9,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { shouldAddCsrf } from "@/lib/csrf-client"
 
 const COOKIE_NAME = "loginex_csrf"
 const HEADER_NAME = "x-csrf-token"
@@ -19,23 +20,6 @@ function getCookie(name: string): string | null {
   if (typeof document === "undefined") return null
   const match = document.cookie.match(new RegExp("(^| )" + name + "=([^;]+)"))
   return match ? decodeURIComponent(match[2]) : null
-}
-
-function shouldAddCsrf(url: string, method: string): boolean {
-  if (!url) return false
-  const m = method?.toUpperCase()
-  if (!["POST", "PUT", "PATCH", "DELETE"].includes(m)) return false
-  // Только /api/*, кроме мобильных ключей, самого получения токена и cron
-  try {
-    const path = url.startsWith("http") ? new URL(url).pathname : url.split("?")[0]
-    if (!path.startsWith("/api/")) return false
-    if (path.startsWith("/api/m/")) return false
-    if (path === "/api/auth/csrf") return false
-    if (path.startsWith("/api/ati/cron")) return false
-    return true
-  } catch {
-    return false
-  }
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
@@ -87,11 +71,7 @@ export function CsrfProvider({ children }: { children: React.ReactNode }) {
     void ensureToken()
 
     const extractUrl = (input: RequestInfo | URL): string =>
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : (input as Request).url
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : (input as Request).url
 
     const extractMethod = (input: RequestInfo | URL, init?: RequestInit): string =>
       init?.method || (typeof input !== "string" && input instanceof Request ? input.method : "GET")
@@ -114,7 +94,7 @@ export function CsrfProvider({ children }: { children: React.ReactNode }) {
       const url = extractUrl(input)
       const method = extractMethod(input, init)
 
-      if (!shouldAddCsrf(url, method)) {
+      if (!shouldAddCsrf(url, method, window.location.origin)) {
         return originalFetch(input, init as RequestInit)
       }
 
@@ -130,10 +110,7 @@ export function CsrfProvider({ children }: { children: React.ReactNode }) {
       // 403 означает, что мутация не выполнена, поэтому повтор безопасен.
       if (response.status === 403) {
         tokenFlight = null
-        const fresh = await withTimeout(
-          Promise.resolve(requestToken()),
-          TOKEN_WAIT_MS
-        )
+        const fresh = await withTimeout(Promise.resolve(requestToken()), TOKEN_WAIT_MS)
         if (fresh && fresh !== token) {
           return originalFetch(input, (await withToken(input, init, fresh)) as RequestInit)
         }

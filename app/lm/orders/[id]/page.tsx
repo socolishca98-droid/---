@@ -42,6 +42,7 @@ import {
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { PaymentTermsDialog } from "@/components/payments/payment-terms-dialog"
+import { ExperimentalLedger } from "@/components/payments/experimental-ledger"
 import { DocumentDispatchHistory } from "@/components/orders/document-dispatch-history"
 import { OrderStatusChip } from "@/components/logist-mobile/order-card"
 import { ConfirmSheet, Sheet } from "@/components/logist-mobile/sheet"
@@ -312,6 +313,9 @@ export default function LogistOrderPage() {
           <ListSkeleton rows={4} />
         ) : (
           <>
+            {process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_PAYMENT_LEDGER_EXPERIMENTAL === "1" && (
+              <ExperimentalLedger key={order.id} orderId={order.id} />
+            )}
             {/* 1. Что дальше — главное действие экрана */}
             {closed ? (
               <Card className="border-success/25 bg-success/10">

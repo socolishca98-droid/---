@@ -5,7 +5,7 @@
 // сколько стоит один запрос и сколько соединений разрешено. Секретов в ответе
 // нет — только признаки и числа.
 
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
 
@@ -58,7 +58,38 @@ function databaseInfo() {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // Liveness не делает запросов к БД и не провоцирует рестарт при её сбое.
+  if (request.nextUrl.searchParams.get("check") === "live") {
+    return NextResponse.json({ status: "alive" }, { headers: { "Cache-Control": "no-store" } })
+  }
+
+  // Readiness отличается от liveness: для балансировщика/мониторинга нужна
+  // достижимая БД, а перезапуск процесса при кратком сбое БД не обязателен.
+  if (request.nextUrl.searchParams.get("check") === "ready") {
+    let ready = false
+    // Таймаут ограничивает ответ, но не отменяет уже запущенный запрос Prisma.
+    if (process.env.DATABASE_URL) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        ready = await Promise.race([
+          prisma.$queryRaw`SELECT 1`.then(() => true),
+          new Promise<false>((resolve) => {
+            timer = setTimeout(() => resolve(false), 3000)
+          }),
+        ])
+      } catch {
+        ready = false
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    }
+    return NextResponse.json(
+      { status: ready ? "ready" : "not_ready" },
+      { status: ready ? 200 : 503, headers: { "Cache-Control": "no-store" } }
+    )
+  }
+
   const database = databaseInfo()
 
   // Замер одного простого запроса: столько стоит круг до базы.

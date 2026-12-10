@@ -35,9 +35,7 @@ describe("vapidJwk", () => {
   })
 
   it("мусорный публичный ключ — ошибка", () => {
-    expect(() => vapidJwk({ publicKey: toBase64Url(Buffer.alloc(10)), privateKey: "d" })).toThrow(
-      /P-256/,
-    )
+    expect(() => vapidJwk({ publicKey: toBase64Url(Buffer.alloc(10)), privateKey: "d" })).toThrow(/P-256/)
   })
 })
 
@@ -45,6 +43,21 @@ describe("der ↔ raw", () => {
   it("преобразования обратны друг другу", () => {
     const raw = Buffer.concat([Buffer.alloc(31, 7), Buffer.from([0xff]), Buffer.alloc(32, 3)])
     expect(Array.from(derSignatureToRaw(rawSignatureToDer(raw)))).toEqual(Array.from(raw))
+  })
+
+  it("убирает избыточные нули и сохраняет знак по правилам DER", () => {
+    const r = Buffer.concat([Buffer.from([0, 0, 1]), Buffer.alloc(29, 7)])
+    const s = Buffer.concat([Buffer.from([0, 0x80]), Buffer.alloc(30, 2)])
+    const raw = Buffer.concat([r, s])
+    const der = rawSignatureToDer(raw)
+    expect(der[3]).toBe(30)
+    expect(der[4]).toBe(1)
+    const sOffset = 4 + der[3]
+    expect(der[sOffset]).toBe(0x02)
+    expect(der[sOffset + 1]).toBe(32)
+    expect(der[sOffset + 2]).toBe(0)
+    expect(der[sOffset + 3]).toBe(0x80)
+    expect(derSignatureToRaw(der)).toEqual(raw)
   })
 
   it("держит ведущий ноль DER-целого", () => {
@@ -82,7 +95,7 @@ describe("createVapidSigner", () => {
     // Приватный ключ от другой пары: подпись не сойдётся с публичным
     const other = freshPair()
     expect(() => createVapidSigner({ publicKey: pair.publicKey, privateKey: other.privateKey })).toThrow(
-      /не согласованы/,
+      /не согласованы/
     )
   })
 })

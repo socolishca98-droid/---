@@ -14,12 +14,15 @@
 
 import { NextRequest, NextResponse } from "next/server"
 
+import { prisma } from "@/lib/prisma"
+import { scopedWhere } from "@/lib/org"
 import { requireAnySession } from "@/lib/auth/session"
 import {
   contentTypeForFileName,
   normalizeStorageKey,
   organizationFromStorageKey,
   readPhoto,
+  photoUrlFromKey,
 } from "@/lib/storage"
 
 export async function GET(request: NextRequest) {
@@ -27,15 +30,10 @@ export async function GET(request: NextRequest) {
   if (!auth.ok) return auth.response
 
   const organizationId =
-    auth.value.kind === "driver"
-      ? auth.value.driver.organizationId
-      : auth.value.user.organizationId
+    auth.value.kind === "driver" ? auth.value.driver.organizationId : auth.value.user.organizationId
 
   if (!organizationId) {
-    return NextResponse.json(
-      { success: false, error: "Организация не определена — фото недоступны" },
-      { status: 403 },
-    )
+    return NextResponse.json({ success: false, error: "Организация не определена — фото недоступны" }, { status: 403 })
   }
 
   // Путь фото приходит двумя путями, и оба нужно поддержать:
@@ -43,8 +41,7 @@ export async function GET(request: NextRequest) {
   //   * обращение к /uploads/**, которое proxy переписывает на этот роут.
   // Во втором случае query рерайта до обработчика не доходит — роут видит
   // исходный адрес, поэтому путь берём из pathname.
-  const requested =
-    request.nextUrl.searchParams.get("path") ?? request.nextUrl.pathname ?? ""
+  const requested = request.nextUrl.searchParams.get("path") ?? request.nextUrl.pathname ?? ""
 
   // Попытка выйти за пределы каталога загрузок («../..», обратные слэши) —
   // это не «фото не нашлось», а заведомо недопустимый путь.
@@ -61,10 +58,18 @@ export async function GET(request: NextRequest) {
 
   if (organizationFromStorageKey(key) !== organizationId) {
     // Не раскрываем, существует ли файл: чужая организация — просто «нет доступа»
-    return NextResponse.json(
-      { success: false, error: "Фото принадлежит другой организации" },
-      { status: 403 },
-    )
+    return NextResponse.json({ success: false, error: "Фото принадлежит другой организации" }, { status: 403 })
+  }
+
+  if (auth.value.kind === "driver") {
+    const photo = await prisma.photo.findFirst({
+      where: scopedWhere(organizationId, {
+        driverId: auth.value.driver.id,
+        OR: [{ storageKey: key }, { url: photoUrlFromKey(key) }],
+      }),
+      select: { id: true },
+    })
+    if (!photo) return NextResponse.json({ success: false, error: "Фото не найдено" }, { status: 404 })
   }
 
   const bytes = await readPhoto(key)

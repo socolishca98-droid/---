@@ -19,6 +19,7 @@ import { Sidebar } from "@/components/sidebar"
 import { Header } from "@/components/header"
 import { Button } from "@/components/ui/button"
 import { OrderProcess } from "@/components/orders/order-process"
+import { ExperimentalLedger } from "@/components/payments/experimental-ledger"
 import { TruckLoader } from "@/components/ui/truck-loader"
 
 export default function OrderPage() {
@@ -67,6 +68,9 @@ export default function OrderPage() {
 
           <div className="max-w-4xl">
             <OrderProcess orderId={orderId} />
+            {process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_PAYMENT_LEDGER_EXPERIMENTAL === "1" && (
+              <ExperimentalLedger key={orderId} orderId={orderId} />
+            )}
           </div>
         </main>
       </div>

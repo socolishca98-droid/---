@@ -15,7 +15,6 @@ import {
   IMPORT_FIELDS,
   buildImportPreview,
   buildRowsPreview,
-  matchOrdersToClients,
   planImport,
   type ImportField,
   type ImportMode,
@@ -132,6 +131,8 @@ const ORDER_STATS_SELECT = {
   isPaid: true,
   paidAt: true,
   dueDate: true,
+  deliveredAt: true,
+  deferredDays: true,
   deadline: true,
   createdAt: true,
   updatedAt: true,
@@ -551,7 +552,7 @@ export type ImportResult = {
   created: number
   updated: number
   skipped: number
-  /** Сколько заказов привязано к карточкам по совпадению названия. */
+  /** Для совместимости с API: автоматическая привязка отключена, всегда 0. */
   linkedOrders: number
   plan: ImportPlan
 }
@@ -559,10 +560,8 @@ export type ImportResult = {
 /**
  * Импорт клиентской базы.
  *
- * Помимо самих карточек, импорт приводит в порядок уже существующие заказы:
- * заказы, у которых клиент записан только именем (Order.clientName), привязываются
- * к карточке по тем же правилам сравнения названий. Так база «раскладывается по
- * своим местам»: у клиента сразу появляется история заказов.
+ * Импорт не привязывает существующие заказы по имени: совпадения названий
+ * неоднозначны, и привязка требует явного выбора пользователя.
  */
 export async function importClients(params: {
   organizationId: string
@@ -580,88 +579,79 @@ export async function importClients(params: {
   let created = 0
   let updated = 0
 
-  for (const row of plan.rows) {
-    if (row.action === "skip") continue
+  await prisma.$transaction(
+    async (tx) => {
+      for (const row of plan.rows) {
+        if (row.action === "skip") continue
 
-    const data: Record<string, unknown> = { source: "import" }
-    for (const field of IMPORT_FIELDS) {
-      const value = row.fields[field]
-      if (value === null || value === undefined || value === "") continue
-      if (field === "name" && row.action === "update") continue
-      data[field] = value
-    }
+        const data: Record<string, unknown> = { source: "import" }
+        for (const field of IMPORT_FIELDS) {
+          const value = row.fields[field]
+          if (value === null || value === undefined || value === "") continue
+          if (field === "name" && row.action === "update") continue
+          data[field] = value
+        }
 
-    if (row.action === "create") {
-      const name = typeof row.fields.name === "string" ? row.fields.name : null
-      if (!name) continue
-      const nameKey = clientNameKey(name)
-      if (!nameKey) continue
+        if (row.action === "create") {
+          const name = typeof row.fields.name === "string" ? row.fields.name : null
+          if (!name) continue
+          const nameKey = clientNameKey(name)
+          if (!nameKey) continue
 
-      const phones = row.fields.phones?.length
-        ? row.fields.phones
-        : typeof row.fields.phone === "string"
-          ? [row.fields.phone]
-          : []
-      const phonesJson = serializePhones(phones)
+          const phones = row.fields.phones?.length
+            ? row.fields.phones
+            : typeof row.fields.phone === "string"
+              ? [row.fields.phone]
+              : []
+          const phonesJson = serializePhones(phones)
 
-      const createdClient = await prisma.client.create({
-        data: { ...data, name, nameKey, organizationId },
-        select: { id: true },
-      })
-      if (phonesJson) await savePhones(createdClient.id, phonesJson)
-      created += 1
-      continue
-    }
+          await tx.client.create({
+            data: { ...data, name, nameKey, organizationId, ...(phonesJson ? { phones: phonesJson } : {}) },
+            select: { id: true },
+          })
+          created += 1
+          continue
+        }
 
-    if (row.action === "update" && row.existingClientId) {
-      // обновляем только те поля, которые у клиента пусты (проверено в planImport)
-      const patch: Record<string, unknown> = { source: "import" }
-      for (const field of row.changedFields) {
-        const value = row.fields[field]
-        if (value === null || value === undefined || value === "") continue
-        patch[field] = value
-      }
+        if (row.action === "update" && row.existingClientId) {
+          // обновляем только те поля, которые у клиента пусты (проверено в planImport)
+          const patch: Record<string, unknown> = { source: "import" }
+          for (const field of row.changedFields) {
+            const value = row.fields[field]
+            if (value === null || value === undefined || value === "") continue
+            patch[field] = value
+          }
 
-      // телефоны: дополняем списком из файла, только если у клиента не было ни одного
-      if (row.fields.phones?.length && row.changedFields.includes("phone")) {
-        const existingPhones = parsePhonesJson(await loadPhonesFor(row.existingClientId), null)
-        if (existingPhones.length === 0) {
-          const phonesJson = serializePhones(row.fields.phones)
-          if (phonesJson) await savePhones(row.existingClientId, phonesJson)
+          // телефоны: дополняем списком из файла, только если у клиента не было ни одного
+          if (row.fields.phones?.length && row.changedFields.includes("phone")) {
+            const current = await tx.client.findFirst({
+              where: scopedWhere(organizationId, { id: row.existingClientId }),
+              select: { phones: true },
+            })
+            if (!current) throw new Error("Карточка клиента больше недоступна")
+            const existingPhones = parsePhonesJson(current.phones, null)
+            if (existingPhones.length === 0) {
+              const phonesJson = serializePhones(row.fields.phones)
+              if (phonesJson) patch.phones = phonesJson
+            }
+          }
+
+          // org-audit: manual — existingClientId из loadImportContext (scopedWhere этой организации)
+          await tx.client.update({ where: { id: row.existingClientId, organizationId }, data: patch })
+          updated += 1
         }
       }
-
-      // org-audit: manual — existingClientId из loadImportContext (scopedWhere этой организации)
-      await prisma.client.update({ where: { id: row.existingClientId, organizationId }, data: patch })
-      updated += 1
-    }
-  }
-
-  // Привязка заказов: имя клиента в заказе → карточка
-  const clients = (await prisma.client.findMany({
-    where: scopedWhere(organizationId, {}),
-    select: { id: true, name: true },
-  })) as { id: string; name: string }[]
-
-  const orders = (await prisma.order.findMany({
-    where: scopedWhere(organizationId, { clientId: null }),
-    select: { id: true, clientName: true },
-  })) as { id: string; clientName: string | null }[]
-
-  const links = matchOrdersToClients(orders, clients)
-  for (const link of links) {
-    await prisma.order.updateMany({
-      where: scopedWhere(organizationId, { id: link.orderId, clientId: null }),
-      data: { clientId: link.clientId },
-    })
-  }
-
+    },
+    { maxWait: 10_000, timeout: 120_000 }
+  )
+  // Нормализованное имя не идентифицирует контрагента. Импорт карточек не
+  // должен незаметно перепривязывать существующие заказы: связь выбирают явно.
   return {
     result: {
       created,
       updated,
       skipped: plan.summary.skip,
-      linkedOrders: links.length,
+      linkedOrders: 0,
       plan,
     },
     preview,

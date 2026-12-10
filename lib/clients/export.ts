@@ -1,3 +1,5 @@
+import { csvCell } from "../csv-cell"
+
 // lib/clients/export.ts
 //
 // Выгрузка клиентской базы в CSV для бухгалтерии и сверки.
@@ -34,12 +36,6 @@ export const CLIENT_EXPORT_COLUMNS = [
   "Примечание",
 ] as const
 
-function csvCell(value: unknown): string {
-  const text = value === null || value === undefined ? "" : String(value)
-  if (/[";\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`
-  return text
-}
-
 function csvDate(value: Date | string | null | undefined): string {
   if (!value) return ""
   const date = value instanceof Date ? value : new Date(value)
@@ -60,9 +56,7 @@ export function buildClientsCsv(clients: ClientWithStats[]): string {
   for (const client of clients) {
     const stats = client.stats
     const phones =
-      Array.isArray(client.phones) && client.phones.length > 0
-        ? client.phones.join(", ")
-        : client.phone ?? ""
+      Array.isArray(client.phones) && client.phones.length > 0 ? client.phones.join(", ") : (client.phone ?? "")
 
     const values: Array<string | number> = [
       client.name,

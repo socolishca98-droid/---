@@ -13,10 +13,11 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { orderRevenue } from "@/lib/trips/history"
 
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization } from "@/lib/org"
-import { REPORT_LIMITS, loadReport, periodFromParams } from "@/lib/reports/load"
+import { REPORT_LIMITS, ReportTooLargeError, loadReport, periodFromParams } from "@/lib/reports/load"
 
 export const dynamic = "force-dynamic"
 
@@ -45,17 +46,25 @@ export async function GET(request: NextRequest) {
       },
       select: {
         price: true,
+        agreedPrice: true,
+        status: true,
         distance: true,
         vehicle: { select: { id: true, plate: true, model: true } },
         driver: { select: { id: true, name: true } },
       },
     })
 
-    const vehicleMap = new Map<string, { id: string; label: string; orders: number; revenueRub: number; distanceKm: number }>()
-    const driverMap = new Map<string, { id: string; name: string; orders: number; revenueRub: number; distanceKm: number }>()
+    const vehicleMap = new Map<
+      string,
+      { id: string; label: string; orders: number; revenueRub: number; distanceKm: number }
+    >()
+    const driverMap = new Map<
+      string,
+      { id: string; name: string; orders: number; revenueRub: number; distanceKm: number }
+    >()
 
     for (const o of ordersForBreakdown) {
-      const rev = o.price ?? 0
+      const rev = orderRevenue(o)
       const km = o.distance ?? 0
       if (o.vehicle) {
         const cur = vehicleMap.get(o.vehicle.id) ?? {
@@ -98,6 +107,12 @@ export async function GET(request: NextRequest) {
       limits: REPORT_LIMITS,
     })
   } catch (error) {
+    if (error instanceof ReportTooLargeError) {
+      return NextResponse.json(
+        { success: false, error: error.message, code: "report_limit_exceeded", categories: error.categories },
+        { status: 422 }
+      )
+    }
     const message = error instanceof Error ? error.message : "Не удалось построить отчёт"
     console.error("[Reports] GET error:", message)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })

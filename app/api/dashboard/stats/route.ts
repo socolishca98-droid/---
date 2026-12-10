@@ -4,15 +4,14 @@ import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { OCCUPYING_ORDER_STATUSES } from "@/lib/orders/stages"
-import { REVENUE_ORDER_STATUSES } from "@/lib/orders/revenue"
+import { orderRevenueForOrganization } from "@/lib/orders/revenue-query"
 import { countOnlineDrivers } from "@/lib/fleet/presence"
 
 export async function GET(request: NextRequest) {
-  const __auth = await requireStaffAuth(request);
-  if (__auth.error) return __auth.error;
-  const __org = requireStaffOrganization(__auth.user);
-  if (!__org.ok) return __org.response;
-
+  const __auth = await requireStaffAuth(request)
+  if (__auth.error) return __auth.error
+  const __org = requireStaffOrganization(__auth.user)
+  if (!__org.ok) return __org.response
 
   try {
     const today = new Date()
@@ -42,13 +41,7 @@ export async function GET(request: NextRequest) {
           updatedAt: { gte: today },
         }),
       }),
-      prisma.order.aggregate({
-        _sum: { price: true },
-        where: scopedWhere(__org.organizationId, {
-          // выручка = доставленные + те, что ещё в работе (канон — lib/orders/revenue.ts)
-          status: { in: [...REVENUE_ORDER_STATUSES] },
-        }),
-      }),
+      orderRevenueForOrganization(__org.organizationId),
       prisma.vehicle.findMany({
         where: scopedWhere(__org.organizationId),
         select: { status: true },
@@ -74,7 +67,6 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
-
     const totalVehicles = vehicles.length
     const availableVehicles = vehicles.filter((v: any) => v.status === "available").length
     const inUseVehicles = vehicles.filter((v: any) => v.status === "in_use" || v.status === "busy").length
@@ -95,7 +87,7 @@ export async function GET(request: NextRequest) {
         totalOrders,
         activeOrders,
         completedToday: completedTodayOrders,
-        revenue: ordersRevenue._sum.price || 0,
+        revenue: ordersRevenue,
         vehicleUtilization,
         orders: {
           total: totalOrders,
@@ -123,9 +115,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (error: any) {
     console.error("[Dashboard Stats] Error:", error)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

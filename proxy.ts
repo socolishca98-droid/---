@@ -27,13 +27,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server"
-import {
-  DRIVER_COOKIE,
-  IDENTITY_HEADERS,
-  IMPERSONATION_COOKIE,
-  STAFF_COOKIE,
-  STAFF_ROLES,
-} from "@/lib/auth/constants"
+import { DRIVER_COOKIE, IDENTITY_HEADERS, IMPERSONATION_COOKIE, STAFF_COOKIE, STAFF_ROLES } from "@/lib/auth/constants"
 import { acceptsDriver, acceptsStaff, classifyRoute } from "@/lib/auth/access"
 import { AuthSecretError, verifySessionToken, type SessionTokenPayload } from "@/lib/auth/token"
 import { verifyCsrf } from "@/lib/csrf"
@@ -65,10 +59,7 @@ function stripIdentityHeaders(source: Headers): Headers {
   return headers
 }
 
-function withIdentity(
-  request: NextRequest,
-  payload: SessionTokenPayload | null,
-): NextResponse {
+function withIdentity(request: NextRequest, payload: SessionTokenPayload | null): NextResponse {
   const headers = stripIdentityHeaders(request.headers)
   if (payload) {
     headers.set(IDENTITY_HEADERS.userId, payload.sub)
@@ -94,14 +85,11 @@ function shouldCheckCsrf(request: NextRequest): boolean {
 
   const { pathname } = request.nextUrl
   if (!pathname.startsWith("/api/")) return false
-  // мобильное приложение ходит с Bearer-токеном, а не с cookie
-  if (pathname.startsWith("/api/m/")) return false
   if (pathname === "/api/auth/csrf") return false
   // сервер-серверное взаимодействие по секрету (cron ATI)
-  if (pathname.startsWith("/api/ati/cron")) return false
-  // API-клиенты с Bearer-токеном не подвержены CSRF (нет cookie)
-  const authorization = request.headers.get("authorization")
-  if (authorization?.startsWith("Bearer ")) return false
+  if (pathname === "/api/ati/cron") return false
+  // Заголовок Authorization сам по себе не доказывает bearer-аутентификацию:
+  // API использует cookie, поэтому проверка обязательна также для /api/m/*.
 
   return true
 }
@@ -130,7 +118,7 @@ export async function proxy(request: NextRequest) {
           code: "csrf_failed",
           reason: csrf.reason,
         },
-        { status: 403 },
+        { status: 403 }
       )
     }
   }
@@ -154,7 +142,7 @@ export async function proxy(request: NextRequest) {
       if (access.isApi) {
         return NextResponse.json(
           { success: false, error: "Сервер не настроен: отсутствует AUTH_SECRET" },
-          { status: 503 },
+          { status: 503 }
         )
       }
       return new NextResponse(
@@ -163,7 +151,7 @@ export async function proxy(request: NextRequest) {
          <h1 style="font-size:20px">Сервер не настроен</h1>
          <p style="color:#a1a1aa;line-height:1.6">${message}</p>
          </body></html>`,
-        { status: 503, headers: { "content-type": "text/html; charset=utf-8" } },
+        { status: 503, headers: { "content-type": "text/html; charset=utf-8" } }
       )
     }
     // Любая другая ошибка проверки токена трактуется как «токена нет»
@@ -197,14 +185,8 @@ export async function proxy(request: NextRequest) {
   //     GET /api/admin/return?next=… вместо формы входа.
   let impersonationStaff: SessionTokenPayload | null = null
   if (!staffPayload) {
-    const impersonation = await verifySessionToken(
-      request.cookies.get(IMPERSONATION_COOKIE)?.value,
-    ).catch(() => null)
-    if (
-      impersonation &&
-      impersonation.kind === "staff" &&
-      STAFF_ROLES.includes(impersonation.role)
-    ) {
+    const impersonation = await verifySessionToken(request.cookies.get(IMPERSONATION_COOKIE)?.value).catch(() => null)
+    if (impersonation && impersonation.kind === "staff" && STAFF_ROLES.includes(impersonation.role)) {
       impersonationStaff = impersonation
     }
   }
@@ -228,10 +210,10 @@ export async function proxy(request: NextRequest) {
             // и33: владельца — на его панель, а не в общий кабинет.
             // Метка подписана в токене при входе; старые токены без метки
             // живут по прежнему правилу до конца своей сессии.
-            { owner: staffPayload.owner === true },
+            { owner: staffPayload.owner === true }
           ),
-          request.url,
-        ),
+          request.url
+        )
       )
     }
     // и33: вход водителя тоже не отбиваем слепо по подписи токена —
@@ -259,11 +241,7 @@ export async function proxy(request: NextRequest) {
     // /api/admin/return восстановит сессию владельца из подписанной копии
     // и вернёт на задуманную страницу. Иначе утро владельца начиналось
     // с экрана входа при живой сессии в базе.
-    if (
-      !access.isApi &&
-      impersonationStaff &&
-      (request.headers.get("sec-fetch-dest") ?? "") === "document"
-    ) {
+    if (!access.isApi && impersonationStaff && (request.headers.get("sec-fetch-dest") ?? "") === "document") {
       // и51б: origin берём из самого запроса (request.url внутри рантайма
       // может быть адресом привязки, например 0.0.0.0 в деве) — иначе
       // браузер уходил на «чужой» адрес и терял cookie восстановления.
@@ -276,10 +254,8 @@ export async function proxy(request: NextRequest) {
 
     if (access.isApi) {
       return unauthorizedJson(
-        hasSomeToken
-          ? "Недостаточно прав для этого действия"
-          : "Требуется авторизация",
-        hasSomeToken ? 403 : 401,
+        hasSomeToken ? "Недостаточно прав для этого действия" : "Требуется авторизация",
+        hasSomeToken ? 403 : 401
       )
     }
 

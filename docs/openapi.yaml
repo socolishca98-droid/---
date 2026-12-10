@@ -2424,6 +2424,33 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/payments/ledger:
+    get:
+      tags: [payments]
+      summary: payments/ledger
+      x-source: app/api/payments/ledger/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [payments]
+      summary: payments/ledger
+      x-source: app/api/payments/ledger/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/photos:
     get:
       tags: [photos]

@@ -16,7 +16,7 @@
 import { parseDateValue, toLocalDateKey } from "../dates"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
 import { isVisiblePayment, overdueDaysFor, paymentDueDate } from "../payments/summary"
-import { EXPENSE_TYPE_LABELS, orderAmount } from "../trips/history"
+import { EXPENSE_TYPE_LABELS, orderAmount, orderRevenue } from "../trips/history"
 
 export type ReportPreset = "7d" | "30d" | "90d" | "year" | "month" | "custom"
 export type ReportGroup = "day" | "week" | "month"
@@ -392,7 +392,7 @@ export function buildKpi(params: {
 }): ReportKpi {
   const { orders, expenses, routes = [] } = params
 
-  const revenueRub = orders.reduce((sum, order) => sum + orderAmount(order), 0)
+  const revenueRub = orders.reduce((sum, order) => sum + orderRevenue(order), 0)
   const expensesRub = expenses.reduce((sum, expense) => sum + expense.amount, 0)
 
   const fuel = expenses.filter((expense) => (expense.type ?? "other") === "fuel")
@@ -455,7 +455,7 @@ export function buildSeries(
   for (const order of orders) {
     const point = points.get(bucketKey(orderAttributionDate(order), period.group))
     if (!point) continue
-    point.revenueRub += orderAmount(order)
+    point.revenueRub += orderRevenue(order)
     point.ordersCount += 1
   }
 
@@ -506,7 +506,7 @@ export function buildOrdersBlock(orders: ReportOrder[]): ReportResult["orders"] 
     const status = normalizeOrderStatus(order.status) ?? order.status
     const group = byStatus.get(status) ?? { count: 0, revenueRub: 0 }
     group.count += 1
-    group.revenueRub += orderAmount(order)
+    group.revenueRub += orderRevenue(order)
     byStatus.set(status, group)
   }
 
@@ -522,7 +522,7 @@ export function buildOrdersBlock(orders: ReportOrder[]): ReportResult["orders"] 
     const direction = `${order.routeFrom} — ${order.routeTo}`
     const group = directions.get(direction) ?? { count: 0, revenueRub: 0, distanceKm: 0 }
     group.count += 1
-    group.revenueRub += orderAmount(order)
+    group.revenueRub += orderRevenue(order)
     group.distanceKm += order.distance ?? 0
     directions.set(direction, group)
   }
@@ -580,7 +580,7 @@ export function buildClientsBlock(
     }
 
     client.orders += 1
-    client.revenueRub += orderAmount(order)
+    client.revenueRub += orderRevenue(order)
     if (!client.clientId && order.clientId) client.clientId = order.clientId
     clients.set(key, client)
   }
@@ -647,7 +647,7 @@ export function buildDriversBlock(params: {
     if (!order.assignedDriverId) continue
     const row = ensure(order.assignedDriverId)
     row.orders += 1
-    row.revenueRub += orderAmount(order)
+    row.revenueRub += orderRevenue(order)
   }
 
   for (const route of routes) {
@@ -726,7 +726,7 @@ export function buildVehiclesBlock(params: {
     if (!order.assignedVehicleId) continue
     const row = ensure(order.assignedVehicleId)
     row.orders += 1
-    row.revenueRub += orderAmount(order)
+    row.revenueRub += orderRevenue(order)
   }
 
   for (const row of rows.values()) {
@@ -755,7 +755,7 @@ export function buildFleetBlock(params: {
   const revenueByRoute = new Map<string, number>()
   for (const order of orders) {
     if (!order.routeId) continue
-    revenueByRoute.set(order.routeId, (revenueByRoute.get(order.routeId) ?? 0) + orderAmount(order))
+    revenueByRoute.set(order.routeId, (revenueByRoute.get(order.routeId) ?? 0) + orderRevenue(order))
   }
 
   const expensesByRoute = new Map<string, number>()

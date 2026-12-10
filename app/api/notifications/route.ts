@@ -23,20 +23,21 @@ const STAFF_ROLES = ["admin", "logist", "staff"]
 /**
  * Часть уведомлений адресуется роли, а не человеку: в базе это записано
  * служебными значениями («logist», «all_logists»). Их должен видеть каждый
- * сотрудник подходящей роли из той же организации.
+ * сотрудник штаба из той же организации (как и в доставке push).
  */
 const ROLE_ADDRESSES = ["logist", "all_logists", "admin", "all_admins", "staff", "all_staff"]
 
 /**
  * Кому адресовано уведомление: конкретному сотруднику, служебному «всем
- * логистам» или всей роли. Фильтр по организации добавляет scopedWhere прямо
+ * логистам» или штабу. Фильтр по организации добавляет scopedWhere прямо
  * в запросе — так его видит и проверка изоляции (npm run audit:orgs).
  */
-function addressedTo(userId: string, role: string) {
+function addressedTo(userId: string) {
   return {
     // уведомления водителям (route_assigned, sos_status) штабу не показываем
     NOT: { userRole: "driver" },
-    OR: [{ userId }, { userId: { in: ROLE_ADDRESSES } }, { userRole: role }],
+    // userRole описывает роль получателя, но не делает персональное письмо общим.
+    OR: [{ userId }, { userId: { in: ROLE_ADDRESSES } }],
   }
 }
 
@@ -48,17 +49,14 @@ export async function GET(request: NextRequest) {
   const org = requireStaffOrganization(user)
   if (!org.ok) return org.response
   if (!STAFF_ROLES.includes(user.role)) {
-    return NextResponse.json(
-      { success: false, error: "Недостаточно прав для этого действия" },
-      { status: 403 },
-    )
+    return NextResponse.json({ success: false, error: "Недостаточно прав для этого действия" }, { status: 403 })
   }
 
   try {
     const { searchParams } = new URL(request.url)
     const limit = Math.min(Math.max(Number(searchParams.get("limit")) || 30, 1), 100)
     const onlyUnread = searchParams.get("unread") === "1"
-    const filter = addressedTo(user.id, user.role)
+    const filter = addressedTo(user.id)
 
     const [notifications, unread] = await Promise.all([
       prisma.notification.findMany({
@@ -86,10 +84,7 @@ export async function POST(request: NextRequest) {
   const org = requireStaffOrganization(user)
   if (!org.ok) return org.response
   if (!STAFF_ROLES.includes(user.role)) {
-    return NextResponse.json(
-      { success: false, error: "Недостаточно прав для этого действия" },
-      { status: 403 },
-    )
+    return NextResponse.json({ success: false, error: "Недостаточно прав для этого действия" }, { status: 403 })
   }
 
   try {
@@ -98,7 +93,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Укажите действие" }, { status: 400 })
     }
 
-    const filter = addressedTo(user.id, user.role)
+    const filter = addressedTo(user.id)
     const now = new Date()
 
     if (body.action === "read") {
