@@ -24,6 +24,8 @@
 // очереди и попадает в onRejected, чтобы экран честно показал причину.
 // Ошибки сети и 5xx — временные, команда остаётся и уходит с задержкой.
 
+import { withOfflineStore } from "./shared-db"
+
 export type QueuedCommand = {
   /** id события: он же clientEventId — сервер дедуплицирует по нему повторы */
   id: string
@@ -213,7 +215,13 @@ export function createCommandQueue(options: CommandQueueOptions): CommandQueue {
 
     inFlight = (async () => {
       const time = now()
-      const items = (await snapshot()).filter((item) => item.status === "pending")
+      // После перезапуска вкладки незавершённая отправка освобождается по таймауту.
+      // Повтор сохраняет clientEventId; сервер должен дедуплицировать его.
+      const items = (await snapshot()).filter(
+        (item) =>
+          item.status === "pending" ||
+          (item.status === "sending" && (!item.lastAttemptAt || time - item.lastAttemptAt >= 120_000))
+      )
 
       let sent = 0
       let failed = 0
@@ -302,43 +310,12 @@ export function createMemoryStorage(initial: QueuedCommand[] = []): QueueStorage
 // Браузерная часть: IndexedDB и отправка на сервер
 // ---------------------------------------------------------------------------
 
-const DB_NAME = "loginex-offline"
 const DB_STORE = "command-queue"
-const DB_VERSION = 2
 
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION)
-
-    request.onupgradeneeded = () => {
-      const db = request.result
-      // Версия повышается с 1 до 2: v1 умел только store очереди фото,
-      // v2 добавляет store команд. Существующие фото не трогаем.
-      if (!db.objectStoreNames.contains("photo-queue")) {
-        db.createObjectStore("photo-queue", { keyPath: "id" })
-      }
-      if (!db.objectStoreNames.contains(DB_STORE)) {
-        db.createObjectStore(DB_STORE, { keyPath: "id" })
-      }
-    }
-
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB недоступна"))
-  })
-}
-
-/** Хранилище в IndexedDB: переживает перезагрузку страницы и закрытие приложения. */
+/** Хранилище в общей IndexedDB: операции подтверждаются после коммита. */
 export function createIndexedDbStorage(): QueueStorage {
-  async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-    const db = await openDatabase()
-    return new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction(DB_STORE, mode)
-      const request = run(transaction.objectStore(DB_STORE))
-
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error ?? new Error("Ошибка IndexedDB"))
-      transaction.oncomplete = () => db.close()
-    })
+  function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    return withOfflineStore(DB_STORE, mode, run)
   }
 
   return {
@@ -383,7 +360,8 @@ export async function sendQueuedCommand(item: QueuedCommand): Promise<CommandRes
 
     // 4xx — осознанный отказ сервера (этап закрыт, рейс завершён): повторять
     // бессмысленно. Сеть и 5xx — временные, их повторим позже.
-    const permanent = response.status >= 400 && response.status < 500
+    const permanent =
+      response.status >= 400 && response.status < 500 && ![401, 403, 408, 425, 429].includes(response.status)
     return {
       ok: false,
       error: payload?.error || `код ${response.status}`,
@@ -449,7 +427,8 @@ export async function sendCommandOrQueue(
   | { sent: false; queued: true; error?: string }
   | { sent: false; queued: false; error: string }
 > {
-  const direct = await sendQueuedCommand(toQueuedCommand(command, "direct"))
+  const id = command.id ?? defaultCreateId()
+  const direct = await sendQueuedCommand(toQueuedCommand(command, id))
 
   if (direct.ok) {
     return { sent: true, message: direct.message, duplicate: direct.duplicate }
@@ -462,6 +441,7 @@ export async function sendCommandOrQueue(
       // Команда уже не потерять: она в IndexedDB, попытки продолжатся сами
       await queue.enqueue({
         ...command,
+        id,
         attemptedAt: Date.now(),
         initialError: direct.error,
       })

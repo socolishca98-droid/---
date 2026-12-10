@@ -11,13 +11,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  makeRequest,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as exportGet } from "@/app/api/clients/export/route"
 import { GET as templateGet } from "@/app/api/clients/import/template/route"
@@ -34,7 +28,10 @@ function seedClient(slug: string, organizationId: string, extra: Record<string, 
     id,
     organizationId,
     name,
-    nameKey: String(name).toLowerCase().replace(/^ооо\s+/, "").trim(),
+    nameKey: String(name)
+      .toLowerCase()
+      .replace(/^ооо\s+/, "")
+      .trim(),
     source: "manual",
     ...extra,
   })
@@ -95,6 +92,17 @@ describe("выгрузка клиентской базы (GET /api/clients/expor
     expect(csvB).not.toContain("ООО Ромашка")
   })
 
+  it("выгружает больше 500 клиентов и защищает текст от CSV-формул", async () => {
+    for (let n = 0; n < 501; n += 1) {
+      seedClient(`many${n}`, world.orgA, { name: n === 500 ? "=1+1" : `Клиент ${n}` })
+    }
+    const response = await exportGet(makeRequest("GET", "/api/clients/export", { cookie: cookieA }))
+    const csv = await response.text()
+    expect(response.status).toBe(200)
+    expect(response.headers.get("x-clients-count")).toBe("501")
+    expect(csv).toContain("'=1+1")
+  })
+
   it("пустая база — только заголовки и счётчик 0", async () => {
     const response = await exportGet(makeRequest("GET", "/api/clients/export", { cookie: cookieA }))
     const csv = await response.text()
@@ -137,7 +145,19 @@ describe("шаблон для импорта (GET /api/clients/import/template)"
 
     expect([bytes[0], bytes[1], bytes[2]]).toEqual([0xef, 0xbb, 0xbf])
     // каждая колонка шаблона обязана находится в синонимах автоопределения
-    for (const column of ["Название", "ИНН", "КПП", "Адрес", "Контактное лицо", "Телефон", "E-mail", "Оплата", "НДС", "Отсрочка", "Примечание"]) {
+    for (const column of [
+      "Название",
+      "ИНН",
+      "КПП",
+      "Адрес",
+      "Контактное лицо",
+      "Телефон",
+      "E-mail",
+      "Оплата",
+      "НДС",
+      "Отсрочка",
+      "Примечание",
+    ]) {
       expect(headerLine).toContain(column)
     }
     // примеры из шаблона: юридической формы ровно две, одна организация и одно ИП

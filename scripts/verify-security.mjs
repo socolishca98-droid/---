@@ -55,10 +55,7 @@ function readDotEnv(file) {
     if (eq < 0) continue
     const key = trimmed.slice(0, eq).trim()
     let value = trimmed.slice(eq + 1).trim()
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1)
     }
     out[key] = value
@@ -87,14 +84,10 @@ if (args.help) {
 
 const dotenv = { ...readDotEnv(path.join(ROOT, ".env")), ...readDotEnv(path.join(ROOT, ".env.local")) }
 
-const BASE = String(
-  args.url || process.env.BASE_URL || dotenv.BASE_URL || "https://localhost:3000",
-).replace(/\/$/, "")
+const BASE = String(args.url || process.env.BASE_URL || dotenv.BASE_URL || "https://localhost:3000").replace(/\/$/, "")
 
 const ADMIN_EMAIL = String(args.email || process.env.ADMIN_EMAIL || dotenv.ADMIN_EMAIL || "")
-const ADMIN_PASSWORD = String(
-  args.password || process.env.ADMIN_PASSWORD || dotenv.ADMIN_PASSWORD || "",
-)
+const ADMIN_PASSWORD = String(args.password || process.env.ADMIN_PASSWORD || dotenv.ADMIN_PASSWORD || "")
 
 const WANT_DRIVER = Boolean(args.driver || args["driver-phone"])
 const DRIVER_PHONE = String(args["driver-phone"] || process.env.DRIVER_PHONE || "")
@@ -152,11 +145,10 @@ class Jar {
 const CSRF_COOKIE = "loginex_csrf"
 const CSRF_HEADER = "x-csrf-token"
 
-/** Proxy требует CSRF-токен для изменяющих запросов к /api/* (кроме мобильного контура). */
+/** Proxy требует CSRF-токен и для изменяющих запросов мобильного контура. */
 function needsCsrf(route, method) {
   if (!["POST", "PUT", "PATCH", "DELETE"].includes(method.toUpperCase())) return false
   if (!route.startsWith("/api/")) return false
-  if (route.startsWith("/api/m/")) return false
   if (route === "/api/auth/csrf") return false
   return true
 }
@@ -191,9 +183,7 @@ async function req(route, { method = "GET", jar = null, body = null, redirect = 
       body: body === null ? undefined : JSON.stringify(body),
     })
   } catch (error) {
-    throw new Error(
-      `сервер не отвечает на ${BASE}${route}: ${error.message}. Запустите npm run dev`,
-    )
+    throw new Error(`сервер не отвечает на ${BASE}${route}: ${error.message}. Запустите npm run dev`)
   }
 
   if (jar) jar.absorb(res)
@@ -251,7 +241,7 @@ console.log(`Водитель: ${WANT_DRIVER ? "проверяем" : "не пр
 if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
   console.error(
     "\nНет учётных данных администратора. Задайте ADMIN_EMAIL и ADMIN_PASSWORD в .env\n" +
-      "(их использует npm run seed:auth) или передайте --email/--password.\n",
+      "(их использует npm run seed:auth) или передайте --email/--password.\n"
   )
   process.exit(1)
 }
@@ -304,17 +294,11 @@ for (const [route, expectedLogin] of [
 ]) {
   await check(`страница ${route} без входа → редирект на ${expectedLogin}`, async () => {
     const res = await req(route)
-    assert(
-      res.status >= 300 && res.status < 400,
-      `ожидали редирект (3xx), получили ${res.status}`,
-    )
-    assert(
-      (res.location || "").startsWith(expectedLogin),
-      `редирект идёт на ${res.location}, ожидали ${expectedLogin}`,
-    )
+    assert(res.status >= 300 && res.status < 400, `ожидали редирект (3xx), получили ${res.status}`)
+    assert((res.location || "").startsWith(expectedLogin), `редирект идёт на ${res.location}, ожидали ${expectedLogin}`)
     assert(
       (res.location || "").includes("next="),
-      "в редиректе нет ?next= — после входа человек не вернётся на свою страницу",
+      "в редиректе нет ?next= — после входа человек не вернётся на свою страницу"
     )
     return res.location
   })
@@ -583,7 +567,7 @@ await check("вход по временному паролю требует ег
   assert(res.status === 200, `ожидали 200, получили ${res.status}: ${JSON.stringify(res.data)}`)
   assert(
     res.data?.user?.mustChangePassword === true,
-    "mustChangePassword не выставлен — временный пароль останется навсегда",
+    "mustChangePassword не выставлен — временный пароль останется навсегда"
   )
   return "mustChangePassword = true"
 })
@@ -684,7 +668,7 @@ if (!WANT_DRIVER) {
       console.log(
         `      ⚠ Водителю «${candidate.name}» (${candidate.phone}) сброшен пароль.\n` +
           `        Временный пароль: ${driverPasswordUsed}\n` +
-          `        Скрипт сменит его на ${newDriverPassword} и оставит его действующим.`,
+          `        Скрипт сменит его на ${newDriverPassword} и оставит его действующим.`
       )
       return `${candidate.name} · ${candidate.phone}`
     })
@@ -757,9 +741,7 @@ if (!WANT_DRIVER) {
     const spoofIds = (spoof.data?.orders || []).map((o) => o.id)
     const leaked = spoofIds.filter((id) => !ownIds.has(id))
     assert(leaked.length === 0, `водитель получил чужие заказы: ${leaked.join(", ")}`)
-    const notMine = (spoof.data?.orders || []).filter(
-      (o) => o.assignedDriverId && o.assignedDriverId !== driverId,
-    )
+    const notMine = (spoof.data?.orders || []).filter((o) => o.assignedDriverId && o.assignedDriverId !== driverId)
     assert(notMine.length === 0, `в ответе заказы чужого водителя: ${notMine.length} шт.`)
     return `своих заказов ${ownIds.size}, чужих не выдано`
   })
@@ -816,9 +798,7 @@ if (!WANT_DRIVER) {
   await check("чат: отправитель берётся из сессии, а не из тела запроса", async () => {
     const list = await req("/api/chat", { jar: driver })
     assert(list.status === 200, `список сообщений: ${list.status}`)
-    const foreign = (list.data?.messages || []).filter(
-      (m) => m.senderId !== driverId && m.recipientId !== driverId,
-    )
+    const foreign = (list.data?.messages || []).filter((m) => m.senderId !== driverId && m.recipientId !== driverId)
     assert(foreign.length === 0, `видна чужая переписка: ${foreign.length} сообщений`)
 
     const res = await req("/api/chat", {
@@ -937,7 +917,7 @@ if (failed.length) {
   for (const item of failed) console.log(`  ✗ ${item.name}\n      → ${item.note}`)
   console.log(
     "\nЧто смотреть: запущен ли npm run dev, задан ли AUTH_SECRET в .env,\n" +
-      "применена ли схема (npm run db:push), создан ли админ (npm run seed:auth).\n",
+      "применена ли схема (npm run db:push), создан ли админ (npm run seed:auth).\n"
   )
   process.exit(1)
 }

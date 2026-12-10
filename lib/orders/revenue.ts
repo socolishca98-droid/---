@@ -1,6 +1,6 @@
 // lib/orders/revenue.ts — какие заказы попадают в выручку.
 //
-// Формула одна на всё приложение: выручка = сумма price по доставленным
+// Выручка сводок = согласованная цена (иначе price) по доставленным
 // заказам плюс те, что ещё в работе (машина и водитель заняты, деньги
 // ожидаются). Отменённые, отклонённые и истёкшие заказы в выручку не идут.
 //
@@ -13,10 +13,7 @@
 import { OCCUPYING_ORDER_STATUSES, type OrderStatus } from "@/lib/orders/stages"
 
 /** Статусы заказов, сумма которых считается выручкой. */
-export const REVENUE_ORDER_STATUSES: readonly OrderStatus[] = [
-  ...OCCUPYING_ORDER_STATUSES,
-  "delivered",
-]
+export const REVENUE_ORDER_STATUSES: readonly OrderStatus[] = [...OCCUPYING_ORDER_STATUSES, "delivered"]
 
 /** Попадает ли статус заказа в выручку. */
 export function isRevenueStatus(value: unknown): boolean {

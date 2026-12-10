@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T18:39:32.298Z",
+  "generatedAt": "2026-12-10T21:29:59.432Z",
   "endpoints": [
     {
       "method": "GET",
@@ -818,6 +818,16 @@
     },
     {
       "method": "GET",
+      "route": "/api/payments/ledger",
+      "group": "payments"
+    },
+    {
+      "method": "POST",
+      "route": "/api/payments/ledger",
+      "group": "payments"
+    },
+    {
+      "method": "GET",
       "route": "/api/photos",
       "group": "photos"
     },
@@ -1040,8 +1050,8 @@
   "openApi": {
     "title": "Loginex TMS API",
     "version": "1.0.0",
-    "routes": 146,
-    "methods": 206,
-    "covered": 146
+    "routes": 147,
+    "methods": 207,
+    "covered": 147
   }
 }

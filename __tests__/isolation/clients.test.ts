@@ -11,22 +11,10 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  routeContext,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as clientsGet, POST as clientsPost } from "@/app/api/clients/route"
-import {
-  DELETE as clientDelete,
-  GET as clientGet,
-  PATCH as clientPatch,
-} from "@/app/api/clients/[clientId]/route"
+import { DELETE as clientDelete, GET as clientGet, PATCH as clientPatch } from "@/app/api/clients/[clientId]/route"
 import { POST as importPost } from "@/app/api/clients/import/route"
 import { GET as photosGet } from "@/app/api/photos/route"
 
@@ -42,7 +30,10 @@ function seedClient(slug: string, organizationId: string, extra: Record<string, 
     id,
     organizationId,
     name,
-    nameKey: String(name).toLowerCase().replace(/^ооо\s+/, "").trim(),
+    nameKey: String(name)
+      .toLowerCase()
+      .replace(/^ооо\s+/, "")
+      .trim(),
     source: "manual",
     ...extra,
   })
@@ -81,7 +72,7 @@ async function listClients(cookie: string, query = "") {
 async function callCard(clientId: string, cookie: string) {
   const response = await clientGet(
     makeRequest("GET", `/api/clients/${clientId}`, { cookie }),
-    routeContext({ clientId }),
+    routeContext({ clientId })
   )
   return { response, data: await jsonOf(response) }
 }
@@ -171,7 +162,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
       makeRequest("POST", "/api/clients", {
         cookie: cookieA,
         body: { name: 'ООО "Ромашка"' },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -192,7 +183,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
           deferredDays: "14 дней",
           paymentType: "безнал",
         },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -209,7 +200,7 @@ describe("клиентская база (GET/POST /api/clients)", () => {
       makeRequest("POST", "/api/clients", {
         cookie: cookieA,
         body: { name: "ООО Ромашка", organizationId: world.orgB },
-      }),
+      })
     )
 
     expect(response?.status).toBe(400)
@@ -225,13 +216,13 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
 
     const patch = await clientPatch(
       makeRequest("PATCH", `/api/clients/${alien}`, { cookie: cookieA, body: { name: "Новое" } }),
-      routeContext({ clientId: alien }),
+      routeContext({ clientId: alien })
     )
     expect(patch.status).toBe(404)
 
     const remove = await clientDelete(
       makeRequest("DELETE", `/api/clients/${alien}`, { cookie: cookieA }),
-      routeContext({ clientId: alien }),
+      routeContext({ clientId: alien })
     )
     expect(remove.status).toBe(404)
 
@@ -271,7 +262,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
         cookie: cookieA,
         body: { name: "Тюльпан" },
       }),
-      routeContext({ clientId: first }),
+      routeContext({ clientId: first })
     )
     expect(conflict.status).toBe(409)
 
@@ -280,7 +271,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
         cookie: cookieA,
         body: { name: "ООО Ромашка Плюс", contactName: "Пётр" },
       }),
-      routeContext({ clientId: first }),
+      routeContext({ clientId: first })
     )
     const data = await jsonOf(ok)
 
@@ -296,7 +287,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
 
     const response = await clientDelete(
       makeRequest("DELETE", `/api/clients/${client}`, { cookie: cookieA }),
-      routeContext({ clientId: client }),
+      routeContext({ clientId: client })
     )
     const data = await jsonOf(response)
 
@@ -310,7 +301,7 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
 
     const response = await clientDelete(
       makeRequest("DELETE", `/api/clients/${client}`, { cookie: cookieA }),
-      routeContext({ clientId: client }),
+      routeContext({ clientId: client })
     )
 
     expect(response?.status).toBe(200)
@@ -321,12 +312,12 @@ describe("карточка клиента (GET/PATCH/DELETE /api/clients/[client
 describe("импорт клиентской базы (POST /api/clients/import)", () => {
   it("без сессии — 401; пустой файл — 400", async () => {
     const anonymous = await importPost(
-      makeRequest("POST", "/api/clients/import", { body: { text: "Наименование\nООО Ромашка" } }),
+      makeRequest("POST", "/api/clients/import", { body: { text: "Наименование\nООО Ромашка" } })
     )
     expect(anonymous.status).toBe(401)
 
     const empty = await importPost(
-      makeRequest("POST", "/api/clients/import", { cookie: cookieA, body: { text: "   " } }),
+      makeRequest("POST", "/api/clients/import", { cookie: cookieA, body: { text: "   " } })
     )
     expect(empty?.status).toBe(400)
   })
@@ -338,9 +329,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
       "ООО Тюльпан;+79000000002;760100000012;",
     ].join("\n")
 
-    const response = await importPost(
-      makeRequest("POST", "/api/clients/import", { cookie: cookieA, body: { text } }),
-    )
+    const response = await importPost(makeRequest("POST", "/api/clients/import", { cookie: cookieA, body: { text } }))
     const data = await jsonOf(response)
 
     expect(response?.status).toBe(200)
@@ -355,7 +344,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
     expect(memoryDb.rows("client")).toHaveLength(0)
   })
 
-  it("импорт создаёт карточки и привязывает к ним существующие заказы по имени", async () => {
+  it("импорт создаёт карточки, но не привязывает заказы по неоднозначному имени", async () => {
     const orderId = seedOrder("existingOrder", {
       clientName: 'ООО "Ромашка"',
       clientId: null,
@@ -367,23 +356,21 @@ describe("импорт клиентской базы (POST /api/clients/import)"
       makeRequest("POST", "/api/clients/import", {
         cookie: cookieA,
         body: { text, apply: true, mode: "merge" },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
     expect(response?.status).toBe(200)
     expect(data.applied).toBe(true)
     expect(data.result.created).toBe(2)
-    expect(data.result.linkedOrders).toBe(1)
+    expect(data.result.linkedOrders).toBe(0)
 
     const clients = memoryDb.rows("client").filter((row) => row.organizationId === world.orgA)
     expect(clients).toHaveLength(2)
     expect(clients.every((row) => row.source === "import")).toBe(true)
 
-    // заказ нашёл своего клиента, хотя имя было записано по-другому
-    const linked = memoryDb.find("order", orderId)
-    const romashka = clients.find((row) => row.nameKey === "ромашка")
-    expect(linked?.clientId).toBe(romashka?.id)
+    // Даже похожее название не доказывает, что это тот же контрагент.
+    expect(memoryDb.find("order", orderId)?.clientId).toBeNull()
   })
 
   it("повторный импорт не заводит дублей, а дополняет карточку", async () => {
@@ -393,7 +380,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
       makeRequest("POST", "/api/clients/import", {
         cookie: cookieA,
         body: { text, apply: true, mode: "merge" },
-      }),
+      })
     )
 
     const second = ["Наименование;Телефон;Контактное лицо", "ООО Ромашка;+79000000001;Пётр"].join("\n")
@@ -401,7 +388,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
       makeRequest("POST", "/api/clients/import", {
         cookie: cookieA,
         body: { text: second, apply: true, mode: "merge" },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -423,7 +410,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
       makeRequest("POST", "/api/clients/import", {
         cookie: cookieA,
         body: { text, apply: true, mode: "add" },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -444,7 +431,7 @@ describe("импорт клиентской базы (POST /api/clients/import)"
       makeRequest("POST", "/api/clients/import", {
         cookie: cookieA,
         body: { text, apply: true, mode: "merge" },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -483,9 +470,7 @@ describe("фотографии по клиенту (GET /api/photos?clientId=)",
     const wanted = seedPhoto("clientPhoto", ownOrder)
     seedPhoto("otherPhoto", otherOrder)
 
-    const response = await photosGet(
-      makeRequest("GET", `/api/photos?clientId=${client}`, { cookie: cookieA }),
-    )
+    const response = await photosGet(makeRequest("GET", `/api/photos?clientId=${client}`, { cookie: cookieA }))
     const data = await jsonOf(response)
 
     expect(response?.status).toBe(200)
@@ -505,20 +490,18 @@ describe("фотографии по клиенту (GET /api/photos?clientId=)",
     const photoId = seedPhoto("routePhoto", byRoute)
 
     const viaRoute = await jsonOf(
-      await photosGet(makeRequest("GET", `/api/photos?routeId=${routeId}`, { cookie: cookieA })),
+      await photosGet(makeRequest("GET", `/api/photos?routeId=${routeId}`, { cookie: cookieA }))
     )
     expect(viaRoute.photos.map((photo: any) => photo.id)).toEqual([photoId])
 
     const viaVehicle = await jsonOf(
-      await photosGet(
-        makeRequest("GET", `/api/photos?vehicleId=${vehicleId}`, { cookie: cookieA }),
-      ),
+      await photosGet(makeRequest("GET", `/api/photos?vehicleId=${vehicleId}`, { cookie: cookieA }))
     )
     expect(viaVehicle.photos.map((photo: any) => photo.id)).toEqual([photoId])
 
     // чужая сессия по тем же фильтрам не получает ничего
     const foreign = await jsonOf(
-      await photosGet(makeRequest("GET", `/api/photos?routeId=${routeId}`, { cookie: cookieB })),
+      await photosGet(makeRequest("GET", `/api/photos?routeId=${routeId}`, { cookie: cookieB }))
     )
     expect(foreign.photos).toHaveLength(0)
   })

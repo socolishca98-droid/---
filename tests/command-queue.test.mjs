@@ -268,3 +268,16 @@ test("исключение в отправке не роняет очередь 
   const [item] = await queue.list()
   assert.match(item.lastError, /обрыв/)
 })
+
+test("команда после прерванной отправки восстанавливается с прежним ID", async () => {
+  const clock = fakeClock()
+  const storage = createMemoryStorage()
+  const queue = createCommandQueue({ storage, now: clock.now, send: async () => ({ ok: true }) })
+  const item = await queue.enqueue(fakeCommand({ id: "event-stable-123" }))
+  await storage.put({ ...item, status: "sending", lastAttemptAt: clock.now() })
+  await queue.process()
+  assert.equal(await queue.pendingCount(), 1)
+  clock.advance(120_000)
+  await queue.process()
+  assert.equal(await queue.pendingCount(), 0)
+})

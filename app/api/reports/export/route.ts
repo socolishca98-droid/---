@@ -16,7 +16,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization } from "@/lib/org"
-import { loadReport, periodFromParams } from "@/lib/reports/load"
+import { ReportTooLargeError, loadReport, periodFromParams } from "@/lib/reports/load"
 import { buildReportText } from "@/lib/reports/insights"
 
 export const dynamic = "force-dynamic"
@@ -107,6 +107,12 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
+    if (error instanceof ReportTooLargeError) {
+      return NextResponse.json(
+        { success: false, error: error.message, code: "report_limit_exceeded", categories: error.categories },
+        { status: 422 }
+      )
+    }
     const message = error instanceof Error ? error.message : "Не удалось выгрузить отчёт"
     console.error("[Reports] export error:", message)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })

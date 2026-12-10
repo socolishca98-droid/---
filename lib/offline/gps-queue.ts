@@ -321,7 +321,8 @@ export async function sendBufferedPositions(items: BufferedPosition[]): Promise<
       }
     }
 
-    const permanent = response.status >= 400 && response.status < 500
+    const permanent =
+      response.status >= 400 && response.status < 500 && ![401, 403, 408, 425, 429].includes(response.status)
     return {
       ok: false,
       error: payload?.error || `код ${response.status}`,

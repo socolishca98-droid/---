@@ -9,6 +9,8 @@
 //
 // Модуль чистый (без Prisma и Next) — проверяется тестами без базы.
 
+import { isNonPayableStatus } from "../payments/summary"
+
 export type TimelineEventInput = {
   id: string
   type?: string | null
@@ -119,8 +121,13 @@ export function expenseTypeLabel(type: string | null | undefined): string {
   return EXPENSE_TYPE_LABELS[type] ?? type
 }
 
-export function orderAmount(order: TimelineOrderInput): number {
+export function orderAmount(order: Pick<TimelineOrderInput, "price" | "agreedPrice">): number {
   return order.agreedPrice ?? order.price ?? 0
+}
+
+/** Отменённые/отклонённые заказы не создают выручку, даже если была оплата. */
+export function orderRevenue(order: Pick<TimelineOrderInput, "status" | "price" | "agreedPrice">): number {
+  return isNonPayableStatus(order.status) ? 0 : orderAmount(order)
 }
 
 function startOfDay(date: Date): Date {
@@ -149,9 +156,7 @@ export function tripDistanceKm(params: {
   const { startOdometer, endOdometer, totalDistance, orders = [] } = params
 
   const odometerDistanceKm =
-    typeof startOdometer === "number" &&
-    typeof endOdometer === "number" &&
-    endOdometer >= startOdometer
+    typeof startOdometer === "number" && typeof endOdometer === "number" && endOdometer >= startOdometer
       ? endOdometer - startOdometer
       : null
 
@@ -186,7 +191,7 @@ export function buildTripSummary(params: {
     orders: orders as TimelineOrderInput[],
   })
 
-  const revenueRub = orders.reduce((sum, order) => sum + orderAmount(order), 0)
+  const revenueRub = orders.reduce((sum, order) => sum + orderRevenue(order), 0)
   const expensesRub = expenses.reduce((sum, expense) => sum + (expense.amount || 0), 0)
 
   const fuel = expenses.filter((expense) => (expense.type ?? "fuel") === "fuel")
@@ -217,8 +222,7 @@ export function buildTripSummary(params: {
     profitRub,
     costPerKmRub: distanceKm > 0 ? Math.round((expensesRub / distanceKm) * 100) / 100 : null,
     revenuePerKmRub: distanceKm > 0 ? Math.round((revenueRub / distanceKm) * 100) / 100 : null,
-    marginPercent:
-      revenueRub > 0 ? Math.round(((revenueRub - expensesRub) / revenueRub) * 1000) / 10 : null,
+    marginPercent: revenueRub > 0 ? Math.round(((revenueRub - expensesRub) / revenueRub) * 1000) / 10 : null,
   }
 }
 
@@ -236,15 +240,7 @@ export function buildTripTimeline(params: {
   eventTypeLabel?: (type: string | null | undefined) => string
   eventTitle?: (event: TimelineEventInput) => string
 }): TripTimelineEntry[] {
-  const {
-    route,
-    events = [],
-    orders = [],
-    expenses = [],
-    orderStatusLabel,
-    eventTypeLabel,
-    eventTitle,
-  } = params
+  const { route, events = [], orders = [], expenses = [], orderStatusLabel, eventTypeLabel, eventTitle } = params
 
   const entries: TripTimelineEntry[] = []
 
@@ -308,14 +304,15 @@ export function buildTripTimeline(params: {
       at: expense.spentAt ?? null,
       kind: "expense",
       title: expenseTypeLabel(expense.type),
-      description: [
-        expense.vendor,
-        expense.liters ? `${expense.liters} л` : null,
-        expense.odometer ? `одометр ${expense.odometer}` : null,
-        expense.note,
-      ]
-        .filter(Boolean)
-        .join(" · ") || null,
+      description:
+        [
+          expense.vendor,
+          expense.liters ? `${expense.liters} л` : null,
+          expense.odometer ? `одометр ${expense.odometer}` : null,
+          expense.note,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null,
       amount: expense.amount || 0,
     })
   }
@@ -349,9 +346,7 @@ export function groupExpensesByType(expenses: ExpenseInput[]): Array<{
 
   for (const expense of expenses) {
     const type = expense.type ?? "other"
-    const current =
-      groups.get(type) ??
-      { type, label: expenseTypeLabel(type), amount: 0, liters: 0, count: 0 }
+    const current = groups.get(type) ?? { type, label: expenseTypeLabel(type), amount: 0, liters: 0, count: 0 }
 
     current.amount += expense.amount || 0
     current.liters += expense.liters ?? 0
@@ -364,10 +359,7 @@ export function groupExpensesByType(expenses: ExpenseInput[]): Array<{
 }
 
 /** Средний расход топлива на 100 км — по чекам и фактическому пробегу. */
-export function fuelConsumptionPer100Km(params: {
-  liters: number
-  distanceKm: number
-}): number | null {
+export function fuelConsumptionPer100Km(params: { liters: number; distanceKm: number }): number | null {
   const { liters, distanceKm } = params
   if (liters <= 0 || distanceKm <= 0) return null
   return Math.round((liters / distanceKm) * 100 * 10) / 10

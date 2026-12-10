@@ -8,6 +8,7 @@ import Link from "next/link"
 import { useDriverSession } from "@/hooks/use-driver-session"
 import { useConfirm } from "@/components/ui/confirm-dialog"
 import { formatPhone, telHref } from "@/lib/ui/phone"
+import { getSosQueue } from "@/lib/offline/sos-queue"
 import { plural } from "@/lib/logist-mobile/format"
 import { toast } from "sonner"
 import {
@@ -213,9 +214,19 @@ export default function MobileProfilePage() {
   }
 
   const handleLogout = async () => {
+    let pendingSos = 0
+    try {
+      pendingSos = (await getSosQueue()?.pendingCount()) ?? 0
+    } catch {
+      toast.error("Не удалось проверить недоставленные SOS. При необходимости звоните 112.")
+      return
+    }
     const ok = await confirm({
       title: "Выйти из аккаунта?",
-      description: "Чтобы вернуться к рейсам, нужно будет снова войти по телефону и паролю.",
+      description:
+        pendingSos > 0
+          ? `Внимание: ${pendingSos} SOS не принят сервером. При выходе сигнал будет удалён с устройства. При необходимости звоните 112.`
+          : "Чтобы вернуться к рейсам, нужно будет снова войти по телефону и паролю.",
       confirmLabel: "Выйти",
     })
     if (!ok) return

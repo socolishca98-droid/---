@@ -75,8 +75,11 @@ export async function POST(request: NextRequest) {
     // Карточка водителя гарантированно существует — её проверила сессия
 
     // updateMany с фильтром организации: чужую карточку водителя не изменить
-    await prisma.driver.updateMany({
-      where: scopedWhere(org.organizationId, { id: driverId }),
+    const positionUpdate = await prisma.driver.updateMany({
+      where: scopedWhere(org.organizationId, {
+        id: driverId,
+        OR: [{ lastGpsUpdate: null }, { lastGpsUpdate: { lt: latest.at } }],
+      }),
       data: {
         latitude: latest.lat,
         longitude: latest.lng,
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest) {
     // Опционально можно писать не каждую точку, а раз в N минут/метров
     try {
       const activeOrder = await getActiveOrderForDriver(driverId, org.organizationId)
-      if (activeOrder?.routeId) {
+      if (positionUpdate.count > 0 && activeOrder?.routeId) {
         await logRouteEvent(prisma, {
           organizationId: org.organizationId,
           routeId: activeOrder.routeId,

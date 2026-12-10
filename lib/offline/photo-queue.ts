@@ -16,6 +16,8 @@
 // ответил успехом. Ошибка сохраняется в lastError, попытка увеличивается,
 // следующая — с задержкой (до 5 минут), чтобы не бить в сеть без толку.
 
+import { withOfflineStore } from "./shared-db"
+
 export type QueuedPhoto = {
   id: string
   /** Сам файл. В IndexedDB Blob хранится как есть — без base64 и раздувания */
@@ -38,6 +40,8 @@ export type QueuedPhoto = {
 }
 
 export type NewQueuedPhoto = {
+  /** Один и тот же ключ используется при прямой отправке и повторе. */
+  id?: string
   blob: Blob
   fileName: string
   photoType: string
@@ -80,7 +84,10 @@ function defaultRetryDelay(attempts: number): number {
 }
 
 function defaultCreateId(): string {
-  const random = Math.random().toString(36).slice(2, 8)
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
   return `photo-${Date.now().toString(36)}-${random}`
 }
 
@@ -128,7 +135,7 @@ export function createPhotoQueue(options: PhotoQueueOptions): PhotoQueue {
 
   async function enqueue(photo: NewQueuedPhoto): Promise<QueuedPhoto> {
     const item: QueuedPhoto = {
-      id: createId(),
+      id: photo.id ?? createId(),
       blob: photo.blob,
       fileName: photo.fileName,
       photoType: photo.photoType,
@@ -192,7 +199,11 @@ export function createPhotoQueue(options: PhotoQueueOptions): PhotoQueue {
 
     inFlight = (async () => {
       const time = now()
-      const items = (await snapshot()).filter((item) => item.status === "pending")
+      const items = (await snapshot()).filter(
+        (item) =>
+          item.status === "pending" ||
+          (item.status === "uploading" && (!item.lastAttemptAt || time - item.lastAttemptAt >= 120_000))
+      )
 
       let sent = 0
       let failed = 0
@@ -271,41 +282,12 @@ export function createMemoryStorage(initial: QueuedPhoto[] = []): QueueStorage {
 // Браузерная часть: IndexedDB и отправка на сервер
 // ---------------------------------------------------------------------------
 
-const DB_NAME = "loginex-offline"
 const DB_STORE = "photo-queue"
-const DB_VERSION = 1
 
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION)
-
-    request.onupgradeneeded = () => {
-      const db = request.result
-      if (!db.objectStoreNames.contains(DB_STORE)) {
-        db.createObjectStore(DB_STORE, { keyPath: "id" })
-      }
-    }
-
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB недоступна"))
-  })
-}
-
-/** Хранилище в IndexedDB: переживает перезагрузку страницы и закрытие приложения. */
+/** Хранилище в общей IndexedDB: операции подтверждаются после коммита. */
 export function createIndexedDbStorage(): QueueStorage {
-  async function withStore<T>(
-    mode: IDBTransactionMode,
-    run: (store: IDBObjectStore) => IDBRequest<T>,
-  ): Promise<T> {
-    const db = await openDatabase()
-    return new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction(DB_STORE, mode)
-      const request = run(transaction.objectStore(DB_STORE))
-
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error ?? new Error("Ошибка IndexedDB"))
-      transaction.oncomplete = () => db.close()
-    })
+  function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    return withOfflineStore(DB_STORE, mode, run)
   }
 
   return {
@@ -328,6 +310,7 @@ export async function uploadQueuedPhoto(item: QueuedPhoto): Promise<UploadResult
   const file = new File([item.blob], item.fileName, { type: item.blob.type || "image/jpeg" })
   form.append("file", file)
   form.append("type", item.photoType)
+  form.append("clientEventId", item.id)
   if (item.orderId) form.append("orderId", item.orderId)
   if (item.routeId) form.append("routeId", item.routeId)
   if (item.description) form.append("description", item.description)
@@ -404,9 +387,7 @@ export async function clearPhotoQueue(): Promise<void> {
 }
 
 /** Отправить фото сейчас; если связи нет — положить в очередь (без потери файла). */
-export async function uploadPhotoOrQueue(
-  photo: NewQueuedPhoto,
-): Promise<{
+export async function uploadPhotoOrQueue(photo: NewQueuedPhoto): Promise<{
   sent: boolean
   queued: boolean
   photo?: unknown
@@ -414,28 +395,42 @@ export async function uploadPhotoOrQueue(
   warnings?: string[]
   error?: string
 }> {
-  // Обычно связь есть — отправляем сразу и получаем распознавание в ответе
-  const direct = await uploadQueuedPhoto(toQueuedPhoto(photo, "direct"))
-
-  if (direct.ok) {
-    return {
-      sent: true,
-      queued: false,
-      photo: direct.photo,
-      ocr: direct.ocr,
-      warnings: direct.warnings ?? [],
-    }
+  const id = photo.id ?? defaultCreateId()
+  const queue = getPhotoQueue()
+  if (!queue) {
+    // Без IndexedDB можно попытаться отправить, но сохранять офлайн нечем.
+    const direct = await uploadQueuedPhoto(toQueuedPhoto(photo, id))
+    return direct.ok
+      ? { sent: true, queued: false, photo: direct.photo, ocr: direct.ocr, warnings: direct.warnings ?? [] }
+      : { sent: false, queued: false, error: direct.error }
   }
 
-  const queue = getPhotoQueue()
-
-  // Очереди нет (сервер или старый браузер) — честно говорим, что не ушло
-  if (!queue) return { sent: false, queued: false, error: direct.error }
-
-  // Фото уже не потерять: файл лежит в IndexedDB, попытки продолжатся сами
-  await queue.enqueue({ ...photo, attemptedAt: Date.now(), initialError: direct.error })
-
-  return { sent: false, queued: true, error: direct.error }
+  let uploaded: UploadSuccess | null = null
+  const unsubscribe = queue.onUploaded((item, result) => {
+    if (item.id === id) uploaded = result
+  })
+  try {
+    // Сначала коммит в IndexedDB, затем сеть: закрытие вкладки при отправке
+    // не должно уничтожить единственный экземпляр снимка.
+    await queue.enqueue({ ...photo, id })
+    await queue.process()
+    // При первом обращении к очереди её фоновая обработка могла снять снимок
+    // до enqueue. Запустим ещё раз, только если новая запись ещё не пробовалась.
+    if (
+      !uploaded &&
+      (await queue.list()).some((item) => item.id === id && item.status === "pending" && !item.lastAttemptAt)
+    ) {
+      await queue.process()
+    }
+    const result = uploaded as UploadSuccess | null
+    if (result)
+      return { sent: true, queued: false, photo: result.photo, ocr: result.ocr, warnings: result.warnings ?? [] }
+    const pending = (await queue.list()).find((item) => item.id === id)
+    if (!pending) return { sent: false, queued: false, error: "Фото не найдено в очереди. Проверьте загрузку." }
+    return { sent: false, queued: true, error: pending.lastError ?? undefined }
+  } finally {
+    unsubscribe()
+  }
 }
 
 function toQueuedPhoto(photo: NewQueuedPhoto, id: string): QueuedPhoto {

@@ -11,6 +11,7 @@
 
 import { toLocalDateKey } from "@/lib/dates"
 import path from "node:path"
+import { createHash } from "node:crypto"
 
 import { NextRequest, NextResponse } from "next/server"
 
@@ -20,20 +21,13 @@ import { requireAnySession } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { logRouteEvent } from "@/lib/routes/service"
 import { ocrDataPayload, recognizeDocumentOnPhoto } from "@/lib/ocr/service"
-import { buildStorageKey, photoUrlFromKey, putPhoto, storageKind } from "@/lib/storage"
+import { buildStorageKey, photoUrlFromKey, putPhoto, removePhoto, storageKind } from "@/lib/storage"
 
 import { captureRouteError } from "@/lib/sentry"
 export const dynamic = "force-dynamic"
 
 /** Типы фото, которые понимает система (как в POST /api/photos). */
-const PHOTO_TYPES = [
-  "cargo_before",
-  "cargo_after",
-  "receipt",
-  "waybill",
-  "damage",
-  "document",
-] as const
+const PHOTO_TYPES = ["cargo_before", "cargo_after", "receipt", "waybill", "damage", "document"] as const
 
 /** Куда распознаём: чек — в расход, накладная — в документ заказа. */
 const OCR_TYPES = new Set(["receipt", "waybill", "document"])
@@ -65,10 +59,7 @@ export async function POST(request: NextRequest) {
   try {
     const form = await request.formData().catch(() => null)
     if (!form) {
-      return NextResponse.json(
-        { success: false, error: "Ожидается multipart/form-data с файлом" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Ожидается multipart/form-data с файлом" }, { status: 400 })
     }
 
     const file = form.get("file")
@@ -78,34 +69,27 @@ export async function POST(request: NextRequest) {
 
     const type = String(form.get("type") || "").trim()
     if (!(PHOTO_TYPES as readonly string[]).includes(type)) {
-      return NextResponse.json(
-        { success: false, error: `Неизвестный тип фото: ${type || "пусто"}` },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: `Неизвестный тип фото: ${type || "пусто"}` }, { status: 400 })
     }
 
     const extension = ALLOWED_MIME[file.type]
     if (!extension) {
       return NextResponse.json(
         { success: false, error: `Формат ${file.type || "неизвестный"} не поддерживается` },
-        { status: 415 },
+        { status: 415 }
       )
     }
     if (file.size > MAX_BYTES) {
-      return NextResponse.json(
-        { success: false, error: "Файл больше 15 МБ — сожмите фото" },
-        { status: 413 },
-      )
+      return NextResponse.json({ success: false, error: "Файл больше 15 МБ — сожмите фото" }, { status: 413 })
     }
 
     // Автор фото: водитель — всегда из сессии, логист или админ — из тела запроса
-    const driverId =
-      session.kind === "driver" ? session.driver.id : String(form.get("driverId") || "").trim()
+    const driverId = session.kind === "driver" ? session.driver.id : String(form.get("driverId") || "").trim()
 
     if (!driverId) {
       return NextResponse.json(
         { success: false, error: "Не указан водитель, которому принадлежит фото" },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -124,10 +108,26 @@ export async function POST(request: NextRequest) {
     if (orderId) {
       const order = await prisma.order.findFirst({
         where: scopedWhere(org.organizationId, { id: orderId }),
-        select: { id: true, routeId: true },
+        select: { id: true, routeId: true, assignedDriverId: true },
       })
       if (!order) {
         return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
+      }
+      if (session.kind === "driver") {
+        const ownsOrder = order.assignedDriverId === driverId
+        const route =
+          !order.assignedDriverId && order.routeId
+            ? await prisma.route.findFirst({
+                where: scopedWhere(org.organizationId, { id: order.routeId, driverId }),
+                select: { id: true },
+              })
+            : null
+        if (!ownsOrder && !route) {
+          return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
+        }
+      }
+      if (routeId && order.routeId !== routeId) {
+        return NextResponse.json({ success: false, error: "Заказ не относится к рейсу" }, { status: 400 })
       }
     }
 
@@ -144,13 +144,59 @@ export async function POST(request: NextRequest) {
 
     if (finalRouteId) {
       const route = await prisma.route.findFirst({
-        where: scopedWhere(org.organizationId, { id: finalRouteId }),
+        where: scopedWhere(org.organizationId, {
+          id: finalRouteId,
+          ...(session.kind === "driver" ? { driverId } : {}),
+        }),
         select: { id: true },
       })
       if (!route) {
         return NextResponse.json({ success: false, error: "Рейс не найден" }, { status: 404 })
       }
     }
+
+    // Ключ события остаётся одинаковым при потере ответа и досылке. Хэш
+    // включает организацию и водителя; первичный ключ БД разрешает гонки.
+    const rawEventId = String(form.get("clientEventId") || "").trim()
+    if (rawEventId && !/^[\w-]{8,128}$/.test(rawEventId)) {
+      return NextResponse.json({ success: false, error: "Некорректный идентификатор загрузки" }, { status: 400 })
+    }
+    const photoId = rawEventId
+      ? `photo-${createHash("sha256")
+          .update(JSON.stringify([org.organizationId, driverId, rawEventId]))
+          .digest("hex")}`
+      : undefined
+    const findExisting = () =>
+      photoId
+        ? prisma.photo.findFirst({
+            where: scopedWhere(org.organizationId, { id: photoId, driverId }),
+            select: { id: true, url: true, type: true, orderId: true, routeId: true, createdAt: true },
+          })
+        : Promise.resolve(null)
+    const duplicateResponse = (photo: {
+      id: string
+      url: string
+      type: string
+      orderId: string | null
+      routeId: string | null
+      createdAt: Date
+    }) => {
+      if (photo.type !== type || photo.orderId !== orderId || photo.routeId !== finalRouteId) {
+        return NextResponse.json(
+          { success: false, error: "Идентификатор загрузки уже использован для другого фото" },
+          { status: 409 }
+        )
+      }
+      return NextResponse.json({
+        success: true,
+        duplicate: true,
+        photo,
+        ocr: null,
+        warnings: ["Фото уже было сохранено. При необходимости проверьте распознавание в карточке."],
+      })
+    }
+    const existing = await findExisting()
+    if (existing) return duplicateResponse(existing)
 
     // Сохраняем файл через хранилище (lib/storage.ts): local по умолчанию,
     // S3-совместимое — если задан STORAGE_DRIVER=s3. Ключ файла —
@@ -166,7 +212,7 @@ export async function POST(request: NextRequest) {
     if (!storageKey) {
       return NextResponse.json(
         { success: false, error: "Не удалось построить имя файла для хранилища" },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -177,26 +223,13 @@ export async function POST(request: NextRequest) {
     // байты кладём прямо в запись Photo — файл на диске не появляется, но
     // ссылка, проверка доступа и OCR остаются прежними. Отказ на середине
     // невозможен: запись и байты создаются одним обращением.
-    const photo =
-      storageKind() === "db"
-        ? ((await prisma.photo.create({
-            data: {
-              organizationId: org.organizationId,
-              url,
-              type,
-              driverId,
-              orderId,
-              routeId: finalRouteId,
-              description,
-              storageKey,
-              mime: file.type || "image/jpeg",
-              bytes,
-            },
-          })) as { id: string; url: string; type: string; createdAt: Date })
-        : await (async () => {
-            await putPhoto(storageKey, bytes, file.type)
-            return prisma.photo.create({
+    let photo: { id: string; url: string; type: string; createdAt: Date }
+    try {
+      photo =
+        storageKind() === "db"
+          ? ((await prisma.photo.create({
               data: {
+                ...(photoId ? { id: photoId } : {}),
                 organizationId: org.organizationId,
                 url,
                 type,
@@ -204,38 +237,79 @@ export async function POST(request: NextRequest) {
                 orderId,
                 routeId: finalRouteId,
                 description,
+                storageKey,
+                mime: file.type || "image/jpeg",
+                bytes,
               },
-            }) as Promise<{ id: string; url: string; type: string; createdAt: Date }>
-          })()
+            })) as { id: string; url: string; type: string; createdAt: Date })
+          : await (async () => {
+              await putPhoto(storageKey, bytes, file.type)
+              return prisma.photo.create({
+                data: {
+                  ...(photoId ? { id: photoId } : {}),
+                  organizationId: org.organizationId,
+                  url,
+                  type,
+                  driverId,
+                  orderId,
+                  routeId: finalRouteId,
+                  description,
+                },
+              }) as Promise<{ id: string; url: string; type: string; createdAt: Date }>
+            })()
+    } catch (error) {
+      // При гонке этот запрос мог записать отдельный файл до конфликта ID.
+      if (storageKind() !== "db") {
+        await removePhoto(storageKey).catch((cleanupError) =>
+          console.error("[Photos Upload] cleanup error:", cleanupError)
+        )
+      }
+      if (photoId && (error as { code?: string }).code === "P2002") {
+        const saved = await findExisting()
+        if (saved) return duplicateResponse(saved)
+      }
+      throw error
+    }
 
     // Логисту полезно узнать о фото от водителя (особенно о повреждении):
     // раньше это делал старый JSON-эндпоинт /api/m/photos, теперь — здесь,
     // потому что загрузка у водителя одна
+    const postSaveWarnings: string[] = []
     if (session.kind === "driver") {
-      await notify({
-        organizationId: org.organizationId,
-        userId: "logist",
-        userRole: "logist",
-        type: "new_photo",
-        title: "Новое фото от водителя",
-        message: `Водитель загрузил фото: ${type}`,
-        driverId,
-        orderId,
-        photoId: photo.id,
-        priority: type === "damage" ? "high" : "normal",
-      })
+      try {
+        await notify({
+          organizationId: org.organizationId,
+          userId: "logist",
+          userRole: "logist",
+          type: "new_photo",
+          title: "Новое фото от водителя",
+          message: `Водитель загрузил фото: ${type}`,
+          driverId,
+          orderId,
+          photoId: photo.id,
+          priority: type === "damage" ? "high" : "normal",
+        })
+      } catch (error) {
+        console.error("[Photos Upload] notification error:", error)
+        postSaveWarnings.push("Фото сохранено, но уведомление не создано; сообщите логисту.")
+      }
     }
 
     if (finalRouteId) {
-      await logRouteEvent(prisma, {
-        organizationId: org.organizationId,
-        routeId: finalRouteId,
-        driverId,
-        type: "photo",
-        orderId,
-        // в событии рейса храним, что за фото и где оно лежит
-        data: JSON.stringify({ photoId: photo.id, photoType: type, url }),
-      })
+      try {
+        await logRouteEvent(prisma, {
+          organizationId: org.organizationId,
+          routeId: finalRouteId,
+          driverId,
+          type: "photo",
+          orderId,
+          // в событии рейса храним, что за фото и где оно лежит
+          data: JSON.stringify({ photoId: photo.id, photoType: type, url }),
+        })
+      } catch (error) {
+        console.error("[Photos Upload] route event error:", error)
+        postSaveWarnings.push("Фото сохранено, но событие рейса не записано.")
+      }
     }
 
     // Распознаём сразу, чтобы водитель не ждал отдельной кнопки.
@@ -244,23 +318,28 @@ export async function POST(request: NextRequest) {
     let ocrWarnings: string[] = []
 
     if (OCR_TYPES.has(type)) {
-      const hint = type === "waybill" ? "waybill" : type === "receipt" ? "receipt" : null
-      const outcome = await recognizeDocumentOnPhoto({ url, hint })
+      try {
+        const hint = type === "waybill" ? "waybill" : type === "receipt" ? "receipt" : null
+        const outcome = await recognizeDocumentOnPhoto({ url, hint })
 
-      if (outcome.ok) {
-        parsed = outcome.parsed
-        ocrWarnings = outcome.parsed.warnings
+        if (outcome.ok) {
+          parsed = outcome.parsed
+          ocrWarnings = outcome.parsed.warnings
 
-        // org-audit: ok — фото создано выше внутри организации
-        await prisma.photo.update({
-          where: { id: photo.id },
-          data: {
-            ocrText: outcome.ocr.text.slice(0, 8000),
-            ocrData: JSON.stringify(ocrDataPayload(outcome.ocr, outcome.parsed)),
-          },
-        })
-      } else {
-        ocrWarnings = [outcome.error]
+          // org-audit: ok — фото создано выше внутри организации
+          await prisma.photo.update({
+            where: { id: photo.id },
+            data: {
+              ocrText: outcome.ocr.text.slice(0, 8000),
+              ocrData: JSON.stringify(ocrDataPayload(outcome.ocr, outcome.parsed)),
+            },
+          })
+        } else {
+          ocrWarnings = [outcome.error]
+        }
+      } catch (error) {
+        console.error("[Photos Upload] OCR error:", error)
+        ocrWarnings = ["Фото сохранено, но распознавание не выполнено."]
       }
     }
 
@@ -275,7 +354,7 @@ export async function POST(request: NextRequest) {
         createdAt: photo.createdAt,
       },
       ocr: parsed,
-      warnings: ocrWarnings,
+      warnings: [...postSaveWarnings, ...ocrWarnings],
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Не удалось загрузить фото"

@@ -26,7 +26,9 @@ export async function GET(request: NextRequest) {
   if (!org.ok) return org.response
 
   try {
-    const { clients } = await listClients({ organizationId: org.organizationId, limit: 500 })
+    // listClients уже загружает всю выборку для статистики; не обрезаем её
+    // перед экспортом. Для очень больших баз понадобится потоковая выгрузка.
+    const { clients } = await listClients({ organizationId: org.organizationId, limit: Number.MAX_SAFE_INTEGER })
     const csv = buildClientsCsv(clients)
     // Дата в имени файла — местный день, а не UTC
     const stamp = toLocalDateKey(new Date())

@@ -552,3 +552,18 @@ test("служебные пометки в скобках контактом н�
   assert.equal(extractContactName("+7 900 111-22-33 (факс)"), null)
   assert.equal(extractContactName("+7 900 111-22-33 (основной)"), null)
 })
+
+test("статистика клиента согласована с платежами по нулевой цене и сроку с отсрочкой", () => {
+  const now = new Date(2026, 10, 30, 12)
+  const zero = order("zero", { agreedPrice: 0, price: 10000 })
+  assert.equal(orderAmount(zero), 0)
+  const dueToday = order("today", { dueDate: new Date(2026, 10, 30), price: 10000 })
+  assert.equal(buildClientStats([dueToday], now).overdueRub, 0)
+  const deferred = order("deferred", {
+    dueDate: null,
+    deliveredAt: new Date(2026, 10, 10),
+    deferredDays: 10,
+    price: 10000,
+  })
+  assert.equal(buildClientStats([deferred], now).overdueRub, 10000)
+})

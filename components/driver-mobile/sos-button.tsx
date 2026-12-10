@@ -4,7 +4,7 @@ import { useState } from "react"
 import { AlertTriangle, Loader2, Phone, X } from "lucide-react"
 import { toast } from "sonner"
 
-import { getSosQueue } from "@/lib/offline/sos-queue"
+import { sendSosOrQueue } from "@/lib/offline/sos-queue"
 
 interface Props {
   orderId?: string
@@ -63,10 +63,6 @@ function createSosClientId(): string {
   return `sos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function nowMs(): number {
-  return Date.now()
-}
-
 export function SosButton({ orderId, open, onClose, variant = "floating" }: Props) {
   const [internalOpen, setInternalOpen] = useState(false)
   const [isSending, setIsSending] = useState(false)
@@ -83,123 +79,43 @@ export function SosButton({ orderId, open, onClose, variant = "floating" }: Prop
 
   const sendSos = async (type: string, message: string) => {
     setIsSending(true)
-    // Доступен и в catch: ошибку fetch ловим там, и сигнал уходит в очередь
     const sosClientId = createSosClientId()
-    // Координаты живут в области функции: catch должен видеть, доехали ли они
-    let latitude: number | null = null
-    let longitude: number | null = null
-
     try {
-      try {
-        const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 5000,
-          })
+      // Сначала сохраняем сигнал, затем ждём GPS: закрытие приложения во время
+      // получения координат не должно потерять SOS.
+      const result = await sendSosOrQueue(
+        { id: sosClientId, orderId: orderId ?? null, type, message, locationUnavailable: true },
+        async () => {
+          try {
+            const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+              navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 5000 })
+            })
+            return { latitude: pos.coords.latitude, longitude: pos.coords.longitude }
+          } catch {
+            return null
+          }
+        }
+      )
+      if (result.sent) {
+        toast.success(result.duplicate ? "Сервер уже принял сигнал" : "Сервер принял SOS", {
+          description: "Получение диспетчером ещё не подтверждено.",
         })
-        latitude = pos.coords.latitude
-        longitude = pos.coords.longitude
-      } catch {
-        // Игнорируем ошибку GPS в критической ситуации
-      }
-
-      // Id события переиспользуется при досылке — сервер мягко дедуплицирует
-      const res = await fetch("/api/m/sos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          // driverId не передаём: SOS привязывается к водителю из сессии
-          orderId,
-          type,
-          message,
-          // Схема БД требует float — при отсутствии GPS уходит 0,0 с флагом,
-          // логисты не поедут к «нулевому градусу»
-          latitude: latitude ?? 0,
-          longitude: longitude ?? 0,
-          locationUnavailable: latitude === null,
-          sosClientId,
-        }),
-      })
-
-      const data = await res.json()
-
-      if (data.success) {
-        if (data.duplicate) {
-          toast.success("Сигнал уже был получен", {
-            description: "Повторный сигнал не создаём — диспетчер видит первый",
-          })
-        } else {
-          toast.success("SOS-сигнал отправлен!", {
-            description: "Диспетчер получил ваше сообщение",
-          })
-        }
         setIsOpen(false)
-      } else if (res.status >= 500 || res.status === 429) {
-        // Сервер временно недоступен (холодный старт, перегрузка): сигнал
-        // сохраняем и досылаем — иначе он потеряется так же, как при обрыве
-        const queue = getSosQueue()
-        try {
-          await queue?.enqueue({
-            id: sosClientId,
-            orderId: orderId ?? null,
-            type,
-            message,
-            latitude,
-            longitude,
-            locationUnavailable: latitude === null,
-            attemptedAt: nowMs(),
-            initialError: `сервер ответил ${res.status}`,
-          })
-          toast.warning("Сервер недоступен — SOS пока НЕ доставлен", {
-            description:
-              "Сигнал сохранён и уйдёт автоматически при восстановлении связи. Если можете говорить — звоните 112.",
-            duration: 20000,
-          })
-          setIsOpen(false)
-        } catch {
-          toast.error("Сервер недоступен и сигнал не сохранился", {
-            description: "Звоните 112 — это надёжнее.",
-            duration: 20000,
-          })
-        }
+      } else if (result.queued) {
+        toast.warning("SOS пока НЕ доставлен", {
+          description: "Сигнал сохранён на устройстве. Проверьте вход и связь; при необходимости звоните 112.",
+          duration: 20000,
+        })
+        setIsOpen(false)
       } else {
-        // 4xx: повтор не поможет (неверный запрос) — честно сообщаем
-        toast.error(data?.error ? `Сервер отклонил сигнал: ${data.error}` : "Ошибка отправки SOS")
-      }
-    } catch (error) {
-      console.error("SOS error:", error)
-      // Связи нет: сигнал сохраняется на телефоне и уйдёт сам при появлении
-      // сети. Это НЕ доставка — водителю говорим это прямо и предлагаем 112.
-      const queue = getSosQueue()
-      if (queue) {
-        try {
-          await queue.enqueue({
-            id: sosClientId,
-            orderId: orderId ?? null,
-            type,
-            message,
-            latitude,
-            longitude,
-            locationUnavailable: latitude === null,
-          })
-          toast.warning("Нет связи — SOS пока НЕ доставлен", {
-            description:
-              "Сигнал сохранён и уйдёт автоматически при появлении сети. Если можете говорить — звоните 112.",
-            duration: 20000,
-          })
-          setIsOpen(false)
-        } catch {
-          toast.error("Нет связи и сигнал не сохранился", {
-            description: "Звоните 112 — это единственный надёжный канал",
-            duration: 20000,
-          })
-        }
-      } else {
-        toast.error("Нет связи", {
-          description: "Сигнал не сохранён. Звоните 112 — это надёжнее.",
+        toast.error("SOS не доставлен и не сохранён", {
+          description: "Звоните 112 — это надёжнее.",
           duration: 20000,
         })
       }
+    } catch (error) {
+      console.error("SOS error:", error)
+      toast.error("Не удалось подтвердить отправку SOS", { description: "Звоните 112.", duration: 20000 })
     } finally {
       setIsSending(false)
     }

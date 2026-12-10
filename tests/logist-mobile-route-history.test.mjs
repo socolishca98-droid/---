@@ -239,7 +239,7 @@ test("отменённый заказ в истории рейса не пока
   assert.equal(orderPaymentState(cancelled, NOW).label, "Отменён")
   assert.equal(orderPaymentState(cancelled, NOW).amount, 0)
   assert.equal(orderOverdueDays(cancelled, NOW), 0)
-  assert.equal(orderPaymentState(paid, NOW).label, "Оплачен · Отменён")
+  assert.equal(orderPaymentState(paid, NOW).label, "Оплачен · Отменён · Проверить возврат")
   const summary = historySummary([route({ orders: [cancelled, paid, delivered] })], NOW)
   assert.equal(summary.amount, 50000)
   assert.equal(summary.paidAmount, 20000)

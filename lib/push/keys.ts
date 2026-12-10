@@ -79,15 +79,16 @@ export function derSignatureToRaw(der: Buffer): Buffer {
 export function rawSignatureToDer(raw: Buffer): Buffer {
   if (raw.length !== 64) throw new Error("Подпись ES256 должна быть 64 байта (r||s)")
   const encodeInteger = (part: Buffer) => {
-    // DER-целое знаковое: ведущий ноль, если старший бит установлен
-    const needsPad = part[0] & 0x80
-    const body = needsPad ? Buffer.concat([Buffer.from([0]), part]) : part
+    // DER требует минимального знакового целого: лишние нули запрещены,
+    // но ноль добавляется обратно, если у первого значимого байта старший бит 1.
+    let start = 0
+    while (start < part.length - 1 && part[start] === 0) start += 1
+    const significant = part.subarray(start)
+    const needsPad = significant[0] & 0x80
+    const body = needsPad ? Buffer.concat([Buffer.from([0]), significant]) : significant
     return Buffer.concat([Buffer.from([0x02, body.length]), body])
   }
-  const content = Buffer.concat([
-    encodeInteger(raw.subarray(0, 32)),
-    encodeInteger(raw.subarray(32, 64)),
-  ])
+  const content = Buffer.concat([encodeInteger(raw.subarray(0, 32)), encodeInteger(raw.subarray(32, 64))])
   return Buffer.concat([Buffer.from([0x30, content.length]), content])
 }
 
@@ -112,7 +113,7 @@ export function createVapidSigner(pair: VapidKeyPair): (input: string) => string
     null,
     Buffer.from("vapid-self-check", "utf8"),
     publicKey,
-    rawSignatureToDer(Buffer.from(fromBase64Url(probe))),
+    rawSignatureToDer(Buffer.from(fromBase64Url(probe)))
   )
   if (!valid) {
     throw new Error("VAPID-ключи не согласованы: подпись не сходится с публичным ключом")

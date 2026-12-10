@@ -118,15 +118,13 @@ describe("отчёт (GET /api/reports)", () => {
     const anonymous = await reportsGet(makeRequest("GET", "/api/reports"))
     expect(anonymous.status).toBe(401)
 
-    const driver = await reportsGet(
-      makeRequest("GET", "/api/reports", { cookie: cookieDriverA }),
-    )
+    const driver = await reportsGet(makeRequest("GET", "/api/reports", { cookie: cookieDriverA }))
     expect(driver.status).toBe(401)
   })
 
   it("отчёт собирается только из данных своей организации", async () => {
     const response = await reportsGet(
-      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA }),
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
     )
     const body = (await jsonOf(response)) as any
 
@@ -145,9 +143,33 @@ describe("отчёт (GET /api/reports)", () => {
     expect(JSON.stringify(body)).not.toContain("9999")
   })
 
+  it("оплаченный отменённый заказ не увеличивает выручку в итогах и разбивках", async () => {
+    const base = memoryDb.find("order", world.orderA)!
+    memoryDb.insert("order", {
+      ...base,
+      id: cid("paidcancelled"),
+      status: "cancelled",
+      price: 70000,
+      isPaid: true,
+      paidAt: PERIOD_FROM,
+      deliveredAt: null,
+    })
+    const response = await reportsGet(
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
+    )
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body.report.finance.revenueRub).toBe(100000)
+    expect(body.report.payments.paidRub).toBe(70000)
+    expect(body.report.drivers[0].revenueRub).toBe(100000)
+    expect(body.report.vehicles[0].revenueRub).toBe(100000)
+    expect(body.byDriver[0].revenueRub).toBe(100000)
+    expect(body.byVehicle[0].revenueRub).toBe(100000)
+  })
+
   it("водители и клиенты считаются по именам, а не по идентификаторам", async () => {
     const response = await reportsGet(
-      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA }),
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
     )
     const body = (await jsonOf(response)) as any
 
@@ -165,7 +187,7 @@ describe("отчёт (GET /api/reports)", () => {
 
   it("оплаты видны целиком: просрочка найдена, разбор её называет", async () => {
     const response = await reportsGet(
-      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA }),
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
     )
     const body = (await jsonOf(response)) as any
 
@@ -182,7 +204,7 @@ describe("отчёт (GET /api/reports)", () => {
 
   it("период уважается: пустое окно даёт нули, а не данные из другого месяца", async () => {
     const response = await reportsGet(
-      makeRequest("GET", "/api/reports?from=2020-01-01&to=2020-01-31", { cookie: cookieA }),
+      makeRequest("GET", "/api/reports?from=2020-01-01&to=2020-01-31", { cookie: cookieA })
     )
     const body = (await jsonOf(response)) as any
 
@@ -194,9 +216,7 @@ describe("отчёт (GET /api/reports)", () => {
   })
 
   it("пресеты: неизвестное значение приводится к 30 дням, а не падает", async () => {
-    const response = await reportsGet(
-      makeRequest("GET", "/api/reports?preset=quarter", { cookie: cookieA }),
-    )
+    const response = await reportsGet(makeRequest("GET", "/api/reports?preset=quarter", { cookie: cookieA }))
     const body = (await jsonOf(response)) as any
 
     expect(response.status).toBe(200)
@@ -206,7 +226,7 @@ describe("отчёт (GET /api/reports)", () => {
 
   it("организация Б видит свои числа — отчёты не пересекаются", async () => {
     const response = await reportsGet(
-      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieB }),
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieB })
     )
     const body = (await jsonOf(response)) as any
 
@@ -219,7 +239,7 @@ describe("отчёт (GET /api/reports)", () => {
 describe("выгрузка отчёта (GET /api/reports/export)", () => {
   it("текстовая выгрузка содержит те же числа, что и экран", async () => {
     const response = await exportGet(
-      makeRequest("GET", "/api/reports/export?from=2026-01-01&to=2030-01-01", { cookie: cookieA }),
+      makeRequest("GET", "/api/reports/export?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
     )
     const text = await response.text()
 
@@ -240,7 +260,7 @@ describe("выгрузка отчёта (GET /api/reports/export)", () => {
     const response = await exportGet(
       makeRequest("GET", "/api/reports/export?format=csv&from=2026-01-01&to=2030-01-31", {
         cookie: cookieA,
-      }),
+      })
     )
     const bytes = new Uint8Array(await response.arrayBuffer())
     const text = new TextDecoder("utf-8").decode(bytes)
@@ -263,7 +283,7 @@ describe("выгрузка отчёта (GET /api/reports/export)", () => {
     const response = await exportGet(
       makeRequest("GET", "/api/reports/export?format=txt&from=2026-01-01&to=2030-01-01", {
         cookie: cookieB,
-      }),
+      })
     )
     const text = await response.text()
 
@@ -276,5 +296,31 @@ describe("выгрузка отчёта (GET /api/reports/export)", () => {
   it("выгрузка без сессии — 401", async () => {
     const response = await exportGet(makeRequest("GET", "/api/reports/export"))
     expect(response.status).toBe(401)
+  })
+})
+
+describe("защита от неполного отчёта", () => {
+  it("если долг по всей базе превышает лимит, ни экран, ни экспорт не показывают частичные итоги", async () => {
+    for (let i = 0; i < 3001; i += 1) {
+      memoryDb.insert("order", {
+        id: cid(`old${i}`),
+        organizationId: world.orgA,
+        status: "delivered",
+        price: 1,
+        createdAt: new Date("2020-01-01T00:00:00Z"),
+        deliveredAt: new Date("2020-01-01T00:00:00Z"),
+      })
+    }
+    for (const [handler, path] of [
+      [reportsGet, "/api/reports"],
+      [exportGet, "/api/reports/export?format=csv"],
+    ] as const) {
+      const response = await handler(makeRequest("GET", path, { cookie: cookieA }))
+      expect(response.status).toBe(422)
+      const data = await jsonOf(response)
+      expect(data.code).toBe("report_limit_exceeded")
+      expect(data.categories).toContain("оплаты по всей базе")
+      expect(data.report).toBeUndefined()
+    }
   })
 })

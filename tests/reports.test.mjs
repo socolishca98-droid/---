@@ -227,7 +227,7 @@ test("отменённые и просроченные заказы считаю
   assert.equal(kpi.ordersCount, 3)
   assert.equal(kpi.deliveredCount, 1)
   assert.equal(kpi.cancelledCount, 2)
-  assert.equal(kpi.revenueRub, 180000, "показываем всю сумму по периоду, включая отменённые")
+  assert.equal(kpi.revenueRub, 100000, "отменённые и истёкшие не дают выручку")
 })
 
 // ── График ──────────────────────────────────────────────────────────────────
@@ -779,4 +779,24 @@ test("отчёт не считает долг отменённых, но сох�
   const clients = buildClientsBlock([delivered], [...cancelled, paid, delivered], NOW)
   assert.equal(clients.top[0].debtRub, 5000)
   assert.equal(clients.top[0].overdueRub, 5000)
+})
+
+test("отменённые оплаченные и неоплаченные не добавляют выручку в разбивки; факт оплаты остаётся", () => {
+  const active = order({ id: "delivered", status: "delivered", price: 100000, agreedPrice: 120000 })
+  const cancelled = order({ id: "cancelled", status: "cancelled", isPaid: true, price: 70000 })
+  const rejected = order({ id: "rejected", status: "rejected", price: 40000 })
+  const orders = [active, cancelled, rejected]
+  const trip = route()
+  const period = buildPeriod("30d", { now: NOW })
+  assert.equal(buildKpi({ orders, expenses: [] }).revenueRub, 120000)
+  assert.equal(
+    buildSeries(orders, [], period).reduce((sum, point) => sum + point.revenueRub, 0),
+    120000
+  )
+  assert.equal(buildOrdersBlock(orders).byStatus.find((item) => item.status === "cancelled").revenueRub, 0)
+  assert.equal(buildClientsBlock(orders, orders, NOW).totalRub, 120000)
+  assert.equal(buildDriversBlock({ drivers: [], orders, routes: [trip], expenses: [] })[0].revenueRub, 120000)
+  assert.equal(buildVehiclesBlock({ vehicles: [], orders, routes: [trip], expenses: [] })[0].revenueRub, 120000)
+  const payments = buildPaymentsBlock(orders, NOW)
+  assert.equal(payments.paidRub, 70000, "исходная отметка оплаты не стирается")
 })

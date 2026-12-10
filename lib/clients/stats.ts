@@ -13,6 +13,7 @@
 // относительный импорт, а не "@/…": модуль компилируется и тестируется в Node
 // без Next.js (см. tests/tsconfig.json)
 import { CLOSED_ORDER_STATUSES, normalizeOrderStatus } from "../orders/stages"
+import { orderAmount as paymentAmount, overdueDaysFor } from "../payments/summary"
 
 /** Заказ в том виде, в каком он нужен статистике клиента. */
 export type ClientOrderLike = {
@@ -23,6 +24,8 @@ export type ClientOrderLike = {
   isPaid?: boolean | null
   paidAt?: Date | null
   dueDate?: Date | null
+  deliveredAt?: Date | null
+  deferredDays?: number | null
   deadline?: Date | null
   createdAt?: Date | null
   updatedAt?: Date | null
@@ -55,9 +58,7 @@ export type ClientStats = {
 
 /** Сумма заказа: согласованная цена важнее прайса. */
 export function orderAmount(order: ClientOrderLike): number {
-  if (typeof order.agreedPrice === "number" && order.agreedPrice > 0) return order.agreedPrice
-  if (typeof order.price === "number" && order.price > 0) return order.price
-  return 0
+  return paymentAmount(order)
 }
 
 function isCancelled(status: string): boolean {
@@ -110,8 +111,7 @@ export function buildClientStats(orders: ClientOrderLike[], now: Date = new Date
     } else if (!cancelledOrder && amount > 0) {
       unpaidRub += amount
 
-      const due = order.dueDate ?? null
-      if (due && due.getTime() < now.getTime()) {
+      if (overdueDaysFor(order, now) > 0) {
         overdueRub += amount
         overdueCount += 1
       }

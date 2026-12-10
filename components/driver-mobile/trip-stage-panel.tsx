@@ -169,7 +169,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
   const [pendingCount, setPendingCount] = useState(0)
 
   const enqueueForRetry = useCallback(
-    async (input: { id: string; routeId: string; command: string; note?: string | null }) => {
+    async (input: { id: string; routeId: string; command: string; note?: string | null; error?: string }) => {
       const queue = getCommandQueue()
       if (!queue) return false
       try {
@@ -179,7 +179,7 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
           command: input.command,
           note: input.note ?? null,
           attemptedAt: Date.now(),
-          initialError: "нет связи",
+          initialError: input.error ?? "нет связи",
         })
         return true
       } catch {
@@ -253,7 +253,18 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
         const data = await res.json()
 
         if (!res.ok) {
-          setError(data.error || "Команда не выполнена")
+          if (res.status >= 500 || [401, 403, 408, 425, 429].includes(res.status)) {
+            const queued = await enqueueForRetry({
+              id: clientEventId,
+              routeId,
+              command,
+              error: data.error || `код ${res.status}`,
+            })
+            if (queued) setMessage(`Команда «${label}» сохранена, но ещё не выполнена. Проверьте связь и вход.`)
+            else setError("Команда не сохранена. Проверьте связь и повторите.")
+          } else {
+            setError(data.error || "Команда не выполнена")
+          }
           return
         }
         if (data.duplicate) {
@@ -308,7 +319,17 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
       })
       const data = await res.json()
       if (res.ok) setMessage(data.message || "Проблема передана логисту")
-      else setError(data.error || "Не удалось передать")
+      else if (res.status >= 500 || [401, 403, 408, 425, 429].includes(res.status)) {
+        const queued = await enqueueForRetry({
+          id: clientEventId,
+          routeId,
+          command: "report_problem",
+          note: "Водитель сообщил о проблеме",
+          error: data.error || `код ${res.status}`,
+        })
+        if (queued) setMessage("Сообщение сохранено, но ещё не передано. Проверьте связь и вход.")
+        else setError("Сообщение не сохранено. Проверьте связь и повторите.")
+      } else setError(data.error || "Не удалось передать")
     } catch {
       const queued = await enqueueForRetry({
         id: clientEventId,

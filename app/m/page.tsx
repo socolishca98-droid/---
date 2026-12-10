@@ -1128,10 +1128,10 @@ export default function MobileHomePage() {
                     ? "bg-red-500/20 text-red-400 border-red-500/30"
                     : "bg-amber-500/20 text-amber-400 border-amber-500/30"
                 }`}
-                title="SOS-сигнал ещё не доставлен диспетчеру. Он уйдёт сам при появлении сети; если можете говорить — звоните 112"
+                title="SOS ещё не принят сервером. Проверьте связь и вход; при необходимости звоните 112"
               >
                 <AlertTriangle className="h-3 w-3" />
-                SOS ждёт сеть
+                SOS не доставлен
               </span>
             )}
             {pendingCommands > 0 && (

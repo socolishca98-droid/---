@@ -332,6 +332,8 @@ test("отказ, отмена и истечение не образуют до�
   const totals = buildPaymentsSummary(rows)
   assert.equal(totals.totalOrders, 2)
   assert.equal(totals.totalPaid, 5000)
+  assert.equal(totals.totalRevenue, 3000)
+  assert.match(paymentStateLabel(paid), /Проверить возврат/)
   assert.equal(totals.totalPending, 3000)
   assert.equal(totals.totalOverdue, 3000)
   assert.equal(buildDebtors(rows)[0].debt, 3000)
@@ -350,4 +352,12 @@ test("карточки заказа и клиента не показывают 
     assert.equal(paymentOrderLabel({ status, isPaid: false }), "Не оплачен")
     assert.equal(paymentOrderLabel({ status, isPaid: true }), "Оплачен")
   }
+})
+
+test("условие предоплаты не исчезает из списка и выгрузки, но не означает факт оплаты", () => {
+  const row = buildPaymentRow(order({ paymentType: " prepay ", isPaid: false, price: 10000 }), NOW)
+  assert.equal(row.paymentType, "prepay")
+  assert.equal(row.isPaid, false)
+  assert.match(buildAccountingCsv([row]), /Предоплата/)
+  assert.equal(buildPaymentsSummary([row]).totalPending, 10000)
 })
