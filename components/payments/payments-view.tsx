@@ -6,6 +6,7 @@
 // список должников по клиентам и выгрузка для бухгалтерии.
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import {
   AlertTriangle,
   ArrowRight,
@@ -37,7 +38,7 @@ import { PaymentTermsDialog, type PaymentTermsTarget } from "./payment-terms-dia
 import { TableSkeleton, KpiSkeleton } from "@/components/ui/skeletons"
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 import { fetchJsonCached } from "@/lib/client-cache"
-import { isNonPayableStatus, needsRefundReview } from "@/lib/payments/summary"
+import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
 import { orderStatusLabel } from "@/lib/orders/stages"
 
 type PaymentRow = {
@@ -665,7 +666,11 @@ export function PaymentsView() {
                         </Badge>
                       )}
 
-                      {row.isPaid ? (
+                      {needsPossiblePrepaymentReview(row) ? (
+                        <Badge variant="outline" className="text-amber-700">
+                          Отменён · Проверить предоплату и возврат
+                        </Badge>
+                      ) : row.isPaid ? (
                         <Badge variant="outline" className="border-emerald-500/30 text-emerald-600">
                           <CheckCircle className="mr-1 h-3 w-3" />
                           {needsRefundReview(row)
@@ -697,6 +702,7 @@ export function PaymentsView() {
                     {row.paymentType === "prepay" && (
                       <p className="text-xs text-amber-700 dark:text-amber-400">
                         Предоплата указана как условие. Сумму и факт поступления сверьте вручную.
+                        {needsPossiblePrepaymentReview(row) && " Если деньги получены, проверьте возврат."}
                       </p>
                     )}
                     {needsRefundReview(row) && (
@@ -731,11 +737,11 @@ export function PaymentsView() {
                   <div className="flex flex-shrink-0 flex-row items-center justify-between gap-3 sm:justify-end lg:flex-col lg:items-end">
                     <div className="text-right">
                       <p className="text-xl font-bold tracking-tight">{money(row.amount)}</p>
-                      <p className="text-xs text-muted-foreground">Заказ {row.id}</p>
+                      <p className="text-xs text-muted-foreground">Цена заказа · {row.id}</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {!row.isPaid && (
+                      {!row.isPaid && !isNonPayableStatus(row.status) && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -774,30 +780,35 @@ export function PaymentsView() {
                         Условия
                       </Button>
 
-                      <Button
-                        size="sm"
-                        className={`h-8 text-xs ${
-                          row.isPaid
-                            ? "bg-secondary text-foreground hover:bg-secondary/80"
-                            : "bg-emerald-600 text-white hover:bg-emerald-700"
-                        }`}
-                        disabled={updatingId === row.id}
-                        onClick={() => void handleTogglePaid(row)}
-                      >
-                        {updatingId === row.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : row.isPaid ? (
-                          <>
-                            <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                            Отменить оплату
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle className="mr-1 h-3.5 w-3.5" />
-                            Отметить оплату
-                          </>
-                        )}
-                      </Button>
+                      <Link href={`/orders/${encodeURIComponent(row.id)}`} className="text-xs underline">
+                        Открыть заказ
+                      </Link>
+                      {!needsPossiblePrepaymentReview(row) && (
+                        <Button
+                          size="sm"
+                          className={`h-8 text-xs ${
+                            row.isPaid
+                              ? "bg-secondary text-foreground hover:bg-secondary/80"
+                              : "bg-emerald-600 text-white hover:bg-emerald-700"
+                          }`}
+                          disabled={updatingId === row.id}
+                          onClick={() => void handleTogglePaid(row)}
+                        >
+                          {updatingId === row.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : row.isPaid ? (
+                            <>
+                              <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                              Отменить оплату
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle className="mr-1 h-3.5 w-3.5" />
+                              Отметить оплату
+                            </>
+                          )}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </CardContent>

@@ -17,7 +17,8 @@ import {
   buildPaymentRow,
   buildPaymentsSummary,
   isOverdueRow,
-  isVisiblePayment,
+  isVisiblePaymentOrReview,
+  needsPossiblePrepaymentReview,
   type PaymentRow,
 } from "@/lib/payments/summary"
 
@@ -76,12 +77,13 @@ export async function GET(request: NextRequest) {
 
     const now = new Date()
     let rows: PaymentRow[] = orders
-      .filter(isVisiblePayment)
+      .filter(isVisiblePaymentOrReview)
       .map((order) => buildPaymentRow(order, now))
-      .filter((row) => row.amount > 0)
+      .filter((row) => row.amount > 0 || needsPossiblePrepaymentReview(row))
 
-    if (tab === "pending") rows = rows.filter((row) => !row.isPaid)
-    else if (tab === "deferred") rows = rows.filter((row) => !row.isPaid && row.isDeferred)
+    if (tab === "pending") rows = rows.filter((row) => !row.isPaid && !needsPossiblePrepaymentReview(row))
+    else if (tab === "deferred")
+      rows = rows.filter((row) => !row.isPaid && !needsPossiblePrepaymentReview(row) && row.isDeferred)
     else if (tab === "overdue") rows = rows.filter((row) => isOverdueRow(row))
     else if (tab === "paid") rows = rows.filter((row) => row.isPaid)
 

@@ -155,6 +155,26 @@ describe("список оплат (GET /api/payments)", () => {
     expect(await csvResponse.text()).toContain("Предоплата")
   })
 
+  it("показывает отменённое условие предоплаты для сверки без долга и без утечки", async () => {
+    const id = seedOrder("cancelled-prepay", { status: "cancelled", paymentType: "prepay", isPaid: false, price: 0 })
+    const foreign = seedOrder("foreign-cancelled-prepay", {
+      organizationId: world.orgB,
+      status: "cancelled",
+      paymentType: "prepay",
+      isPaid: false,
+    })
+    const { data } = await listPayments(cookieA, "?tab=all")
+    expect(data.orders.map((row: { id: string }) => row.id)).toContain(id)
+    expect(data.orders.map((row: { id: string }) => row.id)).not.toContain(foreign)
+    expect(data.stats.totalPending).toBe(0)
+    expect(data.debtors).toHaveLength(0)
+    expect((await listPayments(cookieA, "?tab=pending")).data.orders).toHaveLength(0)
+    const csv = await (await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))).text()
+    expect(csv).toContain(id)
+    expect(csv).not.toContain(foreign)
+    expect(csv).toContain("Проверить предоплату и возврат")
+  })
+
   it("чужие заказы и нулевые суммы в оплаты не попадают", async () => {
     const mineId = seedOrder("mine", { price: 20000 })
     const foreignId = seedOrder("foreign", { price: 999000, organizationId: world.orgB })

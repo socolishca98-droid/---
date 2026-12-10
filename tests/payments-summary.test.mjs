@@ -361,3 +361,15 @@ test("условие предоплаты не исчезает из списк�
   assert.match(buildAccountingCsv([row]), /Предоплата/)
   assert.equal(buildPaymentsSummary([row]).totalPending, 10000)
 })
+
+test("отменённый заказ с условием предоплаты виден для сверки без фиктивного долга", () => {
+  const row = buildPaymentRow(
+    order({ id: "prepay-cancelled", status: "cancelled", isPaid: false, paymentType: "prepay", price: 10000 }),
+    NOW
+  )
+  assert.match(paymentStateLabel(row), /Проверить предоплату и возврат/)
+  assert.equal(buildPaymentsSummary([row]).totalPending, 0)
+  assert.equal(buildDebtors([row]).length, 0)
+  assert.match(buildAccountingCsv([row]), /prepay-cancelled/)
+  assert.match(buildAccountingCsv([row]), /Проверить предоплату и возврат/)
+})

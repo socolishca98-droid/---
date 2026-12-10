@@ -22,6 +22,8 @@ import {
   buildPaymentRow,
   isOverdueRow,
   isVisiblePayment,
+  isVisiblePaymentOrReview,
+  needsPossiblePrepaymentReview,
   normalizePaymentType,
   overdueReminderText,
   paymentDueDate,
@@ -99,9 +101,9 @@ async function loadReminders(organizationId: string | null): Promise<Map<string,
 function applyTab(rows: PaymentRow[], tab: Tab): PaymentRow[] {
   switch (tab) {
     case "pending":
-      return rows.filter((row) => !row.isPaid)
+      return rows.filter((row) => !row.isPaid && !needsPossiblePrepaymentReview(row))
     case "deferred":
-      return rows.filter((row) => !row.isPaid && row.isDeferred)
+      return rows.filter((row) => !row.isPaid && !needsPossiblePrepaymentReview(row) && row.isDeferred)
     case "overdue":
       return rows.filter((row) => isOverdueRow(row))
     case "paid":
@@ -149,11 +151,11 @@ export async function GET(request: NextRequest) {
     const now = new Date()
     const reminders = await loadReminders(org.organizationId)
 
-    // Заказ с нулевой суммой в оплатах смысла не имеет: выставлять нечего.
+    // Нулевую цену показываем лишь для сверки возможной предоплаты при отмене.
     const allRows = orders
-      .filter(isVisiblePayment)
+      .filter(isVisiblePaymentOrReview)
       .map((order) => buildPaymentRow(order, now, reminders.get(order.id)))
-      .filter((row) => row.amount > 0)
+      .filter((row) => row.amount > 0 || needsPossiblePrepaymentReview(row))
 
     let filtered = applyTab(allRows, tab)
 
