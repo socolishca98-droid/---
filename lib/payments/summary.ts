@@ -29,6 +29,28 @@ export function isVisiblePayment(order: { status?: string | null; isPaid?: boole
   return Boolean(order.isPaid) || !isNonPayableStatus(order.status)
 }
 
+/** Отменённый заказ с условием предоплаты требует проверки даже без отметки полной оплаты.
+ * Условие не доказывает, что деньги поступили. Не включать такую строку в долги. */
+export function needsPossiblePrepaymentReview(order: {
+  status?: string | null
+  isPaid?: boolean | null
+  paymentType?: string | null
+}): boolean {
+  return (
+    !order.isPaid &&
+    normalizeOrderStatus(order.status) === "cancelled" &&
+    order.paymentType?.trim().toLowerCase() === "prepay"
+  )
+}
+
+export function isVisiblePaymentOrReview(order: {
+  status?: string | null
+  isPaid?: boolean | null
+  paymentType?: string | null
+}): boolean {
+  return isVisiblePayment(order) || needsPossiblePrepaymentReview(order)
+}
+
 /** Краткая подпись в карточках заказа и клиента, где сумма не должна выглядеть долгом. */
 export function paymentOrderLabel(order: { status?: string | null; isPaid?: boolean | null }): string {
   if (order.isPaid) return "Оплачен"
@@ -443,6 +465,7 @@ function csvDate(date: Date | null | undefined): string {
 }
 
 export function paymentStateLabel(row: PaymentRow): string {
+  if (needsPossiblePrepaymentReview(row)) return "Отменён · Проверить предоплату и возврат"
   if (needsRefundReview(row)) return "Оплачен · Отменён · Проверить возврат"
   if (row.isPaid) return isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"
   if (isNonPayableStatus(row.status)) return orderStatusLabel(row.status)
@@ -460,7 +483,7 @@ export function buildAccountingCsv(rows: PaymentRow[]): string {
   const lines: string[] = []
   lines.push(ACCOUNTING_COLUMNS.map((column) => csvCell(column.title)).join(";"))
 
-  for (const row of rows.filter(isVisiblePayment)) {
+  for (const row of rows.filter(isVisiblePaymentOrReview)) {
     const values: Record<string, unknown> = {
       orderId: row.id,
       createdAt: csvDate(row.createdAt),

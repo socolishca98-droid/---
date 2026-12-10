@@ -1,0 +1,59 @@
+// Destructive isolated CI fixture; never connect this test to a real database.
+import assert from "node:assert/strict"
+import test from "node:test"
+import { PrismaClient } from "@prisma/client"
+import { createPostgresLedgerStore } from "../../.test-build/lib/payments/ledger-postgres.js"
+import { readLedger, recordLedgerEntry, reviewLedgerHistory } from "../../.test-build/lib/payments/ledger-service.js"
+
+const url = new URL(process.env.DATABASE_URL || "postgresql://invalid/invalid")
+if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/ledger_ci") {
+  throw new Error("Run only against the isolated local ledger_ci database")
+}
+const db = new PrismaClient()
+const store = createPostgresLedgerStore(db)
+const base = { organizationId: "org-a", actorId: "staff-a", orderId: "order-a" }
+const operation = {
+  ...base,
+  kind: "payment",
+  eventId: "payment-real-001",
+  amountKopecks: "3000000",
+  occurredAt: "2026-11-30T10:00:00.000Z",
+}
+
+test("real PostgreSQL and Prisma: transactions, isolation, retries and simultaneous refunds", async () => {
+  try {
+    await assert.rejects(readLedger(store, "org-b", "order-a"), (e) => e.code === "order_not_found")
+    const first = await recordLedgerEntry(store, operation)
+    assert.equal(first.position.recordedPayments, "3000000")
+    assert.equal(first.position.amountToPay, null)
+    assert.equal((await recordLedgerEntry(store, operation)).duplicate, true)
+    await assert.rejects(
+      recordLedgerEntry(store, { ...operation, amountKopecks: "1" }),
+      (e) => e.code === "idempotency_conflict"
+    )
+    await reviewLedgerHistory(store, { ...base, eventId: "review-real-001", kind: "complete", confirmed: true })
+    assert.equal((await readLedger(store, "org-a", "order-a")).position.amountToPay, "7000000")
+    await db.$executeRaw`UPDATE "Order" SET "status" = 'cancelled' WHERE "id" = 'order-a'`
+    const refund = { ...operation, kind: "refund", amountKopecks: "2000000" }
+    const contenders = ["refund-real-001", "refund-real-002"].map((eventId) => ({ ...refund, eventId }))
+    const results = await Promise.allSettled(contenders.map((entry) => recordLedgerEntry(store, entry)))
+    assert.equal(results.filter((result) => result.status === "fulfilled").length, 1)
+    assert.equal(results.filter((result) => result.status === "rejected").length, 1)
+    const pending = contenders[results.findIndex((result) => result.status === "rejected")]
+    await assert.rejects(recordLedgerEntry(store, pending), (e) => e.code === "refund_exceeds_recorded")
+    const ledger = await readLedger(store, "org-a", "order-a")
+    assert.equal(ledger.position.refundDue, "1000000")
+    assert.equal(ledger.entries.length, 2)
+    await assert.rejects(db.$executeRaw`UPDATE "PaymentLedgerEntry" SET "amountKopecks"=1 WHERE "orderId"='order-a'`)
+    await assert.rejects(
+      db.$transaction(async (tx) => {
+        await tx.$executeRaw`UPDATE "PaymentLedgerState" SET "historyComplete"=false WHERE "orderId"='order-a'`
+        throw new Error("rollback-test")
+      }),
+      /rollback-test/
+    )
+    assert.equal((await readLedger(store, "org-a", "order-a")).position.historyComplete, true)
+  } finally {
+    await db.$disconnect()
+  }
+})

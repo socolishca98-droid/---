@@ -8,7 +8,7 @@ import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ErrorState } from "@/components/logist-mobile/ui"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
-import { isNonPayableStatus, needsRefundReview } from "@/lib/payments/summary"
+import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
 import { orderStatusLabel } from "@/lib/orders/stages"
 
 interface PaymentRow {
@@ -93,6 +93,7 @@ export default function PaymentsPage() {
     let paid = 0
     let pending = 0
     for (const order of orders) {
+      if (needsPossiblePrepaymentReview(order)) continue
       if (order.isPaid) paid += order.amount
       else pending += order.amount
     }
@@ -104,7 +105,7 @@ export default function PaymentsPage() {
       tab === "paid"
         ? orders.filter((order) => order.isPaid)
         : tab === "pending"
-          ? orders.filter((order) => !order.isPaid)
+          ? orders.filter((order) => !order.isPaid && !needsPossiblePrepaymentReview(order))
           : orders
     const selected = focusedOrderId ? base.filter((order) => order.id === focusedOrderId) : base
     const q = query.trim().toLowerCase()
@@ -280,12 +281,16 @@ export default function PaymentsPage() {
                     </div>
                     <span className="shrink-0 text-sm font-bold text-foreground">
                       {order.amount.toLocaleString("ru-RU")} ₽
+                      {needsPossiblePrepaymentReview(order) && (
+                        <span className="block text-xs font-normal">Цена заказа</span>
+                      )}
                     </span>
                   </button>
 
                   {order.paymentType === "prepay" && (
                     <p className="mt-2 text-xs text-amber-400">
                       Предоплата указана как условие. Сумму и факт поступления сверьте вручную.
+                      {needsPossiblePrepaymentReview(order) && " Если деньги получены, проверьте возврат."}
                     </p>
                   )}
                   {needsRefundReview(order) && (
@@ -322,13 +327,15 @@ export default function PaymentsPage() {
                       }`}
                     >
                       {isPaid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-                      {isPaid
-                        ? needsRefundReview(order)
-                          ? "Оплачено · Отменён · Проверить возврат"
-                          : isNonPayableStatus(order.status)
-                            ? `Оплачено · ${orderStatusLabel(order.status)}`
-                            : "Оплачено"
-                        : "Ожидает оплаты"}
+                      {needsPossiblePrepaymentReview(order)
+                        ? "Отменён · Проверить предоплату и возврат"
+                        : isPaid
+                          ? needsRefundReview(order)
+                            ? "Оплачено · Отменён · Проверить возврат"
+                            : isNonPayableStatus(order.status)
+                              ? `Оплачено · ${orderStatusLabel(order.status)}`
+                              : "Оплачено"
+                          : "Ожидает оплаты"}
                     </span>
 
                     <div className="flex items-center gap-2">
@@ -340,7 +347,7 @@ export default function PaymentsPage() {
                         <FileText className="h-3.5 w-3.5" />
                         Счёт
                       </Link>
-                      {!isPaid && (
+                      {!isPaid && !isNonPayableStatus(order.status) && (
                         <button
                           type="button"
                           disabled={busyId === order.id}
