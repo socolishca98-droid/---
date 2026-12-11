@@ -27,6 +27,7 @@ interface ReportsResponse {
   success: boolean
   companyName?: string
   report: {
+    period: { from: string; to: string }
     finance: {
       revenueRub: number
       expensesRub: number
@@ -109,9 +110,11 @@ export default function MobileReportsPage() {
       />
 
       <main className="mx-auto max-w-md space-y-4 px-4 pb-28 pt-3">
-        {data?.ledgerFlows && (
+        {data?.ledgerFlows && data.report.period && (
           <p className="rounded-xl border p-3 text-xs">
-            За период по журналу: поступления {formatLedgerKopecks(data.ledgerFlows.recordedPayments)}, возвраты{" "}
+            За {new Date(data.report.period.from).toLocaleDateString("ru-RU")}–
+            {new Date(data.report.period.to).toLocaleDateString("ru-RU")} по журналу: поступления{" "}
+            {formatLedgerKopecks(data.ledgerFlows.recordedPayments)}, возвраты{" "}
             {formatLedgerKopecks(data.ledgerFlows.recordedRefunds)}. Записей: {data.ledgerFlows.operations}. История
             может быть неполной.
           </p>
