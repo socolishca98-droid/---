@@ -257,8 +257,7 @@ function KpiCard({
   deltaGoodWhenUp?: boolean
   tone?: "neutral" | "good" | "bad"
 }) {
-  const toneClass =
-    tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-primary"
+  const toneClass = tone === "good" ? "text-success" : tone === "bad" ? "text-destructive" : "text-primary"
 
   const deltaUp = (delta ?? 0) > 0
   const deltaGood = deltaUp === deltaGoodWhenUp
@@ -318,7 +317,13 @@ type VehicleReportRow = ReportResponse["report"]["vehicles"][number]
 const CLIENT_REPORT_COLUMNS: DataTableColumn<ClientReportRow>[] = [
   { key: "name", label: "Клиент", cell: (row) => row.name },
   { key: "orders", label: "Заказов", align: "right", cell: (row) => row.orders },
-  { key: "revenue", label: "Выручка", align: "right", cellClassName: "font-medium", cell: (row) => money(row.revenueRub) },
+  {
+    key: "revenue",
+    label: "Выручка",
+    align: "right",
+    cellClassName: "font-medium",
+    cell: (row) => money(row.revenueRub),
+  },
   {
     key: "debt",
     label: "Долг",
@@ -350,7 +355,13 @@ const DRIVER_REPORT_COLUMNS: DataTableColumn<DriverReportRow>[] = [
     cellClassName: "text-muted-foreground",
     cell: (row) => `${row.distanceKm.toLocaleString("ru-RU")} км`,
   },
-  { key: "revenue", label: "Выручка", align: "right", cellClassName: "font-medium", cell: (row) => money(row.revenueRub) },
+  {
+    key: "revenue",
+    label: "Выручка",
+    align: "right",
+    cellClassName: "font-medium",
+    cell: (row) => money(row.revenueRub),
+  },
   {
     key: "expenses",
     label: "Расходы",
@@ -364,9 +375,7 @@ const DRIVER_REPORT_COLUMNS: DataTableColumn<DriverReportRow>[] = [
     align: "right",
     cellClassName: "font-medium",
     cell: (row) => (
-      <span className={row.profitRub >= 0 ? "text-success" : "text-destructive"}>
-        {money(row.profitRub)}
-      </span>
+      <span className={row.profitRub >= 0 ? "text-success" : "text-destructive"}>{money(row.profitRub)}</span>
     ),
   },
   {
@@ -389,7 +398,13 @@ const VEHICLE_REPORT_COLUMNS: DataTableColumn<VehicleReportRow>[] = [
     cellClassName: "text-muted-foreground",
     cell: (row) => `${row.distanceKm.toLocaleString("ru-RU")} км`,
   },
-  { key: "revenue", label: "Выручка", align: "right", cellClassName: "font-medium", cell: (row) => money(row.revenueRub) },
+  {
+    key: "revenue",
+    label: "Выручка",
+    align: "right",
+    cellClassName: "font-medium",
+    cell: (row) => money(row.revenueRub),
+  },
   {
     key: "expenses",
     label: "Расходы",
@@ -403,9 +418,7 @@ const VEHICLE_REPORT_COLUMNS: DataTableColumn<VehicleReportRow>[] = [
     align: "right",
     cellClassName: "font-medium",
     cell: (row) => (
-      <span className={row.profitRub >= 0 ? "text-success" : "text-destructive"}>
-        {money(row.profitRub)}
-      </span>
+      <span className={row.profitRub >= 0 ? "text-success" : "text-destructive"}>{money(row.profitRub)}</span>
     ),
   },
   {
@@ -451,22 +464,19 @@ export function ReportsView() {
       }
 
       try {
-        const payload = await fetchJsonCached<ReportResponse & { success?: boolean; error?: string }>(
-          url,
-          { force: options?.force },
-        )
+        const payload = await fetchJsonCached<ReportResponse & { success?: boolean; error?: string }>(url, {
+          force: options?.force,
+        })
         setData(payload as ReportResponse)
         setError(null)
       } catch (caught) {
         setData(null)
-        setError(
-          caught instanceof Error ? caught.message : "Не удалось связаться с сервером",
-        )
+        setError(caught instanceof Error ? caught.message : "Не удалось связаться с сервером")
       } finally {
         setIsLoading(false)
       }
     },
-    [query],
+    [query]
   )
 
   useEffect(() => {
@@ -553,12 +563,7 @@ export function ReportsView() {
 
         <div className="flex-1" />
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-2"
-          onClick={() => window.open(exportUrl("csv"), "_blank")}
-        >
+        <Button variant="outline" size="sm" className="gap-2" onClick={() => window.open(exportUrl("csv"), "_blank")}>
           <Download className="h-4 w-4" />
           CSV
         </Button>
@@ -644,10 +649,7 @@ export function ReportsView() {
                   const style = INSIGHT_STYLE[insight.level]
                   const Icon = style.icon
                   return (
-                    <div
-                      key={insight.id}
-                      className={`flex items-start gap-3 rounded-lg border p-3 ${style.className}`}
-                    >
+                    <div key={insight.id} className={`flex items-start gap-3 rounded-lg border p-3 ${style.className}`}>
                       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-foreground">{insight.title}</p>
@@ -673,9 +675,7 @@ export function ReportsView() {
                           </button>
                         )}
                       </div>
-                      <span className="shrink-0 text-[11px] uppercase tracking-wide opacity-70">
-                        {insight.source}
-                      </span>
+                      <span className="shrink-0 text-[11px] uppercase tracking-wide opacity-70">{insight.source}</span>
                     </div>
                   )
                 })}
@@ -686,8 +686,8 @@ export function ReportsView() {
           {/* Данные периода: чтобы пустой отчёт было видно сразу */}
           {!report.data.hasData && (
             <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              За выбранный период в системе нет ни рейсов, ни заказов, ни расходов. Выберите другой
-              период — или проверьте, что рейсы закрываются в разделе «Маршруты».
+              За выбранный период в системе нет ни рейсов, ни заказов, ни расходов. Выберите другой период — или
+              проверьте, что рейсы закрываются в разделе «Маршруты».
             </div>
           )}
         </>
@@ -728,7 +728,8 @@ export function ReportsView() {
               <div className="rounded-xl border border-border bg-card/70 p-5 backdrop-blur-sm">
                 <h3 className="mb-1 font-medium">Динамика выручки, расходов и прибыли</h3>
                 <p className="mb-4 text-xs text-muted-foreground">
-                  Интервалы: {report.period.group === "day" ? "дни" : report.period.group === "week" ? "недели" : "месяцы"} ·{" "}
+                  Интервалы:{" "}
+                  {report.period.group === "day" ? "дни" : report.period.group === "week" ? "недели" : "месяцы"} ·{" "}
                   {report.series.length} точек
                 </p>
                 <div className="h-[300px]">
@@ -746,11 +747,7 @@ export function ReportsView() {
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} />
                       <XAxis dataKey="label" stroke={CHART.text} fontSize={12} />
-                      <YAxis
-                        stroke={CHART.text}
-                        fontSize={12}
-                        tickFormatter={(value) => shortMoney(Number(value))}
-                      />
+                      <YAxis stroke={CHART.text} fontSize={12} tickFormatter={(value) => shortMoney(Number(value))} />
                       <Tooltip
                         contentStyle={{
                           backgroundColor: "oklch(0.17 0.01 260)",
@@ -808,13 +805,7 @@ export function ReportsView() {
                           fontSize={12}
                           tickFormatter={(value) => shortMoney(Number(value))}
                         />
-                        <YAxis
-                          type="category"
-                          dataKey="label"
-                          stroke={CHART.text}
-                          fontSize={12}
-                          width={110}
-                        />
+                        <YAxis type="category" dataKey="label" stroke={CHART.text} fontSize={12} width={110} />
                         <Tooltip
                           contentStyle={{
                             backgroundColor: "oklch(0.17 0.01 260)",
@@ -826,10 +817,7 @@ export function ReportsView() {
                         />
                         <Bar dataKey="amountRub" name="Сумма" radius={[0, 4, 4, 0]}>
                           {report.expensesByType.map((expense, index) => (
-                            <Cell
-                              key={expense.type}
-                              fill={EXPENSE_COLORS[index % EXPENSE_COLORS.length]}
-                            />
+                            <Cell key={expense.type} fill={EXPENSE_COLORS[index % EXPENSE_COLORS.length]} />
                           ))}
                         </Bar>
                       </BarChart>
@@ -884,9 +872,7 @@ export function ReportsView() {
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
                 <p className="text-xs text-muted-foreground">Средний чек</p>
                 <p className="text-2xl font-bold">{money(report.orders.avgPriceRub)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  среднее плечо {report.orders.avgDistanceKm} км
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">среднее плечо {report.orders.avgDistanceKm} км</p>
               </div>
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
                 <p className="text-xs text-muted-foreground">Доставлено в срок</p>
@@ -898,9 +884,7 @@ export function ReportsView() {
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
                 <p className="text-xs text-muted-foreground">Направлений</p>
                 <p className="text-2xl font-bold">{report.orders.topDirections.length}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {report.data.routesInPeriod} рейс(ов) в периоде
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{report.data.routesInPeriod} рейс(ов) в периоде</p>
               </div>
             </div>
 
@@ -923,9 +907,7 @@ export function ReportsView() {
                           />
                         </div>
                         <span className="w-10 text-right text-sm font-medium">{row.count}</span>
-                        <span className="w-28 text-right text-sm text-muted-foreground">
-                          {money(row.revenueRub)}
-                        </span>
+                        <span className="w-28 text-right text-sm text-muted-foreground">{money(row.revenueRub)}</span>
                       </div>
                     ))}
                   </div>
@@ -944,9 +926,7 @@ export function ReportsView() {
                       <div key={direction.direction} className="flex items-center gap-3 py-2">
                         <span className="flex-1 truncate text-sm">{direction.direction}</span>
                         <span className="text-sm text-muted-foreground">{direction.count} шт.</span>
-                        <span className="w-28 text-right text-sm font-medium">
-                          {money(direction.revenueRub)}
-                        </span>
+                        <span className="w-28 text-right text-sm font-medium">{money(direction.revenueRub)}</span>
                       </div>
                     ))}
                   </div>
@@ -965,16 +945,14 @@ export function ReportsView() {
                   ` · крупнейший клиент даёт ${report.clients.concentrationPercent}% выручки`}
               </p>
 
-                            <DataTable
+              <DataTable
                 frame={false}
                 density="compact"
                 columns={CLIENT_REPORT_COLUMNS}
                 rows={report.clients.top}
                 rowKey={(row) => row.key}
                 empty={
-                  <p className="py-12 text-center text-sm text-muted-foreground">
-                    За период заказов с клиентами нет
-                  </p>
+                  <p className="py-12 text-center text-sm text-muted-foreground">За период заказов с клиентами нет</p>
                 }
               />
             </div>
@@ -984,7 +962,7 @@ export function ReportsView() {
           <TabsContent value="drivers" className="space-y-4">
             <div className="rounded-xl border border-border bg-card/70 p-5 backdrop-blur-sm">
               <h3 className="mb-4 font-medium">Водители за период</h3>
-                            <DataTable
+              <DataTable
                 frame={false}
                 density="compact"
                 columns={DRIVER_REPORT_COLUMNS}
@@ -1018,17 +996,13 @@ export function ReportsView() {
 
             <div className="rounded-xl border border-border bg-card/70 p-5 backdrop-blur-sm">
               <h3 className="mb-4 font-medium">Машины за период</h3>
-                            <DataTable
+              <DataTable
                 frame={false}
                 density="compact"
                 columns={VEHICLE_REPORT_COLUMNS}
                 rows={report.vehicles}
                 rowKey={(row) => row.vehicleId}
-                empty={
-                  <p className="py-12 text-center text-sm text-muted-foreground">
-                    За период машины не выезжали
-                  </p>
-                }
+                empty={<p className="py-12 text-center text-sm text-muted-foreground">За период машины не выезжали</p>}
               />
             </div>
 
@@ -1036,9 +1010,7 @@ export function ReportsView() {
               <div className="rounded-xl border border-border bg-card/70 p-5 backdrop-blur-sm">
                 <h3 className="mb-3 font-medium">Простаивали</h3>
                 {report.fleet.idleVehicles.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    Все машины были в работе — простой нулевой.
-                  </p>
+                  <p className="text-sm text-muted-foreground">Все машины были в работе — простой нулевой.</p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {report.fleet.idleVehicles.map((vehicle) => (
@@ -1056,18 +1028,14 @@ export function ReportsView() {
               <div className="rounded-xl border border-border bg-card/70 p-5 backdrop-blur-sm">
                 <h3 className="mb-3 font-medium">Рейсы в минус</h3>
                 {report.fleet.unprofitableRoutes.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    Все рейсы периода отбили свои расходы.
-                  </p>
+                  <p className="text-sm text-muted-foreground">Все рейсы периода отбили свои расходы.</p>
                 ) : (
                   <div className="divide-y divide-border">
                     {report.fleet.unprofitableRoutes.map((route) => (
                       <div key={route.routeId} className="flex items-center gap-3 py-2 text-sm">
                         <span className="flex-1 truncate">{route.name}</span>
                         <span className="text-muted-foreground">{money(route.expensesRub)}</span>
-                        <span className="w-24 text-right font-medium text-destructive">
-                          {money(route.profitRub)}
-                        </span>
+                        <span className="w-24 text-right font-medium text-destructive">{money(route.profitRub)}</span>
                       </div>
                     ))}
                   </div>
@@ -1078,6 +1046,10 @@ export function ReportsView() {
 
           {/* ── Оплаты ────────────────────────────────────────────────────── */}
           <TabsContent value="payments" className="space-y-4">
+            <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              Эти показатели рассчитаны по старой отметке оплаты и цене заказа. Частичные поступления и возвраты из
+              журнала здесь не учитываются.
+            </p>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
                 <p className="text-xs text-muted-foreground">Получено</p>
@@ -1090,9 +1062,7 @@ export function ReportsView() {
               </div>
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
                 <p className="text-xs text-muted-foreground">Ждём оплату</p>
-                <p className="text-2xl font-bold">
-                  {money(report.payments.pendingRub + report.payments.deferredRub)}
-                </p>
+                <p className="text-2xl font-bold">{money(report.payments.pendingRub + report.payments.deferredRub)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   в том числе отсрочка {money(report.payments.deferredRub)}
                 </p>
@@ -1107,9 +1077,7 @@ export function ReportsView() {
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
                 <p className="text-xs text-muted-foreground">Должников</p>
                 <p className="text-2xl font-bold">{report.payments.overdueClients.length}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  по всей базе, а не только по периоду
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">по всей базе, а не только по периоду</p>
               </div>
             </div>
 
@@ -1125,22 +1093,13 @@ export function ReportsView() {
                     <div key={client.name} className="flex items-center gap-3 py-2 text-sm">
                       <span className="flex-1 truncate">{client.name}</span>
                       <span className="text-muted-foreground">{client.orders} заказ(ов)</span>
-                      <span className="w-28 text-right text-muted-foreground">
-                        {money(client.debtRub)}
-                      </span>
-                      <span className="w-28 text-right font-medium text-destructive">
-                        {money(client.overdueRub)}
-                      </span>
+                      <span className="w-28 text-right text-muted-foreground">{money(client.debtRub)}</span>
+                      <span className="w-28 text-right font-medium text-destructive">{money(client.overdueRub)}</span>
                     </div>
                   ))}
                 </div>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-4"
-                onClick={() => window.open("/payments", "_self")}
-              >
+              <Button variant="outline" size="sm" className="mt-4" onClick={() => window.open("/payments", "_self")}>
                 Открыть «Оплаты» и напомнить →
               </Button>
             </div>

@@ -83,7 +83,8 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE TABLE "Order" ("id" TEXT PRIMARY KEY, "organizationId" TEXT, "status" TEXT, "price" INTEGER, "agreedPrice" INTEGER)'
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO \"Order\" VALUES ('order-a','org-a','in_route',100000,NULL)"
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f audit/payment-ledger-proposal/postgres.sql
+          LEDGER_MIGRATION_CI=1 node scripts/deploy-payment-ledger.mjs
+          LEDGER_MIGRATION_CI=1 node scripts/deploy-payment-ledger.mjs
       - name: Exercise real Prisma transactions
         run: node --test tests/postgres/ledger.integration.mjs
 

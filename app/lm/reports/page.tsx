@@ -2,27 +2,12 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import {
-  AlertTriangle,
-  BarChart3,
-  CheckCircle2,
-  ChevronRight,
-  Download,
-  FileText,
-  Info,
-  RefreshCw,
-} from "lucide-react"
+import { AlertTriangle, BarChart3, CheckCircle2, ChevronRight, Download, FileText, Info, RefreshCw } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
-import {
-  Card,
-  EmptyState,
-  ErrorState,
-  ListSkeleton,
-  SectionTitle,
-} from "@/components/logist-mobile/ui"
+import { Card, EmptyState, ErrorState, ListSkeleton, SectionTitle } from "@/components/logist-mobile/ui"
 import { formatMoney, shortCity } from "@/lib/logist-mobile/format"
 
 type Preset = "7d" | "30d" | "90d" | "month" | "year"
@@ -104,9 +89,7 @@ export default function MobileReportsPage() {
   const [preset, setPreset] = useState<Preset>("30d")
   const [tab, setTab] = useState<ReportTab>("finance")
 
-  const { data, error, loading, reload } = useJsonApi<ReportsResponse>(
-    user ? `/api/reports?preset=${preset}` : null,
-  )
+  const { data, error, loading, reload } = useJsonApi<ReportsResponse>(user ? `/api/reports?preset=${preset}` : null)
 
   const bounds = presetBounds(preset)
   const paymentsQuery = `from=${encodeURIComponent(bounds.from)}&to=${encodeURIComponent(bounds.to)}`
@@ -124,6 +107,10 @@ export default function MobileReportsPage() {
       />
 
       <main className="mx-auto max-w-md space-y-4 px-4 pb-28 pt-3">
+        <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+          Показатели оплат рассчитаны по старой отметке и цене заказа: частичные поступления и возвраты из журнала не
+          учитываются.
+        </p>
         {/* Компактная строка периода */}
         <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">
           {PRESETS.map((item) => (
@@ -132,9 +119,7 @@ export default function MobileReportsPage() {
               type="button"
               onClick={() => setPreset(item.id)}
               className={`flex-1 rounded-lg py-1.5 text-[12px] font-medium transition-all ${
-                preset === item.id
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "text-muted-foreground hover:text-foreground"
+                preset === item.id ? "bg-amber-500/20 text-amber-300" : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {item.label}
@@ -169,9 +154,7 @@ export default function MobileReportsPage() {
                   type="button"
                   onClick={() => setTab(item.id)}
                   className={`rounded-lg py-2 text-[12px] font-medium transition-all ${
-                    tab === item.id
-                      ? "bg-amber-500/20 text-amber-300"
-                      : "text-muted-foreground hover:text-foreground"
+                    tab === item.id ? "bg-amber-500/20 text-amber-300" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   {item.label}
@@ -205,7 +188,15 @@ export default function MobileReportsPage() {
                     <div className="flex items-center justify-between">
                       <span className="text-[12px] font-medium text-muted-foreground">Баланс периода</span>
                       <span className="text-[11.5px] font-semibold text-amber-400 tabular-nums">
-                        маржа {Math.max(0, Math.min(100, Math.round((report.finance.profitRub / Math.max(1, report.finance.revenueRub)) * 100)))}%
+                        маржа{" "}
+                        {Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            Math.round((report.finance.profitRub / Math.max(1, report.finance.revenueRub)) * 100)
+                          )
+                        )}
+                        %
                       </span>
                     </div>
                     {(() => {
@@ -213,15 +204,28 @@ export default function MobileReportsPage() {
                         report.finance.revenueRub,
                         report.finance.expensesRub,
                         Math.abs(report.finance.profitRub),
-                        1,
+                        1
                       )
                       const bars = [
-                        { label: "Выручка", val: report.finance.revenueRub, grad: "from-emerald-400 to-emerald-600/80", text: "text-emerald-300" },
-                        { label: "Расходы", val: report.finance.expensesRub, grad: "from-amber-400 to-amber-600/80", text: "text-amber-300" },
+                        {
+                          label: "Выручка",
+                          val: report.finance.revenueRub,
+                          grad: "from-emerald-400 to-emerald-600/80",
+                          text: "text-emerald-300",
+                        },
+                        {
+                          label: "Расходы",
+                          val: report.finance.expensesRub,
+                          grad: "from-amber-400 to-amber-600/80",
+                          text: "text-amber-300",
+                        },
                         {
                           label: "Прибыль",
                           val: Math.max(0, report.finance.profitRub),
-                          grad: report.finance.profitRub >= 0 ? "from-sky-400 to-indigo-500/80" : "from-rose-400 to-rose-600/80",
+                          grad:
+                            report.finance.profitRub >= 0
+                              ? "from-sky-400 to-indigo-500/80"
+                              : "from-rose-400 to-rose-600/80",
                           text: report.finance.profitRub >= 0 ? "text-sky-300" : "text-rose-300",
                         },
                       ]
@@ -324,9 +328,7 @@ export default function MobileReportsPage() {
                           {ins.detail ? (
                             <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">{ins.detail}</p>
                           ) : null}
-                          <p className="mt-1.5 text-[11.5px] font-semibold text-amber-400">
-                            {action.label}
-                          </p>
+                          <p className="mt-1.5 text-[11.5px] font-semibold text-amber-400">{action.label}</p>
                         </Link>
                       )
                     })}
@@ -463,7 +465,9 @@ export default function MobileReportsPage() {
                     <div className="flex items-center justify-between text-[13px]">
                       <span className="text-muted-foreground">Загрузка машин</span>
                       <span className="font-semibold text-foreground tabular-nums">
-                        {report.fleet.utilizationPercent != null ? `${Math.round(report.fleet.utilizationPercent)}%` : "—"}
+                        {report.fleet.utilizationPercent != null
+                          ? `${Math.round(report.fleet.utilizationPercent)}%`
+                          : "—"}
                         <span className="ml-1.5 text-[11.5px] font-normal text-muted-foreground">
                           ({report.fleet.vehiclesUsed} из {report.fleet.vehiclesTotal})
                         </span>
@@ -473,7 +477,9 @@ export default function MobileReportsPage() {
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                         <div
                           className="h-full rounded-full bg-amber-400 transition-all duration-500"
-                          style={{ width: `${Math.max(0, Math.min(100, Math.round(report.fleet.utilizationPercent)))}%` }}
+                          style={{
+                            width: `${Math.max(0, Math.min(100, Math.round(report.fleet.utilizationPercent)))}%`,
+                          }}
                         />
                       </div>
                     ) : null}
@@ -499,15 +505,18 @@ export default function MobileReportsPage() {
                           .filter((d) => d.from?.trim() && d.to?.trim())
                           .slice(0, 5)
                           .map((dir, i) => (
-                          <div key={`${dir.from}-${dir.to}-${i}`} className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5">
-                            <p className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
-                              {shortCity(dir.from)} → {shortCity(dir.to)}
-                            </p>
-                            <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[12px] font-semibold text-amber-300 tabular-nums">
-                              {dir.count}
-                            </span>
-                          </div>
-                        ))}
+                            <div
+                              key={`${dir.from}-${dir.to}-${i}`}
+                              className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5"
+                            >
+                              <p className="min-w-0 truncate text-[13.5px] font-medium text-foreground">
+                                {shortCity(dir.from)} → {shortCity(dir.to)}
+                              </p>
+                              <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[12px] font-semibold text-amber-300 tabular-nums">
+                                {dir.count}
+                              </span>
+                            </div>
+                          ))}
                       </div>
                     </Card>
                   </>

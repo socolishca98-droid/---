@@ -1,7 +1,6 @@
 "use client"
 
-// Только для изолированного стенда. Старые финансовые экраны пока не используют
-// журнал и могут показывать иные суммы, поэтому включение в production запрещено.
+// Журнал хранит операции отдельно от старых отметок оплаты и сводок.
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -117,7 +116,11 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
       const result = await response.json().catch(() => null)
       if (!response.ok || !result?.success) {
         // 400 и 404 возвращаются до коммита или после отката транзакции.
-        if (response.status === 400 || response.status === 404) {
+        if (
+          response.status === 400 ||
+          response.status === 404 ||
+          (response.status === 409 && result?.code !== "retry")
+        ) {
           sessionStorage.removeItem(storageKey)
           setPending(null)
         }
@@ -178,11 +181,8 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
   }
 
   return (
-    <section
-      className="mt-4 space-y-3 rounded-xl border border-amber-500/50 p-4 text-sm"
-      aria-label="Экспериментальный журнал расчётов"
-    >
-      <h2 className="font-semibold">Журнал предоплат и возвратов — тестовый режим</h2>
+    <section className="mt-4 space-y-3 rounded-xl border border-amber-500/50 p-4 text-sm" aria-label="Журнал расчётов">
+      <h2 className="font-semibold">Журнал предоплат и возвратов</h2>
       <p>
         Это только запись уже совершённого платежа или возврата. Деньги программа не переводит. Остальные сводки пока
         этот журнал не учитывают.

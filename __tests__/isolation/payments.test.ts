@@ -7,7 +7,7 @@
 // это настоящее уведомление логистам (и не чаще одного раза в день), а выгрузка
 // для бухгалтерии не уводит чужие данные.
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
@@ -173,6 +173,21 @@ describe("список оплат (GET /api/payments)", () => {
     expect(csv).toContain(id)
     expect(csv).not.toContain(foreign)
     expect(csv).toContain("Проверить предоплату и возврат")
+  })
+
+  it("при отключённом журнале не выгружает неполные платежи и не отправляет старые напоминания", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://localhost/isolated")
+    vi.stubEnv("PAYMENT_LEDGER_DISABLED", "1")
+    try {
+      const id = seedOrder("disabled-ledger", { dueDate: PAST })
+      const { data } = await listPayments(cookieA)
+      expect(data.ledgerAvailable).toBe(false)
+      expect((await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))).status).toBe(503)
+      expect((await remind(cookieA, { orderId: id })).response.status).toBe(503)
+      expect(remindersOf(world.orgA)).toHaveLength(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it("чужие заказы и нулевые суммы в оплаты не попадают", async () => {

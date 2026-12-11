@@ -10,6 +10,8 @@ import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
 import { orderStatusLabel } from "@/lib/orders/stages"
+import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
+import type { LedgerOverview } from "@/lib/payments/ledger-overview"
 
 interface PaymentRow {
   id: string
@@ -31,10 +33,13 @@ interface PaymentRow {
   paymentType: string | null
   vatType: string | null
   deferredDays: number
+  ledger?: LedgerOverview | null
 }
 
 interface PaymentsResponse {
   success: true
+  ledgerAvailable: boolean
+  ledgerTotals?: { recordedPayments: string; recordedRefunds: string; incompleteOrders: number } | null
   orders: PaymentRow[]
   stats?: {
     totalPending: number
@@ -93,7 +98,7 @@ export default function PaymentsPage() {
     let paid = 0
     let pending = 0
     for (const order of orders) {
-      if (needsPossiblePrepaymentReview(order)) continue
+      if (!order.isPaid && isNonPayableStatus(order.status)) continue
       if (order.isPaid) paid += order.amount
       else pending += order.amount
     }
@@ -105,7 +110,7 @@ export default function PaymentsPage() {
       tab === "paid"
         ? orders.filter((order) => order.isPaid)
         : tab === "pending"
-          ? orders.filter((order) => !order.isPaid && !needsPossiblePrepaymentReview(order))
+          ? orders.filter((order) => !order.isPaid && !isNonPayableStatus(order.status))
           : orders
     const selected = focusedOrderId ? base.filter((order) => order.id === focusedOrderId) : base
     const q = query.trim().toLowerCase()
@@ -243,6 +248,18 @@ export default function PaymentsPage() {
             />
           </>
         )}
+        {data?.ledgerTotals && (
+          <p className="rounded-xl border p-3 text-xs">
+            По записанным операциям: поступило {formatLedgerKopecks(data.ledgerTotals.recordedPayments)} · возвращено{" "}
+            {formatLedgerKopecks(data.ledgerTotals.recordedRefunds)}. Несверенных историй с записями:{" "}
+            {data.ledgerTotals.incompleteOrders}. Данные могут быть неполными.
+          </p>
+        )}
+        {data?.ledgerAvailable === false && (
+          <p role="alert" className="text-xs text-destructive">
+            Журнал платежей недоступен: данные операций не загружены.
+          </p>
+        )}
         {/* Список */}
         {loading ? (
           <div className="rounded-2xl border border-border bg-card p-6 text-center text-xs text-muted-foreground">
@@ -293,7 +310,14 @@ export default function PaymentsPage() {
                       {needsPossiblePrepaymentReview(order) && " Если деньги получены, проверьте возврат."}
                     </p>
                   )}
-                  {needsRefundReview(order) && (
+                  {order.ledger && (
+                    <p className="mt-2 text-xs">
+                      Поступило по журналу: {formatLedgerKopecks(order.ledger.recordedPayments)} · Возвращено:{" "}
+                      {formatLedgerKopecks(order.ledger.recordedRefunds)} · История{" "}
+                      {order.ledger.historyComplete ? "сверена" : "не сверена"}
+                    </p>
+                  )}
+                  {needsRefundReview(order) && !order.ledger && (
                     <p className="mt-2 text-xs text-amber-400">
                       Проверьте сумму полученной оплаты и возврат вручную: система не хранит их отдельно.
                     </p>
@@ -335,7 +359,9 @@ export default function PaymentsPage() {
                             : isNonPayableStatus(order.status)
                               ? `Оплачено · ${orderStatusLabel(order.status)}`
                               : "Оплачено"
-                          : "Ожидает оплаты"}
+                          : isNonPayableStatus(order.status)
+                            ? "Отменён · Проверьте журнал"
+                            : "Ожидает оплаты"}
                     </span>
 
                     <div className="flex items-center gap-2">
@@ -347,7 +373,7 @@ export default function PaymentsPage() {
                         <FileText className="h-3.5 w-3.5" />
                         Счёт
                       </Link>
-                      {!isPaid && !isNonPayableStatus(order.status) && (
+                      {!isPaid && !isNonPayableStatus(order.status) && !order.ledger && (
                         <button
                           type="button"
                           disabled={busyId === order.id}

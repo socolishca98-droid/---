@@ -1,4 +1,6 @@
 import { csvCell } from "../csv-cell"
+import type { LedgerOverview } from "./ledger-overview"
+import { formatLedgerKopecks } from "./ledger-money"
 
 // lib/payments/summary.ts
 //
@@ -47,8 +49,9 @@ export function isVisiblePaymentOrReview(order: {
   status?: string | null
   isPaid?: boolean | null
   paymentType?: string | null
+  ledger?: LedgerOverview | null
 }): boolean {
-  return isVisiblePayment(order) || needsPossiblePrepaymentReview(order)
+  return isVisiblePayment(order) || needsPossiblePrepaymentReview(order) || Boolean(order.ledger)
 }
 
 /** Краткая подпись в карточках заказа и клиента, где сумма не должна выглядеть долгом. */
@@ -114,6 +117,7 @@ export type PaymentRow = {
   overdueDays: number
   remindedAt: Date | null
   reminderCount: number
+  ledger?: LedgerOverview | null
 }
 
 export type PaymentsSummary = {
@@ -455,6 +459,9 @@ export const ACCOUNTING_COLUMNS: AccountingColumn[] = [
   { key: "state", title: "Состояние" },
   { key: "paidAt", title: "Оплачено" },
   { key: "overdueDays", title: "Просрочка, дней" },
+  { key: "recordedPayments", title: "Поступления по журналу, ₽" },
+  { key: "recordedRefunds", title: "Возвраты по журналу, ₽" },
+  { key: "historyComplete", title: "История платежей" },
 ]
 
 function csvDate(date: Date | null | undefined): string {
@@ -466,6 +473,8 @@ function csvDate(date: Date | null | undefined): string {
 
 export function paymentStateLabel(row: PaymentRow): string {
   if (needsPossiblePrepaymentReview(row)) return "Отменён · Проверить предоплату и возврат"
+  if (!row.isPaid && row.ledger && normalizeOrderStatus(row.status) === "cancelled")
+    return "Отменён · Проверить возврат"
   if (needsRefundReview(row)) return "Оплачен · Отменён · Проверить возврат"
   if (row.isPaid) return isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"
   if (isNonPayableStatus(row.status)) return orderStatusLabel(row.status)
@@ -497,6 +506,9 @@ export function buildAccountingCsv(rows: PaymentRow[]): string {
       state: paymentStateLabel(row),
       paidAt: csvDate(row.paidAt),
       overdueDays: row.overdueDays > 0 ? row.overdueDays : "",
+      recordedPayments: row.ledger ? formatLedgerKopecks(row.ledger.recordedPayments) : "",
+      recordedRefunds: row.ledger ? formatLedgerKopecks(row.ledger.recordedRefunds) : "",
+      historyComplete: row.ledger?.historyComplete ? "Сверена" : "Не сверена",
     }
 
     lines.push(ACCOUNTING_COLUMNS.map((column) => csvCell(values[column.key])).join(";"))

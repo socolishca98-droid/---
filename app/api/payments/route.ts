@@ -15,6 +15,7 @@ import { notify } from "@/lib/notifications/create"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
+import { loadLedgerOverview, sumRecordedLedger, type LedgerOverview } from "@/lib/payments/ledger-overview"
 import { DATE_KEY_PATTERN, endOfLocalDay, parseDateValue } from "@/lib/dates"
 import {
   buildDebtors,
@@ -22,6 +23,7 @@ import {
   buildPaymentRow,
   isOverdueRow,
   isVisiblePayment,
+  isNonPayableStatus,
   isVisiblePaymentOrReview,
   needsPossiblePrepaymentReview,
   normalizePaymentType,
@@ -101,9 +103,9 @@ async function loadReminders(organizationId: string | null): Promise<Map<string,
 function applyTab(rows: PaymentRow[], tab: Tab): PaymentRow[] {
   switch (tab) {
     case "pending":
-      return rows.filter((row) => !row.isPaid && !needsPossiblePrepaymentReview(row))
+      return rows.filter((row) => !row.isPaid && !isNonPayableStatus(row.status))
     case "deferred":
-      return rows.filter((row) => !row.isPaid && !needsPossiblePrepaymentReview(row) && row.isDeferred)
+      return rows.filter((row) => !row.isPaid && !isNonPayableStatus(row.status) && row.isDeferred)
     case "overdue":
       return rows.filter((row) => isOverdueRow(row))
     case "paid":
@@ -151,11 +153,24 @@ export async function GET(request: NextRequest) {
     const now = new Date()
     const reminders = await loadReminders(org.organizationId)
 
-    // Нулевую цену показываем лишь для сверки возможной предоплаты при отмене.
+    // Журнал независим от исторического флага. При недоступной схеме явно сообщаем об этом.
+    let ledgerAvailable = false
+    let ledger = new Map<string, LedgerOverview>()
+    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "") && process.env.PAYMENT_LEDGER_DISABLED !== "1") {
+      try {
+        ledger = await loadLedgerOverview(prisma, org.organizationId)
+        ledgerAvailable = true
+      } catch {
+        console.error("[payments] ledger overview unavailable")
+      }
+    }
     const allRows = orders
+      .map((order) => ({
+        ...buildPaymentRow(order, now, reminders.get(order.id)),
+        ledger: ledger.get(order.id) ?? null,
+      }))
       .filter(isVisiblePaymentOrReview)
-      .map((order) => buildPaymentRow(order, now, reminders.get(order.id)))
-      .filter((row) => row.amount > 0 || needsPossiblePrepaymentReview(row))
+      .filter((row) => row.amount > 0 || needsPossiblePrepaymentReview(row) || row.ledger)
 
     let filtered = applyTab(allRows, tab)
 
@@ -171,6 +186,10 @@ export async function GET(request: NextRequest) {
       success: true,
       orders: filtered,
       stats: buildPaymentsSummary(allRows),
+      ledgerAvailable,
+      ledgerTotals: ledgerAvailable
+        ? sumRecordedLedger(allRows.flatMap((row) => (row.ledger ? [row.ledger] : [])))
+        : null,
       debtors: buildDebtors(allRows),
       tab,
     })
@@ -394,10 +413,29 @@ export async function POST(request: NextRequest) {
     }
 
     const reminders = await loadReminders(org.organizationId)
+    // Старые напоминания считают цену заказа долгом и не знают о частичных оплатах.
+    // Не отправляем их по заказам с журналом до перехода напоминаний на журнал.
+    let ledger = new Map<string, LedgerOverview>()
+    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")) {
+      if (process.env.PAYMENT_LEDGER_DISABLED === "1") {
+        return NextResponse.json(
+          { success: false, error: "Журнал платежей отключён; действие недоступно." },
+          { status: 503 }
+        )
+      }
+      try {
+        ledger = await loadLedgerOverview(prisma, org.organizationId)
+      } catch {
+        return NextResponse.json(
+          { success: false, error: "Журнал платежей недоступен; напоминания остановлены." },
+          { status: 503 }
+        )
+      }
+    }
     const overdueRows = orders
       .filter(isVisiblePayment)
       .map((order) => buildPaymentRow(order, now, reminders.get(order.id)))
-      .filter((row) => row.amount > 0 && isOverdueRow(row))
+      .filter((row) => row.amount > 0 && isOverdueRow(row) && !ledger.has(row.id))
 
     if (overdueRows.length === 0) {
       return NextResponse.json({
