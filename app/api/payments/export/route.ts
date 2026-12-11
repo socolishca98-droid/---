@@ -80,7 +80,13 @@ export async function GET(request: NextRequest) {
     const now = new Date()
     let ledger = new Map<string, LedgerOverview>()
     let ledgerAvailable = false
-    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "") && process.env.PAYMENT_LEDGER_DISABLED !== "1") {
+    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")) {
+      if (process.env.PAYMENT_LEDGER_DISABLED === "1") {
+        return NextResponse.json(
+          { success: false, error: "Журнал платежей отключён; действие недоступно." },
+          { status: 503 }
+        )
+      }
       try {
         ledger = await loadLedgerOverview(prisma, org.organizationId)
         ledgerAvailable = true

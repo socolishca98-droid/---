@@ -416,7 +416,13 @@ export async function POST(request: NextRequest) {
     // Старые напоминания считают цену заказа долгом и не знают о частичных оплатах.
     // Не отправляем их по заказам с журналом до перехода напоминаний на журнал.
     let ledger = new Map<string, LedgerOverview>()
-    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "") && process.env.PAYMENT_LEDGER_DISABLED !== "1") {
+    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")) {
+      if (process.env.PAYMENT_LEDGER_DISABLED === "1") {
+        return NextResponse.json(
+          { success: false, error: "Журнал платежей отключён; действие недоступно." },
+          { status: 503 }
+        )
+      }
       try {
         ledger = await loadLedgerOverview(prisma, org.organizationId)
       } catch {
