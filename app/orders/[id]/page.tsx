@@ -68,9 +68,7 @@ export default function OrderPage() {
 
           <div className="max-w-4xl">
             <OrderProcess orderId={orderId} />
-            {process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_PAYMENT_LEDGER_EXPERIMENTAL === "1" && (
-              <ExperimentalLedger key={orderId} orderId={orderId} />
-            )}
+            <ExperimentalLedger key={orderId} orderId={orderId} />
           </div>
         </main>
       </div>

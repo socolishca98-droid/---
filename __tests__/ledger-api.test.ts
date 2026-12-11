@@ -29,7 +29,7 @@ const request = (method: "GET" | "POST", body?: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv("NODE_ENV", "test")
-  vi.stubEnv("PAYMENT_LEDGER_EXPERIMENTAL", "1")
+  vi.stubEnv("PAYMENT_LEDGER_DISABLED", "0")
   vi.stubEnv("DATABASE_URL", "postgresql://localhost/test")
   mocks.auth.mockResolvedValue({ ok: true, value: { user: { id: "staff-a" } } })
   mocks.org.mockReturnValue({ ok: true, organizationId: "org-a", userId: "staff-a" })
@@ -40,18 +40,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe("экспериментальный API журнала", () => {
-  it("в production выключен даже при установленном флаге", async () => {
+  it("доступен в production на PostgreSQL", async () => {
     vi.stubEnv("NODE_ENV", "production")
-    const result = await GET(request("GET"))
-    expect(result.status).toBe(503)
-    expect((await result.json()).code).toBe("ledger_disabled")
-    expect(mocks.store).not.toHaveBeenCalled()
+    expect((await GET(request("GET"))).status).toBe(200)
   })
 
-  it("без флага или с SQLite отключён", async () => {
-    vi.stubEnv("PAYMENT_LEDGER_EXPERIMENTAL", "0")
+  it("аварийный выключатель и SQLite отключают журнал", async () => {
+    vi.stubEnv("PAYMENT_LEDGER_DISABLED", "1")
     expect((await GET(request("GET"))).status).toBe(503)
-    vi.stubEnv("PAYMENT_LEDGER_EXPERIMENTAL", "1")
+    vi.stubEnv("PAYMENT_LEDGER_DISABLED", "0")
     vi.stubEnv("DATABASE_URL", "file:./dev.db")
     expect((await GET(request("GET"))).status).toBe(503)
   })

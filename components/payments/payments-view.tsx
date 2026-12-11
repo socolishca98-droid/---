@@ -40,6 +40,8 @@ import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 import { fetchJsonCached } from "@/lib/client-cache"
 import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
 import { orderStatusLabel } from "@/lib/orders/stages"
+import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
+import type { LedgerOverview } from "@/lib/payments/ledger-overview"
 
 type PaymentRow = {
   id: string
@@ -65,6 +67,7 @@ type PaymentRow = {
   overdueDays: number
   remindedAt: string | null
   reminderCount: number
+  ledger?: LedgerOverview | null
 }
 
 type Stats = {
@@ -85,6 +88,7 @@ type PaymentsPayload = {
   success?: boolean
   orders?: PaymentRow[]
   stats?: Stats
+  ledgerAvailable?: boolean
   debtors?: Debtor[]
   error?: string
 }
@@ -171,6 +175,7 @@ function EmptyState({ text }: { text: string }) {
 export function PaymentsView() {
   const [orders, setOrders] = useState<PaymentRow[]>([])
   const [stats, setStats] = useState<Stats>(EMPTY_STATS)
+  const [ledgerAvailable, setLedgerAvailable] = useState(true)
   const [debtors, setDebtors] = useState<Debtor[]>([])
   const [tab, setTab] = useState("pending")
   const [search, setSearch] = useState("")
@@ -208,6 +213,7 @@ export function PaymentsView() {
         })
 
         setOrders(data.orders ?? [])
+        setLedgerAvailable(data.ledgerAvailable !== false)
         setStats(data.stats ?? EMPTY_STATS)
         setDebtors(data.debtors ?? [])
       } catch (e: any) {
@@ -458,6 +464,11 @@ export function PaymentsView() {
         </div>
       </div>
 
+      {!ledgerAvailable && (
+        <p role="alert" className="text-sm text-destructive">
+          Журнал платежей недоступен: данные операций не загружены.
+        </p>
+      )}
       {isLoading ? (
         <KpiSkeleton />
       ) : (
@@ -679,6 +690,8 @@ export function PaymentsView() {
                               ? `Оплачен · ${orderStatusLabel(row.status)}`
                               : "Оплачен"}
                         </Badge>
+                      ) : isNonPayableStatus(row.status) ? (
+                        <Badge variant="outline">Отменён · Проверьте журнал</Badge>
                       ) : row.isOverdue ? (
                         <Badge variant="outline" className="border-destructive/40 text-destructive">
                           <AlertTriangle className="mr-1 h-3 w-3" />
@@ -705,7 +718,14 @@ export function PaymentsView() {
                         {needsPossiblePrepaymentReview(row) && " Если деньги получены, проверьте возврат."}
                       </p>
                     )}
-                    {needsRefundReview(row) && (
+                    {row.ledger && (
+                      <p className="text-xs text-foreground">
+                        Поступило по журналу: {formatLedgerKopecks(row.ledger.recordedPayments)} · Возвращено:{" "}
+                        {formatLedgerKopecks(row.ledger.recordedRefunds)} · История{" "}
+                        {row.ledger.historyComplete ? "сверена" : "не сверена"}
+                      </p>
+                    )}
+                    {needsRefundReview(row) && !row.ledger && (
                       <p className="text-xs text-amber-700 dark:text-amber-400">
                         Проверьте сумму полученной оплаты и возврат вручную: система не хранит их отдельно.
                       </p>
@@ -741,7 +761,7 @@ export function PaymentsView() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {!row.isPaid && !isNonPayableStatus(row.status) && (
+                      {!row.isPaid && !isNonPayableStatus(row.status) && !row.ledger && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -783,7 +803,7 @@ export function PaymentsView() {
                       <Link href={`/orders/${encodeURIComponent(row.id)}`} className="text-xs underline">
                         Открыть заказ
                       </Link>
-                      {!needsPossiblePrepaymentReview(row) && (
+                      {!needsPossiblePrepaymentReview(row) && !row.ledger && (
                         <Button
                           size="sm"
                           className={`h-8 text-xs ${

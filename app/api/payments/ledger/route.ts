@@ -1,5 +1,4 @@
-// Экспериментальный журнал. Он не включает банковские переводы и намеренно
-// отключён в production до миграции, проверки доступа и сверки всех сводок.
+// Ручная регистрация уже совершённых операций; банковские переводы не выполняются.
 import { NextRequest, NextResponse } from "next/server"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization } from "@/lib/org"
@@ -11,11 +10,7 @@ import { readLedger, recordLedgerEntry, reviewLedgerHistory } from "@/lib/paymen
 export const dynamic = "force-dynamic"
 
 function enabled(): boolean {
-  return (
-    process.env.NODE_ENV !== "production" &&
-    process.env.PAYMENT_LEDGER_EXPERIMENTAL === "1" &&
-    /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")
-  )
+  return process.env.PAYMENT_LEDGER_DISABLED !== "1" && /^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")
 }
 
 function failure(error: unknown): NextResponse {

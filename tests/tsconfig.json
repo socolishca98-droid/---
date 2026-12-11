@@ -42,6 +42,7 @@
     "../lib/payments/summary.ts",
     "../lib/payments/ledger.ts",
     "../lib/payments/ledger-money.ts",
+    "../lib/payments/ledger-overview.ts",
     "../lib/payments/ledger-service.ts",
     "../lib/payments/ledger-postgres.ts",
     "../lib/ocr/parse.ts",

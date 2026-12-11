@@ -6,7 +6,7 @@
     "dev": "next dev -p 3000 -H 0.0.0.0",
     "dev:webpack": "NODE_OPTIONS='--no-turbopack' next dev -p 3000 -H 0.0.0.0",
     "dev:db": "node scripts/prisma-schema.mjs db push && next dev -p 3000 -H 0.0.0.0",
-    "build": "npm run docs:api && node scripts/prisma-schema.mjs generate && next build",
+    "build": "npm run docs:api && node scripts/prisma-schema.mjs generate && node scripts/deploy-payment-ledger.mjs && next build",
     "start": "node scripts/start.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

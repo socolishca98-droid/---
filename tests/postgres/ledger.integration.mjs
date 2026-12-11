@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { PrismaClient } from "@prisma/client"
+import { loadLedgerOverview } from "../../.test-build/lib/payments/ledger-overview.js"
 import { createPostgresLedgerStore } from "../../.test-build/lib/payments/ledger-postgres.js"
 import { readLedger, recordLedgerEntry, reviewLedgerHistory } from "../../.test-build/lib/payments/ledger-service.js"
 
@@ -43,6 +44,21 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
     await assert.rejects(recordLedgerEntry(store, pending), (e) => e.code === "refund_exceeds_recorded")
     const ledger = await readLedger(store, "org-a", "order-a")
     assert.equal(ledger.position.refundDue, "1000000")
+    assert.deepEqual((await loadLedgerOverview(db, "org-a")).get("order-a"), {
+      recordedPayments: "3000000",
+      recordedRefunds: "2000000",
+      historyComplete: true,
+    })
+    assert.equal((await loadLedgerOverview(db, "org-b")).size, 0)
+    // A direct Data API-style role gets no rows even if it has SELECT privilege.
+    await db.$executeRawUnsafe("CREATE ROLE ledger_untrusted NOLOGIN")
+    await db.$executeRawUnsafe("GRANT USAGE ON SCHEMA public TO ledger_untrusted")
+    await db.$executeRawUnsafe('GRANT SELECT ON "PaymentLedgerEntry" TO ledger_untrusted')
+    const visible = await db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL ROLE ledger_untrusted")
+      return tx.$queryRawUnsafe('SELECT "id" FROM "PaymentLedgerEntry"')
+    })
+    assert.deepEqual(visible, [])
     assert.equal(ledger.entries.length, 2)
     await assert.rejects(db.$executeRaw`UPDATE "PaymentLedgerEntry" SET "amountKopecks"=1 WHERE "orderId"='order-a'`)
     await assert.rejects(
