@@ -2,6 +2,16 @@
 
 // Журнал хранит операции отдельно от старых отметок оплаты и сводок.
 import { useCallback, useEffect, useRef, useState } from "react"
+import { ChevronRight, WalletCards, X } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogClose,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { normalizeOrderStatus } from "@/lib/orders/stages"
@@ -47,7 +57,10 @@ type Pending = {
 
 export function ExperimentalLedger({ orderId }: { orderId: string }) {
   const [data, setData] = useState<Ledger | null>(null)
+  const [open, setOpen] = useState(false)
+  const [formOpen, setFormOpen] = useState(false)
   const [error, setError] = useState("")
+  const [storageError, setStorageError] = useState("")
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
   const [storageReady, setStorageReady] = useState(false)
@@ -57,15 +70,20 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
   const [reference, setReference] = useState("")
   const [confirmed, setConfirmed] = useState(false)
   const flight = useRef(false)
+  const loadVersion = useRef(0)
   const storageKey = `payment-ledger-pending:${orderId}`
 
   const reload = useCallback(async () => {
+    const version = ++loadVersion.current
+    setData(null)
     try {
       const response = await fetch(`/api/payments/ledger?orderId=${encodeURIComponent(orderId)}`, { cache: "no-store" })
       const body = await response.json()
       if (!response.ok || !body.success) throw new Error(body.error || "Не удалось загрузить журнал")
-      setData(body)
+      if (version === loadVersion.current) setData(body)
     } catch (err) {
+      if (version !== loadVersion.current) return
+      setData(null)
       setError(err instanceof Error ? err.message : "Ошибка загрузки")
     }
   }, [orderId])
@@ -95,7 +113,7 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
         }
         setStorageReady(true)
       } catch {
-        setError("Хранилище недоступно: запись операций отключена, чтобы не создать дубликат.")
+        setStorageError("Хранилище недоступно: запись операций отключена, чтобы не создать дубликат.")
       }
       void reload()
     })
@@ -103,6 +121,19 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
       active = false
     }
   }, [orderId, storageKey, reload])
+
+  useEffect(() => {
+    if (window.location.hash !== "#payment-ledger") return
+    let active = true
+    void Promise.resolve().then(() => {
+      if (!active) return
+      document.getElementById("payment-ledger")?.scrollIntoView({ block: "center" })
+      setOpen(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [orderId])
 
   async function send(operation: Pending) {
     if (flight.current || !storageReady) return
@@ -138,6 +169,7 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
       setAmount("")
       setReference("")
       setConfirmed(false)
+      if (operation.action === "payment" || operation.action === "refund") setFormOpen(false)
       await reload()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Нет подтверждения. Повторите с тем же ключом.")
@@ -203,149 +235,291 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
     if (id) void send({ action: "void", orderId, eventId: id, confirmed: true, targetEventId: entry.eventId, reason })
   }
 
+  const cancelled = data && normalizeOrderStatus(data.orderStatus) === "cancelled"
+  const refundAttention = cancelled && (data.position.refundDue === null || BigInt(data.position.refundDue) > BigInt(0))
+
   return (
-    <section className="mt-4 space-y-3 rounded-xl border border-amber-500/50 p-4 text-sm" aria-label="Журнал расчётов">
-      <h2 className="font-semibold">Журнал предоплат и возвратов</h2>
-      <p>
-        Это только запись уже совершённого платежа или возврата. Деньги программа не переводит. Остальные сводки пока
-        этот журнал не учитывают.
-      </p>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
-      {pending && (
-        <div className="space-y-2 rounded border border-amber-500/50 p-2">
-          <p>Нет подтверждения операции {pending.eventId}. Повтор использует тот же ключ; сначала проверьте журнал.</p>
-          <Button type="button" size="sm" disabled={busy} onClick={() => void send(pending)}>
-            Повторить сохранение
-          </Button>
-          <Button
+    <section id="payment-ledger" className="mt-2 scroll-mt-24" aria-label="Платежи по заказу">
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (next) {
+            setError("")
+            void reload()
+          }
+        }}
+      >
+        <DialogTrigger asChild>
+          <button
             type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              if (
-                window.confirm("Отменить ожидание? Операция могла уже сохраниться. Проверьте журнал до нового ввода.")
-              ) {
-                sessionStorage.removeItem(storageKey)
-                setPending(null)
-                void reload()
-              }
-            }}
+            className="flex min-h-[56px] w-full items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Снять ожидание после сверки
-          </Button>
-        </div>
-      )}
-      {data && (
-        <>
-          <p>
-            История: <strong>{data.position.historyComplete ? "сверена" : "не сверена"}</strong>. Для старых заказов
-            отметка «оплачен» не считается историей платежей.
-          </p>
-          <ul className="space-y-1">
-            <li>Записано поступлений: {money(data.position.recordedPayments)}</li>
-            <li>Записано возвратов: {money(data.position.recordedRefunds)}</li>
-            <li>
-              Осталось оплатить:{" "}
-              {["cancelled", "rejected", "expired"].includes(normalizeOrderStatus(data.orderStatus) ?? "")
-                ? "не применяется"
-                : money(data.position.amountToPay)}
-            </li>
-            <li>
-              Осталось вернуть при отмене:{" "}
-              {normalizeOrderStatus(data.orderStatus) === "cancelled"
-                ? money(data.position.refundDue)
-                : "не применяется"}
-            </li>
-          </ul>
-          <ul className="space-y-1">
-            {data.entries.map((entry) => (
-              <li key={entry.eventId}>
-                {entry.kind === "payment" ? "Поступление" : "Возврат"}: {money(entry.amountKopecks)} ·{" "}
-                {new Date(entry.occurredAt).toLocaleString("ru-RU")} {entry.reference && `· ${entry.reference}`}
-                {entry.voidedAt ? (
-                  <span className="text-destructive">
-                    {" "}
-                    · Аннулировано: {entry.voidReason} · {new Date(entry.voidedAt).toLocaleString("ru-RU")} ·{" "}
-                    {entry.voidActorId}
-                  </span>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy || !!pending || !storageReady}
-                    onClick={() => submitVoid(entry)}
-                  >
-                    Аннулировать запись
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy || !!pending || !storageReady || data.position.historyComplete}
-              onClick={() => submitReview("complete")}
-            >
-              История сверена
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy || !!pending || !storageReady || !data.position.historyComplete}
-              onClick={() => submitReview("reopen")}
-            >
-              Повторная сверка
-            </Button>
-          </div>
-          <fieldset disabled={busy || !!pending || !storageReady} className="space-y-2">
-            <label className="block">
-              Операция{" "}
-              <select
-                className="ml-2 rounded border bg-background p-2"
-                value={kind}
-                onChange={(event) => setKind(event.target.value as "payment" | "refund")}
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <WalletCards className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-foreground">Платежи и возвраты</span>
+              <span
+                className={`block text-xs ${pending || error || storageError || refundAttention ? "text-amber-500" : "text-muted-foreground"}`}
               >
-                <option value="payment">Получена предоплата / оплата</option>
-                <option value="refund">Возврат уже выполнен</option>
-              </select>
-            </label>
-            <label className="block">
-              Сумма, ₽
-              <Input
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                placeholder="Например, 30000,50"
-                inputMode="decimal"
-              />
-            </label>
-            <label className="block">
-              Дата и время операции
-              <Input type="datetime-local" value={occurred} onChange={(event) => setOccurred(event.target.value)} />
-            </label>
-            <label className="block">
-              Номер документа (не реквизиты карты)
-              <Input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={200} />
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-              Операция действительно выполнена и сверена с документом
-            </label>
-            <Button type="button" size="sm" onClick={submitPayment}>
-              Зафиксировать операцию
-            </Button>
-          </fieldset>
-        </>
-      )}
+                {pending
+                  ? "Операция ожидает подтверждения"
+                  : storageError
+                    ? "Запись временно недоступна"
+                    : error
+                      ? data
+                        ? "Проверьте журнал"
+                        : "Не удалось загрузить журнал"
+                      : refundAttention
+                        ? "Проверьте возврат"
+                        : data
+                          ? data.entries.length
+                            ? `Записей в истории: ${data.entries.length}`
+                            : "Записей пока нет"
+                          : "Открыть журнал"}
+              </span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          </button>
+        </DialogTrigger>
+        <DialogContent showCloseButton={false} className="gap-4 p-4 sm:p-6">
+          <DialogClose
+            className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Закрыть"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </DialogClose>
+          <DialogHeader className="pr-7 text-left">
+            <DialogTitle>Платежи и возвраты</DialogTitle>
+            <DialogDescription>
+              Записывайте только уже выполненные операции. Программа не переводит деньги.
+            </DialogDescription>
+          </DialogHeader>
+          {storageError && (
+            <p role="alert" className="text-sm text-destructive">
+              {storageError}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {pending && (
+            <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              <p>Нет подтверждения операции {pending.eventId}. Проверьте журнал: повтор использует тот же ключ.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" disabled={busy || !storageReady} onClick={() => void send(pending)}>
+                  Повторить сохранение
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Отменить ожидание? Операция могла уже сохраниться. Проверьте журнал до нового ввода."
+                      )
+                    ) {
+                      sessionStorage.removeItem(storageKey)
+                      setPending(null)
+                      void reload()
+                    }
+                  }}
+                >
+                  Снять ожидание после сверки
+                </Button>
+              </div>
+            </div>
+          )}
+          {!data && (
+            <div className="text-sm text-muted-foreground">
+              {error ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setError("")
+                    void reload()
+                  }}
+                >
+                  Попробовать снова
+                </Button>
+              ) : (
+                "Загружаем журнал…"
+              )}
+            </div>
+          )}
+          {data && (
+            <>
+              <div className="rounded-xl border border-border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium">
+                    История {data.position.historyComplete ? "сверена" : "не сверена"}
+                  </span>
+                  <span className="text-muted-foreground">Только записанные операции</span>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">Поступило</dt>
+                    <dd className="mt-1 break-words font-semibold tabular-nums [overflow-wrap:anywhere]">
+                      {money(data.position.recordedPayments)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">Возвращено</dt>
+                    <dd className="mt-1 break-words font-semibold tabular-nums [overflow-wrap:anywhere]">
+                      {money(data.position.recordedRefunds)}
+                    </dd>
+                  </div>
+                </dl>
+                <div className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+                  {["cancelled", "rejected", "expired"].includes(
+                    normalizeOrderStatus(data.orderStatus) ?? ""
+                  ) ? null : (
+                    <p>Осталось оплатить: {money(data.position.amountToPay)}</p>
+                  )}
+                  {cancelled && <p className="mt-1">Осталось вернуть при отмене: {money(data.position.refundDue)}</p>}
+                  {!data.position.historyComplete && (
+                    <p className="mt-1">
+                      Остаток неизвестен, пока история не сверена по документам. Отметка «оплачен» не подтверждает
+                      сумму.
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="justify-self-start"
+                disabled={busy || !!pending || !storageReady}
+                onClick={() => submitReview(data.position.historyComplete ? "reopen" : "complete")}
+              >
+                {data.position.historyComplete ? "Пометить как несверенную" : "Отметить историю сверенной"}
+              </Button>
+              {!formOpen ? (
+                <Button
+                  type="button"
+                  className="justify-self-start"
+                  disabled={busy || !!pending || !storageReady}
+                  onClick={() => setFormOpen(true)}
+                >
+                  Добавить операцию
+                </Button>
+              ) : (
+                <fieldset
+                  disabled={busy || !!pending || !storageReady}
+                  className="min-w-0 space-y-3 rounded-xl border border-border p-3"
+                >
+                  <legend className="px-1 text-sm font-semibold">Новая операция</legend>
+                  <label className="block space-y-1 text-sm">
+                    <span>Операция</span>
+                    <select
+                      className="min-h-11 w-full min-w-0 rounded-md border border-border bg-secondary px-3 text-sm text-foreground"
+                      value={kind}
+                      onChange={(event) => setKind(event.target.value as "payment" | "refund")}
+                    >
+                      <option value="payment">Получена предоплата / оплата</option>
+                      <option value="refund">Возврат уже выполнен</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-sm">
+                    <span>Сумма, ₽</span>
+                    <Input
+                      className="h-11 border-border bg-secondary text-foreground"
+                      value={amount}
+                      onChange={(event) => setAmount(event.target.value)}
+                      placeholder="Например, 30000,50"
+                      inputMode="decimal"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-sm">
+                    <span>Дата и время операции</span>
+                    <Input
+                      className="h-11 min-w-0 max-w-full border-border bg-secondary text-foreground [color-scheme:dark]"
+                      type="datetime-local"
+                      value={occurred}
+                      onChange={(event) => setOccurred(event.target.value)}
+                    />
+                  </label>
+                  <label className="block space-y-1 text-sm">
+                    <span>Номер документа (не реквизиты карты)</span>
+                    <Input
+                      className="h-11 border-border bg-secondary text-foreground"
+                      value={reference}
+                      onChange={(event) => setReference(event.target.value)}
+                      maxLength={200}
+                    />
+                  </label>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      type="checkbox"
+                      checked={confirmed}
+                      onChange={(event) => setConfirmed(event.target.checked)}
+                    />
+                    Операция действительно выполнена и сверена с документом
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" onClick={submitPayment}>
+                      Зафиксировать операцию
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setFormOpen(false)}>
+                      Свернуть
+                    </Button>
+                  </div>
+                </fieldset>
+              )}
+              {data.entries.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold">История операций</h3>
+                  <ul className="space-y-2">
+                    {data.entries.map((entry) => (
+                      <li key={entry.eventId} className="rounded-xl border border-border p-3 text-sm">
+                        <div className="flex flex-wrap justify-between gap-2">
+                          <strong>{entry.kind === "payment" ? "Поступление" : "Возврат"}</strong>
+                          <span className="break-words font-semibold tabular-nums [overflow-wrap:anywhere]">
+                            {money(entry.amountKopecks)}
+                          </span>
+                        </div>
+                        <p className="mt-1 break-words text-xs text-muted-foreground">
+                          {new Date(entry.occurredAt).toLocaleString("ru-RU")}{" "}
+                          {entry.reference && `· ${entry.reference}`}
+                        </p>
+                        {entry.voidedAt ? (
+                          <p className="mt-1 break-words text-xs text-destructive">
+                            Аннулировано: {entry.voidReason} · {new Date(entry.voidedAt).toLocaleString("ru-RU")} ·{" "}
+                            {entry.voidActorId}
+                          </p>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="mt-1 -ml-2"
+                            disabled={busy || !!pending || !storageReady}
+                            onClick={() => submitVoid(entry)}
+                          >
+                            Аннулировать запись
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Другие сводки пока не учитывают этот журнал. Сверяйте остатки с документами.
+              </p>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

@@ -341,6 +341,13 @@ export default function PaymentsPage() {
                         <Link href={`/lm/orders/${order.id}`} className="text-amber-400 underline">
                           Открыть заказ →
                         </Link>
+                        {" · "}
+                        <Link
+                          href={`/lm/orders/${encodeURIComponent(order.id)}#payment-ledger`}
+                          className="text-amber-400 underline"
+                        >
+                          Платежи и возвраты →
+                        </Link>
                       </p>
                     </div>
                   )}
