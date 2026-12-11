@@ -14,6 +14,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { orderRevenue } from "@/lib/trips/history"
+import { loadLedgerFlows } from "@/lib/payments/ledger-overview"
 
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization } from "@/lib/org"
@@ -37,6 +38,14 @@ export async function GET(request: NextRequest) {
     })
 
     const { report, insights, companyName } = await loadReport(org.organizationId, period)
+    let ledgerFlows: Awaited<ReturnType<typeof loadLedgerFlows>> | null = null
+    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "") && process.env.PAYMENT_LEDGER_DISABLED !== "1") {
+      try {
+        ledgerFlows = await loadLedgerFlows(prisma, org.organizationId, period.from, period.to)
+      } catch {
+        console.error("[reports] payment ledger unavailable")
+      }
+    }
 
     const ordersForBreakdown = await prisma.order.findMany({
       where: {
@@ -101,6 +110,7 @@ export async function GET(request: NextRequest) {
       success: true,
       companyName,
       report,
+      ledgerFlows,
       insights,
       byVehicle,
       byDriver,

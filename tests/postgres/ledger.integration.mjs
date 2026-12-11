@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { PrismaClient } from "@prisma/client"
-import { loadLedgerOverview } from "../../.test-build/lib/payments/ledger-overview.js"
+import { loadLedgerOverview, loadLedgerFlows } from "../../.test-build/lib/payments/ledger-overview.js"
 import { createPostgresLedgerStore } from "../../.test-build/lib/payments/ledger-postgres.js"
 import {
   readLedger,
@@ -92,6 +92,15 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
       "Ошибочная запись"
     )
     assert.equal((await loadLedgerOverview(db, "org-a")).get("order-a").recordedRefunds, "0")
+    const flows = await loadLedgerFlows(db, "org-a", new Date("2026-11-30T00:00:00Z"), new Date("2026-12-01T00:00:00Z"))
+    assert.deepEqual(flows, { recordedPayments: "3000000", recordedRefunds: "0", operations: 1 })
+    const foreignFlows = await loadLedgerFlows(
+      db,
+      "org-b",
+      new Date("2026-11-30T00:00:00Z"),
+      new Date("2026-12-01T00:00:00Z")
+    )
+    assert.deepEqual(foreignFlows, { recordedPayments: "0", recordedRefunds: "0", operations: 0 })
     await assert.rejects(db.$executeRaw`DELETE FROM "PaymentLedgerVoid" WHERE "orderId" = 'order-a'`)
   } finally {
     await db.$disconnect()

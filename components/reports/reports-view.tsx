@@ -1,5 +1,7 @@
 "use client"
 
+import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
+
 // components/reports/reports-view.tsx
 //
 // Отчёты (задача 8): настоящие числа из базы.
@@ -127,6 +129,7 @@ type Insight = {
 }
 
 type ReportResponse = {
+  ledgerFlows?: { recordedPayments: string; recordedRefunds: string; operations: number } | null
   success: boolean
   companyName: string | null
   report: {
@@ -1046,6 +1049,16 @@ export function ReportsView() {
 
           {/* ── Оплаты ────────────────────────────────────────────────────── */}
           <TabsContent value="payments" className="space-y-4">
+            {data?.ledgerFlows ? (
+              <p className="rounded-xl border p-3 text-sm">
+                Записано за выбранный период по дате операции: поступления{" "}
+                {formatLedgerKopecks(data.ledgerFlows.recordedPayments)}, возвраты{" "}
+                {formatLedgerKopecks(data.ledgerFlows.recordedRefunds)}. Операций: {data.ledgerFlows.operations}.
+                История может быть неполной.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">Данные журнала за период недоступны.</p>
+            )}
             <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
               Эти показатели рассчитаны по старой отметке оплаты и цене заказа. Частичные поступления и возвраты из
               журнала здесь не учитываются.

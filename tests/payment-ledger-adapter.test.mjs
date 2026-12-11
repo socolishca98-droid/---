@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import { PGlite } from "@electric-sql/pglite"
-import { loadLedgerOverview } from "../.test-build/lib/payments/ledger-overview.js"
+import { loadLedgerOverview, loadLedgerFlows } from "../.test-build/lib/payments/ledger-overview.js"
 import { createPostgresLedgerStore } from "../.test-build/lib/payments/ledger-postgres.js"
 import {
   readLedger,
@@ -116,6 +116,21 @@ test("Postgres-адаптер: предоплата, сверка, отмена,
     )
     assert.equal((await voidLedgerEntry(store, correction)).duplicate, false)
     assert.equal((await readLedger(store, "a", "one")).position.recordedPayments, "0")
+    const dbTransport = { $queryRaw: async (q) => (await db.query(q.text, q.values)).rows }
+    const flows = await loadLedgerFlows(
+      dbTransport,
+      "a",
+      new Date("2026-11-30T00:00:00Z"),
+      new Date("2026-12-01T00:00:00Z")
+    )
+    assert.deepEqual(flows, { recordedPayments: "0", recordedRefunds: "0", operations: 0 })
+    const foreign = await loadLedgerFlows(
+      dbTransport,
+      "x",
+      new Date("2026-11-30T00:00:00Z"),
+      new Date("2026-12-01T00:00:00Z")
+    )
+    assert.deepEqual(foreign, { recordedPayments: "0", recordedRefunds: "0", operations: 0 })
   } finally {
     await db.close()
   }

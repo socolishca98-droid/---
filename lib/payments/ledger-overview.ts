@@ -54,3 +54,18 @@ export function sumRecordedLedger(entries: Iterable<LedgerOverview>) {
   }
   return { recordedPayments: payments.toString(), recordedRefunds: refunds.toString(), incompleteOrders: incomplete }
 }
+
+/** Active registered operations, attributed to the date of the actual operation. */
+export async function loadLedgerFlows(db: PrismaClient, organizationId: string, from: Date, to: Date) {
+  const rows = await db.$queryRaw<
+    Array<{ recordedPayments: string; recordedRefunds: string; operations: number }>
+  >(Prisma.sql`
+    SELECT COALESCE(SUM(CASE WHEN e."kind"='payment' THEN e."amountKopecks" ELSE 0 END), 0)::text AS "recordedPayments",
+      COALESCE(SUM(CASE WHEN e."kind"='refund' THEN e."amountKopecks" ELSE 0 END), 0)::text AS "recordedRefunds",
+      count(*)::int AS "operations"
+    FROM "PaymentLedgerEntry" e
+    WHERE e."organizationId"=${organizationId} AND e."occurredAt" >= ${from} AND e."occurredAt" <= ${to}
+      AND NOT EXISTS (SELECT 1 FROM "PaymentLedgerVoid" v WHERE v."organizationId"=e."organizationId" AND v."orderId"=e."orderId" AND v."targetEventId"=e."eventId")
+  `)
+  return rows[0]
+}
