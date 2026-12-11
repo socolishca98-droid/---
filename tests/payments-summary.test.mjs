@@ -66,23 +66,18 @@ test("НДС: и канонические значения, и старые, и 
   assert.equal(vatLabel(null), null)
 })
 
-test("срок оплаты: явная дата важнее расчёта от отсрочки", () => {
+test("явная дата действует без отсрочки; неоднозначную старую дату надо сверить", () => {
   const explicit = new Date("2026-10-01T00:00:00")
-  assert.deepEqual(paymentDueDate(order({ dueDate: explicit, deferredDays: 5 })), explicit)
+  assert.deepEqual(paymentDueDate(order({ dueDate: explicit, deferredDays: 0 })), explicit)
+  assert.equal(paymentDueDate(order({ dueDate: explicit, deferredDays: 5, deliveredAt: null })), null)
+  assert.equal(paymentDueDate(order({ dueDate: explicit, deferredDays: 5, deliveredAt: new Date("2026-09-10") })), null)
 })
 
-test("срок оплаты считается от даты доставки, иначе от срока по заказу, иначе от создания", () => {
+test("отсрочка считается только от фактической доставки", () => {
   const completed = paymentDueDate(order({ deferredDays: 10, deliveredAt: new Date("2026-09-10T00:00:00") }))
   assert.equal(completed.toISOString().slice(0, 10), "2026-09-20")
-
-  const byDeadline = paymentDueDate(order({ deferredDays: 3 }))
-  assert.equal(byDeadline.toISOString().slice(0, 10), "2026-09-08")
-
-  const byCreated = paymentDueDate(
-    order({ deferredDays: 7, deadline: null, createdAt: new Date("2026-09-02T00:00:00") })
-  )
-  assert.equal(byCreated.toISOString().slice(0, 10), "2026-09-09")
-
+  assert.equal(paymentDueDate(order({ deferredDays: 3 })), null)
+  assert.equal(paymentDueDate(order({ deferredDays: 7, deadline: null })), null)
   assert.equal(paymentDueDate(order({ deferredDays: 0 })), null)
 })
 
@@ -112,6 +107,7 @@ test("строка оплаты собирает клиента, маршрут,
       paymentType: "bank_transfer",
       vatType: "vat20",
       deferredDays: 10,
+      deliveredAt: new Date("2026-09-04T00:00:00"),
       dueDate: new Date("2026-09-14T00:00:00"),
       client: { id: "c1", name: "Ромашка", inn: "760100000000" },
     }),
@@ -146,7 +142,13 @@ test("сводка: суммы по состояниям, отменённые �
       NOW
     ),
     buildPaymentRow(
-      order({ id: "overdue", price: 20000, deferredDays: 7, dueDate: new Date("2026-09-20T00:00:00") }),
+      order({
+        id: "overdue",
+        price: 20000,
+        deferredDays: 7,
+        deliveredAt: new Date("2026-09-13T00:00:00"),
+        dueDate: new Date("2026-09-20T00:00:00"),
+      }),
       NOW
     ),
     buildPaymentRow(order({ id: "cash", price: 10000, paymentType: "cash" }), NOW),
@@ -155,13 +157,14 @@ test("сводка: суммы по состояниям, отменённые �
   const summary = buildPaymentsSummary(rows)
 
   assert.equal(summary.totalOrders, 4)
-  assert.equal(summary.totalRevenue, 110000)
+  assert.equal(summary.totalRevenue, 70000)
   assert.equal(summary.totalPaid, 50000)
   assert.equal(summary.paidCount, 1)
-  assert.equal(summary.totalPending, 60000)
-  assert.equal(summary.pendingCount, 3)
-  assert.equal(summary.totalDeferred, 50000)
-  assert.equal(summary.deferredCount, 2)
+  assert.equal(summary.totalPending, 20000)
+  assert.equal(summary.pendingCount, 1)
+  assert.equal(summary.totalDeferred, 20000)
+  assert.equal(summary.deferredCount, 1)
+  assert.equal(summary.reviewCount, 2)
   assert.equal(summary.totalOverdue, 20000)
   assert.equal(summary.overdueCount, 1)
   // оплачено с опозданием на 2 дня от срока
@@ -213,15 +216,15 @@ test("должники группируются по клиенту, а без �
   assert.equal(romashka.maxOverdueDays, 14)
 
   const tulpan = debtors.find((d) => d.clientId === null)
-  assert.equal(tulpan.debt, 15000)
-  assert.equal(tulpan.ordersCount, 2)
+  assert.equal(tulpan.debt, 5000)
+  assert.equal(tulpan.ordersCount, 1)
   assert.equal(tulpan.overdue, 5000)
   assert.equal(tulpan.maxOverdueDays, 23)
 
   // оплаченный заказ в долги не попал
   assert.equal(
     debtors.reduce((sum, d) => sum + d.ordersCount, 0),
-    4
+    3
   )
 })
 
@@ -305,7 +308,7 @@ test("выгрузка для бухгалтерии: заголовки, сум
   assert.match(lines[1], /Безнал/)
   assert.match(lines[1], /14\.09\.2026/)
   assert.match(lines[1], /Просрочен на 10 дн\./)
-  assert.match(lines[2], /Оплачен/)
+  assert.match(lines[2], /Отмечен оплаченным/)
   assert.match(lines[2], /19\.09\.2026/)
 })
 
@@ -330,28 +333,25 @@ test("отказ, отмена и истечение не образуют до�
   }
   const rows = [...invalid, paid, delivered]
   const totals = buildPaymentsSummary(rows)
-  assert.equal(totals.totalOrders, 2)
-  assert.equal(totals.totalPaid, 5000)
+  assert.equal(totals.totalOrders, 6)
+  assert.equal(totals.totalPaid, 0)
   assert.equal(totals.totalRevenue, 3000)
-  assert.match(paymentStateLabel(paid), /Проверить возврат/)
+  assert.match(paymentStateLabel(paid), /Проверить оплату и возврат/)
   assert.equal(totals.totalPending, 3000)
   assert.equal(totals.totalOverdue, 3000)
   assert.equal(buildDebtors(rows)[0].debt, 3000)
   const csv = buildAccountingCsv(rows)
   assert.match(csv, /paid-cancelled/)
-  assert.match(csv, /Оплачен · Отменён/)
-  assert.doesNotMatch(csv, /invalid-/)
+  assert.match(csv, /Отменён · Проверить оплату и возврат/)
+  assert.match(csv, /invalid-0/)
+  assert.doesNotMatch(csv, /invalid-1/)
 })
 
-test("карточки заказа и клиента не показывают отменённый заказ неоплаченным", () => {
-  for (const status of ["cancelled", "rejected", "expired", " cancelled "]) {
-    assert.equal(paymentOrderLabel({ status, isPaid: false }), "Оплата не требуется")
-    assert.equal(paymentOrderLabel({ status, isPaid: true }), "Оплачен")
-  }
-  for (const status of ["delivered", "completed", "in_route"]) {
-    assert.equal(paymentOrderLabel({ status, isPaid: false }), "Не оплачен")
-    assert.equal(paymentOrderLabel({ status, isPaid: true }), "Оплачен")
-  }
+test("карточки не объявляют отмену отсутствием платежа", () => {
+  assert.match(paymentOrderLabel({ status: "cancelled", isPaid: false }), /Проверьте расчёты/)
+  assert.match(paymentOrderLabel({ status: "cancelled", isPaid: true }), /Проверьте расчёты/)
+  assert.equal(paymentOrderLabel({ status: "negotiation", isPaid: false }), "Условия согласуются")
+  assert.equal(paymentOrderLabel({ status: "delivered", isPaid: true }), "Отмечен оплаченным")
 })
 
 test("условие предоплаты не исчезает из списка и выгрузки, но не означает факт оплаты", () => {
@@ -359,7 +359,8 @@ test("условие предоплаты не исчезает из списк�
   assert.equal(row.paymentType, "prepay")
   assert.equal(row.isPaid, false)
   assert.match(buildAccountingCsv([row]), /Предоплата/)
-  assert.equal(buildPaymentsSummary([row]).totalPending, 10000)
+  assert.equal(buildPaymentsSummary([row]).totalPending, 0)
+  assert.equal(row.bucket, "review")
 })
 
 test("отменённый заказ с условием предоплаты виден для сверки без фиктивного долга", () => {
@@ -367,9 +368,9 @@ test("отменённый заказ с условием предоплаты �
     order({ id: "prepay-cancelled", status: "cancelled", isPaid: false, paymentType: "prepay", price: 10000 }),
     NOW
   )
-  assert.match(paymentStateLabel(row), /Проверить предоплату и возврат/)
+  assert.match(paymentStateLabel(row), /Проверить оплату и возврат/)
   assert.equal(buildPaymentsSummary([row]).totalPending, 0)
   assert.equal(buildDebtors([row]).length, 0)
   assert.match(buildAccountingCsv([row]), /prepay-cancelled/)
-  assert.match(buildAccountingCsv([row]), /Проверить предоплату и возврат/)
+  assert.match(buildAccountingCsv([row]), /Проверить оплату и возврат/)
 })

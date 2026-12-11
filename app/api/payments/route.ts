@@ -15,6 +15,7 @@ import { notify } from "@/lib/notifications/create"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
+import { loadLedgerForClassification } from "@/lib/payments/ledger-safety"
 import { loadLedgerOverview, sumRecordedLedger, type LedgerOverview } from "@/lib/payments/ledger-overview"
 import { DATE_KEY_PATTERN, endOfLocalDay, parseDateValue } from "@/lib/dates"
 import {
@@ -26,16 +27,16 @@ import {
   isNonPayableStatus,
   isVisiblePaymentOrReview,
   needsPossiblePrepaymentReview,
+  withPaymentLedger,
   normalizePaymentType,
   overdueReminderText,
-  paymentDueDate,
   type PaymentRow,
   type ReminderInfo,
 } from "@/lib/payments/summary"
 
 export const dynamic = "force-dynamic"
 
-const TABS = ["all", "pending", "deferred", "overdue", "paid"] as const
+const TABS = ["all", "pending", "deferred", "overdue", "paid", "planned", "review"] as const
 type Tab = (typeof TABS)[number]
 
 const REMINDER_TYPE = "payment_overdue"
@@ -103,13 +104,16 @@ async function loadReminders(organizationId: string | null): Promise<Map<string,
 function applyTab(rows: PaymentRow[], tab: Tab): PaymentRow[] {
   switch (tab) {
     case "pending":
-      return rows.filter((row) => !row.isPaid && !isNonPayableStatus(row.status))
+      return rows.filter((row) => row.bucket === "pending")
     case "deferred":
-      return rows.filter((row) => !row.isPaid && !isNonPayableStatus(row.status) && row.isDeferred)
+      return rows.filter((row) => row.bucket === "pending" && row.isDeferred)
     case "overdue":
       return rows.filter((row) => isOverdueRow(row))
     case "paid":
-      return rows.filter((row) => row.isPaid)
+      return rows.filter((row) => row.bucket === "paid" || row.bucket === "settled")
+    case "planned":
+    case "review":
+      return rows.filter((row) => row.bucket === tab)
     default:
       return rows
   }
@@ -166,11 +170,15 @@ export async function GET(request: NextRequest) {
     }
     const allRows = orders
       .map((order) => ({
-        ...buildPaymentRow(order, now, reminders.get(order.id)),
-        ledger: ledger.get(order.id) ?? null,
+        ...withPaymentLedger(
+          buildPaymentRow(order, now, reminders.get(order.id)),
+          ledger.get(order.id) ?? null,
+          now,
+          ledgerAvailable
+        ),
       }))
       .filter(isVisiblePaymentOrReview)
-      .filter((row) => row.amount > 0 || needsPossiblePrepaymentReview(row) || row.ledger)
+      .filter((row) => row.amount > 0 || row.bucket === "review" || needsPossiblePrepaymentReview(row) || row.ledger)
 
     let filtered = applyTab(allRows, tab)
 
@@ -232,7 +240,16 @@ export async function PATCH(request: NextRequest) {
 
     const existing = (await prisma.order.findFirst({
       where: scopedWhere(org.organizationId, { id: orderId }),
-      select: { id: true, createdAt: true, deliveredAt: true, deadline: true, price: true, agreedPrice: true },
+      select: {
+        id: true,
+        createdAt: true,
+        deliveredAt: true,
+        deadline: true,
+        price: true,
+        agreedPrice: true,
+        deferredDays: true,
+        dueDate: true,
+      },
     })) as {
       id: string
       createdAt: Date
@@ -240,6 +257,8 @@ export async function PATCH(request: NextRequest) {
       deadline: Date | null
       price: number | null
       agreedPrice: number | null
+      deferredDays: number | null
+      dueDate: Date | null
     } | null
 
     if (!existing) {
@@ -289,7 +308,12 @@ export async function PATCH(request: NextRequest) {
     if ("deferredDays" in body) {
       if (body.deferredDays === null || body.deferredDays === "") {
         data.deferredDays = null
-        if (!("dueDate" in body)) data.dueDate = null
+        if (!("dueDate" in body) && existing.dueDate && (existing.deferredDays ?? 0) !== 0) {
+          return NextResponse.json(
+            { success: false, error: "При изменении отсрочки подтвердите или очистите срок оплаты." },
+            { status: 400 }
+          )
+        }
       } else {
         const days = Number(body.deferredDays)
         if (!Number.isInteger(days) || days < 0 || days > 365) {
@@ -299,20 +323,13 @@ export async function PATCH(request: NextRequest) {
           )
         }
         data.deferredDays = days
-        // Срок оплаты считается той же функцией, что и в списке платежей:
-        // сначала дата доставки, затем срок по заказу, затем дата оформления.
-        // Иначе список и сохранённый срок показывали бы разные даты.
-        if (!("dueDate" in body)) {
-          data.dueDate =
-            days > 0
-              ? paymentDueDate({
-                  id: existing.id,
-                  deliveredAt: existing.deliveredAt,
-                  deadline: existing.deadline,
-                  createdAt: existing.createdAt,
-                  deferredDays: days,
-                })
-              : null
+        // Не записываем вычисленную дату в поле ручного срока: старые записи уже
+        // могли быть рассчитаны от даты создания, и источник нельзя различить.
+        if (!("dueDate" in body) && existing.dueDate && days !== (existing.deferredDays ?? 0)) {
+          return NextResponse.json(
+            { success: false, error: "При изменении отсрочки подтвердите или очистите срок оплаты." },
+            { status: 400 }
+          )
         }
       }
     }
@@ -369,7 +386,14 @@ export async function PATCH(request: NextRequest) {
     }
 
     const reminders = await loadReminders(org.organizationId)
-    const row = buildPaymentRow(updated as OrderRow, new Date(), reminders.get(orderId))
+    const ledger = await loadLedgerForClassification(prisma, org.organizationId)
+    const now = new Date()
+    const row = withPaymentLedger(
+      buildPaymentRow(updated as OrderRow, now, reminders.get(orderId)),
+      ledger?.get(orderId) ?? null,
+      now,
+      ledger !== null
+    )
 
     return NextResponse.json({ success: true, order: row, ...(clientWarning ? { warning: clientWarning } : {}) })
   } catch (error) {
@@ -415,22 +439,12 @@ export async function POST(request: NextRequest) {
     const reminders = await loadReminders(org.organizationId)
     // Старые напоминания считают цену заказа долгом и не знают о частичных оплатах.
     // Не отправляем их по заказам с журналом до перехода напоминаний на журнал.
-    let ledger = new Map<string, LedgerOverview>()
-    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")) {
-      if (process.env.PAYMENT_LEDGER_DISABLED === "1") {
-        return NextResponse.json(
-          { success: false, error: "Журнал платежей отключён; действие недоступно." },
-          { status: 503 }
-        )
-      }
-      try {
-        ledger = await loadLedgerOverview(prisma, org.organizationId)
-      } catch {
-        return NextResponse.json(
-          { success: false, error: "Журнал платежей недоступен; напоминания остановлены." },
-          { status: 503 }
-        )
-      }
+    const ledger = await loadLedgerForClassification(prisma, org.organizationId)
+    if (!ledger) {
+      return NextResponse.json(
+        { success: false, error: "Журнал платежей недоступен; напоминания остановлены." },
+        { status: 503 }
+      )
     }
     const overdueRows = orders
       .filter(isVisiblePayment)

@@ -78,12 +78,12 @@ export function buildInsights(input: InsightsInput): Insight[] {
       action: "Откройте «Оплаты», отфильтруйте просроченные и отправьте напоминания одной кнопкой.",
       source: "Оплаты",
     })
-  } else if (payments.paidRub > 0) {
+  } else if (payments.paidRub > 0 && payments.reviewCount === 0) {
     insights.push({
       id: "payments-clear",
       level: "ok",
       title: "Просрочек по оплате нет",
-      detail: `Получено ${formatMoney(payments.paidRub)}${
+      detail: `По отметкам оплачено ${formatMoney(payments.paidRub)}${
         payments.avgDaysToPayment === null
           ? ""
           : `, оплачивают в среднем через ${payments.avgDaysToPayment} дн. после рейса`
@@ -417,9 +417,10 @@ export function buildReportText(input: InsightsInput): string {
 
   lines.push("ОПЛАТЫ")
   lines.push(
-    "  Внимание: данные рассчитаны по старым отметкам и цене; частичные поступления и возвраты из журнала не учтены."
+    "  Суммы по отметкам неполные: заказы с журналом, неизвестными сроками и возможными возвратами требуют отдельной сверки."
   )
-  lines.push(`  Получено: ${formatMoney(payments.paidRub)}`)
+  lines.push(`  Отмечено оплаченным: ${formatMoney(payments.paidRub)}`)
+  lines.push(`  Требуют проверки: ${payments.reviewCount}`)
   lines.push(
     `  Ждём: ${formatMoney(payments.pendingRub + payments.deferredRub)} (в т.ч. отсрочка ${formatMoney(payments.deferredRub)})`
   )

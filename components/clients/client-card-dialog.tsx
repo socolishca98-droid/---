@@ -26,6 +26,7 @@ type Stats = {
   revenueRub: number
   paidRub: number
   unpaidRub: number
+  reviewCount: number
   overdueRub: number
   overdueCount: number
   avgPaymentDays: number | null
@@ -202,7 +203,7 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                   <div className="text-xs text-muted-foreground">без отменённых заказов</div>
                 </div>
                 <div className="rounded-lg border p-3">
-                  <div className="text-xs text-muted-foreground">Получено</div>
+                  <div className="text-xs text-muted-foreground">По отметкам оплачено</div>
                   <div className="text-lg font-semibold text-emerald-600">{money(stats.paidRub)}</div>
                   <div className="text-xs text-muted-foreground">
                     {stats.avgPaymentDays !== null
@@ -222,7 +223,9 @@ export function ClientCardDialog({ open, onOpenChange, clientId, onChanged }: Cl
                   <div className="text-xs text-muted-foreground">
                     {stats.overdueRub > 0
                       ? `просрочено ${money(stats.overdueRub)} (${stats.overdueCount})`
-                      : "просрочек нет"}
+                      : stats.reviewCount > 0
+                        ? `нужно проверить: ${stats.reviewCount}`
+                        : "по известным срокам"}
                   </div>
                 </div>
               </div>

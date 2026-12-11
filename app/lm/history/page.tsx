@@ -98,6 +98,7 @@ interface HistoryRoute {
 
 interface HistoryResponse {
   success: boolean
+  ledgerAvailable: boolean
   filters: { days: number; vehicleId: string | null; driverId: string | null; onlyOverdue: boolean }
   routes: HistoryRoute[]
   summary: {
@@ -165,9 +166,7 @@ export default function LogistHistoryPage() {
     return `/api/routes/history?${params.toString()}`
   }, [days, vehicleId, driverId, onlyOverdue])
 
-  const { data, error, loading, firstLoad, reload } = useJsonApi<HistoryResponse>(
-    user ? query : null,
-  )
+  const { data, error, loading, firstLoad, reload } = useJsonApi<HistoryResponse>(user ? query : null)
 
   const routes = data?.routes ?? []
   const summary = data?.summary ?? null
@@ -175,11 +174,7 @@ export default function LogistHistoryPage() {
 
   return (
     <div className="px-4 pb-24 pt-3">
-      <LogistHeader
-        back
-        title="История рейсов"
-        subtitle="Что возили, по какому маршруту и кто ещё не заплатил"
-      />
+      <LogistHeader back title="История рейсов" subtitle="Что возили, по какому маршруту и кто ещё не заплатил" />
 
       {/* ── Период: первый вопрос логиста — «за сколько назад» ── */}
       <div className="mt-3 flex gap-2" role="group" aria-label="Период истории">
@@ -192,9 +187,7 @@ export default function LogistHistoryPage() {
               onClick={() => setDays(period.days as number)}
               aria-pressed={active}
               className={`min-h-[44px] flex-1 rounded-xl text-[14px] font-medium transition-colors active:opacity-70 ${
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-border bg-card text-muted-foreground"
+                active ? "bg-primary text-primary-foreground" : "border border-border bg-card text-muted-foreground"
               }`}
             >
               {period.label}
@@ -239,15 +232,17 @@ export default function LogistHistoryPage() {
         </label>
       </div>
 
+      <p role="status" className="text-xs text-muted-foreground">
+        Оплаты по отметкам могут быть неполными. Заказы с журналом и неизвестными сроками требуют сверки.
+        {data?.ledgerAvailable === false ? " Журнал сейчас недоступен." : ""}
+      </p>
       {/* ── Переключатель «только неоплата»: быстрый разбор долгов ── */}
       <button
         type="button"
         onClick={() => setOnlyOverdue((value) => !value)}
         aria-pressed={onlyOverdue}
         className={`mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-[14px] font-medium transition-colors active:opacity-70 ${
-          onlyOverdue
-            ? "bg-destructive/12 text-destructive"
-            : "border border-border bg-card text-muted-foreground"
+          onlyOverdue ? "bg-destructive/12 text-destructive" : "border border-border bg-card text-muted-foreground"
         }`}
       >
         <AlertTriangle className="h-4 w-4" />
@@ -262,21 +257,9 @@ export default function LogistHistoryPage() {
             value={summary.routes}
             loading={firstLoad && loading}
           />
-          <KpiCard
-            label="Заказов в рейсах"
-            value={summary.orders}
-            loading={firstLoad && loading}
-          />
-          <KpiCard
-            label="Километров"
-            value={formatKm(summary.distanceKm)}
-            loading={firstLoad && loading}
-          />
-          <KpiCard
-            label="Перевезено"
-            value={formatWeightKg(summary.cargoWeightKg)}
-            loading={firstLoad && loading}
-          />
+          <KpiCard label="Заказов в рейсах" value={summary.orders} loading={firstLoad && loading} />
+          <KpiCard label="Километров" value={formatKm(summary.distanceKm)} loading={firstLoad && loading} />
+          <KpiCard label="Перевезено" value={formatWeightKg(summary.cargoWeightKg)} loading={firstLoad && loading} />
         </div>
       ) : null}
 
@@ -294,9 +277,7 @@ export default function LogistHistoryPage() {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Просрочено</span>
-              <span
-                className={`font-semibold ${summary.overdueAmount > 0 ? "text-destructive" : "text-foreground"}`}
-              >
+              <span className={`font-semibold ${summary.overdueAmount > 0 ? "text-destructive" : "text-foreground"}`}>
                 {formatMoney(summary.overdueAmount)}
               </span>
             </div>
@@ -320,7 +301,7 @@ export default function LogistHistoryPage() {
         {!error && !loading && routes.length === 0 ? (
           <EmptyState
             icon={<HistoryIcon className="h-8 w-8" />}
-            title={onlyOverdue ? "Просрочек оплаты нет" : `За ${periodLabel.toLowerCase()} рейсов нет`}
+            title={onlyOverdue ? "Нет просрочек по известным срокам" : `За ${periodLabel.toLowerCase()} рейсов нет`}
             description={
               onlyOverdue
                 ? "По рейсам этого периода все заказы оплачены или ещё ждут срока."
@@ -374,9 +355,7 @@ export default function LogistHistoryPage() {
                       </div>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <div className="text-[15px] font-semibold text-foreground">
-                        {formatMoney(route.amount)}
-                      </div>
+                      <div className="text-[15px] font-semibold text-foreground">{formatMoney(route.amount)}</div>
                       {route.overdueCount > 0 ? (
                         <div className="rounded-md bg-destructive/12 px-1.5 py-0.5 text-[12px] font-medium text-destructive">
                           долг {formatMoney(route.overdueAmount)}
@@ -413,7 +392,11 @@ export default function LogistHistoryPage() {
                                   {shortCity(order.routeFrom)} → {shortCity(order.routeTo)}
                                 </div>
                                 <div className="mt-0.5 text-[13px] text-muted-foreground">
-                                  {[order.cargoType, order.weight ? formatWeightKg(order.weight) : null, order.distance ? formatKm(order.distance) : null]
+                                  {[
+                                    order.cargoType,
+                                    order.weight ? formatWeightKg(order.weight) : null,
+                                    order.distance ? formatKm(order.distance) : null,
+                                  ]
                                     .filter(Boolean)
                                     .join(" · ")}
                                 </div>
@@ -457,9 +440,7 @@ export default function LogistHistoryPage() {
                                     {phone}
                                   </a>
                                 ) : (
-                                  <span className="text-[12px] text-muted-foreground">
-                                    Телефон клиента не указан
-                                  </span>
+                                  <span className="text-[12px] text-muted-foreground">Телефон клиента не указан</span>
                                 )}
                                 <Link
                                   href={`/lm/orders/${order.id}`}

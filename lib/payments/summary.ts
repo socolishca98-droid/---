@@ -50,14 +50,77 @@ export function isVisiblePaymentOrReview(order: {
   isPaid?: boolean | null
   paymentType?: string | null
   ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
 }): boolean {
-  return isVisiblePayment(order) || needsPossiblePrepaymentReview(order) || Boolean(order.ledger)
+  return (
+    isVisiblePayment(order) ||
+    normalizeOrderStatus(order.status) === "cancelled" ||
+    Boolean(order.ledger) ||
+    Boolean(order.ledgerUnavailable)
+  )
+}
+
+export type PaymentBucket = "planned" | "review" | "pending" | "paid" | "settled" | "closed"
+
+/** Разделение не предполагает, что цена заказа равна сумме предоплаты или поступления. */
+export function paymentBucket(
+  order: PaymentOrderInput & { ledger?: LedgerOverview | null; ledgerUnavailable?: boolean },
+  now: Date = new Date()
+): PaymentBucket {
+  const status = normalizeOrderStatus(order.status)
+  if (status === "cancelled") {
+    if (!order.ledger || !order.ledger.historyComplete) return "review"
+    return BigInt(order.ledger.recordedPayments) > BigInt(order.ledger.recordedRefunds) ? "review" : "closed"
+  }
+  if (status === "rejected" || status === "expired")
+    return order.ledger || order.isPaid || order.ledgerUnavailable ? "review" : "closed"
+  if (order.ledgerUnavailable) return "review"
+  // Старые итоги не умеют вычитать частичные операции. Не объявляем цену остатком.
+  if (order.ledger) {
+    const price = order.agreedPrice
+    if (
+      order.ledger.historyComplete &&
+      typeof price === "number" &&
+      Number.isSafeInteger(price) &&
+      price > 0 &&
+      BigInt(order.ledger.recordedPayments) - BigInt(order.ledger.recordedRefunds) === BigInt(price) * BigInt(100)
+    )
+      return "settled"
+    return "review"
+  }
+  if (order.paymentType?.trim().toLowerCase() === "prepay") return "review"
+  if (order.isPaid) return "paid"
+  if (!status) return "review"
+  if (status === "search" || status === "negotiation") return "planned"
+  const due = paymentDueDate(order)
+  if (!due) return status === "delivered" || Boolean(order.dueDate) ? "review" : "planned"
+  return daysBetween(due, now) >= 0 ? "pending" : "planned"
+}
+
+export function withPaymentLedger(
+  row: PaymentRow,
+  ledger: LedgerOverview | null,
+  now: Date,
+  ledgerAvailable = true
+): PaymentRow {
+  const result = { ...row, ledger, ledgerUnavailable: !ledgerAvailable }
+  const bucket = paymentBucket({ ...result, dueDate: result.rawDueDate }, now)
+  return {
+    ...result,
+    bucket,
+    isOverdue: bucket === "pending" && result.overdueDays > 0,
+    overdueDays: bucket === "pending" ? result.overdueDays : 0,
+  }
 }
 
 /** Краткая подпись в карточках заказа и клиента, где сумма не должна выглядеть долгом. */
 export function paymentOrderLabel(order: { status?: string | null; isPaid?: boolean | null }): string {
-  if (order.isPaid) return "Оплачен"
-  return isNonPayableStatus(order.status) ? "Оплата не требуется" : "Не оплачен"
+  const status = normalizeOrderStatus(order.status)
+  if (status === "cancelled") return "Отменён · Проверьте расчёты"
+  if (order.isPaid) return "Отмечен оплаченным"
+  if (status === "rejected" || status === "expired") return "Закрыт · Проверьте расчёты"
+  if (status === "search" || status === "negotiation") return "Условия согласуются"
+  return "Уточнить оплату"
 }
 
 export type PaymentOrderInput = {
@@ -104,10 +167,14 @@ export type PaymentRow = {
   status: string | null
   createdAt: Date | null
   amount: number
+  agreedPrice: number | null
   paymentType: string | null
   vatType: string | null
   deferredDays: number
   dueDate: Date | null
+  rawDueDate: Date | null
+  deliveredAt: Date | null
+  bucket: PaymentBucket
   /** Отсрочка есть (deferredDays > 0 или задан срок оплаты). */
   isDeferred: boolean
   isPaid: boolean
@@ -118,6 +185,7 @@ export type PaymentRow = {
   remindedAt: Date | null
   reminderCount: number
   ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
 }
 
 export type PaymentsSummary = {
@@ -130,7 +198,10 @@ export type PaymentsSummary = {
   deferredCount: number
   overdueCount: number
   paidCount: number
+  settledCount: number
   totalOrders: number
+  reviewCount: number
+  plannedCount: number
   /** Среднее число дней от срока оплаты до фактической оплаты. */
   avgPaymentDays: number | null
 }
@@ -243,19 +314,16 @@ export function daysBetween(from: Date, to: Date): number {
   return Math.round(ms / 86_400_000)
 }
 
-/** Срок оплаты: явная дата важнее расчёта по отсрочке. */
+/** Явная дата без отсрочки, либо отсрочка от фактической доставки.
+ * Старые даты могли быть автоматически получены от создания/дедлайна; при расхождении источник неизвестен. */
 export function paymentDueDate(order: PaymentOrderInput): Date | null {
-  if (order.dueDate) return order.dueDate
-
   const deferred = typeof order.deferredDays === "number" ? order.deferredDays : 0
-  if (deferred <= 0) return null
-
-  const base = order.deliveredAt ?? order.deadline ?? order.createdAt
-  if (!base) return null
-
-  const due = new Date(base)
-  due.setDate(due.getDate() + deferred)
-  return due
+  if (deferred <= 0) return order.dueDate ?? null
+  if (!order.deliveredAt) return null
+  const calculated = new Date(order.deliveredAt)
+  calculated.setDate(calculated.getDate() + deferred)
+  if (order.dueDate && daysBetween(calculated, order.dueDate) !== 0) return null
+  return calculated
 }
 
 /** Есть ли у заказа отсрочка: либо дни, либо заданный срок оплаты. */
@@ -266,7 +334,9 @@ export function isDeferredOrder(order: PaymentOrderInput): boolean {
 
 /** Сколько дней оплата уже просрочена (0 — не просрочена или уже оплачена). */
 export function overdueDaysFor(order: PaymentOrderInput, now: Date = new Date()): number {
-  if (order.isPaid || isNonPayableStatus(order.status)) return 0
+  if (order.isPaid || isNonPayableStatus(order.status) || order.paymentType?.trim().toLowerCase() === "prepay") return 0
+  const status = normalizeOrderStatus(order.status)
+  if (!status || status === "search" || status === "negotiation") return 0
   const due = paymentDueDate(order)
   if (!due) return 0
   const diff = daysBetween(due, now)
@@ -278,6 +348,7 @@ export function buildPaymentRow(order: PaymentOrderInput, now: Date = new Date()
   const dueDate = paymentDueDate(order)
   const overdueDays = overdueDaysFor(order, now)
 
+  const bucket = paymentBucket(order, now)
   return {
     id: order.id,
     clientId: order.clientId ?? order.client?.id ?? null,
@@ -293,6 +364,7 @@ export function buildPaymentRow(order: PaymentOrderInput, now: Date = new Date()
     status: order.status ?? null,
     createdAt: order.createdAt ?? null,
     amount: orderAmount(order),
+    agreedPrice: order.agreedPrice ?? null,
     // «prepay» — историческое условие, а не подтверждение получения денег.
     paymentType:
       normalizePaymentType(order.paymentType) ??
@@ -300,11 +372,14 @@ export function buildPaymentRow(order: PaymentOrderInput, now: Date = new Date()
     vatType: order.vatType ?? null,
     deferredDays: typeof order.deferredDays === "number" ? order.deferredDays : 0,
     dueDate,
+    rawDueDate: order.dueDate ?? null,
+    deliveredAt: order.deliveredAt ?? null,
+    bucket,
     isDeferred: isDeferredOrder(order),
     isPaid: Boolean(order.isPaid),
     paidAt: order.paidAt ?? null,
-    isOverdue: overdueDays > 0,
-    overdueDays,
+    isOverdue: bucket === "pending" && overdueDays > 0,
+    overdueDays: bucket === "pending" ? overdueDays : 0,
     remindedAt: reminder?.lastAt ?? null,
     reminderCount: reminder?.count ?? 0,
   }
@@ -324,11 +399,11 @@ export function buildPaymentsSummary(rows: PaymentRow[]): PaymentsSummary {
 
   const paymentTerms: number[] = []
 
-  const visibleRows = rows.filter(isVisiblePayment)
+  const visibleRows = rows.filter((row) => row.bucket === "pending" || row.bucket === "paid")
   for (const row of visibleRows) {
-    if (!isNonPayableStatus(row.status)) totalRevenue += row.amount
+    totalRevenue += row.amount
 
-    if (row.isPaid) {
+    if (row.bucket === "paid") {
       totalPaid += row.amount
       paidCount += 1
 
@@ -363,7 +438,10 @@ export function buildPaymentsSummary(rows: PaymentRow[]): PaymentsSummary {
     deferredCount,
     overdueCount,
     paidCount,
-    totalOrders: visibleRows.length,
+    settledCount: rows.filter((row) => row.bucket === "settled").length,
+    totalOrders: rows.length,
+    reviewCount: rows.filter((row) => row.bucket === "review").length,
+    plannedCount: rows.filter((row) => row.bucket === "planned").length,
     avgPaymentDays:
       paymentTerms.length > 0
         ? Math.round(paymentTerms.reduce((sum, value) => sum + value, 0) / paymentTerms.length)
@@ -381,7 +459,7 @@ export function buildDebtors(rows: PaymentRow[]): Debtor[] {
   const groups = new Map<string, Debtor>()
 
   for (const row of rows) {
-    if (row.isPaid || !isVisiblePayment(row) || row.amount <= 0) continue
+    if (row.bucket !== "pending" || row.amount <= 0) continue
 
     const key = row.clientId ?? `name:${normNameKey(row.clientName)}`
     const current: Debtor = groups.get(key) ?? {
@@ -452,7 +530,7 @@ export const ACCOUNTING_COLUMNS: AccountingColumn[] = [
   { key: "client", title: "Клиент" },
   { key: "inn", title: "ИНН" },
   { key: "route", title: "Маршрут" },
-  { key: "amount", title: "Сумма, ₽" },
+  { key: "amount", title: "Цена заказа, ₽" },
   { key: "vat", title: "НДС" },
   { key: "paymentType", title: "Форма оплаты" },
   { key: "dueDate", title: "Срок оплаты" },
@@ -471,16 +549,28 @@ function csvDate(date: Date | null | undefined): string {
   return `${day}.${month}.${date.getFullYear()}`
 }
 
-export function paymentStateLabel(row: PaymentRow): string {
-  if (needsPossiblePrepaymentReview(row)) return "Отменён · Проверить предоплату и возврат"
-  if (!row.isPaid && row.ledger && normalizeOrderStatus(row.status) === "cancelled")
-    return "Отменён · Проверить возврат"
-  if (needsRefundReview(row)) return "Оплачен · Отменён · Проверить возврат"
-  if (row.isPaid) return isNonPayableStatus(row.status) ? `Оплачен · ${orderStatusLabel(row.status)}` : "Оплачен"
-  if (isNonPayableStatus(row.status)) return orderStatusLabel(row.status)
-  if (row.isOverdue) return `Просрочен на ${row.overdueDays} дн.`
-  if (row.dueDate) return "Ожидает оплаты"
-  return "Срок не задан"
+export function paymentStateLabel(
+  row: Pick<
+    PaymentRow,
+    "bucket" | "status" | "ledger" | "ledgerUnavailable" | "paymentType" | "isOverdue" | "overdueDays"
+  >
+): string {
+  const status = normalizeOrderStatus(row.status)
+  if (row.bucket === "review") {
+    if (status === "cancelled") return "Отменён · Проверить оплату и возврат"
+    if (row.ledgerUnavailable) return "Журнал недоступен · Проверить оплату"
+    if (row.ledger) return "Проверить журнал платежей"
+    if (row.paymentType === "prepay") return "Предоплата · Проверить условия"
+    return "Уточнить срок оплаты"
+  }
+  if (row.bucket === "paid") return "Отмечен оплаченным"
+  if (row.bucket === "settled") return "Оплачено по журналу"
+  if (row.bucket === "closed")
+    return status === "cancelled" && row.ledger?.historyComplete
+      ? "Отменён · История сверена"
+      : orderStatusLabel(row.status)
+  if (row.bucket === "planned") return "Предстоящий заказ · Не долг"
+  return row.isOverdue ? `Просрочен на ${row.overdueDays} дн.` : "Срок оплаты наступил"
 }
 
 /**
@@ -537,5 +627,5 @@ export function overdueReminderText(row: PaymentRow): { title: string; message: 
 
 /** Оплата считается просроченной, только если срок прошёл и денег нет. */
 export function isOverdueRow(row: PaymentRow): boolean {
-  return !row.isPaid && !isNonPayableStatus(row.status) && row.isOverdue
+  return row.bucket === "pending" && row.isOverdue
 }

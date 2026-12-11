@@ -140,10 +140,14 @@ export default function LogistClientsPage() {
                           {overdue > 0 ? `Просрочено ${formatMoney(overdue)}` : `Не оплачено ${formatMoney(unpaid)}`}
                         </span>
                       </p>
+                    ) : client.stats?.reviewCount ? (
+                      <p className="text-[12px] font-semibold text-amber-400">
+                        Проверить оплаты: {client.stats.reviewCount}
+                      </p>
                     ) : (
                       <p className="flex items-center gap-1.5 text-[12px] font-semibold text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                        Долгов нет
+                        По известным срокам долгов нет
                       </p>
                     )}
                     {tel ? (

@@ -6,13 +6,23 @@
 // своих записей, чужие данные в отчёт не попадают, период уважается, выгрузка
 // совпадает с экраном, а разбор опирается на реальные отклонения.
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as reportsGet } from "@/app/api/reports/route"
 import { GET as exportGet } from "@/app/api/reports/export/route"
+
+const ledgerMock = vi.hoisted(() => ({ byOrganization: new Map<string, Map<string, unknown>>(), fail: false }))
+vi.mock("@/lib/payments/ledger-overview", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/payments/ledger-overview")>()),
+  loadLedgerOverview: async (_db: unknown, org: string) => {
+    if (ledgerMock.fail) throw new Error("journal unavailable")
+    return ledgerMock.byOrganization.get(org) ?? new Map()
+  },
+  loadLedgerFlows: async () => ({ recordedPayments: "0", recordedRefunds: "0", operations: 0 }),
+}))
 
 let world: World
 let cookieA: string
@@ -59,6 +69,10 @@ function seedExpense(id: string, organizationId: string, routeId: string, extra:
 }
 
 beforeEach(async () => {
+  ledgerMock.byOrganization.clear()
+  ledgerMock.fail = false
+  vi.stubEnv("DATABASE_URL", "postgresql://localhost/isolated")
+  vi.stubEnv("PAYMENT_LEDGER_DISABLED", "0")
   world = seedWorld()
   cookieA = await sessionCookie({ userId: world.adminA, role: "admin", kind: "staff" })
   cookieB = await sessionCookie({ userId: world.adminB, role: "admin", kind: "staff" })
@@ -113,6 +127,8 @@ beforeEach(async () => {
   seedExpense("fuelB", world.orgB, world.routeB, { amount: 999999, liters: 9999 })
 })
 
+afterEach(() => vi.unstubAllEnvs())
+
 describe("отчёт (GET /api/reports)", () => {
   it("без сессии и с водительской сессией — 401", async () => {
     const anonymous = await reportsGet(makeRequest("GET", "/api/reports"))
@@ -160,7 +176,8 @@ describe("отчёт (GET /api/reports)", () => {
     const body = await response.json()
     expect(response.status).toBe(200)
     expect(body.report.finance.revenueRub).toBe(100000)
-    expect(body.report.payments.paidRub).toBe(70000)
+    expect(body.report.payments.paidRub).toBe(0)
+    expect(body.report.payments.reviewCount).toBe(1)
     expect(body.report.drivers[0].revenueRub).toBe(100000)
     expect(body.report.vehicles[0].revenueRub).toBe(100000)
     expect(body.byDriver[0].revenueRub).toBe(100000)
@@ -200,6 +217,42 @@ describe("отчёт (GET /api/reports)", () => {
     const overdue = body.insights.find((insight: any) => insight.id === "payments-overdue")
     expect(overdue.level).toBe("risk")
     expect(overdue.source).toBe("Оплаты")
+  })
+
+  it("частичная оплата в журнале не превращается в полный долг и просрочку", async () => {
+    ledgerMock.byOrganization.set(
+      world.orgA,
+      new Map([
+        [
+          world.orderA,
+          {
+            recordedPayments: "3000000",
+            recordedRefunds: "0",
+            historyComplete: true,
+          },
+        ],
+      ])
+    )
+    const response = await reportsGet(
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
+    )
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body.report.payments.pendingRub).toBe(0)
+    expect(body.report.payments.overdueRub).toBe(0)
+    expect(body.report.payments.reviewCount).toBe(1)
+    expect(body.insights.map((insight: { id: string }) => insight.id)).not.toContain("payments-overdue")
+  })
+
+  it("ошибка журнала не выдаёт неподтверждённый долг в отчёте", async () => {
+    ledgerMock.fail = true
+    const response = await reportsGet(
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
+    )
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body.report.payments.overdueRub).toBe(0)
+    expect(body.report.payments.reviewCount).toBe(1)
   })
 
   it("период уважается: пустое окно даёт нули, а не данные из другого месяца", async () => {

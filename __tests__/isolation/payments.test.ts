@@ -7,7 +7,7 @@
 // это настоящее уведомление логистам (и не чаще одного раза в день), а выгрузка
 // для бухгалтерии не уводит чужие данные.
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
@@ -15,6 +15,20 @@ import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type 
 import { GET as paymentsGet, PATCH as paymentsPatch, POST as paymentsPost } from "@/app/api/payments/route"
 import { GET as exportGet } from "@/app/api/payments/export/route"
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
+
+// Изоляционные API-тесты используют in-memory Prisma, не умеющую выполнять SQL.
+// Журнал подменяется отдельно; интеграция с PostgreSQL проверяется своим набором.
+const ledgerMock = vi.hoisted(() => ({ byOrganization: new Map<string, Map<string, unknown>>(), fail: false }))
+vi.mock("@/lib/payments/ledger-overview", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/payments/ledger-overview")>()
+  return {
+    ...actual,
+    loadLedgerOverview: async (_db: unknown, organizationId: string) => {
+      if (ledgerMock.fail) throw new Error("journal unavailable")
+      return ledgerMock.byOrganization.get(organizationId) ?? new Map()
+    },
+  }
+})
 
 let world: World
 let cookieA: string
@@ -42,6 +56,7 @@ function seedOrder(slug: string, extra: Record<string, unknown> = {}) {
     deadline: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000),
     price: 50000,
     isPaid: false,
+    dueDate: TODAY,
     ...extra,
   })
   return id
@@ -85,6 +100,10 @@ function remindersOf(organizationId: string) {
 }
 
 beforeEach(async () => {
+  ledgerMock.byOrganization.clear()
+  ledgerMock.fail = false
+  vi.stubEnv("DATABASE_URL", "postgresql://localhost/isolated")
+  vi.stubEnv("PAYMENT_LEDGER_DISABLED", "0")
   world = seedWorld()
   cookieA = await sessionCookie({ userId: world.adminA, role: "admin", kind: "staff" })
   cookieB = await sessionCookie({ userId: world.adminB, role: "admin", kind: "staff" })
@@ -101,9 +120,12 @@ beforeEach(async () => {
     if (row) {
       row.price = null
       row.agreedPrice = null
+      row.status = "rejected"
     }
   }
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 describe("список оплат (GET /api/payments)", () => {
   it("без сессии — 401, водительская сессия оплат не видит", async () => {
@@ -129,10 +151,10 @@ describe("список оплат (GET /api/payments)", () => {
 
     expect(response.status).toBe(200)
     expect(data.stats.totalOrders).toBe(4)
-    expect(data.stats.totalRevenue).toBe(105000) // 40k + 30k + 20k + 15k (согласованная важнее)
+    expect(data.stats.totalRevenue).toBe(75000) // 40k отмечено + 20k и 15k к получению; 30k на проверке
     expect(data.stats.totalPaid).toBe(40000)
-    expect(data.stats.totalPending).toBe(65000)
-    expect(data.stats.totalDeferred).toBe(50000)
+    expect(data.stats.totalPending).toBe(35000)
+    expect(data.stats.totalDeferred).toBe(35000)
     expect(data.stats.deferredCount).toBe(2)
     expect(data.stats.totalOverdue).toBe(20000)
     expect(data.stats.overdueCount).toBe(1)
@@ -150,7 +172,9 @@ describe("список оплат (GET /api/payments)", () => {
     expect(response.status).toBe(200)
     expect(row.paymentType).toBe("prepay")
     expect(row.isPaid).toBe(false)
-    expect(data.stats.totalPending).toBe(20000)
+    expect(row.bucket).toBe("review")
+    expect(data.stats.totalPending).toBe(0)
+    expect(data.stats.totalPaid).toBe(0)
     const csvResponse = await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))
     expect(await csvResponse.text()).toContain("Предоплата")
   })
@@ -172,7 +196,22 @@ describe("список оплат (GET /api/payments)", () => {
     const csv = await (await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))).text()
     expect(csv).toContain(id)
     expect(csv).not.toContain(foreign)
-    expect(csv).toContain("Проверить предоплату и возврат")
+    expect(csv).toContain("Проверить оплату и возврат")
+  })
+
+  it("недоступная база журнала не разрешает выгрузку и напоминания", async () => {
+    vi.stubEnv("DATABASE_URL", "file:isolated.db")
+    try {
+      const id = seedOrder("ledger-unavailable", { dueDate: PAST })
+      const { data } = await listPayments(cookieA, "?tab=all")
+      expect(data.ledgerAvailable).toBe(false)
+      expect(data.orders.find((row: { id: string }) => row.id === id).bucket).toBe("review")
+      expect((await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))).status).toBe(503)
+      expect((await remind(cookieA, { orderId: id })).response.status).toBe(503)
+      expect(remindersOf(world.orgA)).toHaveLength(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it("при отключённом журнале не выгружает неполные платежи и не отправляет старые напоминания", async () => {
@@ -190,6 +229,74 @@ describe("список оплат (GET /api/payments)", () => {
     }
   })
 
+  it("API разделяет будущие заказы, сверку журнала и реально наступивший срок", async () => {
+    const upcoming = seedOrder("upcoming", { status: "negotiation", dueDate: PAST, price: 11000 })
+    const prepay = seedOrder("advance", { paymentType: "prepay", isPaid: true, price: 12000 })
+    const partial = seedOrder("partial", { price: 13000, agreedPrice: 13000, dueDate: PAST })
+    const settled = seedOrder("settled", { price: 14000, agreedPrice: 14000, dueDate: PAST })
+    const cancel = seedOrder("cancel-with-money", { status: "cancelled", price: 15000 })
+    const returned = seedOrder("cancel-returned", { status: "cancelled", price: 16000 })
+    const due = seedOrder("due", { price: 17000, dueDate: PAST })
+    const foreign = seedOrder("foreign-ledger", { organizationId: world.orgB, price: 999000, dueDate: PAST })
+    const entry = (p: string, r: string, historyComplete: boolean) => ({
+      recordedPayments: p,
+      recordedRefunds: r,
+      historyComplete,
+    })
+    ledgerMock.byOrganization.set(
+      world.orgA,
+      new Map([
+        [partial, entry("300000", "0", true)],
+        [settled, entry("1400000", "0", true)],
+        [cancel, entry("500000", "100000", false)],
+        [returned, entry("700000", "700000", true)],
+      ])
+    )
+    ledgerMock.byOrganization.set(world.orgB, new Map([[foreign, entry("100000", "0", false)]]))
+
+    const all = await listPayments(cookieA, "?tab=all")
+    const bucket = (id: string) => all.data.orders.find((r: { id: string }) => r.id === id)?.bucket
+    expect(all.data.ledgerAvailable).toBe(true)
+    expect([
+      bucket(upcoming),
+      bucket(prepay),
+      bucket(partial),
+      bucket(settled),
+      bucket(cancel),
+      bucket(returned),
+      bucket(due),
+    ]).toEqual(["planned", "review", "review", "settled", "review", "closed", "pending"])
+    expect(all.data.orders.some((r: { id: string }) => r.id === foreign)).toBe(false)
+    expect(all.data.stats.totalPending).toBe(17000)
+    expect(all.data.stats.totalPaid).toBe(0)
+    expect(all.data.debtors.reduce((sum: number, d: { debt: number }) => sum + d.debt, 0)).toBe(17000)
+    expect((await listPayments(cookieA, "?tab=paid")).data.orders.map((r: { id: string }) => r.id)).toEqual([settled])
+
+    const csv = await (await exportGet(makeRequest("GET", "/api/payments/export?tab=all", { cookie: cookieA }))).text()
+    expect(csv).toContain("Предстоящий заказ · Не долг")
+    expect(csv).toContain("Оплачено по журналу")
+    expect(csv).toContain("Проверить оплату и возврат")
+    expect(csv).not.toContain(foreign)
+    const reminders = await remind(cookieA, { allOverdue: true })
+    expect(reminders.data.created).toBe(1)
+    expect(reminders.data.orders.map((r: { orderId: string }) => r.orderId)).toEqual([due])
+
+    const changed = await patchPayment(cookieA, { orderId: partial, vatType: "vat20" })
+    expect(changed.data.order.bucket).toBe("review")
+    expect(changed.data.order.ledger.recordedPayments).toBe("300000")
+  })
+
+  it("ошибка чтения журнала не принимается за пустую историю", async () => {
+    const id = seedOrder("journal-error", { status: "delivered", dueDate: PAST })
+    ledgerMock.fail = true
+    const result = await listPayments(cookieA, "?tab=all")
+    expect(result.data.ledgerAvailable).toBe(false)
+    expect(result.data.orders.find((r: { id: string }) => r.id === id).bucket).toBe("review")
+    expect((await exportGet(makeRequest("GET", "/api/payments/export", { cookie: cookieA }))).status).toBe(503)
+    expect((await remind(cookieA, { orderId: id })).response.status).toBe(503)
+    expect(remindersOf(world.orgA)).toHaveLength(0)
+  })
+
   it("чужие заказы и нулевые суммы в оплаты не попадают", async () => {
     const mineId = seedOrder("mine", { price: 20000 })
     const foreignId = seedOrder("foreign", { price: 999000, organizationId: world.orgB })
@@ -203,21 +310,27 @@ describe("список оплат (GET /api/payments)", () => {
   })
 
   it("вкладки: ожидают, с отсрочкой, просрочены, оплачено", async () => {
-    seedOrder("plain", { price: 10000 })
+    const plainId = seedOrder("plain", { price: 10000 })
     const deferredId = seedOrder("deferred", {
       price: 20000,
       deferredDays: 14,
-      dueDate: new Date(Date.now() + 86400000),
+      deliveredAt: new Date(Date.now() - 13 * 86400000),
+      dueDate: null,
     })
     const overdueId = seedOrder("overdue", { price: 30000, dueDate: PAST })
     const paidId = seedOrder("paid", { price: 40000, isPaid: true, paidAt: TODAY })
 
     const pending = await listPayments(cookieA, "?tab=pending")
-    expect(pending.data.orders).toHaveLength(3)
+    expect(pending.data.orders.map((row: { id: string }) => row.id)).toEqual(
+      expect.arrayContaining([plainId, overdueId])
+    )
+    expect(pending.data.orders).toHaveLength(2)
 
     const deferred = await listPayments(cookieA, "?tab=deferred")
-    // список идёт по сроку оплаты: просроченное раньше будущего
-    expect(deferred.data.orders.map((row: any) => row.id)).toEqual([overdueId, deferredId])
+    expect(deferred.data.orders.map((row: any) => row.id)).toEqual(expect.arrayContaining([overdueId, plainId]))
+    expect((await listPayments(cookieA, "?tab=planned")).data.orders.map((row: { id: string }) => row.id)).toContain(
+      deferredId
+    )
 
     const overdue = await listPayments(cookieA, "?tab=overdue")
     expect(overdue.data.orders.map((row: any) => row.id)).toEqual([overdueId])
@@ -231,7 +344,7 @@ describe("список оплат (GET /api/payments)", () => {
     expect(garbage.data.tab).toBe("all")
 
     // статистика считается по всей базе, а не по выбранной вкладке
-    expect(overdue.data.stats.pendingCount).toBe(3)
+    expect(overdue.data.stats.pendingCount).toBe(2)
     expect(overdue.data.stats.paidCount).toBe(1)
   })
 
@@ -309,13 +422,14 @@ describe("условия и отметка оплаты (PATCH /api/payments)", 
     expect(reset.data.order.paidAt).toBeNull()
   })
 
-  it("отсрочка считает срок так же, как список платежей: доставка → срок заказа → оформление", async () => {
+  it("отсрочка считается только от фактической доставки и не сохраняется как ручная дата", async () => {
     // 1) есть фактическая доставка — срок считаем от неё
     const delivered = seedOrder("mine", {
       price: 50000,
       createdAt: new Date("2026-09-01T10:00:00"),
       deadline: new Date("2026-09-05T10:00:00"),
       deliveredAt: new Date("2026-09-10T10:00:00"),
+      dueDate: null,
     })
 
     const byDelivery = await patchPayment(cookieA, { orderId: delivered, deferredDays: 14 })
@@ -328,16 +442,19 @@ describe("условия и отметка оплаты (PATCH /api/payments)", 
     const row = list.data.orders.find((item: { id: string }) => item.id === delivered)
     expect(new Date(row.dueDate).toISOString().slice(0, 10)).toBe("2026-09-24")
 
-    // 2) доставки ещё не было — берём срок по заказу
+    expect(memoryDb.find("order", delivered)?.dueDate).toBeNull()
+
+    // Даты создания и дедлайна не подтверждают дату доставки.
     const planned = seedOrder("mine2", {
       price: 50000,
       createdAt: new Date("2026-09-01T10:00:00"),
       deadline: new Date("2026-09-05T10:00:00"),
       deliveredAt: null,
+      dueDate: null,
     })
 
     const byDeadline = await patchPayment(cookieA, { orderId: planned, deferredDays: 14 })
-    expect(new Date(byDeadline.data.order.dueDate).toISOString().slice(0, 10)).toBe("2026-09-19")
+    expect(byDeadline.data.order.dueDate).toBeNull()
 
     // снятие отсрочки убирает и срок
     const cleared = await patchPayment(cookieA, { orderId: delivered, deferredDays: null })
@@ -481,6 +598,18 @@ describe("выгрузка для бухгалтерии (GET /api/payments/expo
     expect(csv).not.toContain("ООО Чужой")
   })
 
+  it("поиск ограничивает CSV теми же заказами, что и список", async () => {
+    const match = seedOrder("csv-match", { clientName: "ООО Тюльпан", price: 10000 })
+    const other = seedOrder("csv-other", { clientName: "ООО Ромашка", price: 20000 })
+    const listed = await listPayments(cookieA, "?tab=all&q=тюльпан")
+    const response = await exportGet(makeRequest("GET", "/api/payments/export?tab=all&q=тюльпан", { cookie: cookieA }))
+    const csv = await response.text()
+    expect(listed.data.orders.map((row: { id: string }) => row.id)).toEqual([match])
+    expect(response.headers.get("x-payments-count")).toBe("1")
+    expect(csv).toContain(match)
+    expect(csv).not.toContain(other)
+  })
+
   it("выгрузка чужой сессии не содержит заказов соседней организации", async () => {
     const mineId = seedOrder("mine", { price: 10000 })
     seedOrder("foreign", { price: 20000, organizationId: world.orgB })
@@ -500,7 +629,7 @@ describe("выгрузка для бухгалтерии (GET /api/payments/expo
 })
 
 describe("отменённые заказы и оплаты", () => {
-  it("неоплаченные исключены из вкладок, долгов, выгрузки и напоминаний; оплаченная история сохранена", async () => {
+  it("отмены видны для проверки, но не создают долг или напоминание", async () => {
     const excluded = ["cancelled", "rejected", "expired", " cancelled "].map((status, index) =>
       seedOrder(`excluded${index}`, { status, dueDate: PAST, price: 10000 + index })
     )
@@ -514,25 +643,33 @@ describe("отменённые заказы и оплаты", () => {
     const delivered = seedOrder("valid-delivered", { status: "delivered", dueDate: PAST, price: 20000 })
     const active = seedOrder("valid-active", { status: "in_route", price: 30000 })
 
-    for (const tab of ["all", "pending", "deferred", "overdue", "paid"]) {
+    for (const tab of ["all", "pending", "deferred", "overdue", "paid", "review"]) {
       const { data } = await listPayments(cookieA, `?tab=${tab}`)
-      for (const id of excluded) expect(data.orders.map((row: { id: string }) => row.id)).not.toContain(id)
-      expect(data.stats.totalOrders).toBe(3)
+      expect(data.orders.map((row: { id: string }) => row.id)).not.toEqual(
+        expect.arrayContaining([excluded[1], excluded[2]])
+      )
+      expect(data.stats.totalOrders).toBe(5)
       expect(data.stats.totalPending).toBe(50000)
-      expect(data.stats.totalPaid).toBe(40000)
+      expect(data.stats.totalPaid).toBe(0)
       expect(data.stats.totalOverdue).toBe(20000)
       expect(data.debtors[0].debt).toBe(50000)
     }
+    const review = await listPayments(cookieA, "?tab=review")
+    expect(review.data.orders.map((row: { id: string }) => row.id)).toEqual(
+      expect.arrayContaining([excluded[0], excluded[3], paid])
+    )
     const all = await listPayments(cookieA, "?tab=all")
     expect(all.data.orders.map((row: { id: string }) => row.id)).toEqual(
       expect.arrayContaining([paid, delivered, active])
     )
     const response = await exportGet(makeRequest("GET", "/api/payments/export?tab=all", { cookie: cookieA }))
     const csv = await response.text()
-    expect(response.headers.get("x-payments-count")).toBe("3")
+    expect(response.headers.get("x-payments-count")).toBe("5")
     expect(csv).toContain(paid)
-    expect(csv).toContain("Оплачен · Отменён")
-    for (const id of excluded) expect(csv).not.toContain(id)
+    expect(csv).toContain("Проверить оплату и возврат")
+    expect(csv).toContain(excluded[0])
+    expect(csv).not.toContain(excluded[1])
+    expect(csv).not.toContain(excluded[2])
 
     for (const id of excluded) {
       const single = await remind(cookieA, { orderId: id })
@@ -556,7 +693,7 @@ describe("смена статуса и крайние случаи оплаты"
     )
     expect(response.status).toBe(200)
     const after = await listPayments(cookieA, "?tab=all")
-    expect(after.data.orders.map((row: { id: string }) => row.id)).not.toContain(id)
+    expect(after.data.orders.find((row: { id: string }) => row.id === id)?.bucket).toBe("review")
     expect(after.data.stats.totalPending).toBe(0)
     expect(after.data.debtors).toHaveLength(0)
     expect((await remind(cookieA, { orderId: id })).data.created).toBe(0)
@@ -577,10 +714,10 @@ describe("смена статуса и крайние случаи оплаты"
       routeContext({ id })
     )
     expect(response.status).toBe(200)
-    const after = await listPayments(cookieA, "?tab=paid")
+    const after = await listPayments(cookieA, "?tab=review")
     expect(after.data.orders).toHaveLength(1)
     expect(after.data.orders[0]).toMatchObject({ id, status: "cancelled", isPaid: true, amount: 45000 })
-    expect(after.data.stats.totalPaid).toBe(45000)
+    expect(after.data.stats.totalPaid).toBe(0)
     expect(after.data.stats.totalPending).toBe(0)
     expect(memoryDb.find("order", id)?.paidAt).toEqual(TODAY)
     expect((await remind(cookieA, { orderId: id })).data.created).toBe(0)

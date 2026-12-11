@@ -15,7 +15,8 @@
 
 import { parseDateValue, toLocalDateKey } from "../dates"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
-import { isVisiblePayment, overdueDaysFor, paymentDueDate } from "../payments/summary"
+import { paymentBucket, overdueDaysFor } from "../payments/summary"
+import type { LedgerOverview } from "../payments/ledger-overview"
 import { EXPENSE_TYPE_LABELS, orderAmount, orderRevenue } from "../trips/history"
 
 export type ReportPreset = "7d" | "30d" | "90d" | "year" | "month" | "custom"
@@ -30,6 +31,9 @@ export type ReportOrder = {
   deadline?: Date | null
   dueDate?: Date | null
   deferredDays?: number | null
+  paymentType?: string | null
+  ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
   paidAt?: Date | null
   isPaid?: boolean | null
   price?: number | null
@@ -207,6 +211,7 @@ export type ReportResult = {
     overdueRub: number
     overdueCount: number
     deferredRub: number
+    reviewCount: number
     avgDaysToPayment: number | null
     overdueClients: Array<{ name: string; debtRub: number; overdueRub: number; orders: number }>
   }
@@ -586,7 +591,7 @@ export function buildClientsBlock(
   }
 
   for (const order of paymentOrders) {
-    if (!isVisiblePayment(order)) continue
+    if (paymentBucket(order, now) !== "pending") continue
     const amount = orderAmount(order)
     if (amount <= 0) continue
 
@@ -797,15 +802,21 @@ export function buildPaymentsBlock(orders: ReportOrder[], now: Date = new Date()
   let overdueRub = 0
   let deferredRub = 0
   let overdueCount = 0
+  let reviewCount = 0
   const paidDays: number[] = []
   const debtors = new Map<string, { name: string; debtRub: number; overdueRub: number; orders: number }>()
 
   for (const order of orders) {
-    if (!isVisiblePayment(order)) continue
+    const bucket = paymentBucket(order, now)
+    if (bucket === "review") {
+      reviewCount++
+      continue
+    }
+    if (bucket !== "paid" && bucket !== "pending") continue
     const amount = orderAmount(order)
     if (amount <= 0) continue
 
-    if (order.isPaid) {
+    if (bucket === "paid") {
       paidRub += amount
       if (order.paidAt) {
         paidDays.push(daysBetween(orderAttributionDate(order), order.paidAt))
@@ -814,17 +825,11 @@ export function buildPaymentsBlock(orders: ReportOrder[], now: Date = new Date()
     }
 
     const overdueDays = overdueDaysFor(order, now)
-    const dueDate = paymentDueDate(order)
-
     if (overdueDays > 0) {
       overdueRub += amount
       overdueCount += 1
-    } else if (dueDate) {
-      // Срок известен и ещё не наступил — это отсрочка, а не «просто ждём»
-      deferredRub += amount
-    } else {
-      pendingRub += amount
     }
+    pendingRub += amount
 
     const key = clientKeyOf(order)
     const debtor = debtors.get(key) ?? {
@@ -845,6 +850,7 @@ export function buildPaymentsBlock(orders: ReportOrder[], now: Date = new Date()
     overdueRub,
     overdueCount,
     deferredRub,
+    reviewCount,
     avgDaysToPayment: paidDays.length
       ? round(paidDays.reduce((sum, days) => sum + days, 0) / paidDays.length, 0)
       : null,

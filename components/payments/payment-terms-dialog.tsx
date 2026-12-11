@@ -31,6 +31,7 @@ const PAYMENT_TYPES = [
   { id: "cash", label: "Наличные" },
   { id: "bank", label: "Безнал" },
   { id: "card", label: "Карта" },
+  { id: "prepay", label: "Предоплата (условие)" },
 ]
 
 /** Подписи для значений, которых нет в списке (встречаются в старых заказах). */
@@ -101,7 +102,11 @@ export function PaymentTermsDialog({ open, onOpenChange, target, onSaved }: Paym
     // изменений — значит не потерять, а «Не указана» — осознанно стереть.
     setPaymentType(payment ?? target.paymentType ?? NONE)
     setVatType(vat ?? target.vatType ?? NONE)
-    setRawPaymentType(!payment && target.paymentType ? target.paymentType : null)
+    setRawPaymentType(
+      !payment && target.paymentType && !PAYMENT_TYPES.some((item) => item.id === target.paymentType)
+        ? target.paymentType
+        : null
+    )
     setRawVatType(!vat && target.vatType ? target.vatType : null)
     setDeferredDays(target.deferredDays > 0 ? String(target.deferredDays) : "")
     setDueDate(toDateInput(target.dueDate))
@@ -124,9 +129,11 @@ export function PaymentTermsDialog({ open, onOpenChange, target, onSaved }: Paym
         deferredDays: deferredDays === "" ? null : Number(deferredDays),
       }
 
-      // Срок оплаты отправляем только когда его задали руками: иначе сервер
-      // сам пересчитает его от отсрочки и даты заказа.
-      if (dueDate !== toDateInput(target.dueDate)) {
+      // Изменение отсрочки требует явного подтверждения сохранённой даты.
+      if (
+        dueDate !== toDateInput(target.dueDate) ||
+        deferredDays !== (target.deferredDays > 0 ? String(target.deferredDays) : "")
+      ) {
         payload.dueDate = dueDate === "" ? null : dueDate
       }
 
@@ -217,16 +224,21 @@ export function PaymentTermsDialog({ open, onOpenChange, target, onSaved }: Paym
                 placeholder="14"
                 inputMode="numeric"
               />
-              <p className="text-xs text-muted-foreground">Срок пересчитается от даты заказа.</p>
+              <p className="text-xs text-muted-foreground">
+                От фактической доставки. Старую дату проверьте: она могла быть рассчитана от создания заказа.
+              </p>
             </div>
             <div className="space-y-2">
               <Label>Срок оплаты</Label>
               <Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+              <p className="text-xs text-muted-foreground">
+                Если срок и отсрочка расходятся, проверьте условия. Для отдельной даты укажите её без отсрочки.
+              </p>
             </div>
           </div>
 
           <div className="space-y-2">
-            <Label>Сумма к оплате, ₽</Label>
+            <Label>Цена заказа, ₽</Label>
             <Input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="numeric" />
           </div>
 

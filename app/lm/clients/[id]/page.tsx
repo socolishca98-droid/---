@@ -133,9 +133,9 @@ export default function LogistClientPage() {
                 <SectionTitle title="Деньги" />
                 <div className="grid grid-cols-2 gap-2.5">
                   <Metric label="Выручка" value={formatMoney(stats.revenueRub)} />
-                  <Metric label="Оплачено" value={formatMoney(stats.paidRub)} tone="good" />
+                  <Metric label="Отмечено оплаченным" value={formatMoney(stats.paidRub)} tone="good" />
                   <Metric
-                    label={stats.overdueRub > 0 ? "Просрочено" : "Не оплачено"}
+                    label={stats.overdueRub > 0 ? "Просрочено по отметкам" : "Срок наступил"}
                     value={formatMoney(stats.overdueRub > 0 ? stats.overdueRub : stats.unpaidRub)}
                     tone={stats.overdueRub > 0 ? "bad" : "warn"}
                   />
@@ -145,6 +145,11 @@ export default function LogistClientPage() {
                   />
                 </div>
 
+                {stats.reviewCount > 0 && (
+                  <p className="mt-2 text-xs text-amber-400">
+                    Нужно проверить оплаты и возвраты: {stats.reviewCount}. Суммы по отметкам могут быть неполными.
+                  </p>
+                )}
                 <p className="mt-2.5 text-[12.5px] text-muted-foreground">
                   {formatCount(stats.total, ["заказ", "заказа", "заказов"])} всего · {stats.active} в работе ·{" "}
                   {stats.delivered} доставлено

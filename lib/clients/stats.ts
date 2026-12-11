@@ -13,7 +13,8 @@
 // относительный импорт, а не "@/…": модуль компилируется и тестируется в Node
 // без Next.js (см. tests/tsconfig.json)
 import { CLOSED_ORDER_STATUSES, normalizeOrderStatus } from "../orders/stages"
-import { orderAmount as paymentAmount, overdueDaysFor } from "../payments/summary"
+import { orderAmount as paymentAmount, overdueDaysFor, paymentBucket } from "../payments/summary"
+import type { LedgerOverview } from "../payments/ledger-overview"
 
 /** Заказ в том виде, в каком он нужен статистике клиента. */
 export type ClientOrderLike = {
@@ -26,6 +27,9 @@ export type ClientOrderLike = {
   dueDate?: Date | null
   deliveredAt?: Date | null
   deferredDays?: number | null
+  paymentType?: string | null
+  ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
   deadline?: Date | null
   createdAt?: Date | null
   updatedAt?: Date | null
@@ -46,6 +50,7 @@ export type ClientStats = {
   revenueRub: number
   paidRub: number
   unpaidRub: number
+  reviewCount: number
   /** Просроченная оплата: срок прошёл, деньги не пришли. */
   overdueRub: number
   overdueCount: number
@@ -90,6 +95,7 @@ export function buildClientStats(orders: ClientOrderLike[], now: Date = new Date
   let revenueRub = 0
   let paidRub = 0
   let unpaidRub = 0
+  let reviewCount = 0
   let overdueRub = 0
   let overdueCount = 0
   let lastOrderAt: Date | null = null
@@ -106,9 +112,11 @@ export function buildClientStats(orders: ClientOrderLike[], now: Date = new Date
 
     if (!cancelledOrder) revenueRub += amount
 
-    if (order.isPaid) {
+    const bucket = paymentBucket(order, now)
+    if (bucket === "review") reviewCount++
+    if (bucket === "paid") {
       paidRub += amount
-    } else if (!cancelledOrder && amount > 0) {
+    } else if (bucket === "pending" && amount > 0) {
       unpaidRub += amount
 
       if (overdueDaysFor(order, now) > 0) {
@@ -117,7 +125,7 @@ export function buildClientStats(orders: ClientOrderLike[], now: Date = new Date
       }
     }
 
-    if (order.isPaid && order.paidAt) {
+    if (bucket === "paid" && order.paidAt) {
       const start = order.createdAt ?? null
       if (start) paymentDurations.push(daysBetween(start, order.paidAt))
     }
@@ -143,6 +151,7 @@ export function buildClientStats(orders: ClientOrderLike[], now: Date = new Date
     revenueRub,
     paidRub,
     unpaidRub,
+    reviewCount,
     overdueRub,
     overdueCount,
     avgPaymentDays,
