@@ -85,6 +85,7 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
     orders: { model: "order", many: true, local: "id", foreign: "assignedVehicleId" },
     routes: { model: "route", many: true, local: "id", foreign: "vehicleId" },
     maintenanceLogs: { model: "maintenanceLog", many: true, local: "id", foreign: "vehicleId" },
+    vehicleExpenses: { model: "vehicleExpense", many: true, local: "id", foreign: "vehicleId" },
     stages: { model: "routeStage", many: true, local: "id", foreign: "vehicleId" },
     events: { model: "routeEvent", many: true, local: "id", foreign: "vehicleId" },
   },
@@ -194,6 +195,7 @@ const UNIQUE: Record<string, string[][]> = {
   orderNegotiation: [["id"]],
   route: [["id"]],
   routeExpense: [["id"]],
+  vehicleExpense: [["id"], ["organizationId", "clientId"]],
   routeEvent: [["id"]],
   routeStage: [["id"]],
   photo: [["id"]],
@@ -546,7 +548,7 @@ function applyData(row: Row, data: Row): Row {
       next[key] = value
     }
   }
-  next.updatedAt = new Date()
+  if (!("updatedAt" in data)) next.updatedAt = new Date()
   return next
 }
 

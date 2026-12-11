@@ -11,18 +11,8 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  MAINTENANCE_TYPES,
-  MAINTENANCE_TYPE_LABELS,
-  type MaintenanceType,
-} from "@/lib/maintenance/schedule"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { MAINTENANCE_TYPES, MAINTENANCE_TYPE_LABELS, type MaintenanceType } from "@/lib/maintenance/schedule"
 
 export interface RepairFormVehicle {
   id: string
@@ -54,8 +44,9 @@ export function RepairForm({ open, onOpenChange, vehicles, onSaved }: RepairForm
     const now = new Date()
     const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
     setStartedAt(iso)
+    setVehicleId(vehicles.length === 1 ? vehicles[0].id : "")
     setError(null)
-  }, [open])
+  }, [open, vehicles.length, vehicles[0]?.id])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -111,8 +102,8 @@ export function RepairForm({ open, onOpenChange, vehicles, onSaved }: RepairForm
         <DialogHeader>
           <DialogTitle>Записать ремонт</DialogTitle>
           <DialogDescription>
-            Работа попадёт в журнал ремонтов: её видно в разделе обслуживания и в
-            сводке «Потрачено на ремонты». Машину из архива записать нельзя.
+            Работа попадёт в журнал ремонтов: её видно в разделе обслуживания и в сводке «Потрачено на ремонты». Машину
+            из архива записать нельзя.
           </DialogDescription>
         </DialogHeader>
 

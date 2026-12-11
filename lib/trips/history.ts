@@ -98,6 +98,7 @@ export const EXPENSE_TYPES = ["fuel", "toll", "repair", "other"] as const
 export type ExpenseType = (typeof EXPENSE_TYPES)[number]
 
 export const EXPENSE_TYPE_LABELS: Record<string, string> = {
+  materials: "Запчасти и материалы",
   fuel: "Топливо",
   toll: "Платные дороги",
   repair: "Ремонт",

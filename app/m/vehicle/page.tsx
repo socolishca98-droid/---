@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { BottomNav } from "@/components/driver-mobile/bottom-nav"
 import { useDriverSession } from "@/hooks/use-driver-session"
 import { Truck, Check, Loader2, AlertTriangle, Wrench, ChevronRight, ChevronLeft } from "lucide-react"
@@ -162,6 +163,12 @@ export default function VehicleSelectPage() {
       </header>
 
       <main className="p-4 space-y-3">
+        <Link
+          href="/m/vehicle-expenses"
+          className="block rounded-2xl border border-orange-500/40 bg-orange-500/10 p-4 font-semibold text-orange-300"
+        >
+          Расходы закреплённой машины →
+        </Link>
         {vehicles.length === 0 ? (
           <div className="text-center py-12">
             <Truck className="h-16 w-16 text-gray-700 mx-auto mb-4" />

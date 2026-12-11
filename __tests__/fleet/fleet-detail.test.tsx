@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { vehicleSilhouette } from "@/components/logist-mobile/vehicle-illustration"
+import { act } from "react"
+import { createRoot, type Root } from "react-dom/client"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { FleetDetail } from "@/components/logist-mobile/fleet-detail"
+
+const mocks = vi.hoisted(() => ({ data: null as any }))
+vi.mock("@/hooks/use-staff-session", () => ({ useStaffSession: () => ({ user: { name: "Логист" } }) }))
+vi.mock("@/hooks/use-json-api", () => ({
+  useJsonApi: () => ({ data: mocks.data, loading: false, error: null, reload: vi.fn() }),
+}))
+vi.mock("@/components/logist-mobile/app-header", () => ({
+  LogistHeader: ({ title }: { title: string }) => <header>{title}</header>,
+}))
+vi.mock("@/components/fleet/vehicle-expense-panel", () => ({ VehicleExpensePanel: () => <p>Расходы машины</p> }))
+vi.mock("@/components/fleet/add-vehicle-dialog", () => ({ AddVehicleDialog: () => null }))
+vi.mock("@/components/maintenance/repair-form", () => ({ RepairForm: () => null }))
+vi.mock("@/components/logist-mobile/vehicle-docs-panel", () => ({ VehicleDocsPanel: () => <p>Документы машины</p> }))
+
+let root: Root
+let host: HTMLDivElement
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  host = document.createElement("div")
+  document.body.appendChild(host)
+  root = createRoot(host)
+  mocks.data = {
+    person: {
+      id: "v1",
+      plate: "А001АА76",
+      type: "тент",
+      brand: "КамАЗ",
+      model: "5490",
+      capacity: 20000,
+      volume: 90,
+      length: 13.6,
+      width: 2.45,
+      height: 2.7,
+      fuelConsumptionPer100: 32,
+    },
+    currentDrivers: [{ id: "d2", name: "Новый водитель" }],
+    currentVehicle: null,
+    routes: [{ id: "r1", name: "Первый рейс", driverId: "d1", vehicleId: "v1", createdAt: "2026-01-01" }],
+    orders: [
+      { id: "o1", routeId: "r1", status: "delivered", routeFrom: "Москва", routeTo: "Тула", cargoType: "Паллеты" },
+    ],
+    expenses: [{ id: "e1", routeId: "r1", type: "fuel", amount: 5000, spentAt: "2026-01-01", liters: 50 }],
+    maintenance: [{ id: "m1", type: "tires", description: "Замена шин", cost: 9000, startedAt: "2026-01-01" }],
+    routeDrivers: [{ id: "d1", name: "Прошлый водитель" }],
+    routeVehicles: [{ id: "v1", plate: "А001АА76" }],
+    truncated: {},
+  }
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+})
+async function click(label: string) {
+  const button = Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.includes(label))
+  if (!button) throw new Error(`Missing ${label}`)
+  await act(async () => button.click())
+}
+it("карточка показывает фактические поля, текущего и указанного в рейсе водителя, ссылки на заказы", async () => {
+  await act(async () => root.render(<FleetDetail kind="vehicle" id="v1" />))
+  expect(host.textContent).toContain("13.6 × 2.45 × 2.7 м")
+  expect(host.textContent).toContain("Новый водитель")
+  expect(host.textContent).toContain("Прошлый водитель")
+  expect(
+    Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("href") === ["", "lm", "orders", "o1"].join("/"))
+  ).toBeTruthy()
+  await click("Расходы")
+  expect(host.textContent).toMatch(/5\s000/)
+  expect(host.textContent).toContain("Замена шин")
+  expect(host.textContent).toContain("Не складывайте их без сверки")
+  await click("ТО и документы")
+  expect(host.textContent).toContain("Документы машины")
+})
+it("в карточке водителя текущая машина отдельно от машины рейса", async () => {
+  mocks.data.person = { id: "d1", name: "Водитель", phone: "79000000000" }
+  mocks.data.currentVehicle = { id: "v2", plate: "В222ВВ76", type: "фургон" }
+  await act(async () => root.render(<FleetDetail kind="driver" id="d1" />))
+  expect(
+    Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("href") === ["", "lm", "fleet", "v2"].join("/"))
+  ).toBeTruthy()
+  expect(host.textContent).toContain("А001АА76")
+  expect(
+    Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("href") === ["", "lm", "orders", "o1"].join("/"))
+  ).toBeTruthy()
+})
+
+it("семейство иллюстрации не подменяет модель", () => {
+  expect(vehicleSilhouette("ГАЗ", "Газель Next", "тент")).toBe("light")
+  expect(vehicleSilhouette("КамАЗ", "5490", "тент")).toBe("tractor")
+  expect(vehicleSilhouette("КамАЗ", "65115", "бортовая")).toBe("truck")
+})

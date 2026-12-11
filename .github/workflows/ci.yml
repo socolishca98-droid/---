@@ -87,6 +87,10 @@ jobs:
           LEDGER_MIGRATION_CI=1 node scripts/deploy-payment-ledger.mjs
       - name: Exercise real Prisma transactions
         run: node --test tests/postgres/ledger.integration.mjs
+      - name: Vehicle expenses migration and Prisma transactions
+        env:
+          TS_NODE_PROJECT: scripts/tsconfig.seed.json
+        run: node -r ./scripts/register-path-alias.cjs -r ts-node/register/transpile-only --test tests/postgres/vehicle-expenses.integration.cjs
 
   build:
     runs-on: ubuntu-latest

@@ -6,6 +6,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import { Fuel as FuelIcon, Pencil, Phone, Plus, Settings2, Truck, Wrench } from "lucide-react"
 import { toast } from "sonner"
 
@@ -212,13 +213,19 @@ export default function LogistFleetPage() {
                   return (
                     <div key={vehicle.id} className="lm-person-card rounded-2xl border border-border bg-card p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-[15px] font-semibold text-foreground">{vehicle.plate}</p>
+                        <Link
+                          href={`/lm/fleet/${encodeURIComponent(vehicle.id)}`}
+                          className="min-w-0 flex-1 rounded-lg active:opacity-70"
+                          aria-label={`Открыть карточку машины ${vehicle.plate}`}
+                        >
+                          <p className="text-[15px] font-semibold text-foreground">
+                            {vehicle.plate} <span className="text-xs text-primary">Карточка →</span>
+                          </p>
                           <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
                             {[vehicle.brand, vehicle.model].filter(Boolean).join(" ") || vehicle.type || "—"}
                             {vehicle.year ? ` · ${vehicle.year}` : ""}
                           </p>
-                        </div>
+                        </Link>
                         <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[11.5px] ${meta.style}`}>
                           {meta.label}
                         </span>

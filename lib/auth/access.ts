@@ -83,6 +83,11 @@ type SegmentPattern = string[]
  *  Обработчик обязан сам проверить принадлежность данных
  *  (водитель видит только свои заказы, свой чат и свой рейс). */
 const ANY_ROLE_API: { pattern: SegmentPattern; reason: string }[] = [
+  {
+    pattern: ["api", "vehicle-receipt", "file"],
+    reason: "чек расхода доступен сотруднику организации и автору-водителю",
+  },
+  { pattern: ["api", "vehicle-receipt", "recognize"], reason: "чек расхода распознают водитель и сотрудник" },
   { pattern: ["api", "chat"], reason: "чат используют и логист, и водитель" },
   {
     pattern: ["api", "push"],

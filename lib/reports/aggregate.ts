@@ -66,7 +66,8 @@ export type ReportRoute = {
 
 export type ReportExpense = {
   id: string
-  routeId: string
+  routeId: string | null
+  vehicleId?: string | null
   type?: string | null
   amount: number
   liters?: number | null
@@ -625,7 +626,8 @@ export function buildDriversBlock(params: {
   const { drivers, orders, routes, expenses } = params
   const expensesByRoute = new Map<string, number>()
   for (const expense of expenses) {
-    expensesByRoute.set(expense.routeId, (expensesByRoute.get(expense.routeId) ?? 0) + expense.amount)
+    if (expense.routeId)
+      expensesByRoute.set(expense.routeId, (expensesByRoute.get(expense.routeId) ?? 0) + expense.amount)
   }
 
   const rows = new Map<string, ReportResult["drivers"][number]>()
@@ -694,7 +696,8 @@ export function buildVehiclesBlock(params: {
   const { vehicles, orders, routes, expenses } = params
   const expensesByRoute = new Map<string, number>()
   for (const expense of expenses) {
-    expensesByRoute.set(expense.routeId, (expensesByRoute.get(expense.routeId) ?? 0) + expense.amount)
+    if (expense.routeId)
+      expensesByRoute.set(expense.routeId, (expensesByRoute.get(expense.routeId) ?? 0) + expense.amount)
   }
 
   const rows = new Map<string, ReportResult["vehicles"][number]>()
@@ -714,6 +717,10 @@ export function buildVehiclesBlock(params: {
     }
     rows.set(vehicleId, row)
     return row
+  }
+
+  for (const expense of expenses) {
+    if (!expense.routeId && expense.vehicleId) ensure(expense.vehicleId).expensesRub += expense.amount
   }
 
   for (const route of routes) {
@@ -765,7 +772,8 @@ export function buildFleetBlock(params: {
 
   const expensesByRoute = new Map<string, number>()
   for (const expense of expenses) {
-    expensesByRoute.set(expense.routeId, (expensesByRoute.get(expense.routeId) ?? 0) + expense.amount)
+    if (expense.routeId)
+      expensesByRoute.set(expense.routeId, (expensesByRoute.get(expense.routeId) ?? 0) + expense.amount)
   }
 
   const unprofitableRoutes = routes
@@ -884,10 +892,14 @@ export function buildReport(input: ReportInput, period: ReportPeriod, now: Date 
   const previousRouteIds = new Set(previousRoutes.map((route) => route.id))
 
   const expensesInPeriod = input.expenses.filter(
-    (expense) => routeIdsInPeriod.has(expense.routeId) || inRange(expense.spentAt, period.from, period.to)
+    (expense) =>
+      (expense.routeId !== null && routeIdsInPeriod.has(expense.routeId)) ||
+      inRange(expense.spentAt, period.from, period.to)
   )
   const previousExpenses = input.expenses.filter(
-    (expense) => previousRouteIds.has(expense.routeId) || inRange(expense.spentAt, previous.from, previous.to)
+    (expense) =>
+      (expense.routeId !== null && previousRouteIds.has(expense.routeId)) ||
+      inRange(expense.spentAt, previous.from, previous.to)
   )
 
   const vehicles = input.vehicles ?? []

@@ -94,15 +94,9 @@ const initialFormData: VehicleFormData = {
   operatingCostPerKm: "",
 }
 
-const text = (value: unknown): string =>
-  value === null || value === undefined ? "" : String(value)
+const text = (value: unknown): string => (value === null || value === undefined ? "" : String(value))
 
-export function AddVehicleDialog({
-  open,
-  onOpenChange,
-  onSubmit,
-  vehicle = null,
-}: AddVehicleDialogProps) {
+export function AddVehicleDialog({ open, onOpenChange, onSubmit, vehicle = null }: AddVehicleDialogProps) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formData, setFormData] = useState<VehicleFormData>(initialFormData)
   // Особенности, которых нет среди галочек формы (термограф, коники, кран-балка).
@@ -150,12 +144,12 @@ export function AddVehicleDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!onSubmit) {
       onOpenChange(false)
       return
     }
-    
+
     setIsSubmitting(true)
     try {
       // Особенности сохраняем человеческими названиями («Гидроборт»), как они
@@ -163,10 +157,7 @@ export function AddVehicleDialog({
       // «tail_lift» в карточке выглядели бы машинным текстом.
       const payload: VehicleFormData = {
         ...formData,
-        features: featuresForSave(
-          formData.features,
-          preservedFeatures,
-        ) as unknown as VehicleFeature[],
+        features: featuresForSave(formData.features, preservedFeatures) as unknown as VehicleFeature[],
       }
       await onSubmit(payload)
     } finally {
@@ -178,9 +169,7 @@ export function AddVehicleDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>
-            {editing ? `Редактировать ${vehicle?.plate ?? "транспорт"}` : "Добавить транспорт"}
-          </DialogTitle>
+          <DialogTitle>{editing ? `Редактировать ${vehicle?.plate ?? "транспорт"}` : "Добавить транспорт"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Основное */}
@@ -198,8 +187,8 @@ export function AddVehicleDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="type">Тип ТС *</Label>
-              <Select 
-                value={formData.type} 
+              <Select
+                value={formData.type}
                 onValueChange={(v) => setFormData({ ...formData, type: v })}
                 disabled={isSubmitting}
                 required
@@ -303,6 +292,20 @@ export function AddVehicleDialog({
                 />
               </div>
               <div className="space-y-1">
+                <Label htmlFor="width" className="text-xs text-muted-foreground">
+                  Ширина (м)
+                </Label>
+                <Input
+                  id="width"
+                  type="number"
+                  step="0.1"
+                  placeholder="2.45"
+                  value={formData.width}
+                  onChange={(e) => setFormData({ ...formData, width: e.target.value })}
+                  disabled={isSubmitting}
+                />
+              </div>
+              <div className="space-y-1">
                 <Label htmlFor="height" className="text-xs text-muted-foreground">
                   Высота (м)
                 </Label>
@@ -324,12 +327,9 @@ export function AddVehicleDialog({
             <Label className="text-sm font-medium">Особенности</Label>
             <div className="grid grid-cols-2 gap-2">
               {featureOptions.map(({ id, label }) => (
-                <label 
-                  key={id} 
-                  className="flex items-center gap-2 p-2 rounded-lg hover:bg-secondary/50 cursor-pointer"
-                >
-                  <Checkbox 
-                    checked={formData.features.includes(id)} 
+                <label key={id} className="flex items-center gap-2 p-2 rounded-lg hover:bg-secondary/50 cursor-pointer">
+                  <Checkbox
+                    checked={formData.features.includes(id)}
                     onCheckedChange={() => handleFeatureToggle(id)}
                     disabled={isSubmitting}
                   />
@@ -343,7 +343,9 @@ export function AddVehicleDialog({
             <p className="text-xs font-medium text-muted-foreground">Топливо (учёт расхода)</p>
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1">
-                <Label htmlFor="fuelTankL" className="text-xs text-muted-foreground">Бак, л</Label>
+                <Label htmlFor="fuelTankL" className="text-xs text-muted-foreground">
+                  Бак, л
+                </Label>
                 <Input
                   id="fuelTankL"
                   type="number"
@@ -354,7 +356,9 @@ export function AddVehicleDialog({
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="fuelConsumptionPer100" className="text-xs text-muted-foreground">Расход л/100 км</Label>
+                <Label htmlFor="fuelConsumptionPer100" className="text-xs text-muted-foreground">
+                  Расход л/100 км
+                </Label>
                 <Input
                   id="fuelConsumptionPer100"
                   type="number"
@@ -373,14 +377,14 @@ export function AddVehicleDialog({
                   type="number"
                   placeholder="как в настройках"
                   value={formData.operatingCostPerKm}
-                  onChange={(e) =>
-                    setFormData({ ...formData, operatingCostPerKm: e.target.value })
-                  }
+                  onChange={(e) => setFormData({ ...formData, operatingCostPerKm: e.target.value })}
                   disabled={isSubmitting}
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="fuelLevelL" className="text-xs text-muted-foreground">Сейчас в баке, л</Label>
+                <Label htmlFor="fuelLevelL" className="text-xs text-muted-foreground">
+                  Сейчас в баке, л
+                </Label>
                 <Input
                   id="fuelLevelL"
                   type="number"
@@ -394,12 +398,7 @@ export function AddVehicleDialog({
           </div>
 
           <DialogFooter>
-            <Button 
-              type="button" 
-              variant="outline" 
-              onClick={() => onOpenChange(false)}
-              disabled={isSubmitting}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
               Отмена
             </Button>
             <Button type="submit" disabled={isSubmitting || !formData.type || !formData.plate || !formData.capacity}>
