@@ -2,9 +2,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { PrismaClient } from "@prisma/client"
-import { loadLedgerOverview } from "../../.test-build/lib/payments/ledger-overview.js"
+import { loadLedgerOverview, loadLedgerFlows } from "../../.test-build/lib/payments/ledger-overview.js"
 import { createPostgresLedgerStore } from "../../.test-build/lib/payments/ledger-postgres.js"
-import { readLedger, recordLedgerEntry, reviewLedgerHistory } from "../../.test-build/lib/payments/ledger-service.js"
+import {
+  readLedger,
+  recordLedgerEntry,
+  reviewLedgerHistory,
+  voidLedgerEntry,
+} from "../../.test-build/lib/payments/ledger-service.js"
 
 const url = new URL(process.env.DATABASE_URL || "postgresql://invalid/invalid")
 if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/ledger_ci") {
@@ -69,6 +74,52 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
       /rollback-test/
     )
     assert.equal((await readLedger(store, "org-a", "order-a")).position.historyComplete, true)
+    const recordedRefund = ledger.entries.find((entry) => entry.kind === "refund")
+    const correction = {
+      ...base,
+      eventId: "void-real-001",
+      targetEventId: recordedRefund.eventId,
+      reason: "Ошибочная запись",
+      confirmed: true,
+    }
+    assert.equal((await voidLedgerEntry(store, correction)).duplicate, false)
+    assert.equal((await voidLedgerEntry(store, correction)).duplicate, true)
+    const corrected = await readLedger(store, "org-a", "order-a")
+    assert.equal(corrected.position.recordedRefunds, "0")
+    assert.equal(corrected.position.historyComplete, false)
+    assert.equal(
+      corrected.entries.find((entry) => entry.eventId === recordedRefund.eventId).voidReason,
+      "Ошибочная запись"
+    )
+    assert.equal((await loadLedgerOverview(db, "org-a")).get("order-a").recordedRefunds, "0")
+    const flows = await loadLedgerFlows(db, "org-a", new Date("2026-11-30T00:00:00Z"), new Date("2026-12-01T00:00:00Z"))
+    assert.deepEqual(flows, { recordedPayments: "3000000", recordedRefunds: "0", operations: 1 })
+    const foreignFlows = await loadLedgerFlows(
+      db,
+      "org-b",
+      new Date("2026-11-30T00:00:00Z"),
+      new Date("2026-12-01T00:00:00Z")
+    )
+    assert.deepEqual(foreignFlows, { recordedPayments: "0", recordedRefunds: "0", operations: 0 })
+    await assert.rejects(db.$executeRaw`DELETE FROM "PaymentLedgerVoid" WHERE "orderId" = 'order-a'`)
+    // A correction racing with a refund must never leave a negative balance.
+    await db.$executeRaw`INSERT INTO "Order" VALUES ('order-race', 'org-a', 'cancelled', 100000, NULL)`
+    const raceBase = { ...base, orderId: "order-race" }
+    const racePayment = { ...operation, ...raceBase, eventId: "payment-race-001", amountKopecks: "10000" }
+    await recordLedgerEntry(store, racePayment)
+    const race = await Promise.allSettled([
+      voidLedgerEntry(store, {
+        ...raceBase,
+        eventId: "void-race-001",
+        targetEventId: racePayment.eventId,
+        reason: "Ошибка записи",
+        confirmed: true,
+      }),
+      recordLedgerEntry(store, { ...racePayment, eventId: "refund-race-001", kind: "refund" }),
+    ])
+    assert.equal(race.filter((result) => result.status === "fulfilled").length, 1)
+    const raceResult = await readLedger(store, "org-a", "order-race")
+    assert.ok(BigInt(raceResult.position.recordedRefunds) <= BigInt(raceResult.position.recordedPayments))
   } finally {
     await db.$disconnect()
   }

@@ -1,5 +1,7 @@
 "use client"
 
+import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
+
 // components/reports/reports-view.tsx
 //
 // Отчёты (задача 8): настоящие числа из базы.
@@ -15,7 +17,7 @@
 // уровень, источник (вкладка, где это видно) и действие. Ничего не выдумывается,
 // поэтому разбор и не может «пофантазировать».
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -58,7 +60,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CardsSkeleton, KpiSkeleton, TableSkeleton } from "@/components/ui/skeletons"
-import { fetchJsonCached, peekCache } from "@/lib/client-cache"
+import { fetchJsonCached } from "@/lib/client-cache"
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 
 // Recharts принимает цвета строками: переменные темы здесь в формате oklch,
@@ -127,6 +129,7 @@ type Insight = {
 }
 
 type ReportResponse = {
+  ledgerFlows?: { recordedPayments: string; recordedRefunds: string; operations: number } | null
   success: boolean
   companyName: string | null
   report: {
@@ -438,6 +441,7 @@ export function ReportsView() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState("money")
+  const requestId = useRef(0)
 
   const query = useMemo(() => {
     const params = new URLSearchParams()
@@ -451,29 +455,25 @@ export function ReportsView() {
   }, [preset, customFrom, customTo])
 
   const load = useCallback(
-    async (options?: { force?: boolean }) => {
+    async (_options?: { force?: boolean }) => {
       const url = `/api/reports?${query}`
-      // Периоды листаются туда-обратно («30 дней» → «7 дней» → обратно):
-      // уже посчитанный отчёт показываем сразу из кеша
-      const known = options?.force ? null : peekCache<ReportResponse>(url)
-      if (known?.data) {
-        setData(known.data)
-        setIsLoading(false)
-      } else {
-        setIsLoading(true)
-      }
-
+      // Financial values must not briefly display a cached result from a previous session.
+      const id = ++requestId.current
+      setData(null)
+      setIsLoading(true)
       try {
         const payload = await fetchJsonCached<ReportResponse & { success?: boolean; error?: string }>(url, {
-          force: options?.force,
+          force: true,
         })
+        if (id !== requestId.current) return
         setData(payload as ReportResponse)
         setError(null)
       } catch (caught) {
+        if (id !== requestId.current) return
         setData(null)
         setError(caught instanceof Error ? caught.message : "Не удалось связаться с сервером")
       } finally {
-        setIsLoading(false)
+        if (id === requestId.current) setIsLoading(false)
       }
     },
     [query]
@@ -1046,6 +1046,16 @@ export function ReportsView() {
 
           {/* ── Оплаты ────────────────────────────────────────────────────── */}
           <TabsContent value="payments" className="space-y-4">
+            {data?.ledgerFlows ? (
+              <p className="rounded-xl border p-3 text-sm">
+                Записано за выбранный период по дате операции: поступления{" "}
+                {formatLedgerKopecks(data.ledgerFlows.recordedPayments)}, возвраты{" "}
+                {formatLedgerKopecks(data.ledgerFlows.recordedRefunds)}. Операций: {data.ledgerFlows.operations}.
+                История может быть неполной.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">Данные журнала за период недоступны.</p>
+            )}
             <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
               Эти показатели рассчитаны по старой отметке оплаты и цене заказа. Частичные поступления и возвраты из
               журнала здесь не учитываются.

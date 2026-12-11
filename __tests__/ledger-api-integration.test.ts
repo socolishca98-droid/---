@@ -52,6 +52,9 @@ describe("API журнала с настоящим адаптером через
       'CREATE TABLE "Order" ("id" TEXT PRIMARY KEY, "organizationId" TEXT, "status" TEXT, "price" INT, "agreedPrice" INT); INSERT INTO "Order" VALUES (\'order-a\',\'org-a\',\'in_route\',100000,NULL)'
     )
     await state.db.exec(readFileSync("audit/payment-ledger-proposal/postgres.sql", "utf8"))
+    await state.db.exec(
+      readFileSync("prisma/deploy-migrations/2026-12-12-payment-ledger-corrections.postgres.sql", "utf8")
+    )
   })
   afterAll(async () => {
     await state.db?.close()
@@ -84,5 +87,23 @@ describe("API журнала с настоящим адаптером через
     expect(
       (await POST(req("POST", "a", { ...refund, eventId: "refund-integration-2", amountKopecks: "2000001" }))).status
     ).toBe(409)
+    const correction = {
+      action: "void",
+      orderId: "order-a",
+      eventId: "void-integration-1",
+      targetEventId: refund.eventId,
+      reason: "Ошибочный ввод",
+      confirmed: true,
+    }
+    expect((await POST(req("POST", "b", correction))).status).toBe(404)
+    expect((await POST(req("POST", "a", { ...correction, confirmed: false }))).status).toBe(400)
+    expect((await POST(req("POST", "a", correction))).status).toBe(200)
+    expect((await (await POST(req("POST", "a", correction))).json()).duplicate).toBe(true)
+    const corrected = await (await GET(req("GET", "a"))).json()
+    expect(corrected.position.recordedRefunds).toBe("0")
+    expect(corrected.position.historyComplete).toBe(false)
+    expect(corrected.entries.find((entry: { eventId: string }) => entry.eventId === refund.eventId).voidReason).toBe(
+      "Ошибочный ввод"
+    )
   })
 })

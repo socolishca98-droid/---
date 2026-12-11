@@ -1,5 +1,4 @@
-// Экспериментальный адаптер: включать только на изолированном тестовом PostgreSQL.
-// Таблицы из audit/payment-ledger-proposal не входят в автоматические миграции.
+// PostgreSQL-адаптер ручного журнала.
 import { randomUUID } from "node:crypto"
 import { Prisma, type PrismaClient } from "@prisma/client"
 import type {
@@ -42,22 +41,38 @@ function makeTransaction(tx: Tx): LedgerTransaction {
         amountKopecks: bigint | string
         occurredAt: Date
         recordedAt: Date
+        voidedAt: Date | null
       }
       const rows = await tx.$queryRaw<Row[]>(Prisma.sql`
-        SELECT "eventId", "kind", "amountKopecks", "occurredAt", "recordedAt", "actorId", "reference"
-        FROM "PaymentLedgerEntry" WHERE "organizationId"=${organizationId} AND "orderId"=${orderId}
-        ORDER BY "recordedAt", "id" LIMIT ${limit}`)
+        SELECT e."eventId", e."kind", e."amountKopecks", e."occurredAt", e."recordedAt", e."actorId", e."reference",
+          v."recordedAt" AS "voidedAt", v."reason" AS "voidReason", v."actorId" AS "voidActorId"
+        FROM "PaymentLedgerEntry" e LEFT JOIN "PaymentLedgerVoid" v
+          ON v."organizationId"=e."organizationId" AND v."orderId"=e."orderId" AND v."targetEventId"=e."eventId"
+        WHERE e."organizationId"=${organizationId} AND e."orderId"=${orderId}
+        ORDER BY e."recordedAt", e."id" LIMIT ${limit}`)
       return rows.map((row) => ({
         ...row,
         amountKopecks: BigInt(row.amountKopecks),
         occurredAt: new Date(row.occurredAt).toISOString(),
         recordedAt: new Date(row.recordedAt).toISOString(),
+        voidedAt: row.voidedAt ? new Date(row.voidedAt).toISOString() : null,
       }))
     },
     async insertEntry(organizationId, orderId, entry) {
       await tx.$executeRaw(Prisma.sql`
         INSERT INTO "PaymentLedgerEntry" ("id", "organizationId", "orderId", "eventId", "kind", "amountKopecks", "occurredAt", "recordedAt", "actorId", "reference")
         VALUES (${randomUUID()}, ${organizationId}, ${orderId}, ${entry.eventId}, ${entry.kind}, ${entry.amountKopecks}, ${new Date(entry.occurredAt)}, ${new Date(entry.recordedAt)}, ${entry.actorId}, ${entry.reference})`)
+    },
+    async findVoid(organizationId, orderId, eventId) {
+      const rows = await tx.$queryRaw<Array<{ targetEventId: string; reason: string }>>(Prisma.sql`
+        SELECT "targetEventId", "reason" FROM "PaymentLedgerVoid"
+        WHERE "organizationId"=${organizationId} AND "orderId"=${orderId} AND "eventId"=${eventId}`)
+      return rows[0] ?? null
+    },
+    async insertVoid(organizationId, orderId, entry) {
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO "PaymentLedgerVoid" ("id", "organizationId", "orderId", "eventId", "targetEventId", "reason", "actorId", "recordedAt")
+        VALUES (${randomUUID()}, ${organizationId}, ${orderId}, ${entry.eventId}, ${entry.targetEventId}, ${entry.reason}, ${entry.actorId}, ${new Date(entry.recordedAt)})`)
     },
     async findReview(organizationId, orderId, eventId) {
       const rows = await tx.$queryRaw<LedgerReview[]>(Prisma.sql`

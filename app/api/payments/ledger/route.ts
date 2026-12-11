@@ -5,7 +5,7 @@ import { requireOrganization } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
 import { LedgerError } from "@/lib/payments/ledger"
 import { createPostgresLedgerStore } from "@/lib/payments/ledger-postgres"
-import { readLedger, recordLedgerEntry, reviewLedgerHistory } from "@/lib/payments/ledger-service"
+import { readLedger, recordLedgerEntry, reviewLedgerHistory, voidLedgerEntry } from "@/lib/payments/ledger-service"
 
 export const dynamic = "force-dynamic"
 
@@ -15,12 +15,18 @@ function enabled(): boolean {
 
 function failure(error: unknown): NextResponse {
   if (error instanceof LedgerError) {
-    const status =
-      error.code === "order_not_found"
-        ? 404
-        : ["idempotency_conflict", "unchanged_review", "refund_exceeds_recorded", "not_cancelled"].includes(error.code)
-          ? 409
-          : 400
+    const status = ["order_not_found", "entry_not_found"].includes(error.code)
+      ? 404
+      : [
+            "idempotency_conflict",
+            "unchanged_review",
+            "refund_exceeds_recorded",
+            "not_cancelled",
+            "already_voided",
+            "void_breaks_balance",
+          ].includes(error.code)
+        ? 409
+        : 400
     return NextResponse.json({ success: false, code: error.code, error: error.message }, { status })
   }
   const code = (error as { code?: unknown })?.code
@@ -77,7 +83,18 @@ export async function POST(request: NextRequest) {
     typeof body !== "object" ||
     Array.isArray(body) ||
     Object.keys(body).some(
-      (key) => !["action", "orderId", "eventId", "amountKopecks", "occurredAt", "reference", "confirmed"].includes(key)
+      (key) =>
+        ![
+          "action",
+          "orderId",
+          "eventId",
+          "amountKopecks",
+          "occurredAt",
+          "reference",
+          "confirmed",
+          "targetEventId",
+          "reason",
+        ].includes(key)
     ) ||
     typeof body.orderId !== "string" ||
     !body.orderId ||
@@ -101,6 +118,15 @@ export async function POST(request: NextRequest) {
         amountKopecks: body.amountKopecks,
         occurredAt: body.occurredAt,
         reference: body.reference,
+      })
+      return NextResponse.json({ success: true, ...result })
+    }
+    if (body.action === "void") {
+      const result = await voidLedgerEntry(store, {
+        ...context,
+        targetEventId: body.targetEventId,
+        reason: body.reason,
+        confirmed: true,
       })
       return NextResponse.json({ success: true, ...result })
     }

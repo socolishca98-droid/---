@@ -13,6 +13,9 @@
 // файл и страница не могут разойтись.
 
 import { NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/prisma"
+import { loadLedgerFlows } from "@/lib/payments/ledger-overview"
+import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
 
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization } from "@/lib/org"
@@ -91,9 +94,19 @@ export async function GET(request: NextRequest) {
       })
     }
 
+    let ledgerText = "Журнал платежей за период недоступен."
+    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "") && process.env.PAYMENT_LEDGER_DISABLED !== "1") {
+      try {
+        const flows = await loadLedgerFlows(prisma, org.organizationId, period.from, period.to)
+        ledgerText = `ЖУРНАЛ ЗА ПЕРИОД (по дате операции): поступления ${formatLedgerKopecks(flows.recordedPayments)}, возвраты ${formatLedgerKopecks(flows.recordedRefunds)}, записей ${flows.operations}. История может быть неполной.`
+      } catch {
+        console.error("[reports/export] payment ledger unavailable")
+      }
+    }
     const text = [
       companyName ? `${companyName}` : "Отчёт по грузоперевозкам",
       buildReportText({ report, periodLabel: period.label, companyName }),
+      ledgerText,
     ].join("\n\n")
 
     return new NextResponse(text, {

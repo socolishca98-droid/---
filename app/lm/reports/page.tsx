@@ -9,6 +9,7 @@ import { useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 import { Card, EmptyState, ErrorState, ListSkeleton, SectionTitle } from "@/components/logist-mobile/ui"
 import { formatMoney, shortCity } from "@/lib/logist-mobile/format"
+import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
 
 type Preset = "7d" | "30d" | "90d" | "month" | "year"
 type ReportTab = "finance" | "vehicles" | "drivers" | "ops"
@@ -22,9 +23,11 @@ interface ReportInsight {
 }
 
 interface ReportsResponse {
+  ledgerFlows?: { recordedPayments: string; recordedRefunds: string; operations: number } | null
   success: boolean
   companyName?: string
   report: {
+    period: { from: string; to: string }
     finance: {
       revenueRub: number
       expensesRub: number
@@ -107,6 +110,15 @@ export default function MobileReportsPage() {
       />
 
       <main className="mx-auto max-w-md space-y-4 px-4 pb-28 pt-3">
+        {data?.ledgerFlows && data.report.period && (
+          <p className="rounded-xl border p-3 text-xs">
+            За {new Date(data.report.period.from).toLocaleDateString("ru-RU")}–
+            {new Date(data.report.period.to).toLocaleDateString("ru-RU")} по журналу: поступления{" "}
+            {formatLedgerKopecks(data.ledgerFlows.recordedPayments)}, возвраты{" "}
+            {formatLedgerKopecks(data.ledgerFlows.recordedRefunds)}. Записей: {data.ledgerFlows.operations}. История
+            может быть неполной.
+          </p>
+        )}
         <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
           Показатели оплат рассчитаны по старой отметке и цене заказа: частичные поступления и возвраты из журнала не
           учитываются.
