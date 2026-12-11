@@ -1,5 +1,4 @@
-// Готовящийся серверный слой. Не подключён к API: сначала требуется адаптер
-// реальной БД, безопасная миграция и сквозное согласование старых сводок.
+// Сервис ручного журнала: записи не инициируют денежные переводы.
 import {
   LedgerError,
   MAX_MONEY_KOPECKS,
@@ -13,6 +12,9 @@ export type StoredLedgerEntry = LedgerEntry & {
   reference: string | null
   actorId: string
   recordedAt: string
+  voidedAt?: string | null
+  voidReason?: string | null
+  voidActorId?: string | null
 }
 
 export type LedgerLockedOrder = {
@@ -40,6 +42,16 @@ export interface LedgerTransaction {
   getState(organizationId: string, orderId: string): Promise<LedgerLockedState | null>
   listEntries(organizationId: string, orderId: string, limit: number): Promise<StoredLedgerEntry[]>
   insertEntry(organizationId: string, orderId: string, entry: StoredLedgerEntry): Promise<void>
+  findVoid(
+    organizationId: string,
+    orderId: string,
+    eventId: string
+  ): Promise<{ targetEventId: string; reason: string } | null>
+  insertVoid(
+    organizationId: string,
+    orderId: string,
+    input: { eventId: string; targetEventId: string; reason: string; actorId: string; recordedAt: string }
+  ): Promise<void>
   findReview(organizationId: string, orderId: string, eventId: string): Promise<LedgerReview | null>
   insertReview(organizationId: string, orderId: string, review: LedgerReview): Promise<void>
   setHistoryState(
@@ -142,16 +154,27 @@ export async function recordLedgerEntry(store: LedgerStore, input: RecordLedgerI
     if (entries.length > MAX_LEDGER_ENTRIES) {
       throw new LedgerError("too_many_entries", "История слишком велика для расчёта: обратитесь к администратору")
     }
+    const activeEntries = entries.filter((existing) => !existing.voidedAt)
     const previous = entries.find((existing) => existing.eventId === entry.eventId)
     if (previous && previous.reference !== reference) {
       throw new LedgerError("idempotency_conflict", "Ключ уже используется с другим номером документа")
     }
-    const result = validateLedgerAppend({
-      entries,
-      entry,
-      orderStatus: order.status,
-      historyComplete: state.historyComplete,
-    })
+    if (
+      previous?.voidedAt &&
+      (previous.kind !== entry.kind ||
+        previous.amountKopecks !== entry.amountKopecks ||
+        previous.occurredAt !== entry.occurredAt)
+    ) {
+      throw new LedgerError("idempotency_conflict", "Ключ уже используется для другой операции")
+    }
+    const result = previous?.voidedAt
+      ? { duplicate: true }
+      : validateLedgerAppend({
+          entries: activeEntries,
+          entry,
+          orderStatus: order.status,
+          historyComplete: state.historyComplete,
+        })
     if (!result.duplicate) {
       if (entries.length >= MAX_LEDGER_ENTRIES) {
         throw new LedgerError("too_many_entries", "Достигнут лимит операций по заказу")
@@ -165,7 +188,7 @@ export async function recordLedgerEntry(store: LedgerStore, input: RecordLedgerI
       await tx.bumpRevision(input.organizationId, input.orderId)
     }
     const position = summarizePaymentPosition({
-      entries: result.duplicate ? entries : [...entries, entry],
+      entries: result.duplicate ? activeEntries : [...activeEntries, entry],
       orderStatus: order.status,
       historyComplete: state.historyComplete,
       contractKopecks: amountFromRubles(order.agreedPriceRub ?? order.priceRub),
@@ -231,7 +254,11 @@ export async function reviewLedgerHistory(
       const entries = await tx.listEntries(input.organizationId, input.orderId, MAX_LEDGER_ENTRIES + 1)
       if (entries.length > MAX_LEDGER_ENTRIES) throw new LedgerError("too_many_entries", "История слишком велика")
       // Перед отметкой о сверке не позволяем подтвердить повреждённый журнал.
-      summarizeLedger({ entries, orderStatus: order.status, historyComplete: false })
+      summarizeLedger({
+        entries: entries.filter((entry) => !entry.voidedAt),
+        orderStatus: order.status,
+        historyComplete: false,
+      })
     }
     const now = new Date().toISOString()
     await tx.insertReview(input.organizationId, input.orderId, {
@@ -256,7 +283,7 @@ export async function readLedger(store: LedgerStore, organizationId: string, ord
     const entries = state ? await tx.listEntries(organizationId, orderId, MAX_LEDGER_ENTRIES + 1) : []
     if (entries.length > MAX_LEDGER_ENTRIES) throw new LedgerError("too_many_entries", "История слишком велика")
     const position = summarizePaymentPosition({
-      entries,
+      entries: entries.filter((entry) => !entry.voidedAt),
       orderStatus: order.status,
       historyComplete: state?.historyComplete ?? false,
       contractKopecks: amountFromRubles(order.agreedPriceRub ?? order.priceRub),
@@ -275,5 +302,81 @@ export async function readLedger(store: LedgerStore, organizationId: string, ord
       },
       entries: entries.map((entry) => ({ ...entry, amountKopecks: entry.amountKopecks.toString() })),
     }
+  })
+}
+
+/** Аннулирует ошибочную запись; это исправление учёта, не денежный возврат. */
+export async function voidLedgerEntry(
+  store: LedgerStore,
+  input: {
+    organizationId: string
+    actorId: string
+    orderId: string
+    eventId: string
+    targetEventId: string
+    reason: string
+    confirmed: boolean
+  }
+): Promise<{ duplicate: boolean }> {
+  if (!input.organizationId || !input.actorId || !input.orderId)
+    throw new LedgerError("invalid_context", "Не определены организация, сотрудник или заказ")
+  if (
+    typeof input.eventId !== "string" ||
+    !/^[a-zA-Z0-9_-]{8,128}$/.test(input.eventId) ||
+    typeof input.targetEventId !== "string" ||
+    !/^[a-zA-Z0-9_-]{8,128}$/.test(input.targetEventId)
+  ) {
+    throw new LedgerError("invalid_event_id", "Некорректный идентификатор операции")
+  }
+  const reason = typeof input.reason === "string" ? input.reason.trim() : ""
+  if (reason.length < 3 || reason.length > 500)
+    throw new LedgerError("invalid_reason", "Укажите причину от 3 до 500 символов")
+  if (input.confirmed !== true) throw new LedgerError("confirmation_required", "Подтвердите исправление")
+  return store.transaction(async (tx) => {
+    const order = await tx.lockOrder(input.organizationId, input.orderId)
+    if (!order) throw new LedgerError("order_not_found", "Заказ не найден")
+    const state = await tx.getState(input.organizationId, input.orderId)
+    if (!state) throw new LedgerError("entry_not_found", "Запись не найдена")
+    const prior = await tx.findVoid(input.organizationId, input.orderId, input.eventId)
+    if (prior) {
+      if (prior.targetEventId !== input.targetEventId || prior.reason !== reason)
+        throw new LedgerError("idempotency_conflict", "Ключ уже используется для другого исправления")
+      return { duplicate: true }
+    }
+    const entries = await tx.listEntries(input.organizationId, input.orderId, MAX_LEDGER_ENTRIES + 1)
+    if (entries.length > MAX_LEDGER_ENTRIES) throw new LedgerError("too_many_entries", "История слишком велика")
+    const target = entries.find((entry) => entry.eventId === input.targetEventId)
+    if (!target) throw new LedgerError("entry_not_found", "Запись не найдена")
+    if (target.voidedAt) throw new LedgerError("already_voided", "Запись уже аннулирована")
+    const remaining = entries.filter((entry) => !entry.voidedAt && entry.eventId !== target.eventId)
+    try {
+      summarizeLedger({ entries: remaining, orderStatus: order.status, historyComplete: false })
+    } catch (error) {
+      if (error instanceof LedgerError && error.code === "invalid_balance")
+        throw new LedgerError(
+          "void_breaks_balance",
+          "Сначала исправьте зависимые возвраты: после аннулирования возвратов стало бы больше поступлений"
+        )
+      throw error
+    }
+    const now = new Date().toISOString()
+    await tx.insertVoid(input.organizationId, input.orderId, {
+      eventId: input.eventId,
+      targetEventId: input.targetEventId,
+      reason,
+      actorId: input.actorId,
+      recordedAt: now,
+    })
+    if (state.historyComplete) {
+      await tx.insertReview(input.organizationId, input.orderId, {
+        eventId: input.eventId,
+        kind: "reopen",
+        actorId: input.actorId,
+        recordedAt: now,
+      })
+      await tx.setHistoryState(input.organizationId, input.orderId, false, input.actorId, now)
+    }
+    await tx.bumpRevision(input.organizationId, input.orderId)
+    return { duplicate: false }
   })
 }

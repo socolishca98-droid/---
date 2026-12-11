@@ -26,6 +26,7 @@ export async function loadLedgerOverview(
     FROM "PaymentLedgerState" s
     LEFT JOIN "PaymentLedgerEntry" e
       ON e."organizationId" = s."organizationId" AND e."orderId" = s."orderId"
+      AND NOT EXISTS (SELECT 1 FROM "PaymentLedgerVoid" v WHERE v."organizationId"=e."organizationId" AND v."orderId"=e."orderId" AND v."targetEventId"=e."eventId")
     WHERE s."organizationId" = ${organizationId}
     GROUP BY s."orderId", s."historyComplete"
   `)

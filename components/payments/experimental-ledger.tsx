@@ -14,6 +14,9 @@ type Entry = {
   occurredAt: string
   recordedAt: string
   reference: string | null
+  voidedAt?: string | null
+  voidReason?: string | null
+  voidActorId?: string | null
 }
 type Ledger = {
   success: true
@@ -31,13 +34,15 @@ type Ledger = {
   entries: Entry[]
 }
 type Pending = {
-  action: "payment" | "refund" | "complete" | "reopen"
+  action: "payment" | "refund" | "complete" | "reopen" | "void"
   orderId: string
   eventId: string
   confirmed: true
   amountKopecks?: string
   occurredAt?: string
   reference?: string
+  targetEventId?: string
+  reason?: string
 }
 
 export function ExperimentalLedger({ orderId }: { orderId: string }) {
@@ -79,9 +84,11 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
             parsed.confirmed !== true ||
             typeof parsed.eventId !== "string" ||
             !/^[a-zA-Z0-9_-]{8,128}$/.test(parsed.eventId) ||
-            !["payment", "refund", "complete", "reopen"].includes(parsed.action) ||
+            !["payment", "refund", "complete", "reopen", "void"].includes(parsed.action) ||
             ((parsed.action === "payment" || parsed.action === "refund") &&
-              (typeof parsed.amountKopecks !== "string" || typeof parsed.occurredAt !== "string"))
+              (typeof parsed.amountKopecks !== "string" || typeof parsed.occurredAt !== "string")) ||
+            (parsed.action === "void" &&
+              (typeof parsed.targetEventId !== "string" || typeof parsed.reason !== "string"))
           )
             throw new Error("Невозможно восстановить операцию")
           setPending(parsed)
@@ -180,6 +187,22 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
     if (id) void send({ action, orderId, eventId: id, confirmed: true })
   }
 
+  function submitVoid(entry: Entry) {
+    const reason = window
+      .prompt("Укажите причину аннулирования ошибочной записи (от 3 символов). Это не перевод денег.")
+      ?.trim()
+    if (!reason) return
+    if (reason.length < 3 || reason.length > 500) return setError("Укажите причину от 3 до 500 символов.")
+    if (
+      !window.confirm(
+        "Аннулировать именно запись в программе? Деньги при этом не переводятся. Историю придётся сверить заново."
+      )
+    )
+      return
+    const id = eventId()
+    if (id) void send({ action: "void", orderId, eventId: id, confirmed: true, targetEventId: entry.eventId, reason })
+  }
+
   return (
     <section className="mt-4 space-y-3 rounded-xl border border-amber-500/50 p-4 text-sm" aria-label="Журнал расчётов">
       <h2 className="font-semibold">Журнал предоплат и возвратов</h2>
@@ -244,6 +267,23 @@ export function ExperimentalLedger({ orderId }: { orderId: string }) {
               <li key={entry.eventId}>
                 {entry.kind === "payment" ? "Поступление" : "Возврат"}: {money(entry.amountKopecks)} ·{" "}
                 {new Date(entry.occurredAt).toLocaleString("ru-RU")} {entry.reference && `· ${entry.reference}`}
+                {entry.voidedAt ? (
+                  <span className="text-destructive">
+                    {" "}
+                    · Аннулировано: {entry.voidReason} · {new Date(entry.voidedAt).toLocaleString("ru-RU")} ·{" "}
+                    {entry.voidActorId}
+                  </span>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy || !!pending || !storageReady}
+                    onClick={() => submitVoid(entry)}
+                  >
+                    Аннулировать запись
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

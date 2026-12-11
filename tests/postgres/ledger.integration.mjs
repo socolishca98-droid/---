@@ -4,7 +4,12 @@ import test from "node:test"
 import { PrismaClient } from "@prisma/client"
 import { loadLedgerOverview } from "../../.test-build/lib/payments/ledger-overview.js"
 import { createPostgresLedgerStore } from "../../.test-build/lib/payments/ledger-postgres.js"
-import { readLedger, recordLedgerEntry, reviewLedgerHistory } from "../../.test-build/lib/payments/ledger-service.js"
+import {
+  readLedger,
+  recordLedgerEntry,
+  reviewLedgerHistory,
+  voidLedgerEntry,
+} from "../../.test-build/lib/payments/ledger-service.js"
 
 const url = new URL(process.env.DATABASE_URL || "postgresql://invalid/invalid")
 if (!["localhost", "127.0.0.1"].includes(url.hostname) || url.pathname !== "/ledger_ci") {
@@ -69,6 +74,25 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
       /rollback-test/
     )
     assert.equal((await readLedger(store, "org-a", "order-a")).position.historyComplete, true)
+    const recordedRefund = ledger.entries.find((entry) => entry.kind === "refund")
+    const correction = {
+      ...base,
+      eventId: "void-real-001",
+      targetEventId: recordedRefund.eventId,
+      reason: "Ошибочная запись",
+      confirmed: true,
+    }
+    assert.equal((await voidLedgerEntry(store, correction)).duplicate, false)
+    assert.equal((await voidLedgerEntry(store, correction)).duplicate, true)
+    const corrected = await readLedger(store, "org-a", "order-a")
+    assert.equal(corrected.position.recordedRefunds, "0")
+    assert.equal(corrected.position.historyComplete, false)
+    assert.equal(
+      corrected.entries.find((entry) => entry.eventId === recordedRefund.eventId).voidReason,
+      "Ошибочная запись"
+    )
+    assert.equal((await loadLedgerOverview(db, "org-a")).get("order-a").recordedRefunds, "0")
+    await assert.rejects(db.$executeRaw`DELETE FROM "PaymentLedgerVoid" WHERE "orderId" = 'order-a'`)
   } finally {
     await db.$disconnect()
   }
