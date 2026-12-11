@@ -102,6 +102,24 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
     )
     assert.deepEqual(foreignFlows, { recordedPayments: "0", recordedRefunds: "0", operations: 0 })
     await assert.rejects(db.$executeRaw`DELETE FROM "PaymentLedgerVoid" WHERE "orderId" = 'order-a'`)
+    // A correction racing with a refund must never leave a negative balance.
+    await db.$executeRaw`INSERT INTO "Order" VALUES ('order-race', 'org-a', 'cancelled', 100000, NULL)`
+    const raceBase = { ...base, orderId: "order-race" }
+    const racePayment = { ...operation, ...raceBase, eventId: "payment-race-001", amountKopecks: "10000" }
+    await recordLedgerEntry(store, racePayment)
+    const race = await Promise.allSettled([
+      voidLedgerEntry(store, {
+        ...raceBase,
+        eventId: "void-race-001",
+        targetEventId: racePayment.eventId,
+        reason: "Ошибка записи",
+        confirmed: true,
+      }),
+      recordLedgerEntry(store, { ...racePayment, eventId: "refund-race-001", kind: "refund" }),
+    ])
+    assert.equal(race.filter((result) => result.status === "fulfilled").length, 1)
+    const raceResult = await readLedger(store, "org-a", "order-race")
+    assert.ok(BigInt(raceResult.position.recordedRefunds) <= BigInt(raceResult.position.recordedPayments))
   } finally {
     await db.$disconnect()
   }
