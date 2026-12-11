@@ -159,6 +159,44 @@ describe("отчёт (GET /api/reports)", () => {
     expect(JSON.stringify(body)).not.toContain("9999")
   })
 
+  it("расходы машин вне рейса входят в отчёт своей организации и не приписываются водителю", async () => {
+    memoryDb.insert("vehicleExpense", {
+      id: cid("ownexpense"),
+      organizationId: world.orgA,
+      vehicleId: world.vehicleA,
+      type: "materials",
+      amount: 2500,
+      spentAt: PERIOD_FROM,
+    })
+    memoryDb.insert("vehicleExpense", {
+      id: cid("otherexpense"),
+      organizationId: world.orgB,
+      vehicleId: world.vehicleB,
+      type: "materials",
+      amount: 999999,
+      spentAt: PERIOD_FROM,
+    })
+    memoryDb.insert("vehicleExpense", {
+      id: cid("voidexpense"),
+      organizationId: world.orgA,
+      vehicleId: world.vehicleA,
+      type: "materials",
+      amount: 999998,
+      spentAt: PERIOD_FROM,
+      voidedAt: new Date(),
+    })
+    const response = await reportsGet(
+      makeRequest("GET", "/api/reports?from=2026-01-01&to=2030-01-01", { cookie: cookieA })
+    )
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body.report.finance.expensesRub).toBe(22500)
+    expect(body.report.vehicles.find((v: any) => v.vehicleId === world.vehicleA).expensesRub).toBe(22500)
+    expect(body.report.drivers.find((d: any) => d.driverId === world.driverA).expensesRub).toBe(20000)
+    expect(JSON.stringify(body)).not.toContain("999999")
+    expect(JSON.stringify(body)).not.toContain("999998")
+  })
+
   it("оплаченный отменённый заказ не увеличивает выручку в итогах и разбивках", async () => {
     const base = memoryDb.find("order", world.orderA)!
     memoryDb.insert("order", {

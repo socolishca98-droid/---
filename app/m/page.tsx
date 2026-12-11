@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation"
 
 import { useDriverSession } from "@/hooks/use-driver-session"
 import { BottomNav } from "@/components/driver-mobile/bottom-nav"
+import { ExpenseReminder, remindAboutExpenses } from "@/components/driver-mobile/expense-reminder"
 import { SosButton } from "@/components/driver-mobile/sos-button"
 import { DriverChatButton } from "@/components/driver-mobile/chat-button"
 import { DriverNotificationsBell } from "@/components/driver-mobile/notifications-bell"
@@ -658,6 +659,7 @@ export default function MobileHomePage() {
 
       const data = await res.json()
       if (data.success) {
+        remindAboutExpenses(driver.id)
         setShift(null)
         setStatusSeconds(0)
         setTotals(emptyTotals())
@@ -1148,6 +1150,7 @@ export default function MobileHomePage() {
       </header>
 
       <main className="p-4 space-y-4">
+        <ExpenseReminder driverId={driver.id} />
         {snapshotAt && (
           <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-300">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

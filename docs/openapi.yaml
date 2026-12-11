@@ -54,6 +54,7 @@ tags:
   - name: sidebar-counts
   - name: sos
   - name: traffic
+  - name: vehicle-receipt
   - name: vehicles
 paths:
   /api/admin/accounts:
@@ -1242,6 +1243,20 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/fleet/card:
+    get:
+      tags: [fleet]
+      summary: fleet/card
+      x-source: app/api/fleet/card/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/fleet/drivers:
     get:
       tags: [fleet]
@@ -1316,6 +1331,46 @@ paths:
       tags: [fleet]
       summary: fleet/stats
       x-source: app/api/fleet/stats/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/fleet/vehicle-expenses:
+    get:
+      tags: [fleet]
+      summary: fleet/vehicle-expenses
+      x-source: app/api/fleet/vehicle-expenses/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [fleet]
+      summary: fleet/vehicle-expenses
+      x-source: app/api/fleet/vehicle-expenses/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    patch:
+      tags: [fleet]
+      summary: fleet/vehicle-expenses
+      x-source: app/api/fleet/vehicle-expenses/route.ts
       responses:
         '200':
           description: Успех
@@ -1894,6 +1949,33 @@ paths:
       tags: [m]
       summary: m/vehicle
       x-source: app/api/m/vehicle/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/m/vehicle-expenses:
+    get:
+      tags: [m]
+      summary: m/vehicle-expenses
+      x-source: app/api/m/vehicle-expenses/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [m]
+      summary: m/vehicle-expenses
+      x-source: app/api/m/vehicle-expenses/route.ts
       responses:
         '200':
           description: Успех
@@ -3040,6 +3122,34 @@ paths:
       tags: [traffic]
       summary: traffic/info
       x-source: app/api/traffic/info/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/vehicle-receipt/file:
+    get:
+      tags: [vehicle-receipt]
+      summary: vehicle-receipt/file
+      x-source: app/api/vehicle-receipt/file/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/vehicle-receipt/recognize:
+    post:
+      tags: [vehicle-receipt]
+      summary: vehicle-receipt/recognize
+      x-source: app/api/vehicle-receipt/recognize/route.ts
       responses:
         '200':
           description: Успех

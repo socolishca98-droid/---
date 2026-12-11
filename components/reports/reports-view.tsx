@@ -586,6 +586,10 @@ export function ReportsView() {
       ) : report ? (
         <>
           {/* Итоги периода */}
+          <p className="text-xs text-muted-foreground">
+            Учтены расходы рейсов и отдельные расходы машин. Стоимость из журнала ТО автоматически не включается, чтобы
+            не задвоить записи; внесённые расходы не повторяйте в разных журналах.
+          </p>
           <div className="stagger-in grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <KpiCard
               icon={TrendingUp}
@@ -597,7 +601,7 @@ export function ReportsView() {
             />
             <KpiCard
               icon={TrendingDown}
-              label="Расходы рейсов"
+              label="Расходы рейсов и машин"
               value={money(report.finance.expensesRub)}
               hint={
                 report.finance.costPerKmRub === null
@@ -792,9 +796,7 @@ export function ReportsView() {
                   {report.data.expensesInPeriod} чек(ов) и записей расхода за период
                 </p>
                 {report.expensesByType.length === 0 ? (
-                  <p className="py-16 text-center text-sm text-muted-foreground">
-                    Расходов за период нет: чеки водителей не загружены.
-                  </p>
+                  <p className="py-16 text-center text-sm text-muted-foreground">Записанных расходов за период нет.</p>
                 ) : (
                   <div className="h-[300px]">
                     <ResponsiveContainer width="100%" height="100%">

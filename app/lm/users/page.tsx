@@ -275,7 +275,7 @@ export default function MobileUsersPage() {
                       ) : null}
                       {row.driverId ? (
                         <Link
-                          href="/lm/drivers"
+                          href={`/lm/drivers/${encodeURIComponent(row.driverId)}`}
                           className="rounded-full bg-secondary px-2 py-0.5 text-muted-foreground"
                         >
                           карточка водителя

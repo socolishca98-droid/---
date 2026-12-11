@@ -76,130 +76,139 @@ export async function loadReport(
   const spanDays = Math.max(1, Math.floor((period.to.getTime() - period.from.getTime()) / MS_DAY) + 1)
   const previousFrom = new Date(period.from.getTime() - (spanDays + 1) * MS_DAY)
 
-  const [orders, routes, expenses, vehicles, drivers, paymentOrders, organization] = await Promise.all([
-    prisma.order.findMany({
-      where: scopedWhere(organizationId, {
-        OR: [
-          { deliveredAt: { gte: previousFrom, lte: period.to } },
-          { deliveredAt: null, createdAt: { gte: previousFrom, lte: period.to } },
-        ],
+  const [orders, routes, expenses, vehicleExpenses, vehicles, drivers, paymentOrders, organization] = await Promise.all(
+    [
+      prisma.order.findMany({
+        where: scopedWhere(organizationId, {
+          OR: [
+            { deliveredAt: { gte: previousFrom, lte: period.to } },
+            { deliveredAt: null, createdAt: { gte: previousFrom, lte: period.to } },
+          ],
+        }),
+        orderBy: [{ createdAt: "desc" }],
+        take: REPORT_LIMITS.orders + 1,
+        select: {
+          id: true,
+          status: true,
+          createdAt: true,
+          deliveredAt: true,
+          deadline: true,
+          dueDate: true,
+          deferredDays: true,
+          paymentType: true,
+          paidAt: true,
+          isPaid: true,
+          price: true,
+          agreedPrice: true,
+          distance: true,
+          weight: true,
+          cargoType: true,
+          routeFrom: true,
+          routeTo: true,
+          clientId: true,
+          clientName: true,
+          assignedDriverId: true,
+          assignedVehicleId: true,
+          routeId: true,
+        },
       }),
-      orderBy: [{ createdAt: "desc" }],
-      take: REPORT_LIMITS.orders + 1,
-      select: {
-        id: true,
-        status: true,
-        createdAt: true,
-        deliveredAt: true,
-        deadline: true,
-        dueDate: true,
-        deferredDays: true,
-        paymentType: true,
-        paidAt: true,
-        isPaid: true,
-        price: true,
-        agreedPrice: true,
-        distance: true,
-        weight: true,
-        cargoType: true,
-        routeFrom: true,
-        routeTo: true,
-        clientId: true,
-        clientName: true,
-        assignedDriverId: true,
-        assignedVehicleId: true,
-        routeId: true,
-      },
-    }),
 
-    prisma.route.findMany({
-      where: scopedWhere(organizationId, {
-        OR: [
-          { startedAt: { gte: previousFrom, lte: period.to } },
-          { startedAt: null, createdAt: { gte: previousFrom, lte: period.to } },
-        ],
+      prisma.route.findMany({
+        where: scopedWhere(organizationId, {
+          OR: [
+            { startedAt: { gte: previousFrom, lte: period.to } },
+            { startedAt: null, createdAt: { gte: previousFrom, lte: period.to } },
+          ],
+        }),
+        orderBy: [{ createdAt: "desc" }],
+        take: REPORT_LIMITS.routes + 1,
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          createdAt: true,
+          startedAt: true,
+          completedAt: true,
+          totalDistance: true,
+          startOdometer: true,
+          endOdometer: true,
+          driverId: true,
+          vehicleId: true,
+        },
       }),
-      orderBy: [{ createdAt: "desc" }],
-      take: REPORT_LIMITS.routes + 1,
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        createdAt: true,
-        startedAt: true,
-        completedAt: true,
-        totalDistance: true,
-        startOdometer: true,
-        endOdometer: true,
-        driverId: true,
-        vehicleId: true,
-      },
-    }),
 
-    prisma.routeExpense.findMany({
-      where: scopedWhere(organizationId, {
-        spentAt: { gte: previousFrom, lte: period.to },
+      prisma.routeExpense.findMany({
+        where: scopedWhere(organizationId, {
+          spentAt: { gte: previousFrom, lte: period.to },
+        }),
+        orderBy: [{ spentAt: "desc" }],
+        take: REPORT_LIMITS.expenses + 1,
+        select: {
+          id: true,
+          routeId: true,
+          type: true,
+          amount: true,
+          liters: true,
+          spentAt: true,
+        },
       }),
-      orderBy: [{ spentAt: "desc" }],
-      take: REPORT_LIMITS.expenses + 1,
-      select: {
-        id: true,
-        routeId: true,
-        type: true,
-        amount: true,
-        liters: true,
-        spentAt: true,
-      },
-    }),
 
-    prisma.vehicle.findMany({
-      where: scopedWhere(organizationId, {}),
-      select: { id: true, plate: true, brand: true, model: true, status: true },
-    }),
-
-    prisma.driver.findMany({
-      where: scopedWhere(organizationId, {}),
-      select: { id: true, name: true, status: true },
-    }),
-
-    prisma.order.findMany({
-      where: scopedWhere(organizationId, {
-        OR: [{ price: { gt: 0 } }, { agreedPrice: { gt: 0 } }],
+      prisma.vehicleExpense.findMany({
+        where: scopedWhere(organizationId, { spentAt: { gte: previousFrom, lte: period.to }, voidedAt: null }),
+        orderBy: [{ spentAt: "desc" }],
+        take: REPORT_LIMITS.expenses + 1,
+        select: { id: true, vehicleId: true, type: true, amount: true, spentAt: true },
       }),
-      orderBy: [{ createdAt: "desc" }],
-      take: REPORT_LIMITS.paymentOrders + 1,
-      select: {
-        id: true,
-        status: true,
-        createdAt: true,
-        deliveredAt: true,
-        deadline: true,
-        dueDate: true,
-        deferredDays: true,
-        paymentType: true,
-        paidAt: true,
-        isPaid: true,
-        price: true,
-        agreedPrice: true,
-        distance: true,
-        clientId: true,
-        clientName: true,
-        assignedDriverId: true,
-        assignedVehicleId: true,
-        routeId: true,
-      },
-    }),
 
-    prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: { name: true },
-    }),
-  ])
+      prisma.vehicle.findMany({
+        where: scopedWhere(organizationId, {}),
+        select: { id: true, plate: true, brand: true, model: true, status: true },
+      }),
+
+      prisma.driver.findMany({
+        where: scopedWhere(organizationId, {}),
+        select: { id: true, name: true, status: true },
+      }),
+
+      prisma.order.findMany({
+        where: scopedWhere(organizationId, {
+          OR: [{ price: { gt: 0 } }, { agreedPrice: { gt: 0 } }],
+        }),
+        orderBy: [{ createdAt: "desc" }],
+        take: REPORT_LIMITS.paymentOrders + 1,
+        select: {
+          id: true,
+          status: true,
+          createdAt: true,
+          deliveredAt: true,
+          deadline: true,
+          dueDate: true,
+          deferredDays: true,
+          paymentType: true,
+          paidAt: true,
+          isPaid: true,
+          price: true,
+          agreedPrice: true,
+          distance: true,
+          clientId: true,
+          clientName: true,
+          assignedDriverId: true,
+          assignedVehicleId: true,
+          routeId: true,
+        },
+      }),
+
+      prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { name: true },
+      }),
+    ]
+  )
 
   const exceeded: string[] = []
   if (orders.length > REPORT_LIMITS.orders) exceeded.push("заказы")
   if (routes.length > REPORT_LIMITS.routes) exceeded.push("рейсы")
-  if (expenses.length > REPORT_LIMITS.expenses) exceeded.push("расходы")
+  if (expenses.length + vehicleExpenses.length > REPORT_LIMITS.expenses) exceeded.push("расходы")
   if (paymentOrders.length > REPORT_LIMITS.paymentOrders) exceeded.push("оплаты по всей базе")
   if (exceeded.length) throw new ReportTooLargeError(exceeded)
 
@@ -210,7 +219,7 @@ export async function loadReport(
     {
       orders: annotate(orders as ReportOrder[]),
       routes: routes as ReportRoute[],
-      expenses: expenses as ReportExpense[],
+      expenses: [...expenses, ...vehicleExpenses.map((expense) => ({ ...expense, routeId: null }))] as ReportExpense[],
       vehicles: vehicles as ReportVehicle[],
       drivers: drivers as ReportDriver[],
       paymentOrders: annotate(paymentOrders as ReportOrder[]),

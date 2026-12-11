@@ -14,6 +14,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
+import os from "node:os"
 
 export type OcrResult = {
   text: string
@@ -41,9 +42,12 @@ export function ocrTimeoutMs(): number {
 
 export type OcrInput = string | Buffer | Uint8Array
 
-/** Папка кэша языковых данных: сюда tesseract кладёт *.traineddata. */
+/** Папка кэша языковых данных: на serverless запись доступна только в tmp. */
 export function ocrCacheDir(): string {
-  return process.env.OCR_CACHE_DIR || path.join(process.cwd(), ".ocr-cache")
+  return (
+    process.env.OCR_CACHE_DIR ||
+    (process.env.VERCEL ? path.join(os.tmpdir(), "loginex-ocr-cache") : path.join(process.cwd(), ".ocr-cache"))
+  )
 }
 
 function languages(): string[] {
@@ -74,11 +78,7 @@ async function getWorker(): Promise<WorkerLike> {
 
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { createWorker } = require("tesseract.js") as {
-        createWorker: (
-          langs: string,
-          oem?: number,
-          options?: Record<string, unknown>,
-        ) => Promise<WorkerLike>
+        createWorker: (langs: string, oem?: number, options?: Record<string, unknown>) => Promise<WorkerLike>
       }
 
       const options: Record<string, unknown> = {
@@ -105,7 +105,10 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): P
     return await Promise.race([
       promise,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label}: превышено время ожидания (${Math.round(ms / 1000)} с)`)), ms)
+        timer = setTimeout(
+          () => reject(new Error(`${label}: превышено время ожидания (${Math.round(ms / 1000)} с)`)),
+          ms
+        )
       }),
     ])
   } finally {

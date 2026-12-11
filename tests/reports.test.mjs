@@ -803,3 +803,28 @@ test("отменённые оплаченные и неоплаченные не
   assert.equal(payments.paidRub, 0, "отметка отменённого требует проверки, а не считается поступлением")
   assert.equal(payments.reviewCount, 2)
 })
+
+test("расход машины вне рейса учитывается в итогах периода и именно своей машины", () => {
+  const expenseWithoutTrip = {
+    id: "ve-1",
+    routeId: null,
+    vehicleId: "vehicle-2",
+    type: "materials",
+    amount: 2500,
+    spentAt: new Date("2026-01-10T12:00:00Z"),
+  }
+  const period = buildPeriod("month", { from: "2026-01-01", to: "2026-01-31", now: new Date("2026-01-31T12:00:00Z") })
+  const result = buildReport(
+    {
+      orders: [],
+      routes: [],
+      expenses: [expenseWithoutTrip],
+      vehicles: [{ id: "vehicle-2", plate: "В456ЕК50" }],
+      drivers: [],
+    },
+    period
+  )
+  assert.equal(result.finance.expensesRub, 2500)
+  assert.equal(result.vehicles.find((row) => row.vehicleId === "vehicle-2")?.expensesRub, 2500)
+  assert.equal(result.expensesByType.find((row) => row.type === "materials")?.label, "Запчасти и материалы")
+})

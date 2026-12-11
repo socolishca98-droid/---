@@ -83,6 +83,7 @@ const ORG_MODELS = new Set([
   // вручную»: у всех есть organizationId, значит скоуп проверяем автоматически.
   "client",
   "routeExpense",
+  "vehicleExpense",
   "etaForecast",
   "atiConnection",
 ])
@@ -96,14 +97,7 @@ const ORG_MODELS = new Set([
 const USER_MODELS = new Set(["pushSubscription", "passwordResetToken"])
 
 /** Общие и служебные таблицы: фильтрация по организации не нужна. */
-const SHARED_MODELS = new Set([
-  "geoCache",
-  "atiCache",
-  "atiSession",
-  "session",
-  "organization",
-  "inviteCode",
-])
+const SHARED_MODELS = new Set(["geoCache", "atiCache", "atiSession", "session", "organization", "inviteCode"])
 
 const GUARDS = [
   "requireStaff(",
@@ -183,17 +177,7 @@ function findPrismaCalls(source, clientPattern = "prisma") {
 }
 
 /** Имена переменных, которыми в роутах называют разобранный запрос. */
-const REQUEST_LIKE = new Set([
-  "other",
-  "rest",
-  "body",
-  "payload",
-  "json",
-  "updates",
-  "patch",
-  "fields",
-  "params",
-])
+const REQUEST_LIKE = new Set(["other", "rest", "body", "payload", "json", "updates", "patch", "fields", "params"])
 
 /**
  * Массовое присваивание: спред переменной, похожей на тело запроса, внутри
@@ -209,12 +193,7 @@ function massAssignment(argsText) {
 const WRITE_METHODS = new Set(["create", "createMany", "update", "updateMany", "upsert"])
 
 /** Чтение одной записи — то, чем проверяют принадлежность организации. */
-const SINGLE_READS = new Set([
-  "findFirst",
-  "findUnique",
-  "findFirstOrThrow",
-  "findUniqueOrThrow",
-])
+const SINGLE_READS = new Set(["findFirst", "findUnique", "findFirstOrThrow", "findUniqueOrThrow"])
 
 /**
  * Есть ли в фрагменте кода выше вызова проверка принадлежности организации:
@@ -241,9 +220,7 @@ function hasScopedLookup(head) {
  */
 function scopedLookupAbove(source, index) {
   const moduleRe = /^(?:export\s+)?(?:async\s+)?function\s+\w+|^const\s+\w+\s*=\s*(?:async\s*)?\(/gm
-  const moduleStarts = [...source.matchAll(moduleRe)]
-    .map((m) => m.index)
-    .filter((i) => i <= index)
+  const moduleStarts = [...source.matchAll(moduleRe)].map((m) => m.index).filter((i) => i <= index)
   const floor = moduleStarts.length ? moduleStarts[moduleStarts.length - 1] : 0
   const openers = [...source.slice(0, index).matchAll(/\bfunction\b|=>\s*\{/g)]
     .map((m) => m.index)
@@ -292,9 +269,7 @@ const LIB_SKIP_FILES = new Set([
 function analyze(file) {
   const source = readFileSync(file, "utf8")
   const path = relative(ROOT, file)
-  const handlers = [...source.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)/g)].map(
-    (m) => m[1],
-  )
+  const handlers = [...source.matchAll(/export async function (GET|POST|PATCH|PUT|DELETE)/g)].map((m) => m[1])
   const guard = GUARDS.find((g) => source.includes(g)) || null
   const hasOrgContext =
     source.includes("requireOrganization(") ||
@@ -322,14 +297,10 @@ function analyze(file) {
       if (call.argsText.includes("userId")) continue
       const exemption = exemptionAt(source, call.line, call.index)
       if (exemption?.kind === "manual") {
-        manuals.push(
-          `строка ${call.line}: prisma.${call.model}.${call.method}(…) — ${exemption.reason}`,
-        )
+        manuals.push(`строка ${call.line}: prisma.${call.model}.${call.method}(…) — ${exemption.reason}`)
         continue
       }
-      violations.push(
-        `строка ${call.line}: prisma.${call.model}.${call.method}(…) без userId и без пометки`,
-      )
+      violations.push(`строка ${call.line}: prisma.${call.model}.${call.method}(…) без userId и без пометки`)
       continue
     }
     if (!ORG_MODELS.has(call.model)) {
@@ -348,21 +319,17 @@ function analyze(file) {
     const exemption = exemptionAt(source, call.line, call.index)
     if (exemption?.kind === "ok") continue
     if (exemption?.kind === "manual") {
-      manuals.push(
-        `строка ${call.line}: prisma.${call.model}.${call.method}(…) — ${exemption.reason}`,
-      )
+      manuals.push(`строка ${call.line}: prisma.${call.model}.${call.method}(…) — ${exemption.reason}`)
       continue
     }
     if (exemption?.kind === "unverified") {
       violations.push(
         `строка ${call.line}: prisma.${call.model}.${call.method}(…) — маркер «org-audit: ok» ` +
-          `не подтверждён: выше в этом блоке нет чтения записи со скоупом организации`,
+          `не подтверждён: выше в этом блоке нет чтения записи со скоупом организации`
       )
       continue
     }
-    violations.push(
-      `строка ${call.line}: prisma.${call.model}.${call.method}(…) без organizationId`,
-    )
+    violations.push(`строка ${call.line}: prisma.${call.model}.${call.method}(…) без organizationId`)
   }
 
   // tx-колбэки внутри $transaction: ищем обращения tx.<model>
@@ -386,9 +353,7 @@ function analyze(file) {
     if (WRITE_METHODS.has(txMatch[2])) {
       const spread = massAssignment(argsText)
       if (spread) {
-        spreads.push(
-          `строка ${line}: tx.${model}.${txMatch[2]}(…) — спред ...${spread} в data (массовое присваивание)`,
-        )
+        spreads.push(`строка ${line}: tx.${model}.${txMatch[2]}(…) — спред ...${spread} в data (массовое присваивание)`)
       }
     }
     if (argsText.includes("organizationId")) continue
@@ -399,9 +364,7 @@ function analyze(file) {
       continue
     }
     if (exemption?.kind === "unverified") {
-      violations.push(
-        `строка ${line}: tx.${model}.${txMatch[2]}(…) — маркер «org-audit: ok» не подтверждён`,
-      )
+      violations.push(`строка ${line}: tx.${model}.${txMatch[2]}(…) — маркер «org-audit: ok» не подтверждён`)
       continue
     }
     violations.push(`строка ${line}: tx.${model}.${txMatch[2]}(…) без organizationId`)
@@ -415,7 +378,7 @@ function analyze(file) {
     const name = massAssignment(call.argsText)
     if (!name) continue
     spreads.push(
-      `строка ${call.line}: prisma.${call.model}.${call.method}(…) — спред ...${name} в data (массовое присваивание)`,
+      `строка ${call.line}: prisma.${call.model}.${call.method}(…) — спред ...${name} в data (массовое присваивание)`
     )
   }
 
@@ -505,7 +468,7 @@ function analyzeLib(file) {
     if (exemption?.kind === "unverified") {
       violations.push(
         `строка ${call.line}: ${call.model}.${call.method}(…) — маркер «org-audit: ok» ` +
-          `не подтверждён: выше в этом блоке нет чтения записи со скоупом организации`,
+          `не подтверждён: выше в этом блоке нет чтения записи со скоупом организации`
       )
       continue
     }
@@ -518,7 +481,7 @@ function analyzeLib(file) {
     const name = massAssignment(call.argsText)
     if (!name) continue
     spreads.push(
-      `строка ${call.line}: ${call.model}.${call.method}(…) — спред ...${name} в data (массовое присваивание)`,
+      `строка ${call.line}: ${call.model}.${call.method}(…) — спред ...${name} в data (массовое присваивание)`
     )
   }
 
@@ -554,9 +517,7 @@ const libReports = statSync(libDir).isDirectory()
   : []
 const libProblems = libReports.filter((r) => r.violations.length > 0)
 
-const problems = reports.filter(
-  (r) => !r.exempt && (r.violations.length > 0 || (!r.guard && !r.hasCronSecret)),
-)
+const problems = reports.filter((r) => !r.exempt && (r.violations.length > 0 || (!r.guard && !r.hasCronSecret)))
 
 if (AS_JSON) {
   console.log(JSON.stringify({ routes: reports, lib: libReports }, null, 2))
@@ -605,11 +566,9 @@ if (AS_MARKDOWN) {
   console.log("| Файл | Бизнес-запросов | Модели | Статус |")
   console.log("|---|---|---|---|")
   for (const report of libReports) {
-    const verdict = report.violations.length
-      ? `**НАРУШЕНИЯ: ${report.violations.length}**`
-      : "изолирован"
+    const verdict = report.violations.length ? `**НАРУШЕНИЯ: ${report.violations.length}**` : "изолирован"
     console.log(
-      `| \`${report.path}\` | ${report.orgModels} | ${report.models.map((m) => "\`" + m + "\`").join(", ") || "—"} | ${verdict} |`,
+      `| \`${report.path}\` | ${report.orgModels} | ${report.models.map((m) => "\`" + m + "\`").join(", ") || "—"} | ${verdict} |`
     )
   }
   process.exit(problems.length > 0 || libProblems.length > 0 ? 1 : 0)
@@ -620,15 +579,12 @@ console.log("АУДИТ ИЗОЛЯЦИИ ДАННЫХ ПО ОРГАНИЗАЦИ�
 console.log("═".repeat(78))
 console.log(`API-роутов проверено: ${reports.length}`)
 console.log(`Модулей сервисного слоя с бизнес-запросами: ${libReports.length}`)
-console.log(
-  `С контекстом организации (requireOrganization): ${reports.filter((r) => r.hasOrgContext).length}`,
-)
+console.log(`С контекстом организации (requireOrganization): ${reports.filter((r) => r.hasOrgContext).length}`)
 console.log(`Роутов с нарушениями: ${problems.length}`)
 console.log(
   `Мест, проверенных вручную (org-audit: manual): ${
-    reports.reduce((n, r) => n + r.manuals.length, 0) +
-    libReports.reduce((n, r) => n + r.manuals.length, 0)
-  }`,
+    reports.reduce((n, r) => n + r.manuals.length, 0) + libReports.reduce((n, r) => n + r.manuals.length, 0)
+  }`
 )
 
 for (const report of reports) {
@@ -640,12 +596,12 @@ for (const report of reports) {
   console.log("")
   console.log(
     `${status} ${report.path}  [${report.handlers.join(",") || "нет обработчиков"}]` +
-      (report.exempt ? "  (организация не применяется)" : ""),
+      (report.exempt ? "  (организация не применяется)" : "")
   )
   console.log(
     `    guard: ${report.guard || (report.hasCronSecret ? "CRON_SECRET" : "НЕТ")}` +
       ` · организация из сессии: ${report.hasOrgContext ? "да" : "нет"}` +
-      ` · вызовов prisma: ${report.prismaCalls} (бизнес-таблиц: ${report.orgModels})`,
+      ` · вызовов prisma: ${report.prismaCalls} (бизнес-таблиц: ${report.orgModels})`
   )
   for (const violation of report.violations) console.log(`    ✗ ${violation}`)
   for (const item of report.raw) console.log(`    ? ${item}`)

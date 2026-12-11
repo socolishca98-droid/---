@@ -7,6 +7,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import Link from "next/link"
 import { MapPin, MessageCircle, Phone, Search, Truck, Users, X } from "lucide-react"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
@@ -117,7 +118,12 @@ export default function LogistDriversPage() {
                       {driver.name.trim().charAt(0).toUpperCase()}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-[15px] font-semibold text-foreground">{driver.name}</p>
+                      <Link
+                        href={`/lm/drivers/${encodeURIComponent(driver.id)}`}
+                        className="block truncate text-[15px] font-semibold text-foreground"
+                      >
+                        {driver.name} <span className="text-xs text-primary">Карточка →</span>
+                      </Link>
                       <p className="mt-0.5 flex items-center gap-1.5 text-[13px]">
                         <span className={`inline-block h-2 w-2 rounded-full ${meta.dot}`} />
                         <span className={meta.text}>{meta.label}</span>
