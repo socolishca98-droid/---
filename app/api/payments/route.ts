@@ -15,7 +15,7 @@ import { notify } from "@/lib/notifications/create"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
-import { loadLedgerOverview, type LedgerOverview } from "@/lib/payments/ledger-overview"
+import { loadLedgerOverview, sumRecordedLedger, type LedgerOverview } from "@/lib/payments/ledger-overview"
 import { DATE_KEY_PATTERN, endOfLocalDay, parseDateValue } from "@/lib/dates"
 import {
   buildDebtors,
@@ -187,6 +187,9 @@ export async function GET(request: NextRequest) {
       orders: filtered,
       stats: buildPaymentsSummary(allRows),
       ledgerAvailable,
+      ledgerTotals: ledgerAvailable
+        ? sumRecordedLedger(allRows.flatMap((row) => (row.ledger ? [row.ledger] : [])))
+        : null,
       debtors: buildDebtors(allRows),
       tab,
     })

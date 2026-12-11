@@ -39,6 +39,7 @@ interface PaymentRow {
 interface PaymentsResponse {
   success: true
   ledgerAvailable: boolean
+  ledgerTotals?: { recordedPayments: string; recordedRefunds: string; incompleteOrders: number } | null
   orders: PaymentRow[]
   stats?: {
     totalPending: number
@@ -246,6 +247,13 @@ export default function PaymentsPage() {
               className="lm-search-field min-h-[44px] w-full rounded-xl px-3 text-[13px] text-foreground outline-none"
             />
           </>
+        )}
+        {data?.ledgerTotals && (
+          <p className="rounded-xl border p-3 text-xs">
+            По записанным операциям: поступило {formatLedgerKopecks(data.ledgerTotals.recordedPayments)} · возвращено{" "}
+            {formatLedgerKopecks(data.ledgerTotals.recordedRefunds)}. Несверенных историй с записями:{" "}
+            {data.ledgerTotals.incompleteOrders}. Данные могут быть неполными.
+          </p>
         )}
         {data?.ledgerAvailable === false && (
           <p role="alert" className="text-xs text-destructive">

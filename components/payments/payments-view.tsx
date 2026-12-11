@@ -89,6 +89,7 @@ type PaymentsPayload = {
   orders?: PaymentRow[]
   stats?: Stats
   ledgerAvailable?: boolean
+  ledgerTotals?: { recordedPayments: string; recordedRefunds: string; incompleteOrders: number } | null
   debtors?: Debtor[]
   error?: string
 }
@@ -176,6 +177,7 @@ export function PaymentsView() {
   const [orders, setOrders] = useState<PaymentRow[]>([])
   const [stats, setStats] = useState<Stats>(EMPTY_STATS)
   const [ledgerAvailable, setLedgerAvailable] = useState(true)
+  const [ledgerTotals, setLedgerTotals] = useState<PaymentsPayload["ledgerTotals"]>(null)
   const [debtors, setDebtors] = useState<Debtor[]>([])
   const [tab, setTab] = useState("pending")
   const [search, setSearch] = useState("")
@@ -214,6 +216,7 @@ export function PaymentsView() {
 
         setOrders(data.orders ?? [])
         setLedgerAvailable(data.ledgerAvailable !== false)
+        setLedgerTotals(data.ledgerTotals ?? null)
         setStats(data.stats ?? EMPTY_STATS)
         setDebtors(data.debtors ?? [])
       } catch (e: any) {
@@ -464,6 +467,13 @@ export function PaymentsView() {
         </div>
       </div>
 
+      {ledgerTotals && (
+        <p className="rounded-xl border p-3 text-sm">
+          По записанным операциям: поступило {formatLedgerKopecks(ledgerTotals.recordedPayments)} · возвращено{" "}
+          {formatLedgerKopecks(ledgerTotals.recordedRefunds)}. Несверенных историй с записями:{" "}
+          {ledgerTotals.incompleteOrders}. Данные могут быть неполными.
+        </p>
+      )}
       {!ledgerAvailable && (
         <p role="alert" className="text-sm text-destructive">
           Журнал платежей недоступен: данные операций не загружены.

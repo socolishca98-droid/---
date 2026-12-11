@@ -112,9 +112,7 @@ export function buildInsights(input: InsightsInput): Insight[] {
       id: "profit-negative",
       level: "risk",
       title: `Период убыточен: ${formatMoney(finance.profitRub)}`,
-      detail: `Выручка ${formatMoney(finance.revenueRub)} против расходов ${formatMoney(
-        finance.expensesRub,
-      )}.`,
+      detail: `Выручка ${formatMoney(finance.revenueRub)} против расходов ${formatMoney(finance.expensesRub)}.`,
       action: "Проверьте убыточные рейсы ниже — обычно причина в топливе и порожнем пробеге.",
       source: "Парк",
     })
@@ -124,7 +122,7 @@ export function buildInsights(input: InsightsInput): Insight[] {
       level: profitChange !== null && profitChange < -10 ? "warn" : "ok",
       title: `Прибыль ${formatMoney(finance.profitRub)} (${formatChange(profitChange)})`,
       detail: `Выручка ${formatMoney(finance.revenueRub)}, расходы ${formatMoney(
-        finance.expensesRub,
+        finance.expensesRub
       )}${finance.marginPercent === null ? "" : `, маржа ${finance.marginPercent}%`}.`,
       action:
         profitChange !== null && profitChange < -10
@@ -199,7 +197,7 @@ export function buildInsights(input: InsightsInput): Insight[] {
       level: "risk",
       title: `Рейсы в минус: ${fleet.unprofitableRoutes.length}`,
       detail: `Худший — ${worst.name}: выручка ${formatMoney(worst.revenueRub)}, расходы ${formatMoney(
-        worst.expensesRub,
+        worst.expensesRub
       )}.`,
       action: "Пересчитайте тариф такого направления или откажитесь от него: рейс не отбивает своё.",
       source: "Парк",
@@ -218,7 +216,7 @@ export function buildInsights(input: InsightsInput): Insight[] {
         level: "warn",
         title: "Убыточный водитель",
         detail: `${worst.name}: расходы ${formatMoney(worst.expensesRub)} при выручке ${formatMoney(
-          worst.revenueRub,
+          worst.revenueRub
         )}. Для сравнения ${best.name}: ${formatMoney(best.profitRub)} прибыли.`,
         action: "Смотрите чеки и маршруты этого водителя: обычно дело в порожнем пробеге или ценах АЗС.",
         source: "Водители",
@@ -273,9 +271,7 @@ export function buildInsights(input: InsightsInput): Insight[] {
       title: `В срок доставлено: ${orders.onTimePercent}%`,
       detail: `${orders.onTimeCount} вовремя, ${orders.lateCount} с опозданием — там, где у заказа указан срок.`,
       action:
-        orders.onTimePercent < 85
-          ? "Проверьте, не закладываете ли слишком оптимистичный срок при согласовании."
-          : null,
+        orders.onTimePercent < 85 ? "Проверьте, не закладываете ли слишком оптимистичный срок при согласовании." : null,
       source: "Заказы",
     })
   }
@@ -321,25 +317,33 @@ export function buildReportText(input: InsightsInput): string {
 
   const lines: string[] = []
   const periodText = `${report.period.from.toLocaleDateString("ru-RU")} — ${report.period.to.toLocaleDateString(
-    "ru-RU",
+    "ru-RU"
   )}`
 
   lines.push(`${companyName ? `${companyName}: ` : ""}отчёт за период «${periodLabel}» (${periodText})`)
   lines.push("")
 
   lines.push("ДЕНЬГИ")
-  lines.push(`  Выручка: ${formatMoney(finance.revenueRub)} (${formatChange(percentChange(finance.revenueRub, previousFinance.revenueRub))} к прошлому периоду)`)
-  lines.push(`  Расходы: ${formatMoney(finance.expensesRub)} (${formatChange(percentChange(finance.expensesRub, previousFinance.expensesRub))})`)
-  lines.push(`  Прибыль: ${formatMoney(finance.profitRub)}${finance.marginPercent === null ? "" : `, маржа ${finance.marginPercent}%`}`)
+  lines.push(
+    `  Выручка: ${formatMoney(finance.revenueRub)} (${formatChange(percentChange(finance.revenueRub, previousFinance.revenueRub))} к прошлому периоду)`
+  )
+  lines.push(
+    `  Расходы: ${formatMoney(finance.expensesRub)} (${formatChange(percentChange(finance.expensesRub, previousFinance.expensesRub))})`
+  )
+  lines.push(
+    `  Прибыль: ${formatMoney(finance.profitRub)}${finance.marginPercent === null ? "" : `, маржа ${finance.marginPercent}%`}`
+  )
   if (finance.costPerKmRub !== null) {
     lines.push(
-      `  На километр: выручка ${finance.revenuePerKmRub} ₽, себестоимость ${finance.costPerKmRub} ₽ (пробег ${finance.distanceKm} км)`,
+      `  На километр: выручка ${finance.revenuePerKmRub} ₽, себестоимость ${finance.costPerKmRub} ₽ (пробег ${finance.distanceKm} км)`
     )
   }
   lines.push("")
 
   lines.push("ЗАКАЗЫ")
-  lines.push(`  Всего: ${finance.ordersCount}, доставлено: ${finance.deliveredCount}, отменено: ${finance.cancelledCount}`)
+  lines.push(
+    `  Всего: ${finance.ordersCount}, доставлено: ${finance.deliveredCount}, отменено: ${finance.cancelledCount}`
+  )
   lines.push(`  Средний чек: ${formatMoney(orders.avgPriceRub)}, среднее плечо: ${orders.avgDistanceKm} км`)
   if (orders.onTimePercent !== null) {
     lines.push(`  В срок: ${orders.onTimePercent}% (${orders.onTimeCount} из ${orders.onTimeCount + orders.lateCount})`)
@@ -357,7 +361,7 @@ export function buildReportText(input: InsightsInput): string {
       lines.push(
         `  ${expense.label}: ${formatMoney(expense.amountRub)}${
           expense.sharePercent === null ? "" : ` (${expense.sharePercent}%)`
-        }${expense.liters > 0 ? `, ${expense.liters} л` : ""}`,
+        }${expense.liters > 0 ? `, ${expense.liters} л` : ""}`
       )
     }
   }
@@ -368,10 +372,10 @@ export function buildReportText(input: InsightsInput): string {
     for (const driver of drivers.slice(0, 10)) {
       lines.push(
         `  ${driver.name}: рейсов ${driver.routes}, заказов ${driver.orders}, выручка ${formatMoney(
-          driver.revenueRub,
+          driver.revenueRub
         )}, расходы ${formatMoney(driver.expensesRub)}, прибыль ${formatMoney(driver.profitRub)}${
           driver.onTimePercent === null ? "" : `, в срок ${driver.onTimePercent}%`
-        }`,
+        }`
       )
     }
     lines.push("")
@@ -382,10 +386,10 @@ export function buildReportText(input: InsightsInput): string {
     for (const vehicle of report.vehicles.slice(0, 10)) {
       lines.push(
         `  ${vehicle.plate}: рейсов ${vehicle.routes}, заказов ${vehicle.orders}, выручка ${formatMoney(
-          vehicle.revenueRub,
+          vehicle.revenueRub
         )}, расходы ${formatMoney(vehicle.expensesRub)}, прибыль ${formatMoney(vehicle.profitRub)}${
           vehicle.costPerKmRub === null ? "" : `, себестоимость ${vehicle.costPerKmRub} ₽/км`
-        }`,
+        }`
       )
     }
     lines.push("")
@@ -396,7 +400,7 @@ export function buildReportText(input: InsightsInput): string {
     lines.push(
       `  Машин: ${fleet.vehiclesTotal}, в работе: ${fleet.vehiclesUsed}${
         fleet.utilizationPercent === null ? "" : ` (${fleet.utilizationPercent}%)`
-      }`,
+      }`
     )
     if (fleet.idleVehicles.length > 0) {
       lines.push(`  Простаивали: ${fleet.idleVehicles.map((vehicle) => vehicle.plate).join(", ")}`)
@@ -404,16 +408,21 @@ export function buildReportText(input: InsightsInput): string {
     for (const route of fleet.unprofitableRoutes) {
       lines.push(
         `  Рейс в минус — ${route.name}: выручка ${formatMoney(route.revenueRub)}, расходы ${formatMoney(
-          route.expensesRub,
-        )}`,
+          route.expensesRub
+        )}`
       )
     }
     lines.push("")
   }
 
   lines.push("ОПЛАТЫ")
+  lines.push(
+    "  Внимание: данные рассчитаны по старым отметкам и цене; частичные поступления и возвраты из журнала не учтены."
+  )
   lines.push(`  Получено: ${formatMoney(payments.paidRub)}`)
-  lines.push(`  Ждём: ${formatMoney(payments.pendingRub + payments.deferredRub)} (в т.ч. отсрочка ${formatMoney(payments.deferredRub)})`)
+  lines.push(
+    `  Ждём: ${formatMoney(payments.pendingRub + payments.deferredRub)} (в т.ч. отсрочка ${formatMoney(payments.deferredRub)})`
+  )
   lines.push(`  Просрочено: ${formatMoney(payments.overdueRub)} по ${payments.overdueCount} заказ(ам)`)
   if (payments.avgDaysToPayment !== null) {
     lines.push(`  Средний срок оплаты: ${payments.avgDaysToPayment} дн. после рейса`)
@@ -423,7 +432,7 @@ export function buildReportText(input: InsightsInput): string {
       `  Должники: ${payments.overdueClients
         .slice(0, 5)
         .map((client) => `${client.name} (${formatMoney(client.overdueRub)})`)
-        .join(", ")}`,
+        .join(", ")}`
     )
   }
   lines.push("")
@@ -434,7 +443,7 @@ export function buildReportText(input: InsightsInput): string {
       lines.push(
         `  ${client.name}: ${client.orders} заказ(ов) на ${formatMoney(client.revenueRub)}${
           client.debtRub > 0 ? `, долг ${formatMoney(client.debtRub)}` : ""
-        }`,
+        }`
       )
     }
     lines.push("")
@@ -455,7 +464,7 @@ export function buildReportText(input: InsightsInput): string {
 
   lines.push("")
   lines.push(
-    "Все числа посчитаны по данным системы: рейсы и заказы — из «Маршрутов» и «Заказов», расходы — из журнала расходов рейса (чеки водителей), оплаты — из «Оплат». Выводы сделаны правилами по этим числам, без внешних сервисов.",
+    "Все числа посчитаны по данным системы: рейсы и заказы — из «Маршрутов» и «Заказов», расходы — из журнала расходов рейса (чеки водителей), оплаты — из «Оплат». Выводы сделаны правилами по этим числам, без внешних сервисов."
   )
 
   return lines.join("\n")

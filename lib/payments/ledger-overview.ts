@@ -40,3 +40,16 @@ export async function loadLedgerOverview(
     })
   )
 }
+
+/** Sums only recorded operations; it never implies that histories are complete. */
+export function sumRecordedLedger(entries: Iterable<LedgerOverview>) {
+  let payments = BigInt(0)
+  let refunds = BigInt(0)
+  let incomplete = 0
+  for (const entry of entries) {
+    payments += BigInt(entry.recordedPayments)
+    refunds += BigInt(entry.recordedRefunds)
+    if (!entry.historyComplete) incomplete++
+  }
+  return { recordedPayments: payments.toString(), recordedRefunds: refunds.toString(), incompleteOrders: incomplete }
+}
