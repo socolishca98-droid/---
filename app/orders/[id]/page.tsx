@@ -67,8 +67,7 @@ export default function OrderPage() {
           </div>
 
           <div className="max-w-4xl">
-            <OrderProcess orderId={orderId} />
-            <ExperimentalLedger key={orderId} orderId={orderId} />
+            <OrderProcess orderId={orderId} paymentSlot={<ExperimentalLedger key={orderId} orderId={orderId} />} />
           </div>
         </main>
       </div>

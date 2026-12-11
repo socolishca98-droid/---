@@ -8,6 +8,7 @@ describe("карточка итогов журнала", () => {
       <LedgerSummaryCard totals={{ recordedPayments: "0", recordedRefunds: "0", incompleteOrders: 0 }} />
     )
     expect(html).toContain('aria-label="Итоги журнала операций"')
+    expect(html).toMatch(/<details(?![^>]*\sopen(?:\s|=|>))/)
     expect(html).toContain("Журнал операций")
     expect(html).toContain("За всё время")
     expect(html).toContain("Поступило")

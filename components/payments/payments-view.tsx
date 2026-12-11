@@ -809,6 +809,9 @@ export function PaymentsView() {
                       <Link href={`/orders/${encodeURIComponent(row.id)}`} className="text-xs underline">
                         Открыть заказ
                       </Link>
+                      <Link href={`/orders/${encodeURIComponent(row.id)}#payment-ledger`} className="text-xs underline">
+                        Платежи и возвраты
+                      </Link>
                       {!needsPossiblePrepaymentReview(row) && !row.ledger && (
                         <Button
                           size="sm"

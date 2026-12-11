@@ -313,7 +313,6 @@ export default function LogistOrderPage() {
           <ListSkeleton rows={4} />
         ) : (
           <>
-            <ExperimentalLedger key={order.id} orderId={order.id} />
             {/* 1. Что дальше — главное действие экрана */}
             {closed ? (
               <Card className="border-success/25 bg-success/10">
@@ -684,6 +683,8 @@ export default function LogistOrderPage() {
             >
               Условия оплаты: форма, НДС и срок →
             </button>
+
+            <ExperimentalLedger key={order.id} orderId={order.id} />
 
             <Card className="mt-3">
               <div className="space-y-2.5 text-[13.5px]">

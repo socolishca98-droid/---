@@ -18,7 +18,7 @@
 //     (её пишет сервер), поэтому история торга не теряется;
 //   * деньги и даты отправляются числами/ISO-строками, организация — из сессии.
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
 import {
   AlertTriangle,
@@ -173,12 +173,14 @@ export function OrderProcess({
   orderId,
   compact = false,
   onChanged,
+  paymentSlot,
 }: {
   orderId: string
   /** Панель в песочнице: меньше заголовков, плотнее раскладка. */
   compact?: boolean
   /** Вызывается после любого успешного изменения (списки можно обновить). */
   onChanged?: () => void
+  paymentSlot?: ReactNode
 }) {
   const [shownContact, setShownContact] = useState<string | null>(null)
   const [contactsBusy, setContactsBusy] = useState(false)
@@ -509,6 +511,8 @@ export function OrderProcess({
           )}
         </CardContent>
       </Card>
+
+      {paymentSlot}
 
       {/* ── Согласование ──────────────────────────────────────────────────── */}
       <Card>
