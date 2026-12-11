@@ -148,14 +148,14 @@ test("маршрут одной строкой: точки без повторо
 test("оплата: оплаченный заказ показан оплаченным", () => {
   const state = orderPaymentState(order({ isPaid: true, paidAt: daysAgo(1) }), NOW)
   assert.equal(state.tone, "paid")
-  assert.equal(state.label, "Оплачен")
+  assert.equal(state.label, "Отмечен оплаченным")
   assert.equal(state.amount, 80000)
 })
 
 test("оплата: отсрочка без срока — «ждём оплату», не просрочка", () => {
   const state = orderPaymentState(order({ deferredDays: 14 }), NOW)
-  assert.equal(state.tone, "wait")
-  assert.equal(state.label, "Ждём оплату")
+  assert.equal(state.tone, "unknown")
+  assert.equal(state.label, "Предстоящий заказ · Не долг")
   assert.equal(state.overdueDays, 0)
 })
 
@@ -163,7 +163,7 @@ test("оплата: срок прошёл — просрочка с числом
   const state = orderPaymentState(order({ deferredDays: 5 }), NOW)
   assert.equal(state.tone, "overdue")
   assert.equal(state.overdueDays, 4)
-  assert.match(state.label, /Просрочка 4 дн/)
+  assert.match(state.label, /Просрочен на 4 дн/)
 })
 
 test("оплата: без условий — «непонятно», а не долг", () => {
@@ -171,7 +171,7 @@ test("оплата: без условий — «непонятно», а не д
   // Показывать его просрочкой нельзя — это вранье.
   const state = orderPaymentState(order({ paymentType: null, deferredDays: null }), NOW)
   assert.equal(state.tone, "unknown")
-  assert.equal(state.label, "Без условий оплаты")
+  assert.equal(state.label, "Уточнить срок оплаты")
   assert.equal(state.overdueDays, 0)
 })
 
@@ -203,10 +203,10 @@ test("сводка: деньги периода и должники", () => {
   assert.equal(s.orders, 4)
   assert.equal(s.distanceKm, 480)
   assert.equal(s.paidAmount, 80000)
-  assert.equal(s.waitingAmount, 80000)
+  assert.equal(s.waitingAmount, 0)
   assert.equal(s.overdueAmount, 80000)
   assert.equal(s.overdueCount, 1)
-  assert.equal(s.unknownCount, 1)
+  assert.equal(s.unknownCount, 2)
   assert.equal(s.debtorClients, 1)
 })
 
@@ -236,13 +236,23 @@ test("отменённый заказ в истории рейса не пока
   const cancelled = order({ status: "cancelled", dueDate: daysAgo(5) })
   const paid = order({ id: "paid", status: "cancelled", isPaid: true, price: 20000 })
   const delivered = order({ id: "delivered", dueDate: daysAgo(5), price: 30000 })
-  assert.equal(orderPaymentState(cancelled, NOW).label, "Отменён")
+  assert.equal(orderPaymentState(cancelled, NOW).label, "Отменён · Проверить оплату и возврат")
   assert.equal(orderPaymentState(cancelled, NOW).amount, 0)
   assert.equal(orderOverdueDays(cancelled, NOW), 0)
-  assert.equal(orderPaymentState(paid, NOW).label, "Оплачен · Отменён · Проверить возврат")
+  assert.equal(orderPaymentState(paid, NOW).label, "Отменён · Проверить оплату и возврат")
   const summary = historySummary([route({ orders: [cancelled, paid, delivered] })], NOW)
-  assert.equal(summary.amount, 50000)
-  assert.equal(summary.paidAmount, 20000)
+  assert.equal(summary.amount, 30000)
+  assert.equal(summary.paidAmount, 0)
   assert.equal(summary.overdueAmount, 30000)
-  assert.equal(summary.unknownCount, 0)
+  assert.equal(summary.unknownCount, 2)
+})
+
+test("полная оплата по журналу не добавляется в старую сумму отмеченных оплат", () => {
+  const journal = order({
+    agreedPrice: 80000,
+    ledger: { recordedPayments: "8000000", recordedRefunds: "0", historyComplete: true },
+  })
+  const old = order({ id: "old", isPaid: true })
+  assert.equal(orderPaymentState(journal, NOW).tone, "paid")
+  assert.equal(historySummary([route({ orders: [journal, old] })], NOW).paidAmount, 80000)
 })

@@ -120,8 +120,8 @@ export default function MobileReportsPage() {
           </p>
         )}
         <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-          Показатели оплат рассчитаны по старой отметке и цене заказа: частичные поступления и возвраты из журнала не
-          учитываются.
+          Суммы по отметкам неполные: заказы с журналом, неизвестным сроком или возможным возвратом нужно проверить
+          отдельно.
         </p>
         {/* Компактная строка периода */}
         <div className="flex items-center justify-between gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-1">

@@ -8,7 +8,7 @@
 // статистика считается по ним же, импорт не заводит дублей и раскладывает
 // существующие заказы по карточкам — и всё это строго внутри организации.
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
@@ -17,6 +17,12 @@ import { GET as clientsGet, POST as clientsPost } from "@/app/api/clients/route"
 import { DELETE as clientDelete, GET as clientGet, PATCH as clientPatch } from "@/app/api/clients/[clientId]/route"
 import { POST as importPost } from "@/app/api/clients/import/route"
 import { GET as photosGet } from "@/app/api/photos/route"
+
+// Эта заглушка заменяет только SQL-агрегат журнала, отсутствующий в in-memory Prisma.
+vi.mock("@/lib/payments/ledger-overview", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/payments/ledger-overview")>()),
+  loadLedgerOverview: async () => new Map(),
+}))
 
 let world: World
 let cookieA: string
@@ -78,6 +84,8 @@ async function callCard(clientId: string, cookie: string) {
 }
 
 beforeEach(async () => {
+  vi.stubEnv("DATABASE_URL", "postgresql://localhost/isolated")
+  vi.stubEnv("PAYMENT_LEDGER_DISABLED", "0")
   world = seedWorld()
   cookieA = await sessionCookie({ userId: world.adminA, role: "admin", kind: "staff" })
   cookieB = await sessionCookie({ userId: world.adminB, role: "admin", kind: "staff" })
@@ -97,6 +105,8 @@ beforeEach(async () => {
     }
   }
 })
+
+afterEach(() => vi.unstubAllEnvs())
 
 describe("клиентская база (GET/POST /api/clients)", () => {
   it("без сессии — 401, водительская сессия штабной роут не открывает", async () => {

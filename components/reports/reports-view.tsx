@@ -210,6 +210,7 @@ type ReportResponse = {
       overdueRub: number
       overdueCount: number
       deferredRub: number
+      reviewCount: number
       avgDaysToPayment: number | null
       overdueClients: Array<{ name: string; debtRub: number; overdueRub: number; orders: number }>
     }
@@ -1057,12 +1058,12 @@ export function ReportsView() {
               <p className="text-sm text-muted-foreground">Данные журнала за период недоступны.</p>
             )}
             <p role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-              Эти показатели рассчитаны по старой отметке оплаты и цене заказа. Частичные поступления и возвраты из
-              журнала здесь не учитываются.
+              Показатели по отметкам неполные. Заказы с журналом, неизвестным сроком или возможным возвратом нужно
+              проверить отдельно. Требуют проверки: {report.payments.reviewCount}.
             </p>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
-                <p className="text-xs text-muted-foreground">Получено</p>
+                <p className="text-xs text-muted-foreground">Отмечено оплаченным</p>
                 <p className="text-2xl font-bold text-success">{money(report.payments.paidRub)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {report.payments.avgDaysToPayment === null
@@ -1071,7 +1072,7 @@ export function ReportsView() {
                 </p>
               </div>
               <div className="rounded-xl border border-border bg-card/70 p-4 backdrop-blur-sm">
-                <p className="text-xs text-muted-foreground">Ждём оплату</p>
+                <p className="text-xs text-muted-foreground">Срок оплаты наступил</p>
                 <p className="text-2xl font-bold">{money(report.payments.pendingRub + report.payments.deferredRub)}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   в том числе отсрочка {money(report.payments.deferredRub)}
@@ -1095,7 +1096,7 @@ export function ReportsView() {
               <h3 className="mb-4 font-medium">Кто просрочил оплату</h3>
               {report.payments.overdueClients.length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
-                  Просрочек нет — все счета закрыты в срок.
+                  По известным срокам просрочек не найдено. Непроверенные оплаты показаны отдельно.
                 </p>
               ) : (
                 <div className="divide-y divide-border">

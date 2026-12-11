@@ -270,6 +270,7 @@ export interface MobileClientStats {
   revenueRub: number
   paidRub: number
   unpaidRub: number
+  reviewCount: number
   overdueRub: number
   overdueCount: number
   avgPaymentDays: number | null

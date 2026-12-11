@@ -26,6 +26,7 @@ import { requireOrganization, scopedWhere } from "@/lib/org"
 import { routeOrdersOrderBy } from "@/lib/routes/service"
 import { orderStatusLabel } from "@/lib/orders/stages"
 import { routeStatusLabel } from "@/lib/routes/model"
+import { loadLedgerForClassification } from "@/lib/payments/ledger-safety"
 import {
   historyOrdersInOrder,
   historySummary,
@@ -58,17 +59,14 @@ export async function GET(request: NextRequest) {
         success: false,
         error: `Неизвестный период: ${searchParams.get("days")}. Доступно: ${ALLOWED_DAYS.join(", ")} (0 — всё время)`,
       },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
   const vehicleId = (searchParams.get("vehicleId") || "").trim() || null
   const driverId = (searchParams.get("driverId") || "").trim() || null
   const onlyOverdue = searchParams.get("onlyOverdue") === "1"
-  const limit = Math.min(
-    MAX_LIMIT,
-    Math.max(1, Number.parseInt(searchParams.get("limit") || "", 10) || DEFAULT_LIMIT),
-  )
+  const limit = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(searchParams.get("limit") || "", 10) || DEFAULT_LIMIT))
 
   try {
     // Период: рейс попадает в историю, если его везли в эти дни. Дата поездки —
@@ -128,6 +126,12 @@ export async function GET(request: NextRequest) {
     ])
 
     const now = new Date()
+    const ledger = await loadLedgerForClassification(prisma, org.organizationId)
+    const annotate = (order: HistoryOrder): HistoryOrder => ({
+      ...order,
+      ledger: ledger?.get(order.id) ?? null,
+      ledgerUnavailable: ledger === null,
+    })
 
     /** Рейсы в виде модуля истории — из них же считаем и сводку периода. */
     const historyRoutes: HistoryRoute[] = []
@@ -138,67 +142,69 @@ export async function GET(request: NextRequest) {
       // и в списке «что возили» он только путает.
       .filter((route) => route.orders.length > 0)
       .map((route) => {
-      const orders = historyOrdersInOrder(route as unknown as HistoryRoute).map((order) => {
-        const payment = orderPaymentState(order, now)
+        const orders = historyOrdersInOrder(route as unknown as HistoryRoute).map((order) => {
+          const payment = orderPaymentState(annotate(order), now)
+          return {
+            id: order.id,
+            routeSequence: (order as { routeSequence?: number | null }).routeSequence ?? null,
+            routeFrom: order.routeFrom,
+            routeTo: order.routeTo,
+            distance: order.distance ?? null,
+            cargoType: (order as { cargoType?: string | null }).cargoType ?? null,
+            weight: (order as { weight?: number | null }).weight ?? null,
+            status: order.status,
+            statusLabel: orderStatusLabel(order.status),
+            clientName: order.clientName,
+            clientContact: order.clientContact,
+            client: (order as { client?: unknown }).client ?? null,
+            price: (order as { price?: number | null }).price ?? null,
+            agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,
+            payment,
+          }
+        })
+
+        const historyRoute: HistoryRoute = {
+          id: route.id,
+          name: route.name,
+          status: route.status,
+          startedAt: route.startedAt,
+          completedAt: route.completedAt,
+          createdAt: route.createdAt,
+          driverId: route.driverId,
+          driverName: route.driver?.name ?? null,
+          vehicleId: route.vehicleId,
+          vehiclePlate: route.vehicle?.plate ?? null,
+          totalDistance: route.totalDistance,
+          cargoWeight: route.cargoWeight,
+          orders: route.orders.map((order) => annotate(order as unknown as HistoryOrder)),
+        }
+        historyRoutes.push(historyRoute)
+
+        const date = routeHistoryDate(historyRoute)
+
         return {
-          id: order.id,
-          routeSequence: (order as { routeSequence?: number | null }).routeSequence ?? null,
-          routeFrom: order.routeFrom,
-          routeTo: order.routeTo,
-          distance: order.distance ?? null,
-          cargoType: (order as { cargoType?: string | null }).cargoType ?? null,
-          weight: (order as { weight?: number | null }).weight ?? null,
-          status: order.status,
-          statusLabel: orderStatusLabel(order.status),
-          clientName: order.clientName,
-          clientContact: order.clientContact,
-          client: (order as { client?: unknown }).client ?? null,
-          price: (order as { price?: number | null }).price ?? null,
-          agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,
-          payment,
+          id: route.id,
+          name: route.name,
+          status: route.status,
+          statusLabel: routeStateLabel(route.status) || routeStatusLabel(route.status),
+          date: date ? date.toISOString() : null,
+          startedAt: route.startedAt ? route.startedAt.toISOString() : null,
+          completedAt: route.completedAt ? route.completedAt.toISOString() : null,
+          driver: route.driver ? { id: route.driver.id, name: route.driver.name, phone: route.driver.phone } : null,
+          vehicle: route.vehicle
+            ? { id: route.vehicle.id, plate: route.vehicle.plate, type: route.vehicle.type }
+            : null,
+          totalDistance: route.totalDistance ?? null,
+          cargoWeight: route.cargoWeight ?? null,
+          orders,
+          // Суммы рейса — чтобы в списке было видно, есть ли по нему долг.
+          amount: orders.reduce((sum, order) => sum + order.payment.amount, 0),
+          overdueAmount: orders
+            .filter((order) => order.payment.tone === "overdue")
+            .reduce((sum, order) => sum + order.payment.amount, 0),
+          overdueCount: orders.filter((order) => order.payment.tone === "overdue").length,
         }
       })
-
-      const historyRoute: HistoryRoute = {
-        id: route.id,
-        name: route.name,
-        status: route.status,
-        startedAt: route.startedAt,
-        completedAt: route.completedAt,
-        createdAt: route.createdAt,
-        driverId: route.driverId,
-        driverName: route.driver?.name ?? null,
-        vehicleId: route.vehicleId,
-        vehiclePlate: route.vehicle?.plate ?? null,
-        totalDistance: route.totalDistance,
-        cargoWeight: route.cargoWeight,
-        orders: route.orders.map((order) => order as unknown as HistoryOrder),
-      }
-      historyRoutes.push(historyRoute)
-
-      const date = routeHistoryDate(historyRoute)
-
-      return {
-        id: route.id,
-        name: route.name,
-        status: route.status,
-        statusLabel: routeStateLabel(route.status) || routeStatusLabel(route.status),
-        date: date ? date.toISOString() : null,
-        startedAt: route.startedAt ? route.startedAt.toISOString() : null,
-        completedAt: route.completedAt ? route.completedAt.toISOString() : null,
-        driver: route.driver ? { id: route.driver.id, name: route.driver.name, phone: route.driver.phone } : null,
-        vehicle: route.vehicle ? { id: route.vehicle.id, plate: route.vehicle.plate, type: route.vehicle.type } : null,
-        totalDistance: route.totalDistance ?? null,
-        cargoWeight: route.cargoWeight ?? null,
-        orders,
-        // Суммы рейса — чтобы в списке было видно, есть ли по нему долг.
-        amount: orders.reduce((sum, order) => sum + order.payment.amount, 0),
-        overdueAmount: orders
-          .filter((order) => order.payment.tone === "overdue")
-          .reduce((sum, order) => sum + order.payment.amount, 0),
-        overdueCount: orders.filter((order) => order.payment.tone === "overdue").length,
-      }
-    })
 
     // «Только с просрочкой» — фильтруем уже посчитанные состояния оплаты:
     // в БД такого условия нет, оплата — это поля заказа.
@@ -209,15 +215,16 @@ export async function GET(request: NextRequest) {
     const summary = historySummary(
       onlyOverdue
         ? historyRoutes.filter((route) =>
-            route.orders.some((order) => orderPaymentState(order, now).tone === "overdue"),
+            route.orders.some((order) => orderPaymentState(order, now).tone === "overdue")
           )
         : historyRoutes,
-      now,
+      now
     )
 
     return NextResponse.json({
       success: true,
       filters: { days, vehicleId, driverId, onlyOverdue },
+      ledgerAvailable: ledger !== null,
       routes: visible,
       summary,
       vehicles,

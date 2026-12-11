@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { PrismaClient } from "@prisma/client"
+import { paymentBucket } from "../../.test-build/lib/payments/summary.js"
 import { loadLedgerOverview, loadLedgerFlows } from "../../.test-build/lib/payments/ledger-overview.js"
 import { createPostgresLedgerStore } from "../../.test-build/lib/payments/ledger-postgres.js"
 import {
@@ -39,6 +40,15 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
     )
     await reviewLedgerHistory(store, { ...base, eventId: "review-real-001", kind: "complete", confirmed: true })
     assert.equal((await readLedger(store, "org-a", "order-a")).position.amountToPay, "7000000")
+    const fullHistory = (await loadLedgerOverview(db, "org-a")).get("order-a")
+    assert.equal(
+      paymentBucket({ id: "order-a", status: "in_route", agreedPrice: 100000, ledger: fullHistory }),
+      "review"
+    )
+    assert.equal(
+      paymentBucket({ id: "order-a", status: "in_route", agreedPrice: 30000, ledger: fullHistory }),
+      "settled"
+    )
     await db.$executeRaw`UPDATE "Order" SET "status" = 'cancelled' WHERE "id" = 'order-a'`
     const refund = { ...operation, kind: "refund", amountKopecks: "2000000" }
     const contenders = ["refund-real-001", "refund-real-002"].map((eventId) => ({ ...refund, eventId }))
@@ -55,6 +65,14 @@ test("real PostgreSQL and Prisma: transactions, isolation, retries and simultane
       historyComplete: true,
     })
     assert.equal((await loadLedgerOverview(db, "org-b")).size, 0)
+    assert.equal(
+      paymentBucket({
+        id: "order-a",
+        status: "cancelled",
+        ledger: (await loadLedgerOverview(db, "org-a")).get("order-a"),
+      }),
+      "review"
+    )
     // A direct Data API-style role gets no rows even if it has SELECT privilege.
     await db.$executeRawUnsafe("CREATE ROLE ledger_untrusted NOLOGIN")
     await db.$executeRawUnsafe("GRANT USAGE ON SCHEMA public TO ledger_untrusted")

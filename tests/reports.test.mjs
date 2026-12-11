@@ -364,7 +364,7 @@ test("клиенты: выручка периода, долг и просроч�
   assert.equal(block.top[0].debtRub, 100000)
   assert.equal(block.top[0].overdueRub, 100000, "срок 1 сентября уже прошёл")
   assert.equal(block.top[1].overdueRub, 0, "срок 10 октября ещё не наступил")
-  assert.equal(block.top[1].debtRub, 60000)
+  assert.equal(block.top[1].debtRub, 0)
 })
 
 // ── Водители и машины ───────────────────────────────────────────────────────
@@ -482,8 +482,9 @@ test("оплаты: получено, отсрочка, ожидание, про
   assert.equal(block.paidRub, 100000)
   assert.equal(block.overdueRub, 50000)
   assert.equal(block.overdueCount, 1)
-  assert.equal(block.deferredRub, 30000)
-  assert.equal(block.pendingRub, 20000, "без срока — просто ждём")
+  assert.equal(block.deferredRub, 0)
+  assert.equal(block.pendingRub, 50000, "включаем только известные наступившие сроки")
+  assert.equal(block.reviewCount, 2)
   assert.equal(block.avgDaysToPayment, 10)
   assert.equal(block.overdueClients.length, 1)
   assert.equal(block.overdueClients[0].name, "Василёк")
@@ -504,7 +505,7 @@ test("отсрочка считается от даты доставки, а н�
     NOW
   )
 
-  assert.equal(block.deferredRub, 40000)
+  assert.equal(block.deferredRub, 0)
   assert.equal(block.overdueRub, 0)
   assert.equal(block.pendingRub, 0)
 })
@@ -772,7 +773,8 @@ test("отчёт не считает долг отменённых, но сох�
   const paid = order({ status: "cancelled", price: 20000, isPaid: true })
   const delivered = order({ status: "delivered", price: 5000, isPaid: false, dueDate: new Date("2026-09-01") })
   const payments = buildPaymentsBlock([...cancelled, paid, delivered], NOW)
-  assert.equal(payments.paidRub, 20000)
+  assert.equal(payments.paidRub, 0)
+  assert.equal(payments.reviewCount, 2)
   assert.equal(payments.overdueRub, 5000)
   assert.equal(payments.overdueCount, 1)
   assert.equal(payments.overdueClients[0].debtRub, 5000)
@@ -798,5 +800,6 @@ test("отменённые оплаченные и неоплаченные не
   assert.equal(buildDriversBlock({ drivers: [], orders, routes: [trip], expenses: [] })[0].revenueRub, 120000)
   assert.equal(buildVehiclesBlock({ vehicles: [], orders, routes: [trip], expenses: [] })[0].revenueRub, 120000)
   const payments = buildPaymentsBlock(orders, NOW)
-  assert.equal(payments.paidRub, 70000, "исходная отметка оплаты не стирается")
+  assert.equal(payments.paidRub, 0, "отметка отменённого требует проверки, а не считается поступлением")
+  assert.equal(payments.reviewCount, 2)
 })

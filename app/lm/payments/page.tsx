@@ -3,14 +3,18 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { CheckCircle2, Clock, FileText } from "lucide-react"
-import { toast } from "sonner"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ErrorState } from "@/components/logist-mobile/ui"
 import { LedgerSummaryCard, type LedgerTotals } from "@/components/payments/ledger-summary-card"
-import { apiSend, useJsonApi } from "@/hooks/use-json-api"
+import { useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
-import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
-import { orderStatusLabel } from "@/lib/orders/stages"
+import {
+  isNonPayableStatus,
+  needsPossiblePrepaymentReview,
+  needsRefundReview,
+  paymentStateLabel,
+  type PaymentBucket,
+} from "@/lib/payments/summary"
 import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
 import type { LedgerOverview } from "@/lib/payments/ledger-overview"
 
@@ -23,6 +27,7 @@ interface PaymentRow {
   weight: number | null
   routeId: string | null
   status: string | null
+  bucket: PaymentBucket
   createdAt: string | null
   amount: number
   isPaid: boolean
@@ -35,6 +40,7 @@ interface PaymentRow {
   vatType: string | null
   deferredDays: number
   ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
 }
 
 interface PaymentsResponse {
@@ -52,11 +58,10 @@ interface PaymentsResponse {
 export default function PaymentsPage() {
   const { user } = useAuth()
   const { data, error, loading, reload } = useJsonApi<PaymentsResponse>("/api/payments")
-  const [tab, setTab] = useState<"all" | "pending" | "paid">("pending")
+  const [tab, setTab] = useState<"all" | "pending" | "paid" | "planned" | "review">("pending")
   const [period, setPeriod] = useState<"7d" | "30d" | "all">("all")
   const [query, setQuery] = useState("")
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
   const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null)
 
   // С главной приходим сразу к конкретной оплате, без ручного поиска.
@@ -99,20 +104,17 @@ export default function PaymentsPage() {
     let paid = 0
     let pending = 0
     for (const order of orders) {
-      if (!order.isPaid && isNonPayableStatus(order.status)) continue
-      if (order.isPaid) paid += order.amount
-      else pending += order.amount
+      if (order.bucket === "paid") paid += order.amount
+      else if (order.bucket === "pending") pending += order.amount
     }
     return { paid, pending, total: paid + pending }
   }, [orders])
 
   const filtered = useMemo(() => {
     const base =
-      tab === "paid"
-        ? orders.filter((order) => order.isPaid)
-        : tab === "pending"
-          ? orders.filter((order) => !order.isPaid && !isNonPayableStatus(order.status))
-          : orders
+      tab === "all"
+        ? orders
+        : orders.filter((order) => order.bucket === tab || (tab === "paid" && order.bucket === "settled"))
     const selected = focusedOrderId ? base.filter((order) => order.id === focusedOrderId) : base
     const q = query.trim().toLowerCase()
     if (!q) return selected
@@ -120,26 +122,6 @@ export default function PaymentsPage() {
       `${order.clientName} ${order.routeFrom} ${order.routeTo} ${order.cargoType} ${order.id}`.toLowerCase().includes(q)
     )
   }, [orders, tab, query, focusedOrderId])
-
-  async function markPaid(id: string) {
-    setBusyId(id)
-    try {
-      const result = await apiSend<{ success?: boolean; error?: string }>("/api/payments", "PATCH", {
-        orderId: id,
-        isPaid: true,
-      })
-      if (!result.ok) {
-        toast.error(result.error || "Не удалось отметить оплату")
-        return
-      }
-      toast.success("Оплата отмечена")
-      await reload()
-    } catch {
-      toast.error("Ошибка сети при отметке оплаты")
-    } finally {
-      setBusyId(null)
-    }
-  }
 
   const paidPercent = stats.total > 0 ? Math.round((stats.paid / stats.total) * 100) : 0
 
@@ -149,7 +131,7 @@ export default function PaymentsPage() {
 
       <div className="mx-auto max-w-xl space-y-3 px-4 pt-3">
         <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-          Частичные предоплаты и возвраты пока не учитываются в суммах. Сверьте остатки с платёжными документами.
+          Итоги по отметкам не учитывают частичные оплаты и возвраты. Сверяйте суммы по документам и журналу.
         </div>
         {focusedOrderId && (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-foreground">
@@ -191,11 +173,13 @@ export default function PaymentsPage() {
             {/* Главная карточка как в Отчётах */}
             <div className="lm-finance-hero rounded-2xl border p-4">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">Ожидает оплаты от клиентов</p>
-                <span className="text-xs font-semibold text-amber-400">{paidPercent}% собрано</span>
+                <p className="text-xs text-muted-foreground">Срок оплаты наступил · по отметкам</p>
+                <span className="text-xs font-semibold text-amber-400">
+                  {data?.ledgerAvailable === false ? "нет данных" : `${paidPercent}% отмечено`}
+                </span>
               </div>
               <p className="mt-1 text-3xl font-bold tracking-tight text-amber-400">
-                {stats.pending.toLocaleString("ru-RU")} ₽
+                {data?.ledgerAvailable === false ? "—" : `${stats.pending.toLocaleString("ru-RU")} ₽`}
               </p>
               <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-background">
                 <div
@@ -205,13 +189,15 @@ export default function PaymentsPage() {
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
                 <div>
-                  <p className="text-[11.5px] text-muted-foreground">Уже оплачено</p>
-                  <p className="mt-0.5 text-sm font-semibold text-foreground">{stats.paid.toLocaleString("ru-RU")} ₽</p>
+                  <p className="text-[11.5px] text-muted-foreground">Отмечено оплаченным</p>
+                  <p className="mt-0.5 text-sm font-semibold text-foreground">
+                    {data?.ledgerAvailable === false ? "—" : `${stats.paid.toLocaleString("ru-RU")} ₽`}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-[11.5px] text-muted-foreground">Всего по заказам</p>
+                  <p className="text-[11.5px] text-muted-foreground">Всего в расчёте</p>
                   <p className="mt-0.5 text-sm font-semibold text-foreground">
-                    {stats.total.toLocaleString("ru-RU")} ₽
+                    {data?.ledgerAvailable === false ? "—" : `${stats.total.toLocaleString("ru-RU")} ₽`}
                   </p>
                 </div>
               </div>
@@ -224,11 +210,22 @@ export default function PaymentsPage() {
               </p>
             )}
 
-            {/* 3 строгие вкладки */}
-            <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
+            {orders.some((order) => order.bucket === "review") && (
+              <button
+                type="button"
+                onClick={() => setTab("review")}
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 text-left text-xs font-medium text-amber-400"
+              >
+                Требуют проверки: {orders.filter((order) => order.bucket === "review").length}
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+            <div className="lm-segmented flex gap-1.5 overflow-x-auto rounded-2xl p-1">
               {(
                 [
-                  ["pending", "Ожидают"],
+                  ["pending", "К оплате"],
+                  ["review", "Проверить"],
+                  ["planned", "Предстоящие"],
                   ["paid", "Оплачены"],
                   ["all", "Все"],
                 ] as const
@@ -238,7 +235,7 @@ export default function PaymentsPage() {
                   type="button"
                   onClick={() => setTab(key)}
                   aria-pressed={tab === key}
-                  className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                  className={`shrink-0 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
                     tab === key ? "bg-amber-500 text-zinc-950" : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -277,7 +274,7 @@ export default function PaymentsPage() {
         ) : (
           <div className="space-y-2">
             {filtered.map((order) => {
-              const isPaid = order.isPaid
+              const isPaid = order.bucket === "paid" || order.bucket === "settled"
               const invoiceHref = order.routeId
                 ? `/print/route/${order.routeId}?types=invoice`
                 : `/lm/orders/${order.id}/doc?type=invoice`
@@ -298,10 +295,8 @@ export default function PaymentsPage() {
                       </p>
                     </div>
                     <span className="shrink-0 text-sm font-bold text-foreground">
-                      {order.amount.toLocaleString("ru-RU")} ₽
-                      {needsPossiblePrepaymentReview(order) && (
-                        <span className="block text-xs font-normal">Цена заказа</span>
-                      )}
+                      {order.amount > 0 ? `${order.amount.toLocaleString("ru-RU")} ₽` : "Не указана"}
+                      <span className="block text-xs font-normal text-muted-foreground">Цена заказа</span>
                     </span>
                   </button>
 
@@ -359,38 +354,26 @@ export default function PaymentsPage() {
                       }`}
                     >
                       {isPaid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Clock className="h-3.5 w-3.5" />}
-                      {needsPossiblePrepaymentReview(order)
-                        ? "Отменён · Проверить предоплату и возврат"
-                        : isPaid
-                          ? needsRefundReview(order)
-                            ? "Оплачено · Отменён · Проверить возврат"
-                            : isNonPayableStatus(order.status)
-                              ? `Оплачено · ${orderStatusLabel(order.status)}`
-                              : "Оплачено"
-                          : isNonPayableStatus(order.status)
-                            ? "Отменён · Проверьте журнал"
-                            : "Ожидает оплаты"}
+                      {paymentStateLabel(order)}
                     </span>
 
                     <div className="flex items-center gap-2">
-                      <Link
-                        href={invoiceHref}
-                        target={order.routeId ? "_blank" : undefined}
-                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11.5px] font-medium text-foreground"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Счёт
-                      </Link>
-                      {!isPaid && !isNonPayableStatus(order.status) && !order.ledger && (
-                        <button
-                          type="button"
-                          disabled={busyId === order.id}
-                          onClick={() => markPaid(order.id)}
-                          className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11.5px] font-semibold text-zinc-950 disabled:opacity-50"
+                      {!isNonPayableStatus(order.status) && (
+                        <Link
+                          href={invoiceHref}
+                          target={order.routeId ? "_blank" : undefined}
+                          className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11.5px] font-medium text-foreground"
                         >
-                          {busyId === order.id ? "..." : "Оплачено"}
-                        </button>
+                          <FileText className="h-3.5 w-3.5" />
+                          Счёт
+                        </Link>
                       )}
+                      <Link
+                        href={`/lm/orders/${encodeURIComponent(order.id)}#payment-ledger`}
+                        className="rounded-lg bg-amber-500 px-3 py-1.5 text-[11.5px] font-semibold text-zinc-950"
+                      >
+                        Журнал
+                      </Link>
                     </div>
                   </div>
                 </div>

@@ -17,11 +17,12 @@
 import {
   buildPaymentRow,
   isNonPayableStatus,
-  overdueDaysFor,
   orderAmount,
   paymentStateLabel,
+  withPaymentLedger,
   type PaymentOrderInput,
 } from "../payments/summary"
+import type { LedgerOverview } from "../payments/ledger-overview"
 import { formatDateShort, shortCity } from "./format"
 
 // ---------------------------------------------------------------------------
@@ -43,6 +44,11 @@ export interface HistoryOrder {
   weight?: number | null
   status: string
   deliveredAt?: Date | null
+  dueDate?: Date | null
+  deadline?: Date | null
+  createdAt?: Date | null
+  ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
   price?: number | null
   agreedPrice?: number | null
   paymentType?: string | null
@@ -159,45 +165,34 @@ export interface OrderPaymentState {
  * «долг», а «непонятно». Показывать его как просрочку нельзя — это вранье.
  */
 export function orderPaymentState(order: HistoryOrder, now: Date = new Date()): OrderPaymentState {
-  const row = buildPaymentRow(order as PaymentOrderInput, now)
-  const amount = orderAmount(order as PaymentOrderInput)
-
-  if (row.isPaid) {
+  const row = withPaymentLedger(
+    buildPaymentRow(order as PaymentOrderInput, now),
+    order.ledger ?? null,
+    now,
+    !order.ledgerUnavailable
+  )
+  const amount = isNonPayableStatus(row.status) ? 0 : orderAmount(order as PaymentOrderInput)
+  if (row.bucket === "paid" || row.bucket === "settled")
     return { label: paymentStateLabel(row), tone: "paid", amount, dueDate: row.dueDate, overdueDays: 0 }
-  }
-  if (isNonPayableStatus(row.status)) {
-    return { label: paymentStateLabel(row), tone: "unknown", amount: 0, dueDate: null, overdueDays: 0 }
-  }
-  if (row.isOverdue) {
+  if (row.bucket === "pending")
     return {
-      label: `Просрочка ${row.overdueDays} дн.`,
-      tone: "overdue",
+      label: paymentStateLabel(row),
+      tone: row.isOverdue ? "overdue" : "wait",
       amount,
       dueDate: row.dueDate,
       overdueDays: row.overdueDays,
     }
-  }
-  if (row.isDeferred) {
-    return {
-      label: "Ждём оплату",
-      tone: "wait",
-      amount,
-      dueDate: row.dueDate,
-      overdueDays: 0,
-    }
-  }
-  return { label: "Без условий оплаты", tone: "unknown", amount, dueDate: row.dueDate, overdueDays: 0 }
+  return { label: paymentStateLabel(row), tone: "unknown", amount, dueDate: row.dueDate, overdueDays: 0 }
 }
 
 /** Подпись состояния оплаты словами — общая с разделом «Платежи». */
 export function orderPaymentStateText(order: HistoryOrder, now: Date = new Date()): string {
-  const row = buildPaymentRow(order as PaymentOrderInput, now)
-  return paymentStateLabel(row)
+  return orderPaymentState(order, now).label
 }
 
 /** Сколько дней просрочки у заказа (0 — не просрочен). */
 export function orderOverdueDays(order: HistoryOrder, now: Date = new Date()): number {
-  return overdueDaysFor(order as PaymentOrderInput, now)
+  return orderPaymentState(order, now).overdueDays
 }
 
 // ---------------------------------------------------------------------------
@@ -283,13 +278,15 @@ export function historySummary(routes: readonly HistoryRoute[], now: Date = new 
       summary.orders += 1
       const state = orderPaymentState(order, now)
       summary.amount += state.amount
-      if (state.tone === "paid") summary.paidAmount += state.amount
-      else if (state.tone === "overdue") {
+      // Суммы журнала учитываются отдельно от исторических отметок оплаты.
+      if (state.tone === "paid") {
+        if (!order.ledger) summary.paidAmount += state.amount
+      } else if (state.tone === "overdue") {
         summary.overdueAmount += state.amount
         summary.overdueCount += 1
         debtors.add(order.clientId || order.clientName || order.id)
       } else if (state.tone === "wait") summary.waitingAmount += state.amount
-      else if (!isNonPayableStatus(order.status)) summary.unknownCount += 1
+      else summary.unknownCount += 1
     }
   }
 

@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { toLocalDateKey } from "@/lib/dates"
 import { prisma } from "@/lib/prisma"
-import { loadLedgerOverview, type LedgerOverview } from "@/lib/payments/ledger-overview"
+import { loadLedgerForClassification } from "@/lib/payments/ledger-safety"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import {
@@ -18,15 +18,15 @@ import {
   buildPaymentRow,
   buildPaymentsSummary,
   isOverdueRow,
-  isNonPayableStatus,
   isVisiblePaymentOrReview,
   needsPossiblePrepaymentReview,
+  withPaymentLedger,
   type PaymentRow,
 } from "@/lib/payments/summary"
 
 export const dynamic = "force-dynamic"
 
-const TABS = ["all", "pending", "deferred", "overdue", "paid"] as const
+const TABS = ["all", "pending", "deferred", "overdue", "paid", "planned", "review"] as const
 type Tab = (typeof TABS)[number]
 
 export async function GET(request: NextRequest) {
@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
     const tabParam = (searchParams.get("tab") || "all") as Tab
     const tab: Tab = (TABS as readonly string[]).includes(tabParam) ? tabParam : "all"
     const clientId = searchParams.get("clientId")
+    const query = searchParams.get("q")?.trim().toLowerCase() ?? ""
     const from = searchParams.get("from")
     const to = searchParams.get("to")
 
@@ -78,38 +79,30 @@ export async function GET(request: NextRequest) {
     })) as Parameters<typeof buildPaymentRow>[0][]
 
     const now = new Date()
-    let ledger = new Map<string, LedgerOverview>()
-    let ledgerAvailable = false
-    if (/^postgres(?:ql)?:\/\//i.test(process.env.DATABASE_URL ?? "")) {
-      if (process.env.PAYMENT_LEDGER_DISABLED === "1") {
-        return NextResponse.json(
-          { success: false, error: "Журнал платежей отключён; действие недоступно." },
-          { status: 503 }
-        )
-      }
-      try {
-        ledger = await loadLedgerOverview(prisma, org.organizationId)
-        ledgerAvailable = true
-      } catch {
-        console.error("[payments/export] ledger overview unavailable")
-        return NextResponse.json(
-          { success: false, error: "Журнал платежей недоступен; выгрузка остановлена." },
-          { status: 503 }
-        )
-      }
+    const ledger = await loadLedgerForClassification(prisma, org.organizationId)
+    if (!ledger) {
+      return NextResponse.json(
+        { success: false, error: "Журнал платежей недоступен; выгрузка остановлена." },
+        { status: 503 }
+      )
     }
     let rows: PaymentRow[] = orders
-      .map((order) => ({ ...buildPaymentRow(order, now), ledger: ledger.get(order.id) ?? null }))
+      .map((order) => withPaymentLedger(buildPaymentRow(order, now), ledger.get(order.id) ?? null, now, true))
       .filter(isVisiblePaymentOrReview)
-      .filter((row) => row.amount > 0 || needsPossiblePrepaymentReview(row) || row.ledger)
+      .filter((row) => row.amount > 0 || row.bucket === "review" || needsPossiblePrepaymentReview(row) || row.ledger)
 
-    if (tab === "pending") rows = rows.filter((row) => !row.isPaid && !isNonPayableStatus(row.status))
-    else if (tab === "deferred")
-      rows = rows.filter((row) => !row.isPaid && !isNonPayableStatus(row.status) && row.isDeferred)
+    if (tab === "pending") rows = rows.filter((row) => row.bucket === "pending")
+    else if (tab === "deferred") rows = rows.filter((row) => row.bucket === "pending" && row.isDeferred)
     else if (tab === "overdue") rows = rows.filter((row) => isOverdueRow(row))
-    else if (tab === "paid") rows = rows.filter((row) => row.isPaid)
+    else if (tab === "paid") rows = rows.filter((row) => row.bucket === "paid" || row.bucket === "settled")
+    else if (tab === "planned" || tab === "review") rows = rows.filter((row) => row.bucket === tab)
 
     if (clientId) rows = rows.filter((row) => row.clientId === clientId)
+    if (query) {
+      rows = rows.filter((row) =>
+        [row.clientName, row.routeFrom, row.routeTo, row.id, row.inn ?? ""].join(" ").toLowerCase().includes(query)
+      )
+    }
 
     const csv = buildAccountingCsv(rows)
     const summary = buildPaymentsSummary(rows)
@@ -124,7 +117,7 @@ export async function GET(request: NextRequest) {
         "Content-Disposition": `attachment; filename="payments-${tab}-${stamp}.csv"`,
         // сводка рядом с файлом: бухгалтеру видно, что выгружено
         "X-Payments-Count": String(rows.length),
-        "X-Payment-Ledger-Available": String(ledgerAvailable),
+        "X-Payment-Ledger-Available": "true",
         "X-Payments-Pending": String(summary.totalPending),
         "X-Payments-Overdue": String(summary.totalOverdue),
       },

@@ -9,6 +9,7 @@
 
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
+import { loadLedgerForClassification } from "@/lib/payments/ledger-safety"
 import {
   buildPeriod,
   buildReport,
@@ -93,6 +94,7 @@ export async function loadReport(
         deadline: true,
         dueDate: true,
         deferredDays: true,
+        paymentType: true,
         paidAt: true,
         isPaid: true,
         price: true,
@@ -174,6 +176,7 @@ export async function loadReport(
         deadline: true,
         dueDate: true,
         deferredDays: true,
+        paymentType: true,
         paidAt: true,
         isPaid: true,
         price: true,
@@ -200,14 +203,17 @@ export async function loadReport(
   if (paymentOrders.length > REPORT_LIMITS.paymentOrders) exceeded.push("оплаты по всей базе")
   if (exceeded.length) throw new ReportTooLargeError(exceeded)
 
+  const ledger = await loadLedgerForClassification(prisma, organizationId)
+  const annotate = (items: ReportOrder[]) =>
+    items.map((order) => ({ ...order, ledger: ledger?.get(order.id) ?? null, ledgerUnavailable: ledger === null }))
   const report = buildReport(
     {
-      orders: orders as ReportOrder[],
+      orders: annotate(orders as ReportOrder[]),
       routes: routes as ReportRoute[],
       expenses: expenses as ReportExpense[],
       vehicles: vehicles as ReportVehicle[],
       drivers: drivers as ReportDriver[],
-      paymentOrders: paymentOrders as ReportOrder[],
+      paymentOrders: annotate(paymentOrders as ReportOrder[]),
     },
     period
   )

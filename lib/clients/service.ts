@@ -8,6 +8,7 @@
 
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
+import { loadLedgerForClassification } from "@/lib/payments/ledger-safety"
 
 import { buildClientStats, type ClientStats, type ClientOrderLike } from "./stats"
 import { dedupePhones, parsePhonesJson, serializePhones } from "./phones"
@@ -133,6 +134,7 @@ const ORDER_STATS_SELECT = {
   dueDate: true,
   deliveredAt: true,
   deferredDays: true,
+  paymentType: true,
   deadline: true,
   createdAt: true,
   updatedAt: true,
@@ -172,11 +174,12 @@ export async function listClients(params: {
     select: ORDER_STATS_SELECT,
   })) as (ClientOrderLike & { clientId: string | null })[]
 
+  const ledger = await loadLedgerForClassification(prisma, organizationId)
   const ordersByClient = new Map<string, ClientOrderLike[]>()
   for (const order of orders) {
     if (!order.clientId) continue
     const list = ordersByClient.get(order.clientId) ?? []
-    list.push(order)
+    list.push({ ...order, ledger: ledger?.get(order.id) ?? null, ledgerUnavailable: ledger === null })
     ordersByClient.set(order.clientId, list)
   }
 
@@ -244,6 +247,7 @@ export async function loadClientCard(params: { organizationId: string; clientId:
     },
   })) as (ClientOrderLike & { driver?: { name: string | null } | null })[]
 
+  const ledger = await loadLedgerForClassification(prisma, organizationId)
   const orderIds = orders.map((order) => order.id)
   const photos = orderIds.length
     ? ((await prisma.photo.findMany({
@@ -256,7 +260,9 @@ export async function loadClientCard(params: { organizationId: string; clientId:
 
   return {
     client,
-    stats: buildClientStats(orders),
+    stats: buildClientStats(
+      orders.map((order) => ({ ...order, ledger: ledger?.get(order.id) ?? null, ledgerUnavailable: ledger === null }))
+    ),
     orders: orders.map((order) => ({
       id: order.id,
       status: order.status,

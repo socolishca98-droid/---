@@ -20,7 +20,6 @@ import {
   Loader2,
   MapPin,
   RefreshCw,
-  RotateCcw,
   Search,
   Settings2,
   Users,
@@ -39,8 +38,12 @@ import { PaymentTermsDialog, type PaymentTermsTarget } from "./payment-terms-dia
 import { TableSkeleton, KpiSkeleton } from "@/components/ui/skeletons"
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
 import { fetchJsonCached } from "@/lib/client-cache"
-import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
-import { orderStatusLabel } from "@/lib/orders/stages"
+import {
+  needsPossiblePrepaymentReview,
+  needsRefundReview,
+  paymentStateLabel,
+  type PaymentBucket,
+} from "@/lib/payments/summary"
 import { formatLedgerKopecks } from "@/lib/payments/ledger-money"
 import type { LedgerOverview } from "@/lib/payments/ledger-overview"
 
@@ -55,12 +58,14 @@ type PaymentRow = {
   distance: number
   cargoType: string
   status: string | null
+  bucket: PaymentBucket
   createdAt: string | null
   amount: number
   paymentType: string | null
   vatType: string | null
   deferredDays: number
   dueDate: string | null
+  rawDueDate: string | null
   isDeferred: boolean
   isPaid: boolean
   paidAt: string | null
@@ -69,6 +74,7 @@ type PaymentRow = {
   remindedAt: string | null
   reminderCount: number
   ledger?: LedgerOverview | null
+  ledgerUnavailable?: boolean
 }
 
 type Stats = {
@@ -81,7 +87,10 @@ type Stats = {
   deferredCount: number
   overdueCount: number
   paidCount: number
+  settledCount: number
   totalOrders: number
+  reviewCount: number
+  plannedCount: number
   avgPaymentDays: number | null
 }
 
@@ -119,7 +128,10 @@ const EMPTY_STATS: Stats = {
   deferredCount: 0,
   overdueCount: 0,
   paidCount: 0,
+  settledCount: 0,
   totalOrders: 0,
+  reviewCount: 0,
+  plannedCount: 0,
   avgPaymentDays: null,
 }
 
@@ -187,6 +199,7 @@ export function PaymentsView() {
   const [error, setError] = useState<string | null>(null)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [isReminding, setIsReminding] = useState(false)
+  const [isExporting, setIsExporting] = useState(false)
 
   const [termsTarget, setTermsTarget] = useState<PaymentTermsTarget | null>(null)
   const [isTermsOpen, setIsTermsOpen] = useState(false)
@@ -240,36 +253,6 @@ export function PaymentsView() {
     if (!row.remindedAt) return false
     return new Date(row.remindedAt).toDateString() === new Date().toDateString()
   }, [])
-
-  const handleTogglePaid = async (row: PaymentRow) => {
-    setUpdatingId(row.id)
-
-    try {
-      const res = await fetch("/api/payments", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: row.id, isPaid: !row.isPaid }),
-      })
-      const data = await res.json().catch(() => null)
-
-      if (!res.ok || !data?.success) {
-        throw new Error(data?.error || "Не удалось обновить статус оплаты")
-      }
-
-      toast.success(
-        row.isPaid
-          ? isNonPayableStatus(row.status)
-            ? "Отметка об оплате снята"
-            : "Отметка об оплате снята — заказ снова в списке к получению"
-          : `Оплата зафиксирована: ${money(row.amount)}`
-      )
-      await load({ quiet: true })
-    } catch (e: any) {
-      toast.error(e?.message || "Не удалось обновить статус оплаты")
-    } finally {
-      setUpdatingId(null)
-    }
-  }
 
   const handleRemind = async (row: PaymentRow) => {
     setUpdatingId(row.id)
@@ -337,23 +320,32 @@ export function PaymentsView() {
     }
   }
 
-  const handleExport = () => {
+  const handleExport = async () => {
     const params = new URLSearchParams()
     params.set("tab", tab === "debtors" ? "pending" : tab)
     if (search.trim()) params.set("q", search.trim())
-
-    // Файл выгружает браузер: сервер отдаёт CSV с BOM и «;» — Excel открывает
-    // его сразу, без импорта и настройки кодировки
-    const link = document.createElement("a")
-    link.href = `/api/payments/export?${params.toString()}`
-    link.rel = "noopener"
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-
-    toast.success("Выгрузка для бухгалтерии готова", {
-      description: "Файл открывается в Excel как есть.",
-    })
+    setIsExporting(true)
+    try {
+      const response = await fetch(`/api/payments/export?${params.toString()}`)
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        throw new Error(body?.error || "Не удалось выгрузить оплаты")
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? "payments.csv"
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success("Выгрузка для бухгалтерии готова", { description: "Файл открывается в Excel как есть." })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Не удалось выгрузить оплаты")
+    } finally {
+      setIsExporting(false)
+    }
   }
 
   const DEBTOR_COLUMNS: DataTableColumn<Debtor>[] = [
@@ -438,26 +430,32 @@ export function PaymentsView() {
     overdue: "Просроченных оплат нет",
     paid: "Оплаченных заказов пока нет",
     debtors: "Должников нет",
+    planned: "Предстоящих заказов нет",
+    review: "Нет заказов, требующих проверки",
     all: "Оплат пока нет",
   }
 
   return (
     <div className="space-y-4">
       <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-        Частичные предоплаты и возвраты пока не учитываются в суммах. Отметки и остатки сверьте с платежными
-        документами.
+        Итоги по отметкам не учитывают частичные оплаты и возвраты. Сверяйте суммы по документам и журналу.
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Оплаты</h1>
-          <p className="text-sm text-muted-foreground">Что получено, что ждёт оплаты, кто задерживает и на сколько</p>
+          <p className="text-sm text-muted-foreground">Сроки, отметки оплаты и операции по журналу</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => void load({ quiet: true })} disabled={isRefreshing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
             Обновить
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExport}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleExport()}
+            disabled={isExporting || !ledgerAvailable}
+          >
             <Download className="mr-2 h-4 w-4" />
             Для бухгалтерии (CSV)
           </Button>
@@ -483,9 +481,9 @@ export function PaymentsView() {
                 <Clock className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xl font-bold">{shortMoney(stats.totalPending)}</p>
+                <p className="text-xl font-bold">{ledgerAvailable ? shortMoney(stats.totalPending) : "—"}</p>
                 <p className="text-xs text-muted-foreground">
-                  К получению · {stats.pendingCount} {plural(stats.pendingCount, "заказ", "заказа", "заказов")}
+                  Срок наступил · {stats.pendingCount} {plural(stats.pendingCount, "заказ", "заказа", "заказов")}
                 </p>
               </div>
             </CardContent>
@@ -497,8 +495,8 @@ export function PaymentsView() {
                 <Calendar className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xl font-bold">{shortMoney(stats.totalDeferred)}</p>
-                <p className="text-xs text-muted-foreground">С отсрочкой · {stats.deferredCount}</p>
+                <p className="text-xl font-bold">{ledgerAvailable ? shortMoney(stats.totalDeferred) : "—"}</p>
+                <p className="text-xs text-muted-foreground">Отсрочка · срок наступил · {stats.deferredCount}</p>
               </div>
             </CardContent>
           </Card>
@@ -512,7 +510,7 @@ export function PaymentsView() {
               </div>
               <div>
                 <p className={stats.overdueCount > 0 ? "text-xl font-bold text-destructive" : "text-xl font-bold"}>
-                  {shortMoney(stats.totalOverdue)}
+                  {ledgerAvailable ? shortMoney(stats.totalOverdue) : "—"}
                 </p>
                 <p className="text-xs text-muted-foreground">Просрочено · {stats.overdueCount}</p>
               </div>
@@ -525,9 +523,9 @@ export function PaymentsView() {
                 <Banknote className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xl font-bold">{shortMoney(stats.totalPaid)}</p>
+                <p className="text-xl font-bold">{ledgerAvailable ? shortMoney(stats.totalPaid) : "—"}</p>
                 <p className="text-xs text-muted-foreground">
-                  Получено · {stats.paidCount}
+                  Отмечено · {stats.paidCount}
                   {stats.avgPaymentDays !== null
                     ? `, ${stats.avgPaymentDays > 0 ? "+" : ""}${stats.avgPaymentDays} дн. к сроку`
                     : ""}
@@ -539,6 +537,15 @@ export function PaymentsView() {
       )}
 
       {ledgerTotals && <LedgerSummaryCard totals={ledgerTotals} />}
+      {stats.reviewCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setTab("review")}
+          className="w-full rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-left text-sm text-amber-500"
+        >
+          Требуют проверки: {stats.reviewCount} →
+        </button>
+      )}
 
       {stats.overdueCount > 0 && (
         <Card className="border-destructive/40 bg-destructive/5">
@@ -608,7 +615,13 @@ export function PaymentsView() {
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
         <TabsList className="h-auto flex-wrap bg-secondary/60 p-1">
           <TabsTrigger value="pending" className="text-xs sm:text-sm">
-            Ожидают ({stats.pendingCount})
+            К оплате ({stats.pendingCount})
+          </TabsTrigger>
+          <TabsTrigger value="review" className="text-xs sm:text-sm">
+            Проверить ({stats.reviewCount})
+          </TabsTrigger>
+          <TabsTrigger value="planned" className="text-xs sm:text-sm">
+            Предстоящие ({stats.plannedCount})
           </TabsTrigger>
           <TabsTrigger value="deferred" className="text-xs sm:text-sm">
             С отсрочкой ({stats.deferredCount})
@@ -617,7 +630,7 @@ export function PaymentsView() {
             Просрочены ({stats.overdueCount})
           </TabsTrigger>
           <TabsTrigger value="paid" className="text-xs sm:text-sm">
-            Оплачено ({stats.paidCount})
+            Оплачены ({stats.paidCount + stats.settledCount})
           </TabsTrigger>
           <TabsTrigger value="all" className="text-xs sm:text-sm">
             Все ({stats.totalOrders})
@@ -683,31 +696,18 @@ export function PaymentsView() {
                         </Badge>
                       )}
 
-                      {needsPossiblePrepaymentReview(row) ? (
-                        <Badge variant="outline" className="text-amber-700">
-                          Отменён · Проверить предоплату и возврат
-                        </Badge>
-                      ) : row.isPaid ? (
-                        <Badge variant="outline" className="border-emerald-500/30 text-emerald-600">
-                          <CheckCircle className="mr-1 h-3 w-3" />
-                          {needsRefundReview(row)
-                            ? "Оплачен · Отменён · Проверить возврат"
-                            : isNonPayableStatus(row.status)
-                              ? `Оплачен · ${orderStatusLabel(row.status)}`
-                              : "Оплачен"}
-                        </Badge>
-                      ) : isNonPayableStatus(row.status) ? (
-                        <Badge variant="outline">Отменён · Проверьте журнал</Badge>
-                      ) : row.isOverdue ? (
-                        <Badge variant="outline" className="border-destructive/40 text-destructive">
-                          <AlertTriangle className="mr-1 h-3 w-3" />
-                          Просрочен на {row.overdueDays} дн.
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-xs">
-                          Ожидает оплаты
-                        </Badge>
-                      )}
+                      <Badge
+                        variant="outline"
+                        className={
+                          row.bucket === "review"
+                            ? "border-amber-500/40 text-amber-500"
+                            : row.isOverdue
+                              ? "border-destructive/40 text-destructive"
+                              : "text-xs"
+                        }
+                      >
+                        {paymentStateLabel(row)}
+                      </Badge>
 
                       {row.reminderCount > 0 && (
                         <span className="text-xs text-muted-foreground">
@@ -767,7 +767,7 @@ export function PaymentsView() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {!row.isPaid && !isNonPayableStatus(row.status) && !row.ledger && (
+                      {row.bucket === "pending" && row.isOverdue && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -797,7 +797,7 @@ export function PaymentsView() {
                             paymentType: row.paymentType,
                             vatType: row.vatType,
                             deferredDays: row.deferredDays,
-                            dueDate: row.dueDate,
+                            dueDate: row.rawDueDate,
                           })
                           setIsTermsOpen(true)
                         }}
@@ -812,32 +812,6 @@ export function PaymentsView() {
                       <Link href={`/orders/${encodeURIComponent(row.id)}#payment-ledger`} className="text-xs underline">
                         Платежи и возвраты
                       </Link>
-                      {!needsPossiblePrepaymentReview(row) && !row.ledger && (
-                        <Button
-                          size="sm"
-                          className={`h-8 text-xs ${
-                            row.isPaid
-                              ? "bg-secondary text-foreground hover:bg-secondary/80"
-                              : "bg-emerald-600 text-white hover:bg-emerald-700"
-                          }`}
-                          disabled={updatingId === row.id}
-                          onClick={() => void handleTogglePaid(row)}
-                        >
-                          {updatingId === row.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : row.isPaid ? (
-                            <>
-                              <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                              Отменить оплату
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle className="mr-1 h-3.5 w-3.5" />
-                              Отметить оплату
-                            </>
-                          )}
-                        </Button>
-                      )}
                     </div>
                   </div>
                 </CardContent>

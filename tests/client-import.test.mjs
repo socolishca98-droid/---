@@ -323,7 +323,8 @@ test("статистика: заказы, деньги, просрочка, на
   // отменённый заказ в выручку не идёт
   assert.equal(stats.revenueRub, 30000)
   assert.equal(stats.paidRub, 10000)
-  assert.equal(stats.unpaidRub, 20000)
+  assert.equal(stats.unpaidRub, 10000)
+  assert.equal(stats.reviewCount, 1)
   assert.equal(stats.overdueRub, 10000)
   assert.equal(stats.overdueCount, 1)
   assert.equal(stats.avgPaymentDays, 9)
@@ -341,7 +342,7 @@ test("оплата в срок без просрочки не даёт долг�
   const now = new Date("2026-09-24T00:00:00")
   const stats = buildClientStats([order("delivered", { isPaid: false, dueDate: new Date("2026-10-01T00:00:00") })], now)
 
-  assert.equal(stats.unpaidRub, 10000)
+  assert.equal(stats.unpaidRub, 0)
   assert.equal(stats.overdueRub, 0)
   assert.equal(stats.overdueCount, 0)
 })
@@ -559,7 +560,7 @@ test("статистика клиента согласована с платеж
   assert.equal(orderAmount(zero), 0)
   const dueToday = order("today", { dueDate: new Date(2026, 10, 30), price: 10000 })
   assert.equal(buildClientStats([dueToday], now).overdueRub, 0)
-  const deferred = order("deferred", {
+  const deferred = order("delivered", {
     dueDate: null,
     deliveredAt: new Date(2026, 10, 10),
     deferredDays: 10,

@@ -42,6 +42,7 @@ type Client = {
     revenueRub: number
     paidRub: number
     unpaidRub: number
+    reviewCount: number
     overdueRub: number
     overdueCount: number
     reliabilityPercent: number | null
@@ -96,11 +97,7 @@ const CLIENT_COLUMNS: DataTableColumn<Client>[] = [
     cellClassName: "text-xs text-muted-foreground",
     cell: (client) => {
       const phones =
-        Array.isArray(client.phones) && client.phones.length > 0
-          ? client.phones
-          : client.phone
-            ? [client.phone]
-            : []
+        Array.isArray(client.phones) && client.phones.length > 0 ? client.phones : client.phone ? [client.phone] : []
       return (
         <>
           {client.contactName && <div>{client.contactName}</div>}
@@ -140,7 +137,7 @@ const CLIENT_COLUMNS: DataTableColumn<Client>[] = [
     cell: (client) => (
       <>
         {money(client.stats.revenueRub)}
-        <div className="text-xs text-emerald-600">получено {money(client.stats.paidRub)}</div>
+        <div className="text-xs text-emerald-600">по отметкам {money(client.stats.paidRub)}</div>
       </>
     ),
   },
@@ -150,9 +147,10 @@ const CLIENT_COLUMNS: DataTableColumn<Client>[] = [
     align: "right",
     cell: (client) => (
       <>
-        <span className={client.stats.overdueRub > 0 ? "text-destructive" : ""}>
-          {money(client.stats.unpaidRub)}
-        </span>
+        <span className={client.stats.overdueRub > 0 ? "text-destructive" : ""}>{money(client.stats.unpaidRub)}</span>
+        {client.stats.reviewCount > 0 && (
+          <div className="text-xs text-amber-500">проверить: {client.stats.reviewCount}</div>
+        )}
         {client.stats.overdueCount > 0 && (
           <div className="text-xs text-destructive">просрочено {client.stats.overdueCount}</div>
         )}
@@ -214,10 +212,7 @@ export function ClientsView() {
     try {
       // Через кеш: карточка клиента открывается и закрывается часто, и каждый
       // возврат не должен тянуть весь список заново
-      const data = await fetchJsonCached<{ clients?: Client[] }>(
-        "/api/clients?limit=500",
-        { force: options?.force },
-      )
+      const data = await fetchJsonCached<{ clients?: Client[] }>("/api/clients?limit=500", { force: options?.force })
       setClients(data.clients ?? [])
     } catch (e: any) {
       setError(e?.message || "Не удалось загрузить клиентов")
@@ -272,7 +267,7 @@ export function ClientsView() {
       debt: clients.reduce((sum, client) => sum + client.stats.unpaidRub, 0),
       overdue: clients.reduce((sum, client) => sum + client.stats.overdueRub, 0),
     }),
-    [clients],
+    [clients]
   )
 
   return (
@@ -346,9 +341,7 @@ export function ClientsView() {
       </div>
 
       {error ? (
-        <Card className="border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
-          {error}
-        </Card>
+        <Card className="border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{error}</Card>
       ) : (
         <DataTable
           columns={CLIENT_COLUMNS}
@@ -360,9 +353,7 @@ export function ClientsView() {
             <Card className="flex flex-col items-center gap-3 p-10 text-center">
               <Users className="h-8 w-8 text-muted-foreground" />
               <div>
-                <p className="font-medium">
-                  {clients.length === 0 ? "Клиентская база пуста" : "Ничего не найдено"}
-                </p>
+                <p className="font-medium">{clients.length === 0 ? "Клиентская база пуста" : "Ничего не найдено"}</p>
                 <p className="text-sm text-muted-foreground">
                   {clients.length === 0
                     ? "Заведите первого клиента вручную или импортируйте существующую базу из файла."
@@ -392,7 +383,8 @@ export function ClientsView() {
 
       <p className="flex items-center gap-1 text-xs text-muted-foreground">
         <MousePointerClick className="h-3 w-3" />
-        Нажмите на строку, чтобы открыть карточку: история заказов, оплаты и фото.
+        Суммы по отметкам неполные: платежи и возвраты проверяйте в журнале заказа. Нажмите на строку, чтобы открыть
+        карточку.
       </p>
 
       <ClientCardDialog
@@ -410,7 +402,11 @@ export function ClientsView() {
         onSaved={() => void load({ force: true })}
       />
 
-      <ClientImportDialog open={isImportOpen} onOpenChange={setIsImportOpen} onImported={() => void load({ force: true })} />
+      <ClientImportDialog
+        open={isImportOpen}
+        onOpenChange={setIsImportOpen}
+        onImported={() => void load({ force: true })}
+      />
     </div>
   )
 }
