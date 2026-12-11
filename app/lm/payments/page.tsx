@@ -6,6 +6,7 @@ import { CheckCircle2, Clock, FileText } from "lucide-react"
 import { toast } from "sonner"
 import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ErrorState } from "@/components/logist-mobile/ui"
+import { LedgerSummaryCard, type LedgerTotals } from "@/components/payments/ledger-summary-card"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import { useAuth } from "@/lib/auth-context"
 import { isNonPayableStatus, needsPossiblePrepaymentReview, needsRefundReview } from "@/lib/payments/summary"
@@ -39,7 +40,7 @@ interface PaymentRow {
 interface PaymentsResponse {
   success: true
   ledgerAvailable: boolean
-  ledgerTotals?: { recordedPayments: string; recordedRefunds: string; incompleteOrders: number } | null
+  ledgerTotals?: LedgerTotals | null
   orders: PaymentRow[]
   stats?: {
     totalPending: number
@@ -216,6 +217,13 @@ export default function PaymentsPage() {
               </div>
             </div>
 
+            {data?.ledgerTotals && <LedgerSummaryCard totals={data.ledgerTotals} />}
+            {data?.ledgerAvailable === false && (
+              <p role="alert" className="text-xs text-destructive">
+                Журнал платежей недоступен: данные операций не загружены.
+              </p>
+            )}
+
             {/* 3 строгие вкладки */}
             <div className="lm-segmented grid grid-cols-3 gap-1.5 rounded-2xl p-1">
               {(
@@ -248,14 +256,7 @@ export default function PaymentsPage() {
             />
           </>
         )}
-        {data?.ledgerTotals && (
-          <p className="rounded-xl border p-3 text-xs">
-            По записанным операциям: поступило {formatLedgerKopecks(data.ledgerTotals.recordedPayments)} · возвращено{" "}
-            {formatLedgerKopecks(data.ledgerTotals.recordedRefunds)}. Несверенных историй с записями:{" "}
-            {data.ledgerTotals.incompleteOrders}. Данные могут быть неполными.
-          </p>
-        )}
-        {data?.ledgerAvailable === false && (
+        {focusedOrderId && data?.ledgerAvailable === false && (
           <p role="alert" className="text-xs text-destructive">
             Журнал платежей недоступен: данные операций не загружены.
           </p>

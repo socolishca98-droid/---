@@ -27,6 +27,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { LedgerSummaryCard, type LedgerTotals } from "@/components/payments/ledger-summary-card"
 import { ClientCardDialog } from "@/components/clients/client-card-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -89,7 +90,7 @@ type PaymentsPayload = {
   orders?: PaymentRow[]
   stats?: Stats
   ledgerAvailable?: boolean
-  ledgerTotals?: { recordedPayments: string; recordedRefunds: string; incompleteOrders: number } | null
+  ledgerTotals?: LedgerTotals | null
   debtors?: Debtor[]
   error?: string
 }
@@ -467,13 +468,6 @@ export function PaymentsView() {
         </div>
       </div>
 
-      {ledgerTotals && (
-        <p className="rounded-xl border p-3 text-sm">
-          По записанным операциям: поступило {formatLedgerKopecks(ledgerTotals.recordedPayments)} · возвращено{" "}
-          {formatLedgerKopecks(ledgerTotals.recordedRefunds)}. Несверенных историй с записями:{" "}
-          {ledgerTotals.incompleteOrders}. Данные могут быть неполными.
-        </p>
-      )}
       {!ledgerAvailable && (
         <p role="alert" className="text-sm text-destructive">
           Журнал платежей недоступен: данные операций не загружены.
@@ -543,6 +537,8 @@ export function PaymentsView() {
           </Card>
         </div>
       )}
+
+      {ledgerTotals && <LedgerSummaryCard totals={ledgerTotals} />}
 
       {stats.overdueCount > 0 && (
         <Card className="border-destructive/40 bg-destructive/5">
