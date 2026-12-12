@@ -101,12 +101,12 @@ it("карточка автоматически меняет иллюстрац�
   await act(async () => root.render(<FleetDetail kind="vehicle" id="v1" />))
   expect(
     decodeURIComponent(host.querySelector('img[alt="Условная иллюстрация типа машины"]')?.getAttribute("src") ?? "")
-  ).toContain("/fleet-art/renault-midlum.jpg")
+  ).toContain("/fleet-thumbs/renault-midlum.webp")
   expect(host.textContent).toContain("20 т")
   mocks.data.person.brand = "Другая"
   mocks.data.person.model = "Неизвестная"
   await act(async () => root.render(<FleetDetail kind="vehicle" id="v1" />))
   expect(
     decodeURIComponent(host.querySelector('img[alt="Условная иллюстрация типа машины"]')?.getAttribute("src") ?? "")
-  ).toContain("/fleet-art/truck.jpg")
+  ).toContain("/fleet-thumbs/truck.webp")
 })

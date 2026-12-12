@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import sharp from "sharp"
 import { matchVehicleArt, VEHICLE_ART_MODELS } from "@/lib/fleet/vehicle-art"
 import { vehicleSilhouette } from "@/components/logist-mobile/vehicle-illustration"
 
@@ -12,6 +13,18 @@ describe("подбор иллюстрации по марке и модели", 
       expect(existsSync(`public/fleet-art/${item.image}.jpg`)).toBe(true)
       expect(images.has(item.image)).toBe(false)
       images.add(item.image)
+    }
+  })
+  it("для всех моделей и общих вариантов есть прозрачные миниатюры", async () => {
+    const images = new Set([...VEHICLE_ART_MODELS.map((vehicle) => vehicle.image), "light-truck", "tractor", "truck"])
+    for (const image of images) {
+      const file = `public/fleet-thumbs/${image}.webp`
+      const metadata = await sharp(file).metadata()
+      expect(metadata.hasAlpha, image).toBe(true)
+      expect(metadata.width, image).toBe(720)
+      expect(metadata.height, image).toBe(396)
+      const pixel = await sharp(file).extract({ left: 0, top: 0, width: 1, height: 1 }).ensureAlpha().raw().toBuffer()
+      expect(pixel[3], image).toBe(0)
     }
   })
   it.each([
