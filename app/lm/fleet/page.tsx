@@ -210,6 +210,7 @@ export default function LogistFleetPage() {
                   const driver = driverByVehicleId.get(vehicle.id)
                   const tel = telHref(driver?.phone ?? null)
                   const maintenanceDeadline = deadlinesByVehicle.get(vehicle.id)?.maintenance
+                  const features = vehicleFeatureLabels(vehicle.features)
 
                   return (
                     <div
@@ -223,7 +224,10 @@ export default function LogistFleetPage() {
                           aria-label={`Открыть карточку машины ${vehicle.plate}`}
                         >
                           <p className="text-[15px] font-semibold text-foreground">
-                            {vehicle.plate} <span className="text-xs text-primary">Карточка →</span>
+                            {vehicle.plate}{" "}
+                            <span className="text-xs text-primary">
+                              <span className="hidden min-[360px]:inline">Карточка </span>→
+                            </span>
                           </p>
                           <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
                             {[vehicle.brand, vehicle.model].filter(Boolean).join(" ") || vehicle.type || "—"}
@@ -237,33 +241,19 @@ export default function LogistFleetPage() {
 
                       <div className="mt-2 flex items-center gap-2">
                         <div className="min-w-0 flex-1 break-words">
-                          <p className="text-[12.5px] leading-relaxed text-muted-foreground">
-                            {[
-                              vehicle.type,
-                              vehicle.capacity
-                                ? `до ${(vehicle.capacity / 1000).toFixed(1).replace(".0", "")} т`
-                                : null,
-                              vehicle.volume ? `${vehicle.volume} м³` : null,
-                              vehicle.mileage ? `пробег ${formatMileage(vehicle.mileage)}` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-
-                          {maintenanceDeadline ? (
-                            <p
-                              className={`mt-1.5 text-[12.5px] ${DEADLINE_STATUS_META[maintenanceDeadline.status]?.style ?? "text-muted-foreground"}`}
-                            >
-                              ТО {formatDateShort(maintenanceDeadline.date)}
-                              {maintenanceDeadline.daysLeft >= 0
-                                ? ` · через ${maintenanceDeadline.daysLeft} дн.`
-                                : ` · просрочено на ${Math.abs(maintenanceDeadline.daysLeft)} дн.`}
-                            </p>
+                          {vehicle.type ? (
+                            <p className="text-[12.5px] leading-snug text-muted-foreground">{vehicle.type}</p>
                           ) : null}
-
-                          {vehicleFeatureLabels(vehicle.features).length ? (
-                            <p className="mt-1 text-[12.5px] text-muted-foreground">
-                              {vehicleFeatureLabels(vehicle.features).join(" · ")}
+                          {vehicle.capacity || vehicle.volume ? (
+                            <p className="mt-1 text-[13px] font-medium text-foreground/85">
+                              {[
+                                vehicle.capacity
+                                  ? `до ${(vehicle.capacity / 1000).toFixed(1).replace(".0", "")} т`
+                                  : null,
+                                vehicle.volume ? `${vehicle.volume} м³` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </p>
                           ) : null}
                         </div>
@@ -281,6 +271,24 @@ export default function LogistFleetPage() {
                           />
                         </Link>
                       </div>
+                      {vehicle.mileage ? (
+                        <p className="mt-1 text-[12.5px] text-muted-foreground">
+                          Пробег {formatMileage(vehicle.mileage)}
+                        </p>
+                      ) : null}
+                      {maintenanceDeadline ? (
+                        <p
+                          className={`mt-1 text-[12.5px] ${DEADLINE_STATUS_META[maintenanceDeadline.status]?.style ?? "text-muted-foreground"}`}
+                        >
+                          ТО {formatDateShort(maintenanceDeadline.date)}
+                          {maintenanceDeadline.daysLeft >= 0
+                            ? ` · через ${maintenanceDeadline.daysLeft} дн.`
+                            : ` · просрочено на ${Math.abs(maintenanceDeadline.daysLeft)} дн.`}
+                        </p>
+                      ) : null}
+                      {features.length ? (
+                        <p className="mt-1 break-words text-[12.5px] text-muted-foreground">{features.join(" · ")}</p>
+                      ) : null}
                       <VehicleDocsPanel vehicleId={vehicle.id} vehicleLabel={vehicle.plate} />
 
                       {driver ? (

@@ -1,7 +1,8 @@
 import { VEHICLE_ART_MODELS, type VehicleArtModel } from "@/lib/fleet/vehicle-art"
 
-/** Отдельная метка сохраняется в особенностях даже при редактировании машины. */
-export const DEMO_FEATURE_PREFIX = "Тестовая машина: "
+/** Экспорт сохраняется для сервера массового добавления и проверок. */
+import { DEMO_FEATURE_PREFIX } from "@/lib/fleet/vehicle-features"
+export { DEMO_FEATURE_PREFIX }
 
 const LIGHT_MODELS = new Set<VehicleArtModel["id"]>([
   "gazelle-next",

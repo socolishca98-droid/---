@@ -13,14 +13,7 @@
 // с пустым списком, сохраняет — и молча снимает с машины гидроборт.
 
 /** Идентификаторы особенностей, которые правит форма. */
-export type VehicleFeatureId =
-  | "tent"
-  | "refrigerator"
-  | "top_loading"
-  | "side_loading"
-  | "tail_lift"
-  | "gps"
-  | "adr"
+export type VehicleFeatureId = "tent" | "refrigerator" | "top_loading" | "side_loading" | "tail_lift" | "gps" | "adr"
 
 /** Подписи: то, что видит логист и что хранится в базе. */
 export const VEHICLE_FEATURES: Array<{ id: VehicleFeatureId; label: string }> = [
@@ -71,8 +64,7 @@ export function rawFeatureList(raw: unknown): string[] {
 /** Сырое название → идентификатор формы (null, если особенность неизвестна). */
 function toFeatureId(value: string): VehicleFeatureId | null {
   const known = VEHICLE_FEATURES.find(
-    (feature) =>
-      feature.id === value.toLowerCase() || feature.label.toLowerCase() === value.toLowerCase(),
+    (feature) => feature.id === value.toLowerCase() || feature.label.toLowerCase() === value.toLowerCase()
   )
   if (known) return known.id
   const alias = ALIASES.find((entry) => entry.re.test(value))
@@ -105,12 +97,16 @@ export function customVehicleFeatures(raw: unknown): string[] {
   return out
 }
 
+/** Техническая метка сохраняется в базе и используется для повторного добавления образцов. */
+export const DEMO_FEATURE_PREFIX = "Тестовая машина: "
+
 /** Особенности словами — для карточки: известные подписи плюс нестандартные. */
 export function vehicleFeatureLabels(raw: unknown): string[] {
-  const out = parseVehicleFeatures(raw).map(
-    (id) => VEHICLE_FEATURES.find((feature) => feature.id === id)?.label ?? id,
-  )
-  for (const value of customVehicleFeatures(raw)) out.push(value)
+  const out = parseVehicleFeatures(raw).map((id) => VEHICLE_FEATURES.find((feature) => feature.id === id)?.label ?? id)
+  for (const value of customVehicleFeatures(raw)) {
+    const label = value.startsWith(DEMO_FEATURE_PREFIX) ? "Тестовая машина" : value
+    if (!out.includes(label)) out.push(label)
+  }
   return out
 }
 
@@ -121,10 +117,8 @@ export function vehicleFeatureLabels(raw: unknown): string[] {
 export function featuresForSave(ids: readonly string[], extra: readonly string[] = []): string[] {
   const out = ids.map(
     (id) =>
-      VEHICLE_FEATURES.find(
-        (feature) =>
-          feature.id === id || feature.label.toLowerCase() === String(id).toLowerCase(),
-      )?.label ?? String(id),
+      VEHICLE_FEATURES.find((feature) => feature.id === id || feature.label.toLowerCase() === String(id).toLowerCase())
+        ?.label ?? String(id)
   )
   for (const value of extra) {
     const label = String(value ?? "").trim()
