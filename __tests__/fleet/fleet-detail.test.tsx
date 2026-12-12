@@ -84,9 +84,61 @@ it("в карточке водителя текущая машина отдел�
     Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("href") === ["", "lm", "fleet", "v2"].join("/"))
   ).toBeTruthy()
   expect(host.textContent).toContain("А001АА76")
+  expect(host.textContent).toContain("Первый рейс")
+  expect(
+    Array.from(host.querySelectorAll("a")).some((a) => a.getAttribute("href") === ["", "lm", "routes", "r1"].join("/"))
+  ).toBe(true)
+  expect(host.textContent).toContain("Стоимость не указана")
+  expect(host.textContent).toContain("Стоимость заказа не является зарплатой")
+  expect(host.textContent).not.toContain("Рейс: Москва")
   expect(
     Array.from(host.querySelectorAll("a")).find((a) => a.getAttribute("href") === ["", "lm", "orders", "o1"].join("/"))
   ).toBeTruthy()
+})
+
+it("показывает стоимость заказа отдельно от зарплаты и не выдаёт оценку за согласованную цену", async () => {
+  mocks.data.person = { id: "d1", name: "Водитель", phone: null }
+  mocks.data.orders = [
+    {
+      id: "agreed",
+      status: "delivered",
+      routeFrom: "А",
+      routeTo: "Б",
+      cargoType: "Груз",
+      price: 9000,
+      agreedPrice: 12000,
+      priceStatus: "ESTIMATED",
+    },
+    {
+      id: "estimated",
+      status: "agreed",
+      routeFrom: "Б",
+      routeTo: "В",
+      cargoType: "Груз",
+      price: 8000,
+      priceStatus: "ESTIMATED",
+    },
+    {
+      id: "unknown",
+      status: "agreed",
+      routeFrom: "В",
+      routeTo: "Г",
+      cargoType: "Груз",
+      price: 6000,
+      priceStatus: "UNKNOWN",
+    },
+    { id: "empty", status: "cancelled", routeFrom: "Г", routeTo: "Д", cargoType: "Груз", price: 0 },
+  ]
+  await act(async () => root.render(<FleetDetail kind="driver" id="d1" />))
+  const card = (id: string) => host.querySelector(`a[href="/lm/orders/${id}"]`)?.textContent ?? ""
+  expect(card("agreed")).toContain("Согласованная стоимость")
+  expect(card("agreed")).toMatch(/12\s000/)
+  expect(card("estimated")).toContain("Расчётная стоимость")
+  expect(card("estimated")).toMatch(/8\s000/)
+  expect(card("unknown")).toContain("Стоимость не распознана")
+  expect(card("unknown")).not.toMatch(/6\s000/)
+  expect(card("empty")).toContain("Стоимость не указана")
+  expect(card("empty")).not.toContain("0 ₽")
 })
 
 it("семейство иллюстрации не подменяет модель", () => {
