@@ -1,4 +1,5 @@
 import Image from "next/image"
+import { matchVehicleArt } from "@/lib/fleet/vehicle-art"
 
 /** Тип иллюстрации не задаёт технические данные и не доказывает наличие прицепа. */
 export function vehicleSilhouette(
@@ -26,7 +27,7 @@ export function VehicleIllustration({
   type?: string | null
 }) {
   const family = vehicleSilhouette(brand, model, type)
-  const image = family === "light" ? "light-truck" : family
+  const image = matchVehicleArt(brand, model)?.image ?? (family === "light" ? "light-truck" : family)
   return (
     <Image
       src={`/fleet-art/${image}.jpg`}

@@ -2,6 +2,8 @@
 
 "use client"
 
+import { VEHICLE_ART_MODELS } from "@/lib/fleet/vehicle-art"
+
 import type React from "react"
 import { useState, useEffect } from "react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
@@ -207,6 +209,33 @@ export function AddVehicleDialog({ open, onOpenChange, onSubmit, vehicle = null 
             </div>
           </div>
 
+          <details className="rounded-xl border border-border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Выбрать известную модель</summary>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Заполнит только марку и модель для подбора иллюстрации. Все поля можно изменить вручную.
+            </p>
+            <label className="mt-2 block text-xs" htmlFor="known-vehicle-model">
+              Модель из каталога
+            </label>
+            <select
+              id="known-vehicle-model"
+              value=""
+              disabled={isSubmitting}
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-input bg-background px-3 text-sm"
+              onChange={(event) => {
+                const selected = VEHICLE_ART_MODELS.find((item) => item.id === event.target.value)
+                if (selected) setFormData((prev) => ({ ...prev, brand: selected.brand, model: selected.model }))
+              }}
+            >
+              <option value="">Выберите модель</option>
+              {VEHICLE_ART_MODELS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.brand} {item.model}
+                </option>
+              ))}
+            </select>
+          </details>
+
           <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label htmlFor="brand">Марка</Label>
@@ -325,7 +354,7 @@ export function AddVehicleDialog({ open, onOpenChange, onSubmit, vehicle = null 
           {/* Особенности */}
           <div className="space-y-2">
             <Label className="text-sm font-medium">Особенности</Label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
               {featureOptions.map(({ id, label }) => (
                 <label key={id} className="flex items-center gap-2 p-2 rounded-lg hover:bg-secondary/50 cursor-pointer">
                   <Checkbox

@@ -94,3 +94,19 @@ it("семейство иллюстрации не подменяет модел
   expect(vehicleSilhouette("КамАЗ", "5490", "тент")).toBe("tractor")
   expect(vehicleSilhouette("КамАЗ", "65115", "бортовая")).toBe("truck")
 })
+
+it("карточка автоматически меняет иллюстрацию по данным и сохраняет общий вариант для неизвестной модели", async () => {
+  mocks.data.person.brand = "Рено"
+  mocks.data.person.model = "Мидлум 220"
+  await act(async () => root.render(<FleetDetail kind="vehicle" id="v1" />))
+  expect(
+    decodeURIComponent(host.querySelector('img[alt="Условная иллюстрация типа машины"]')?.getAttribute("src") ?? "")
+  ).toContain("/fleet-art/renault-midlum.jpg")
+  expect(host.textContent).toContain("20 т")
+  mocks.data.person.brand = "Другая"
+  mocks.data.person.model = "Неизвестная"
+  await act(async () => root.render(<FleetDetail kind="vehicle" id="v1" />))
+  expect(
+    decodeURIComponent(host.querySelector('img[alt="Условная иллюстрация типа машины"]')?.getAttribute("src") ?? "")
+  ).toContain("/fleet-art/truck.jpg")
+})
