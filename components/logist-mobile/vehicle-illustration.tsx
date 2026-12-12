@@ -33,12 +33,12 @@ export function VehicleIllustration({
   const image = matchVehicleArt(brand, model)?.image ?? (family === "light" ? "light-truck" : family)
   return (
     <Image
-      src={`/fleet-art/${image}.jpg`}
-      width={1000}
-      height={558}
-      sizes={thumbnail ? "120px" : "(max-width: 500px) 100vw, 440px"}
+      src={`/fleet-thumbs/${image}.webp`}
+      width={720}
+      height={396}
+      sizes={thumbnail ? "(max-width: 389px) 108px, 132px" : "(max-width: 500px) 100vw, 440px"}
       alt={thumbnail ? "" : "Условная иллюстрация типа машины"}
-      className="h-auto w-full"
+      className="h-auto w-full object-contain drop-shadow-[0_6px_8px_rgba(0,0,0,0.28)]"
       priority={!thumbnail}
     />
   )

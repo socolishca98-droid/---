@@ -101,9 +101,9 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-xl bg-background/50 p-2.5">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className="mt-0.5 break-words text-[13px] font-semibold">{value}</p>
+    <div className="min-w-0 rounded-xl border border-border/50 bg-background/35 px-3 py-2.5">
+      <p className="text-[11px] leading-snug text-muted-foreground">{label}</p>
+      <p className="mt-1 break-words text-[13px] font-semibold text-foreground">{value}</p>
     </div>
   )
 }
@@ -169,16 +169,11 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
           <>
             {vehicle && (
               <Card>
-                <div className="overflow-hidden rounded-xl bg-zinc-950">
-                  <VehicleIllustration brand={vehicle.brand} model={vehicle.model} type={vehicle.type} />
-                </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Иллюстрация условная — кузов и комплектация могут отличаться.
-                </p>
-                <div className="mt-3 flex items-start justify-between gap-3">
+                <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-lg font-bold">{vehicle.plate}</p>
-                    <p className="break-words text-sm text-muted-foreground">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-primary/80">Автомобиль</p>
+                    <p className="mt-1 break-words text-xl font-bold tracking-tight">{vehicle.plate}</p>
+                    <p className="mt-0.5 break-words text-sm text-muted-foreground">
                       {[vehicle.brand, vehicle.model].filter(Boolean).join(" ") || vehicle.type || "Модель не указана"}
                       {vehicle.year ? ` · ${vehicle.year}` : ""}
                     </p>
@@ -186,11 +181,17 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                   <button
                     type="button"
                     onClick={() => setEditing(true)}
-                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 text-xs"
+                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 text-xs font-medium"
                   >
                     <Pencil className="h-4 w-4" /> Изменить
                   </button>
                 </div>
+                <div className="mx-auto mt-3 w-full max-w-[420px] bg-[radial-gradient(ellipse_at_center,rgba(231,179,112,0.10),transparent_68%)]">
+                  <VehicleIllustration brand={vehicle.brand} model={vehicle.model} type={vehicle.type} />
+                </div>
+                <p className="mt-1 text-center text-[11px] text-muted-foreground">
+                  Иллюстрация условная — кузов и комплектация могут отличаться.
+                </p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <Fact
                     label="Грузоподъёмность"

@@ -77,12 +77,12 @@ it("в списке рядом с данными показывает подхо
   const images = [...host.querySelectorAll('a[title="Условная иллюстрация машины"] img')]
   expect(images).toHaveLength(3)
   const src = images.map((image) => decodeURIComponent(image.getAttribute("src") ?? ""))
-  expect(src[0]).toContain("/fleet-art/volvo-fh.jpg")
-  expect(src[1]).toContain("/fleet-art/kamaz-5490.jpg")
-  expect(src[2]).toContain("/fleet-art/truck.jpg")
+  expect(src[0]).toContain("/fleet-thumbs/volvo-fh.webp")
+  expect(src[1]).toContain("/fleet-thumbs/kamaz-5490.webp")
+  expect(src[2]).toContain("/fleet-thumbs/truck.webp")
   expect(images[0].closest("a")?.getAttribute("aria-label")).toBe("Открыть карточку машины А421ВС750")
   for (const image of images) {
-    expect(image.getAttribute("sizes")).toBe("120px")
+    expect(image.getAttribute("sizes")).toBe("(max-width: 389px) 108px, 132px")
     expect(image.getAttribute("loading")).toBe("lazy")
     expect(image.getAttribute("alt")).toBe("")
     expect(image.closest("a")?.getAttribute("href")).toMatch(/^\/lm\/fleet\/v[123]$/)
