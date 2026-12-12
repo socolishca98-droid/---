@@ -79,6 +79,7 @@ describe("карточки машины и водителя", () => {
     })
     memoryDb.find("route", world.routeA)!.vehicleId = formerVehicle
     memoryDb.find("order", world.orderA)!.routeId = world.routeA
+    Object.assign(memoryDb.find("order", world.orderA)!, { price: 5000, agreedPrice: 7000, priceStatus: "CONFIRMED" })
     const direct = cid("direct")
     memoryDb.insert("order", {
       id: direct,
@@ -98,6 +99,11 @@ describe("карточки машины и водителя", () => {
     expect(body.currentVehicle.id).toBe(world.vehicleA)
     expect(body.routeVehicles).toContainEqual({ id: formerVehicle, plate: "Б111ББ76" })
     expect(body.orders.map((o: any) => o.id)).toEqual(expect.arrayContaining([world.orderA, direct]))
+    expect(body.orders.find((o: any) => o.id === world.orderA)).toMatchObject({
+      price: 5000,
+      agreedPrice: 7000,
+      priceStatus: "CONFIRMED",
+    })
     expect(body.expenses).toEqual([])
     expect(JSON.stringify(body)).not.toContain(world.orderB)
   })

@@ -176,6 +176,13 @@ export default function MobileReportsPage() {
 
             {tab === "finance" ? (
               <div className="space-y-3">
+                <p
+                  role="note"
+                  className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground"
+                >
+                  Отдельного журнала зарплат пока нет: начисления водителям автоматически в расходы не попадают.
+                  Выплаты, уже внесённые вручную в расходы, могут быть учтены там — проверьте их перед сверкой.
+                </p>
                 {/* Итог периода */}
                 <Card className="flex items-center justify-between gap-3 border-amber-500/25 bg-amber-500/[0.06]">
                   <div>

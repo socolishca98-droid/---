@@ -14,7 +14,7 @@ import { VehicleIllustration } from "@/components/logist-mobile/vehicle-illustra
 import { useStaffSession } from "@/hooks/use-staff-session"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { orderStatusLabel } from "@/lib/orders/stages"
-import { formatDateShort, formatMoney } from "@/lib/logist-mobile/format"
+import { formatDateShort, formatMoney, shortPersonName } from "@/lib/logist-mobile/format"
 import { expenseTypeLabel } from "@/lib/trips/history"
 import { MAINTENANCE_TYPE_LABELS, type MaintenanceType } from "@/lib/maintenance/schedule"
 
@@ -59,6 +59,9 @@ type Order = {
   routeFrom: string
   routeTo: string
   cargoType: string
+  price: number | null
+  agreedPrice: number | null
+  priceStatus: string | null
   clientName: string | null
   createdAt: string
   archivedAt: string | null
@@ -151,11 +154,11 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
           ["expenses", "Расходы"],
           ["service", "ТО и документы"],
         ]
-      : [["routes", "Рейсы и заказы"]]
+      : [["routes", "Заказы и рейсы"]]
   return (
     <>
       <LogistHeader
-        title={vehicle?.plate || driver?.name || (kind === "vehicle" ? "Машина" : "Водитель")}
+        title={vehicle?.plate || (driver ? shortPersonName(driver.name) : kind === "vehicle" ? "Машина" : "Водитель")}
         subtitle={kind === "vehicle" ? "Карточка машины" : "Карточка водителя"}
         back
         userName={user?.name}
@@ -261,25 +264,37 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                 )}
               </Card>
             )}
-            <div className="flex gap-1.5 overflow-x-auto rounded-2xl bg-secondary/50 p-1">
-              {tabs.map(([key, label]) => (
-                <button
-                  type="button"
-                  key={key}
-                  onClick={() => setTab(key)}
-                  aria-pressed={tab === key}
-                  className={`min-h-[42px] shrink-0 rounded-xl px-3 text-xs font-semibold ${tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {kind === "vehicle" && (
+              <div className="flex gap-1.5 overflow-x-auto rounded-2xl bg-secondary/50 p-1">
+                {tabs.map(([key, label]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    onClick={() => setTab(key)}
+                    aria-pressed={tab === key}
+                    className={`min-h-[42px] shrink-0 rounded-xl px-3 text-xs font-semibold ${tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {kind === "driver" && (
+              <div className="pt-1">
+                <h2 className="text-base font-semibold">Заказы и рейсы</h2>
+                <p className="mt-1 text-xs text-muted-foreground">Стоимость заказа — не зарплата и не факт оплаты.</p>
+              </div>
+            )}
             {tab === "routes" && (
               <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">
-                  Данные взяты из сохранённых рейсов и назначений заказа. Назначения могут расходиться; при изменении
-                  рейса его прежний состав может не сохраниться.
-                </p>
+                <details className="rounded-xl border border-border/70 px-3 py-2 text-xs text-muted-foreground">
+                  <summary className="cursor-pointer text-foreground">О данных в истории</summary>
+                  <p className="mt-2">
+                    Данные взяты из сохранённых рейсов и назначений заказа. Назначения могут расходиться; при изменении
+                    рейса его прежний состав может не сохраниться. Стоимость заказа не является зарплатой или
+                    подтверждением оплаты.
+                  </p>
+                </details>
                 {data.orders.map((order) => {
                   const route = order.routeId ? routes.get(order.routeId) : null
                   const partner =
@@ -291,6 +306,82 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                       : route.vehicleId
                         ? vehicles.get(route.vehicleId)
                         : null)
+                  const agreed =
+                    typeof order.agreedPrice === "number" && order.agreedPrice > 0 ? order.agreedPrice : null
+                  const offered = typeof order.price === "number" && order.price > 0 ? order.price : null
+                  const cost = agreed ?? offered
+                  const showCost = Boolean(
+                    cost && (agreed || !["UNKNOWN", "NEGOTIATION_REQUIRED"].includes(order.priceStatus ?? ""))
+                  )
+                  const priceLabel = !cost
+                    ? "Стоимость не указана"
+                    : agreed
+                      ? "Согласованная стоимость"
+                      : order.priceStatus === "ESTIMATED"
+                        ? "Расчётная стоимость"
+                        : order.priceStatus === "UNKNOWN"
+                          ? "Стоимость не распознана"
+                          : order.priceStatus === "NEGOTIATION_REQUIRED"
+                            ? "Стоимость требует согласования"
+                            : "Стоимость заказа"
+                  if (kind === "driver")
+                    return (
+                      <article key={order.id} className="rounded-2xl border border-border bg-card">
+                        <Link
+                          href={`/lm/orders/${encodeURIComponent(order.id)}`}
+                          className="block p-4 active:opacity-80"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <p className="text-xs text-muted-foreground">
+                              {route
+                                ? formatDateShort(route.startedAt || route.createdAt)
+                                : order.routeId
+                                  ? "Рейс не найден"
+                                  : "Без рейса"}{" "}
+                              · {orderStatusLabel(order.status)}
+                              {order.archivedAt ? " · архив" : ""}
+                            </p>
+                            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          </div>
+                          <div className="mt-3 space-y-1 text-sm font-semibold leading-snug">
+                            <p className="break-words">
+                              <span className="mr-2 text-primary">От</span>
+                              {order.routeFrom}
+                            </p>
+                            <p className="break-words">
+                              <span className="mr-2 text-primary">До</span>
+                              {order.routeTo}
+                            </p>
+                          </div>
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            {order.cargoType || "Груз не указан"}
+                            {route
+                              ? ` · машина: ${partner || "не указана"}`
+                              : order.routeId
+                                ? " · проверьте назначение"
+                                : ""}
+                          </p>
+                          <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-border/60 pt-3">
+                            <span className="text-xs text-muted-foreground">{priceLabel}</span>
+                            {showCost ? (
+                              <span className="shrink-0 text-sm font-semibold tabular-nums">{formatMoney(cost)}</span>
+                            ) : null}
+                          </div>
+                        </Link>
+                        {route && (
+                          <details className="border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+                            <summary className="cursor-pointer">Подробнее о рейсе</summary>
+                            <p className="mt-2 break-words">{route.name || "Рейс"}</p>
+                            <Link
+                              href={`/lm/routes/${encodeURIComponent(route.id)}`}
+                              className="mt-2 inline-block text-primary underline"
+                            >
+                              Открыть рейс
+                            </Link>
+                          </details>
+                        )}
+                      </article>
+                    )
                   return (
                     <Link
                       key={order.id}
