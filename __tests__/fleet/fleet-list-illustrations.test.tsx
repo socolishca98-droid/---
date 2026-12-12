@@ -80,7 +80,9 @@ it("в списке рядом с данными показывает подхо
   expect(src[0]).toContain("/fleet-art/volvo-fh.jpg")
   expect(src[1]).toContain("/fleet-art/kamaz-5490.jpg")
   expect(src[2]).toContain("/fleet-art/truck.jpg")
+  expect(images[0].closest("a")?.getAttribute("aria-label")).toBe("Открыть карточку машины А421ВС750")
   for (const image of images) {
+    expect(image.getAttribute("sizes")).toBe("120px")
     expect(image.getAttribute("loading")).toBe("lazy")
     expect(image.getAttribute("alt")).toBe("")
     expect(image.closest("a")?.getAttribute("href")).toMatch(/^\/lm\/fleet\/v[123]$/)
