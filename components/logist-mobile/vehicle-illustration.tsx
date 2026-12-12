@@ -21,10 +21,13 @@ export function VehicleIllustration({
   brand,
   model,
   type,
+  thumbnail = false,
 }: {
   brand?: string | null
   model?: string | null
   type?: string | null
+  /** В списке изображения небольшие и загружаются по мере прокрутки. */
+  thumbnail?: boolean
 }) {
   const family = vehicleSilhouette(brand, model, type)
   const image = matchVehicleArt(brand, model)?.image ?? (family === "light" ? "light-truck" : family)
@@ -33,10 +36,10 @@ export function VehicleIllustration({
       src={`/fleet-art/${image}.jpg`}
       width={1000}
       height={558}
-      sizes="(max-width: 500px) 100vw, 440px"
-      alt="Условная иллюстрация типа машины"
+      sizes={thumbnail ? "120px" : "(max-width: 500px) 100vw, 440px"}
+      alt={thumbnail ? "" : "Условная иллюстрация типа машины"}
       className="h-auto w-full"
-      priority
+      priority={!thumbnail}
     />
   )
 }

@@ -17,8 +17,7 @@ import { useJsonApi } from "@/hooks/use-json-api"
 import { RepairForm, type RepairFormVehicle } from "@/components/maintenance/repair-form"
 import { AddVehicleDialog, type VehicleFormData } from "@/components/fleet/add-vehicle-dialog"
 import { useStaffSession } from "@/hooks/use-staff-session"
-import { useConfirm } from "@/components/ui/confirm-dialog"
-import { DEMO_VEHICLES } from "@/lib/fleet/demo-vehicles"
+import { VehicleIllustration } from "@/components/logist-mobile/vehicle-illustration"
 import {
   DEADLINE_STATUS_META,
   VEHICLE_STATUS_META,
@@ -41,8 +40,6 @@ const TABS = [
 
 export default function LogistFleetPage() {
   const { user } = useStaffSession()
-  const confirm = useConfirm()
-  const [addingDemo, setAddingDemo] = useState(false)
   const vehicles = useJsonApi<{ vehicles: MobileFleetVehicle[] }>(user ? "/api/vehicles" : null)
   const maintenance = useJsonApi<{
     totals: { vehicles: number; inMaintenance: number; expiredCount: number; soonCount: number }
@@ -77,29 +74,6 @@ export default function LogistFleetPage() {
       toast.success(editingId ? "Изменения сохранены" : "Машина добавлена")
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : "Не удалось сохранить машину")
-    }
-  }
-
-  const addDemoVehicles = async () => {
-    if (addingDemo) return
-    const approved = await confirm({
-      title: "Добавить тестовый автопарк?",
-      description: `В вашу организацию добавятся до ${DEMO_VEHICLES.length} тестовых машин — по одной на модель. Номера, типы кузова и грузоподъёмность условные. Машины будут доступны для тестовых рейсов. Существующие записи не изменятся.`,
-      confirmLabel: "Добавить машины",
-    })
-    if (!approved) return
-    setAddingDemo(true)
-    try {
-      const response = await fetch("/api/vehicles/demo", { method: "POST" })
-      const result = await response.json().catch(() => ({}))
-      if (!response.ok || !result.success) throw new Error(result.error || "Не удалось добавить тестовые машины")
-      vehicles.reload()
-      maintenance.reload()
-      toast.success(`Добавлено: ${result.created}. Уже есть или номер занят: ${result.skipped}.`)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Не удалось добавить тестовые машины")
-    } finally {
-      setAddingDemo(false)
     }
   }
 
@@ -207,26 +181,16 @@ export default function LogistFleetPage() {
             </div>
 
             {tab === "vehicles" ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditing(null)
-                    setVehicleDialogOpen(true)
-                  }}
-                  className="lm-hero-primary mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl text-[14px] font-semibold active:opacity-80"
-                >
-                  <Plus className="h-4 w-4" /> Добавить машину
-                </button>
-                <button
-                  type="button"
-                  onClick={addDemoVehicles}
-                  disabled={addingDemo}
-                  className="mt-2 min-h-[44px] w-full rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium disabled:opacity-50"
-                >
-                  {addingDemo ? "Добавляем тестовые машины…" : "Добавить тестовый автопарк"}
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null)
+                  setVehicleDialogOpen(true)
+                }}
+                className="lm-hero-primary mt-3 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl text-[14px] font-semibold active:opacity-80"
+              >
+                <Plus className="h-4 w-4" /> Добавить машину
+              </button>
             ) : null}
 
             {tab === "service" ? (
@@ -268,33 +232,52 @@ export default function LogistFleetPage() {
                         </span>
                       </div>
 
-                      <p className="mt-2 text-[12.5px] text-muted-foreground">
-                        {[
-                          vehicle.type,
-                          vehicle.capacity ? `до ${(vehicle.capacity / 1000).toFixed(1).replace(".0", "")} т` : null,
-                          vehicle.volume ? `${vehicle.volume} м³` : null,
-                          vehicle.mileage ? `пробег ${formatMileage(vehicle.mileage)}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
+                      <div className="mt-2 flex items-end gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12.5px] text-muted-foreground">
+                            {[
+                              vehicle.type,
+                              vehicle.capacity
+                                ? `до ${(vehicle.capacity / 1000).toFixed(1).replace(".0", "")} т`
+                                : null,
+                              vehicle.volume ? `${vehicle.volume} м³` : null,
+                              vehicle.mileage ? `пробег ${formatMileage(vehicle.mileage)}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
 
-                      {maintenanceDeadline ? (
-                        <p
-                          className={`mt-1.5 text-[12.5px] ${DEADLINE_STATUS_META[maintenanceDeadline.status]?.style ?? "text-muted-foreground"}`}
+                          {maintenanceDeadline ? (
+                            <p
+                              className={`mt-1.5 text-[12.5px] ${DEADLINE_STATUS_META[maintenanceDeadline.status]?.style ?? "text-muted-foreground"}`}
+                            >
+                              ТО {formatDateShort(maintenanceDeadline.date)}
+                              {maintenanceDeadline.daysLeft >= 0
+                                ? ` · через ${maintenanceDeadline.daysLeft} дн.`
+                                : ` · просрочено на ${Math.abs(maintenanceDeadline.daysLeft)} дн.`}
+                            </p>
+                          ) : null}
+
+                          {vehicleFeatureLabels(vehicle.features).length ? (
+                            <p className="mt-1 text-[12.5px] text-muted-foreground">
+                              {vehicleFeatureLabels(vehicle.features).join(" · ")}
+                            </p>
+                          ) : null}
+                        </div>
+                        <Link
+                          href={`/lm/fleet/${encodeURIComponent(vehicle.id)}`}
+                          aria-label={`Открыть карточку машины ${vehicle.plate}`}
+                          className="w-[100px] shrink-0 overflow-hidden rounded-lg bg-zinc-950 active:opacity-70 min-[390px]:w-[120px]"
+                          title="Условная иллюстрация машины"
                         >
-                          ТО {formatDateShort(maintenanceDeadline.date)}
-                          {maintenanceDeadline.daysLeft >= 0
-                            ? ` · через ${maintenanceDeadline.daysLeft} дн.`
-                            : ` · просрочено на ${Math.abs(maintenanceDeadline.daysLeft)} дн.`}
-                        </p>
-                      ) : null}
-
-                      {vehicleFeatureLabels(vehicle.features).length ? (
-                        <p className="mt-1 text-[12.5px] text-muted-foreground">
-                          {vehicleFeatureLabels(vehicle.features).join(" · ")}
-                        </p>
-                      ) : null}
+                          <VehicleIllustration
+                            brand={vehicle.brand}
+                            model={vehicle.model}
+                            type={vehicle.type}
+                            thumbnail
+                          />
+                        </Link>
+                      </div>
                       <VehicleDocsPanel vehicleId={vehicle.id} vehicleLabel={vehicle.plate} />
 
                       {driver ? (
