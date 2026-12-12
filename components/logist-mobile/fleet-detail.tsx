@@ -172,6 +172,9 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                 <div className="overflow-hidden rounded-xl bg-zinc-950">
                   <VehicleIllustration brand={vehicle.brand} model={vehicle.model} type={vehicle.type} />
                 </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Иллюстрация условная — кузов и комплектация могут отличаться.
+                </p>
                 <div className="mt-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-lg font-bold">{vehicle.plate}</p>
