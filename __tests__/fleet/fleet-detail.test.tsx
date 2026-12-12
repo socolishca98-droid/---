@@ -85,7 +85,9 @@ it("в карточке водителя текущая машина отдел�
   ).toBeTruthy()
   expect(host.textContent).toContain("А001АА76")
   expect(host.textContent).toContain("Первый рейс")
-  expect(host.querySelector('a[href="/lm/routes/r1"]')).toBeTruthy()
+  expect(
+    Array.from(host.querySelectorAll("a")).some((a) => a.getAttribute("href") === ["", "lm", "routes", "r1"].join("/"))
+  ).toBe(true)
   expect(host.textContent).toContain("Стоимость не указана")
   expect(host.textContent).toContain("Стоимость заказа не является зарплатой")
   expect(host.textContent).not.toContain("Рейс: Москва")
