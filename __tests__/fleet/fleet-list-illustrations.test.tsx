@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
       model: "Неизвестная",
       type: "Тент",
       capacity: 5000,
+      features: '["Тестовая машина: volvo-fh","коники"]',
       status: "maintenance",
     },
   ],
@@ -88,6 +89,10 @@ it("в списке рядом с данными показывает подхо
     expect(image.closest("a")?.getAttribute("href")).toMatch(/^\/lm\/fleet\/v[123]$/)
   }
   expect(host.textContent).toContain("Гидроборт")
+  expect(host.textContent).toContain("Тестовая машина")
+  expect(host.textContent).not.toContain("Тестовая машина: volvo-fh")
+  expect(host.textContent).toContain("коники")
+  expect(host.textContent).toContain("до 20 т · 86 м³")
   expect(host.textContent).toContain("Документы")
   expect(host.textContent).not.toContain("Добавить тестовый автопарк")
 })

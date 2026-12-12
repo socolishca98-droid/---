@@ -105,12 +105,18 @@ export function customVehicleFeatures(raw: unknown): string[] {
   return out
 }
 
+/** Техническая метка сохраняется в базе и используется для повторного добавления образцов. */
+export const DEMO_FEATURE_PREFIX = "Тестовая машина: "
+
 /** Особенности словами — для карточки: известные подписи плюс нестандартные. */
 export function vehicleFeatureLabels(raw: unknown): string[] {
   const out = parseVehicleFeatures(raw).map(
     (id) => VEHICLE_FEATURES.find((feature) => feature.id === id)?.label ?? id,
   )
-  for (const value of customVehicleFeatures(raw)) out.push(value)
+  for (const value of customVehicleFeatures(raw)) {
+    const label = value.startsWith(DEMO_FEATURE_PREFIX) ? "Тестовая машина" : value
+    if (!out.includes(label)) out.push(label)
+  }
   return out
 }
 
