@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T23:40:54.781Z",
+  "generatedAt": "2026-12-12T06:04:17.770Z",
   "endpoints": [
     {
       "method": "GET",
@@ -1084,6 +1084,11 @@
     {
       "method": "POST",
       "route": "/api/vehicles/:id/refuel",
+      "group": "vehicles"
+    },
+    {
+      "method": "POST",
+      "route": "/api/vehicles/demo",
       "group": "vehicles"
     }
   ],
