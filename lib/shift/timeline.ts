@@ -125,7 +125,7 @@ export const SHIFT_STATUSES: readonly ShiftStatusMeta[] = [
     bucket: "waiting",
     kind: "idle",
     color: "bg-gray-600",
-    hint: "Смена идёт, задания нет",
+    hint: "Ожидаю рейс: вождение не идёт, время ожидания учитывается как перерыв по настройкам",
   },
 ] as const
 
@@ -245,6 +245,8 @@ export interface StatusChangeInput {
   totals: ShiftTotals
   /** Секунды непрерывного вождения до переключения */
   drivingSinceRestSeconds?: number
+  /** Минимальная длительность отдыха в секундах. */
+  minBreakSeconds?: number
 }
 
 export interface StatusChangeResult {
@@ -260,8 +262,7 @@ export interface StatusChangeResult {
  * Переключение статуса: время предыдущего состояния добавляется в его группу,
  * счётчик непрерывного вождения растёт на время в пути и обнуляется на отдыхе.
  *
- * Повторное включение того же статуса даёт 0 секунд — двойное нажатие кнопки
- * не должно удваивать время.
+ * Повторные нажатия без новой записи отсекаются вызывающим сервисом.
  */
 export function applyStatusChange(input: StatusChangeInput): StatusChangeResult {
   const seconds = secondsBetween(input.since, input.now)
@@ -270,15 +271,14 @@ export function applyStatusChange(input: StatusChangeInput): StatusChangeResult 
     totals[bucketOf(input.previous)] += seconds
   }
 
-  const nextBucket = bucketOf(input.next)
+  const previousBucket = bucketOf(input.previous)
   const before = input.drivingSinceRestSeconds ?? 0
 
   let drivingSinceRestSeconds = before
-  if (nextBucket === "driving") {
+  if (previousBucket === "driving") {
     drivingSinceRestSeconds = before + seconds
-  } else if (nextBucket === "resting") {
-    // Отдых (в том числе сон) сбрасывает непрерывное вождение — это и есть
-    // смысл нормы: перерыв засчитывается, только если водитель реально стоял.
+  } else if ((previousBucket === "resting" || input.previous === "waiting") && seconds >= (input.minBreakSeconds ?? 45 * 60)) {
+    // Ориентир до следующего пересчёта по полной истории и настройкам организации.
     drivingSinceRestSeconds = 0
   }
 

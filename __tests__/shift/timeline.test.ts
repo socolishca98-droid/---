@@ -96,7 +96,7 @@ describe("переключение статуса", () => {
       totals: emptyTotals(),
       drivingSinceRestSeconds: 0,
     })
-    expect(first.drivingSinceRestSeconds).toBe(1800)
+    expect(first.drivingSinceRestSeconds).toBe(0)
 
     const loading = applyStatusChange({
       previous: "driving",
@@ -106,7 +106,7 @@ describe("переключение статуса", () => {
       totals: first.totals,
       drivingSinceRestSeconds: first.drivingSinceRestSeconds,
     })
-    expect(loading.drivingSinceRestSeconds).toBe(1800)
+    expect(loading.drivingSinceRestSeconds).toBe(3600)
 
     const rest = applyStatusChange({
       previous: "loading",
@@ -116,7 +116,7 @@ describe("переключение статуса", () => {
       totals: loading.totals,
       drivingSinceRestSeconds: loading.drivingSinceRestSeconds,
     })
-    expect(rest.drivingSinceRestSeconds).toBe(0)
+    expect(rest.drivingSinceRestSeconds).toBe(3600)
     expect(rest.totals.loading).toBe(3600)
   })
 
