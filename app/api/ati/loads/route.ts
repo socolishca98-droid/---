@@ -1,18 +1,8 @@
 // app/api/ati/loads/route.ts
 //
-// Биржа грузов для помощника сборки: список грузов из накопленной базы
-// организации (AtiCache) с автоматическим обновлением из ATI, если кэш
-// устарел. Логист ничего не нажимает — открыл экран, данные свежие.
-//
-// Автообновление: смотрим свежесть по активному профилю сканирования
-// (AtiScanConfig) — если он «due» (интервал прошёл) или в базе нет грузов
-// моложе 5 минут, делаем один скан ATI (2 запроса: площадки + грузы) и
-// только потом отдаём список. Лишних обращений к ATI не делаем: скан
-// идёт не чаще одного раза в 5 минут на организацию, лимиты ATI (10 rps)
-// не страдают.
-//
-// Ручное обновление — POST (тот же путь) или POST /api/ati/scan: обходит
-// проверку свежести и всегда дёргает ATI.
+// Список из кэша организации. GET не делает сбор: возвращает stale, когда
+// активный автоматический профиль пора обновить. Клиент может вызвать POST.
+// Ручной профиль и отсутствие профиля не запускают фоновый сбор при открытии.
 
 import { NextRequest, NextResponse } from "next/server"
 
@@ -21,7 +11,7 @@ import { requireOrganization, scopedWhere } from "@/lib/org"
 import { getActiveAtiToken } from "@/lib/ati/connection"
 import { fetchBoardInfo, scanAtiLoads, getAtiCache } from "@/lib/ati-client"
 import { isProfileDue, parseProfileCities } from "@/lib/ati/scan-profile"
-import { markProfileScanned, getDueScanProfiles } from "@/lib/ati/scan-schedule"
+import { markProfileScanned, getDueScanProfiles, scanParamsForProfile } from "@/lib/ati/scan-schedule"
 import { regionOfBaseAddress } from "@/lib/ati/base-region"
 import { prisma } from "@/lib/prisma"
 import { rateStatus } from "@/lib/pricing/status"
@@ -29,9 +19,6 @@ import { describePrice } from "@/lib/pricing/format"
 import { quoteMany } from "@/lib/pricing/service"
 
 export const dynamic = "force-dynamic"
-
-/** Если в базе нет грузов моложе этого времени — кэш считаем устаревшим. */
-const MAX_CACHE_AGE_MINUTES = 5
 
 /** Самый свежий груз в кэше организации — база для оценки свежести. */
 async function lastCacheScanAt(organizationId: string): Promise<Date | null> {
@@ -62,15 +49,16 @@ export async function GET(request: NextRequest) {
     // 1. Активный профиль сканирования (города под нашу специфику)
     const { active } = await getDueScanProfiles(organizationId)
     const profile = active[0] ?? null
-    const cityIds = profile ? parseProfileCities(profile) : []
+    const cityIds = profile ? parseProfileCities(profile.cities) : []
 
-    // 2. Нужно ли обновление: профиль «due» ИЛИ вся база старая
-    const scannedAt = await lastCacheScanAt(organizationId)
-    const ageMinutes = scannedAt
-      ? (Date.now() - scannedAt.getTime()) / 60_000
-      : Infinity
-    const profileDue = profile ? isProfileDue(profile) : ageMinutes > MAX_CACHE_AGE_MINUTES
-    const needsRefresh = profileDue || ageMinutes > MAX_CACHE_AGE_MINUTES
+    // 2. Свежесть автоматического профиля определяется последним полным сканом.
+    const scannedAt = profile
+      ? profile.lastScanAt
+        ? new Date(profile.lastScanAt)
+        : null
+      : await lastCacheScanAt(organizationId)
+    // Ручной профиль (интервал 0) и отсутствие профиля не запускают ATI сами.
+    const needsRefresh = profile ? isProfileDue(profile) : false
 
     let refreshed = false
     let refreshError: string | null = null
@@ -124,7 +112,7 @@ export async function GET(request: NextRequest) {
     let estimateMap: Awaited<ReturnType<typeof quoteMany>> = new Map()
     try {
       const needQuote = items.filter(
-        (row: any) => rateStatus({ amount: row.price ?? 0, status: row.priceStatus ?? null }) !== "CONFIRMED",
+        (row: any) => rateStatus({ amount: row.price ?? 0, status: row.priceStatus ?? null }) !== "CONFIRMED"
       )
       if (needQuote.length > 0) {
         estimateMap = await quoteMany(
@@ -140,7 +128,7 @@ export async function GET(request: NextRequest) {
             bodyType: row.truckType ?? null,
             temperature: null,
             date: row.loadingDate ?? null,
-          })),
+          }))
         )
         priceViews = Object.fromEntries(
           needQuote.map((row: any) => {
@@ -155,10 +143,10 @@ export async function GET(request: NextRequest) {
                   note: row.priceRaw ?? undefined,
                   costFloorRub: quote && !quote.ok ? quote.costFloorRub : null,
                 },
-                quote && quote.ok ? quote.estimate : null,
+                quote && quote.ok ? quote.estimate : null
               ),
             ]
-          }),
+          })
         )
       }
     } catch {
@@ -233,7 +221,7 @@ export async function GET(request: NextRequest) {
         ? {
             id: profile.id,
             name: profile.name,
-            cities: parseProfileCities(profile),
+            cities: parseProfileCities(profile.cities),
             minWeight: profile.minWeight,
             truckTypes: profile.truckTypes,
             autoScanInterval: profile.autoScanInterval,
@@ -242,10 +230,7 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     console.error("[ATI Loads] ошибка:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось загрузить биржу грузов" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось загрузить биржу грузов" }, { status: 500 })
   }
 }
 
@@ -260,44 +245,54 @@ export async function POST(request: NextRequest) {
   try {
     const ati = await getActiveAtiToken(organizationId)
     if (!ati.ok) {
-      return NextResponse.json(
-        { success: false, code: ati.code, error: ati.error },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, code: ati.code, error: ati.error }, { status: 400 })
     }
 
     const { active } = await getDueScanProfiles(organizationId)
     const profile = active[0] ?? null
-    const cityIds = profile ? parseProfileCities(profile) : []
+    const cityIds = profile ? parseProfileCities(profile.cities) : []
 
+    let effectiveCityIds = cityIds
+    if (effectiveCityIds.length === 0) {
+      const settings = await prisma.fleetSettings.findFirst({
+        where: { organizationId },
+        select: { baseAddress: true },
+      })
+      const region = await regionOfBaseAddress(settings?.baseAddress)
+      if (region) effectiveCityIds = [region.id]
+    }
     const result = await scanAtiLoads({
+      ...(profile ? scanParamsForProfile(profile, "normal") : { mode: "normal", source: "both" }),
       token: ati.token,
       organizationId,
-      cityIds,
+      cityIds: effectiveCityIds,
     })
 
     if (!result?.success) {
       return NextResponse.json(
         { success: false, error: (result as { error?: string })?.error ?? "Скан ATI.SU не удался" },
-        { status: 502 },
+        { status: 502 }
       )
     }
 
-    if (profile) await markProfileScanned(profile.id, organizationId)
+    const partial = "partial" in result && Boolean(result.partial)
+    const errors = "errors" in result && Array.isArray(result.errors) ? result.errors : []
+    if (profile && !partial) await markProfileScanned(profile.id, organizationId)
 
     const cache = await getAtiCache({ status: "new", limit: 50, organizationId })
     return NextResponse.json({
       success: true,
       count: result.count ?? 0,
-      lastScanAt: new Date(),
-      refreshed: true,
+      lastScanAt: partial ? (profile?.lastScanAt ?? null) : new Date(),
+      refreshed: !partial,
+      partial,
+      errors,
+      found: result.found ?? 0,
+      updated: result.updated ?? 0,
       ...cache,
     })
   } catch (error) {
     console.error("[ATI Loads] ошибка ручного обновления:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось обновить биржу" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось обновить биржу" }, { status: 500 })
   }
 }

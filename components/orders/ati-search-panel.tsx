@@ -471,6 +471,8 @@ export function AtiSearchPanel() {
         found?: number
         count?: number
         updated?: number
+        partial?: boolean
+        errors?: string[]
       }
 
       if (data.success) {
@@ -478,12 +480,13 @@ export function AtiSearchPanel() {
         // число всех найденных строк, и сборщик рапортовал «сохранено 195»,
         // когда новых грузов было ноль.
         const added = data.count ?? 0
-        toast.success(
+        const message =
           added > 0
-            ? `✅ Готово! Найдено: ${data.found ?? 0}, новых: ${added}, обновлено: ${data.updated ?? 0}`
-            : `Новых грузов нет: проверено ${data.found ?? 0}, всё уже в базе`,
-          { duration: 5000 }
-        )
+            ? `Найдено: ${data.found ?? 0}, новых: ${added}, обновлено: ${data.updated ?? 0}`
+            : `Новых грузов нет: найдено ${data.found ?? 0}, обновлено: ${data.updated ?? 0}`
+        if (data.partial)
+          toast.warning(`${message}. Сбор неполный. ${(data.errors ?? []).join(" ")}`, { duration: 9000 })
+        else toast.success(message, { duration: 5000 })
         void loadDatabase()
         void loadStats()
       } else if (data.code === "ati_not_connected") {

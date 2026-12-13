@@ -505,9 +505,12 @@ export default function RouteAssistantPage() {
   useEffect(() => {
     if (!loadsState.data?.stale || autoRefresh) return
     setAutoRefresh(true)
-    void apiSend<{ count?: number }>("/api/ati/loads", "POST").then((result) => {
+    void apiSend<{ count?: number; partial?: boolean; errors?: string[] }>("/api/ati/loads", "POST").then((result) => {
       loadsState.reload()
-      if (result.ok) toast.success("Биржа обновлена")
+      wideLoadsState.reload()
+      if (!result.ok) toast.warning("Не удалось обновить биржу: показана сохранённая база")
+      else if (result.data?.partial) toast.warning(`Сбор неполный. ${(result.data.errors ?? []).join(" ")}`)
+      else toast.success("Сбор грузов завершён")
     })
   }, [loadsState.data, autoRefresh, loadsState])
 

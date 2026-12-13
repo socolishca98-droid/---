@@ -1,6 +1,6 @@
 // app/api/ati/scan/route.ts
 import { requireStaffAuth } from "@/lib/api-auth"
-import {requireStaffOrganization} from "@/lib/org"
+import { requireStaffOrganization } from "@/lib/org"
 import { NextRequest, NextResponse } from "next/server"
 import { scanAtiLoads } from "@/lib/ati-client"
 import { getActiveAtiToken } from "@/lib/ati/connection"
@@ -9,11 +9,10 @@ import { scanParamsForProfile } from "@/lib/ati/scan-schedule"
 import { regionOfBaseAddress } from "@/lib/ati/base-region"
 
 export async function POST(request: NextRequest) {
-  const __auth = await requireStaffAuth(request);
-  if (__auth.error) return __auth.error;
-  const __org = requireStaffOrganization(__auth.user);
-  if (!__org.ok) return __org.response;
-
+  const __auth = await requireStaffAuth(request)
+  if (__auth.error) return __auth.error
+  const __org = requireStaffOrganization(__auth.user)
+  if (!__org.ok) return __org.response
 
   try {
     const body = await request.json().catch(() => ({}))
@@ -26,12 +25,14 @@ export async function POST(request: NextRequest) {
     // искал по общей бирже, то есть пересобирал одно и то же с площадок.
     // Живой замер: «собрано 195», с биржи 0, новых грузов в базе 0.
     let scanBody: Record<string, unknown> = body
+    let profileId: string | null = null
     if (!body?.manualMode && !Array.isArray(body?.cityIds)) {
       const profile = await prisma.atiScanConfig.findFirst({
         where: { organizationId: __org.organizationId, isActive: true },
         orderBy: { createdAt: "asc" },
       })
       if (profile) {
+        profileId = profile.id
         const fromProfile = scanParamsForProfile(profile, String(body?.mode ?? "normal"))
         // Профиль мог остаться без городов (создан до правки) — тогда
         // регион берём из адреса базы, иначе сборщик снова уйдёт «во всю
@@ -62,13 +63,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Если профиль ещё не создан, берём регион базы и для кнопки «Собрать».
+    if (!body?.manualMode && !Array.isArray(scanBody.cityIds)) {
+      const settings = await prisma.fleetSettings.findFirst({
+        where: { organizationId: __org.organizationId },
+        select: { baseAddress: true },
+      })
+      const region = await regionOfBaseAddress(settings?.baseAddress)
+      scanBody = { ...scanBody, cityIds: region ? [region.id] : [] }
+    }
+
     // Скан идёт в аккаунт ATI самой организации: её токен, её площадки, её лимиты
     const ati = await getActiveAtiToken(__org.organizationId)
     if (!ati.ok) {
-      return NextResponse.json(
-        { success: false, code: ati.code, error: ati.error },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, code: ati.code, error: ati.error }, { status: 400 })
     }
 
     const result = await scanAtiLoads({
@@ -76,12 +84,18 @@ export async function POST(request: NextRequest) {
       token: ati.token,
       organizationId: __org.organizationId,
     })
+    // Дополнительные фильтры с экрана сужают профиль: такой сбор не должен
+    // откладывать запланированный обход профиля целиком.
+    const hasExtraFilters = body?.filters && Object.keys(body.filters).length > 0
+    if (profileId && !hasExtraFilters && result.success && !("partial" in result && result.partial)) {
+      await prisma.atiScanConfig.updateMany({
+        where: { id: profileId, organizationId: __org.organizationId },
+        data: { lastScanAt: new Date() },
+      })
+    }
     return NextResponse.json(result)
   } catch (error: any) {
     console.error("[ATI Scan] Error:", error)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
