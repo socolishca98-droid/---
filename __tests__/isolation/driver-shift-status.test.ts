@@ -10,7 +10,7 @@
 //
 // Запуск: npm run test:isolation
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { GET as shiftGet, POST as shiftPost } from "@/app/api/m/shift/route"
 
@@ -200,41 +200,36 @@ describe("смена водителя: состояния и время", () => 
   })
 
   it("цепочка рейса копится в итогах по группам", async () => {
-    seedShift(10)
-    makeOrderActive()
-
-    // Полчаса в пути, потом погрузка, снова путь, выгрузка и ожидание на точке
-    await changeStatus(cookieDriverA, "loading")
-    backdateStatus(20)
-    const driving = await changeStatus(cookieDriverA, "driving")
-    backdateStatus(35)
-    const unloading = await changeStatus(cookieDriverA, "unloading")
-    backdateStatus(10)
-    const waiting = await changeStatus(cookieDriverA, "waiting_point")
-
-    // Длительность каждого законченного статуса приходит в ответе
-    expect(driving.payload.seconds).toBeGreaterThanOrEqual(1190) // погрузка ~20 мин
-    expect(unloading.payload.seconds).toBeGreaterThanOrEqual(2090) // путь ~35 мин
-    expect(waiting.payload.seconds).toBeGreaterThanOrEqual(590) // выгрузка ~10 мин
-
-    const shiftRow = memoryDb.find("driverShift", world.shiftA)
-    expect(Number(shiftRow?.totalLoadingSeconds)).toBeGreaterThanOrEqual(1190)
-    expect(Number(shiftRow?.totalDrivingSeconds)).toBeGreaterThanOrEqual(600)
-
-    // Порядок отрезков в журнале = порядок работы рейса.
-    // Ждём пару миллисекунд: открытый отрезок (waiting_point) попадает в
-    // таймлайн только при until > cursor, в одном и том же миллисекундном
-    // тике он выпадает и тест становится флаким (в CI так и случилось).
-    await new Promise((resolve) => setTimeout(resolve, 5))
-    const snapshot = await jsonOf(await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })))
-    expect(snapshot.shift.status).toBe("waiting_point")
-    expect(snapshot.segments.map((segment: any) => segment.status)).toEqual([
-      "driving",
-      "loading",
-      "driving",
-      "unloading",
-      "waiting_point",
-    ])
+    vi.useFakeTimers()
+    try {
+      seedShift(10)
+      makeOrderActive()
+      await changeStatus(cookieDriverA, "loading")
+      vi.advanceTimersByTime(2 * 60 * 1000)
+      const driving = await changeStatus(cookieDriverA, "driving")
+      vi.advanceTimersByTime(3 * 60 * 1000)
+      const unloading = await changeStatus(cookieDriverA, "unloading")
+      vi.advanceTimersByTime(1 * 60 * 1000)
+      const waiting = await changeStatus(cookieDriverA, "waiting_point")
+      expect(driving.payload.seconds).toBe(120)
+      expect(unloading.payload.seconds).toBe(180)
+      expect(waiting.payload.seconds).toBe(60)
+      const shiftRow = memoryDb.find("driverShift", world.shiftA)
+      expect(Number(shiftRow?.totalLoadingSeconds)).toBeGreaterThanOrEqual(120)
+      expect(Number(shiftRow?.totalDrivingSeconds)).toBeGreaterThanOrEqual(600)
+      vi.advanceTimersByTime(1000)
+      const snapshot = await jsonOf(await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })))
+      expect(snapshot.shift.status).toBe("waiting_point")
+      expect(snapshot.segments.map((segment: any) => segment.status)).toEqual([
+        "driving",
+        "loading",
+        "driving",
+        "unloading",
+        "waiting_point",
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("отдых пишется в рейс и возвращается прежним статусом", async () => {
