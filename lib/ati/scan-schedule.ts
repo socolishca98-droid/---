@@ -8,22 +8,16 @@
 // Cron обходит подключения организаций и для каждой запускает ЕЁ профили
 // с ЕЁ токеном.
 //
-// Если профилей у организации нет, cron делает скан по умолчанию — грузы всех
-// её площадок без гео-фильтра.
+// Если активных профилей нет, плановый scan пропускает организацию.
 
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
-import {
-  buildProfileFilters,
-  isProfileDue,
-  parseProfileCities,
-  type ScanProfileRow,
-} from "@/lib/ati/scan-profile"
+import { buildProfileFilters, isProfileDue, parseProfileCities, type ScanProfileRow } from "@/lib/ati/scan-profile"
 
 /** Профили организации, которые сейчас должны сканироваться, и те, что ждут. */
 export async function getDueScanProfiles(
   organizationId: string,
-  now: Date = new Date(),
+  now: Date = new Date()
 ): Promise<{
   active: ScanProfileRow[]
   due: ScanProfileRow[]
@@ -47,11 +41,7 @@ export async function getDueScanProfiles(
 }
 
 /** Отмечает, что скан профиля прошёл: следующий запуск — по интервалу. */
-export async function markProfileScanned(
-  id: string,
-  organizationId: string,
-  at: Date = new Date(),
-): Promise<void> {
+export async function markProfileScanned(id: string, organizationId: string, at: Date = new Date()): Promise<void> {
   // org-audit: ok — профиль принадлежит организации из сессии/cron-обхода
   await prisma.atiScanConfig.updateMany({
     where: scopedWhere(organizationId, { id }),

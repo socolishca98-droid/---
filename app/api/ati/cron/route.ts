@@ -109,7 +109,7 @@ async function runScheduledDuty() {
  * подключения пропускаются — общий токен из .env больше не используется.
  *
  * Профили без интервала (autoScanInterval = 0) сами не запускаются — только
- * вручную из интерфейса. Профилей нет — скан всех видимых грузов площадок.
+ * вручную из интерфейса. Без активного профиля плановый обход не запускается.
  */
 async function runScheduledScan(mode: string) {
   // org-audit: manual — cron легально обходит подключения ВСЕХ организаций:
@@ -143,11 +143,8 @@ async function runScheduledScan(mode: string) {
 
     const { active, due } = await getDueScanProfiles(organizationId)
 
-    if (active.length === 0) {
-      const result = await scanAtiLoads({ mode, token: ati.token, organizationId })
-      organizations.push({ organizationId, result })
-      continue
-    }
+    // Нет активного профиля — это не разрешение опрашивать всю страну.
+    if (active.length === 0) continue
 
     for (const profile of due) {
       try {
@@ -156,7 +153,8 @@ async function runScheduledScan(mode: string) {
           token: ati.token,
           organizationId,
         })
-        await markProfileScanned(profile.id, organizationId)
+        if (result.success && !("partial" in result && result.partial))
+          await markProfileScanned(profile.id, organizationId)
         organizations.push({ organizationId, profile: profile.name, result })
       } catch (error) {
         // один сломанный профиль не должен останавливать остальные
@@ -201,7 +199,16 @@ async function runActions(action: Action, mode: string) {
 
   if (action === "scan" || action === "all") {
     console.log("[CRON] Starting scan...")
-    results.scan = await runScheduledScan(mode)
+    const scan = await runScheduledScan(mode)
+    results.scan = scan
+    if (
+      scan.mode === "organizations" &&
+      scan.organizations?.some((entry) => {
+        const result = entry.result as { success?: boolean; partial?: boolean }
+        return result.success === false || result.partial === true
+      })
+    )
+      throw new Error("Плановый сбор ATI завершился с ошибками")
   }
 
   return results

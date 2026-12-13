@@ -15,6 +15,7 @@ describe("изоляция параллельных сборов ATI", () => {
     )
     mocks.createMany.mockImplementation(async ({ data }) => {
       mocks.rows.push(...data.map((row: any) => ({ ...row, id: `${row.organizationId}-${row.atiLoadId}` })))
+      return { count: data.length }
     })
     let ready = 0
     let release!: () => void

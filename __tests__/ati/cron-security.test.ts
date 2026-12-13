@@ -7,15 +7,19 @@ const mocks = vi.hoisted(() => ({
   scan: vi.fn(),
   clean: vi.fn(),
   capture: vi.fn(),
+  token: vi.fn(),
+  profiles: vi.fn(),
+  mark: vi.fn(),
+  params: vi.fn(),
 }))
 vi.mock("@/lib/prisma", () => ({ prisma: { atiConnection: { findMany: mocks.findMany } } }))
 vi.mock("@/lib/logist-mobile/duty-service", () => ({ runDuty: mocks.duty }))
 vi.mock("@/lib/ati-client", () => ({ scanAtiLoads: mocks.scan, cleanExpiredCache: mocks.clean }))
-vi.mock("@/lib/ati/connection", () => ({ getActiveAtiToken: vi.fn() }))
+vi.mock("@/lib/ati/connection", () => ({ getActiveAtiToken: mocks.token }))
 vi.mock("@/lib/ati/scan-schedule", () => ({
-  getDueScanProfiles: vi.fn(),
-  markProfileScanned: vi.fn(),
-  scanParamsForProfile: vi.fn(),
+  getDueScanProfiles: mocks.profiles,
+  markProfileScanned: mocks.mark,
+  scanParamsForProfile: mocks.params,
 }))
 vi.mock("@/lib/password-reset", () => ({ cleanupPasswordResetTokens: vi.fn() }))
 vi.mock("@/lib/sentry", () => ({ captureRouteError: mocks.capture }))
@@ -62,6 +66,32 @@ describe("глобальный ATI cron", () => {
       headers: { authorization: "Bearer test-only-secret" },
     })
     expect((await GET(request)).status).toBe(500)
+  })
+  it("плановый сбор не отмечает ошибку как успех и не скрывает её", async () => {
+    mocks.findMany.mockResolvedValue([{ organizationId: "org-a" }])
+    mocks.token.mockResolvedValue({ ok: true, token: "mock" })
+    mocks.profiles.mockResolvedValue({ active: [{ id: "p", name: "профиль" }], due: [{ id: "p", name: "профиль" }] })
+    mocks.params.mockReturnValue({ cityIds: [88] })
+    mocks.scan.mockResolvedValue({ success: true, partial: true })
+    const response = await GET(
+      new NextRequest("http://example.test/api/ati/cron?action=scan", {
+        headers: { authorization: "Bearer test-only-secret" },
+      })
+    )
+    expect(response.status).toBe(500)
+    expect(mocks.mark).not.toHaveBeenCalled()
+  })
+  it("не запускает сбор, если активного профиля нет", async () => {
+    mocks.findMany.mockResolvedValue([{ organizationId: "org-a" }])
+    mocks.token.mockResolvedValue({ ok: true, token: "mock" })
+    mocks.profiles.mockResolvedValue({ active: [], due: [] })
+    const response = await GET(
+      new NextRequest("http://example.test/api/ati/cron?action=scan", {
+        headers: { authorization: "Bearer test-only-secret" },
+      })
+    )
+    expect(response.status).toBe(200)
+    expect(mocks.scan).not.toHaveBeenCalled()
   })
   it("неизвестное действие не превращается в глобальный скан", async () => {
     const request = new NextRequest("http://example.test/api/ati/cron?action=unknown", {

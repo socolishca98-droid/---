@@ -66,7 +66,7 @@ test("режим сборки меняет объём обхода биржи", 
 test("«собрано» считается по новым грузам, а не по всем найденным", () => {
   assert.match(
     CLIENT,
-    /return \{ rows: result, created: toCreate\.length, updated: toUpdate\.length \}/,
+    /return \{ rows: result, created: createdCount, updated: updatedCount \}/,
     "saveToCache должен отделять новые строки от обновлённых"
   )
   assert.match(CLIENT, /count: created,/, "в отчёте сбора count — это новые грузы")

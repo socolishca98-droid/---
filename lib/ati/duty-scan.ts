@@ -55,7 +55,15 @@ export async function scanForOrganization(organizationId: string): Promise<DutyS
       ...params,
       token: ati.token,
       organizationId,
-    })) as { success?: boolean; error?: string; saved?: number; found?: number; total?: number }
+    })) as {
+      success?: boolean
+      error?: string
+      found?: number
+      count?: number
+      updated?: number
+      partial?: boolean
+      errors?: string[]
+    }
 
     if (result?.success === false) {
       return {
@@ -64,7 +72,15 @@ export async function scanForOrganization(organizationId: string): Promise<DutyS
         note: `Биржа ответила ошибкой: ${result.error ?? "без пояснения"}`,
       }
     }
-    const saved = Number(result?.saved ?? result?.found ?? result?.total ?? 0)
+    const found = Number(result?.found ?? 0)
+    const added = Number(result?.count ?? 0)
+    if (result.partial) {
+      return {
+        ok: false,
+        scanned: Number.isFinite(found) ? found : null,
+        note: `Сбор неполный: найдено ${found}, новых ${added}. ${(result.errors ?? []).join(" ")}`,
+      }
+    }
     if (profile) {
       await prisma.atiScanConfig.updateMany({
         where: { id: profile.id, organizationId },
@@ -73,11 +89,8 @@ export async function scanForOrganization(organizationId: string): Promise<DutyS
     }
     return {
       ok: true,
-      scanned: Number.isFinite(saved) ? saved : null,
-      note:
-        saved > 0
-          ? `Биржа отдала ${saved} грузов`
-          : "Биржа ответила, новых грузов нет",
+      scanned: Number.isFinite(found) ? found : null,
+      note: `Найдено ${found}, новых ${added}, обновлено ${result.updated ?? 0}.`,
     }
   } catch (error) {
     return {

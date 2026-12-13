@@ -47,6 +47,9 @@ export default function LogistSearchPage() {
   const [total, setTotal] = useState(0)
   /** Когда последний раз обновлялась биржа (автообновление на сервере) */
   const [lastScanAt, setLastScanAt] = useState<string | null>(null)
+  const [profileState, setProfileState] = useState<"unknown" | "automatic" | "manual" | "none">("unknown")
+  const [refreshWarning, setRefreshWarning] = useState<string | null>(null)
+  const autoRefreshStarted = useRef(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
@@ -61,8 +64,7 @@ export default function LogistSearchPage() {
       const params = new URLSearchParams({ status: "new", limit: "50" })
       if (query.trim().length >= 2) params.set("search", query.trim())
       const [listRes, statsRes] = await Promise.all([
-        // /api/ati/loads — тот же кэш, но с автообновлением: если данные
-        // устарели, сервер сам сходит в ATI и вернёт свежий список
+        // GET сразу отдаёт кэш; при устаревшем профиле обновление запустим отдельно.
         fetch(`/api/ati/loads?${params.toString()}`),
         fetch("/api/ati/cache?stats=true"),
       ])
@@ -72,7 +74,29 @@ export default function LogistSearchPage() {
       setLoads((listData?.items ?? []) as MobileAtiLoad[])
       setTotal(Number(listData?.total ?? 0))
       setLastScanAt((listData?.lastScanAt as string | null) ?? null)
+      setProfileState(
+        !listData?.scanProfile ? "none" : Number(listData.scanProfile.autoScanInterval) > 0 ? "automatic" : "manual"
+      )
       setStats(statsData as MobileAtiStats)
+      if (listData?.stale && !autoRefreshStarted.current) {
+        autoRefreshStarted.current = true
+        setRefreshWarning("Данные могут быть устаревшими. Обновляем сбор…")
+        void fetch("/api/ati/loads", { method: "POST" })
+          .then(async (response) => {
+            const result = await response.json()
+            if (!response.ok || !result.success) throw new Error(result.error || "Не удалось обновить грузы")
+            if (result.partial) {
+              setRefreshWarning(`Сбор неполный. ${(result.errors ?? []).join(" ")}`)
+            } else {
+              setRefreshWarning(null)
+              setLastScanAt(result.lastScanAt ?? null)
+            }
+            void loadBase()
+          })
+          .catch(() =>
+            setRefreshWarning("Автообновление не удалось. Данные могут быть устаревшими; попробуйте «Собрать».")
+          )
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка загрузки")
     } finally {
@@ -240,11 +264,19 @@ export default function LogistSearchPage() {
         const found = data.found ?? 0
         const added = data.count ?? 0
         const refreshed = data.updated ?? 0
-        toast.success(
+        const partial = Boolean(data.partial)
+        const message =
           added > 0
             ? `Собрано: найдено ${found}, новых ${added}, обновлено ${refreshed}`
-            : `Новых грузов нет: проверено ${found}, всё уже в базе`
-        )
+            : `Новых грузов нет: найдено ${found}, обновлено ${refreshed}`
+        if (partial) {
+          const warning = `Сбор неполный. ${(data.errors ?? []).join(" ")}`
+          setRefreshWarning(warning)
+          toast.warning(`${message}. ${warning}`)
+        } else {
+          setRefreshWarning(null)
+          toast.success(message)
+        }
         void loadBase()
       } else if (data?.code === "ati_not_connected") {
         toast.error("Аккаунт ATI.SU не подключён")
@@ -279,9 +311,15 @@ export default function LogistSearchPage() {
 
       {tab === "base" ? (
         <div className="px-4 pt-3.5">
+          {refreshWarning && (
+            <p role="status" className="mb-2 rounded-xl bg-amber-500/10 p-2 text-xs text-amber-600">
+              {refreshWarning}
+            </p>
+          )}
           {lastScanAt ? (
             <p className="mb-2 text-center text-[11px] text-muted-foreground">
-              Биржа обновлена {new Date(lastScanAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
+              Последняя отметка сбора:{" "}
+              {new Date(lastScanAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
             </p>
           ) : null}
           <div className="relative">
@@ -328,6 +366,15 @@ export default function LogistSearchPage() {
             </button>
           </div>
 
+          <p className="mt-2 text-xs text-muted-foreground">
+            Объём за один сбор: быстрый — до 2 страниц на регион, обычный — до 4, глубокий — до 12. Это не вся биржа.
+          </p>
+          {(profileState === "manual" || profileState === "none") && (
+            <p className="mt-1 text-xs text-amber-600">
+              Обновление при открытии {profileState === "manual" ? "отключено в профиле" : "недоступно без профиля"};
+              используйте «Собрать».
+            </p>
+          )}
           <div className="mt-3 space-y-2.5">
             {error ? (
               <ErrorState message={error} onRetry={() => void loadBase()} />

@@ -8,6 +8,8 @@ import { resolveAtiCities } from "./ati/ati-city-resolver"
 import { cityWithRegion, mapBoardsLoad, collectCityIds } from "./ati/boards-mapping"
 import { geocodeAddresses } from "./geo/geocode"
 import { searchExchange } from "./ati/exchange-client"
+import { ATI_REGION_NAMES } from "./ati/ati-city-regions"
+import { regionFromText } from "./ati/base-region"
 import { loadMatchesGeo, type GeoQuery } from "./ati/search-geo"
 
 // Токен больше не глобальный: каждая организация подключает СВОЙ аккаунт
@@ -316,7 +318,14 @@ export async function scanAtiLoads(params?: any) {
             boards: (boardsResult as any)?.found ?? 0,
             exchange: (exchangeResult as any)?.found ?? 0,
           },
-          errors: [(boardsResult as any)?.error, (exchangeResult as any)?.error].filter(Boolean),
+          errors: [
+            (boardsResult as any)?.error,
+            (exchangeResult as any)?.error,
+            ...((exchangeResult as any)?.errors ?? []),
+          ].filter(Boolean),
+          partial: Boolean(
+            !(boardsResult as any)?.success || !(exchangeResult as any)?.success || (exchangeResult as any)?.partial
+          ),
           // Масштаб выдачи со стороны биржи: сколько грузов ATI обещает по
           // такому фильтру и до какой страницы мы дошли. Без этого экран
           // показывал «Найдено: 106» и молчал, что по фильтру их 187, —
@@ -334,55 +343,83 @@ export async function scanAtiLoads(params?: any) {
       return await manualSearch(params, customFilters, token, organizationId, seenIds)
     }
 
-    const boards = await fetchBoardIds(token, organizationId)
-    const rawLoads = await fetchLoadsByBoards(token, organizationId)
-    const cities = await resolveAtiCities(collectCityIds(rawLoads))
-    let loads = rawLoads.map((load) => mapBoardsLoad(load, cities))
-
-    // Общая биржа в плановом скане: добираем грузы вокруг городов профиля,
-    // которых на площадках нет. Ошибка биржи не должна ронять скан площадок.
+    // Источники независимы: отказ площадок не мешает собрать биржу и наоборот.
+    const errors: string[] = []
+    let boards: string[] = []
+    let boardLoads: any[] = []
+    let boardOk = false
+    let exchangeOk = false
     let exchangeFound = 0
+    let exchangeLoads: any[] = []
+    if (source === "boards" || source === "both") {
+      try {
+        boards = await fetchBoardIds(token, organizationId)
+        const rawLoads = await fetchLoadsByBoards(token, organizationId)
+        const cities = await resolveAtiCities(collectCityIds(rawLoads))
+        boardLoads = rawLoads.map((load) => mapBoardsLoad(load, cities))
+        boardOk = true
+      } catch (error) {
+        console.error("[scanAtiLoads] площадки не ответили:", error)
+        errors.push("Площадки ATI не ответили. Их грузы могли не обновиться.")
+      }
+    }
+
     if (source === "exchange" || source === "both") {
-      for (const cityId of profileCityIds.slice(0, 3)) {
-        try {
-          const exchange = await searchExchange(token, organizationId, {
-            fromCityId: cityId,
-            fromRadiusKm: Number(params?.radius) || 300,
-            maxPages: pagesForMode(params?.mode),
-          })
-          exchangeFound += exchange.loads.length
-          loads = loads.concat(exchange.loads as any[])
-        } catch (error) {
-          console.error("[scanAtiLoads] общая биржа не ответила:", error)
+      if (profileCityIds.length === 0) {
+        errors.push("Регион поиска не указан: общая биржа не опрошена.")
+      } else {
+        const targets = profileCityIds.slice(0, 3)
+        if (profileCityIds.length > targets.length) errors.push("Проверены только первые три региона профиля.")
+        for (const cityId of targets) {
+          try {
+            const exchange = await searchExchange(token, organizationId, {
+              fromCityId: cityId,
+              fromRadiusKm: Number(params?.radius) || 300,
+              maxPages: pagesForMode(params?.mode),
+            })
+            exchangeOk = true
+            exchangeFound += exchange.loads.length
+            exchangeLoads = exchangeLoads.concat(exchange.loads)
+            if (exchange.warnings?.length) errors.push(...exchange.warnings)
+          } catch (error) {
+            console.error("[scanAtiLoads] общая биржа не ответила:", error)
+            errors.push("Общая биржа ATI не ответила для одного из регионов.")
+          }
         }
       }
     }
 
-    const picked: any[] = []
-    for (const load of loads) {
-      if (cityKeys.length > 0) {
-        const fromKey = normalizeLoadFromToCityKey(load)
-        const toKey = normalizeLoadToCityKey(load)
-        // Город профиля — это и «откуда», и «куда»: груз, который везёт домой
-        // в город базы, маршруту нужен не меньше, чем груз из базы. Раньше
-        // матчился только город отправления, и обратка в кэш не попадала.
-        const hit = (fromKey !== null && cityKeys.includes(fromKey)) || (toKey !== null && cityKeys.includes(toKey))
-        if (!hit) continue
+    if (!boardOk && !exchangeOk) {
+      return { success: false, error: errors.join(" ") || "Источники ATI не ответили.", errors }
+    }
+
+    // Биржа уже отфильтровала результаты на сервере по региону/радиусу. Для
+    // площадок сравниваем регион ОБОИХ концов, а не только областной центр.
+    const regionIds = new Set(profileCityIds.filter((id) => ATI_REGION_NAMES[id]))
+    const matchesBoardRegion = (load: any) => {
+      if (profileCityIds.length === 0) return true
+      const fromKey = normalizeLoadFromToCityKey(load)
+      const toKey = normalizeLoadToCityKey(load)
+      if ((fromKey && cityKeys.includes(fromKey)) || (toKey && cityKeys.includes(toKey))) return true
+      for (const loc of [load.loading?.location, load.unloading?.location]) {
+        const region = regionFromText(loc?.region || loc?.region_name || "")
+        if (region && regionIds.has(region.id)) return true
       }
+      return false
+    }
+    const picked: any[] = []
+    for (const load of [...boardLoads.filter(matchesBoardRegion), ...exchangeLoads]) {
       if (addIfNew(load, customFilters, seenIds)) picked.push(load)
     }
 
-    const { rows: saved, created, updated } = await saveToCache(picked, organizationId)
+    const { created, updated } = await saveToCache(picked, organizationId)
     return {
       success: true,
-      // count — сколько НОВЫХ грузов легло в базу. Раньше здесь было
-      // saved.length, то есть все найденные строки, включая уже собранные:
-      // экран рапортовал «собрано 195», хотя новых было 0.
+      partial: errors.length > 0,
       count: created,
       updated,
       found: picked.length,
-      requests: 2,
-      errors: 0,
+      errors,
       boards: boards.length,
       exchangeFound,
     }
@@ -560,6 +597,8 @@ async function exchangeManualSearch(
     nextPageStart: pageStartUsed + exchange.pages,
     exhausted,
     flags: exchange.flags,
+    errors: exchange.warnings ?? [],
+    partial: Boolean(exchange.warnings?.length),
   }
 }
 
@@ -609,33 +648,62 @@ async function saveToCache(
     const isExchange = item.source === "exchange"
 
     if (existing) {
-      // Обновляем только то, чего в записи ещё нет: точки, фрахтователь,
-      // источник. scannedAt трогаем только у «new» — как и раньше.
+      // Не переписываем взятые в работу/архивированные грузы и контакты.
       if (existing.status !== "new") continue
-      const pointsJson = JSON.stringify({
-        fromPoint: item.loading?.point ?? null,
-        toPoint: item.unloading?.point ?? null,
-        source: isExchange ? "exchange" : "boards",
-      })
-      const hasPoints = Boolean(item.loading?.point || item.unloading?.point)
-      const needsPoints = hasPoints && (!existing.rawJson || !existing.rawJson.startsWith("{"))
-      const needsFirm = !existing.firmId && item.firm?.id
-      let needsSource = false
-      if (isExchange && existing.rawJson) {
-        try {
-          const parsed = JSON.parse(existing.rawJson)
-          needsSource = !parsed || typeof parsed !== "object" || !parsed.source
-        } catch {
-          needsSource = true
-        }
+      const parsedRate = parseAtiRate(item.rate)
+      const priceType = item.rate?.priceNds
+        ? "with_nds"
+        : item.rate?.priceNoNds
+          ? "without_nds"
+          : item.rate?.price
+            ? "unknown"
+            : null
+      let oldPoints: { fromPoint?: unknown; toPoint?: unknown; source?: string } = {}
+      try {
+        oldPoints = JSON.parse(existing.rawJson || "{}") || {}
+      } catch {
+        /* старый формат */
       }
-      if (!needsPoints && !needsFirm && !needsSource) continue
-
+      const rawJson = JSON.stringify({
+        ...oldPoints,
+        fromPoint: item.loading?.point ?? oldPoints.fromPoint ?? null,
+        toPoint: item.unloading?.point ?? oldPoints.toPoint ?? null,
+        source: isExchange ? "exchange" : (oldPoints.source ?? "boards"),
+      })
+      // Обновляем только поля, которые источник действительно прислал;
+      // пустой ответ не должен стирать известные даты и характеристики.
+      const updatedRoute = (loc: any) => {
+        const city = loc?.city || loc?.cityName
+        return city ? cityWithRegion(city, loc.region || loc.region_name || "") : null
+      }
+      const routeFrom = updatedRoute(item.loading?.location)
+      const routeTo = updatedRoute(item.unloading?.location)
+      const date = item.loading?.firstDate ? new Date(item.loading.firstDate) : null
+      const loadingDate = date && !Number.isNaN(date.getTime()) ? date : null
+      // Отсутствующая или снятая ставка не должна оставаться подтверждённой.
+      const priceRaw = parsedRate.raw == null ? null : String(parsedRate.raw)
       toUpdate.push({
         id: existing.id,
-        scannedAt: now,
-        firmId: existing.firmId ?? (item.firm?.id ? String(item.firm.id) : null),
-        rawJson: needsPoints ? pointsJson : undefined,
+        data: {
+          scannedAt: now,
+          ...(routeFrom ? { routeFrom, routeFromId: makeCityKey(routeFrom) } : {}),
+          ...(routeTo ? { routeTo, routeToId: makeCityKey(routeTo) } : {}),
+          ...(item.route?.distance != null ? { distance: item.route.distance } : {}),
+          ...(item.load?.weight != null ? { weight: Math.round(item.load.weight * 1000) } : {}),
+          ...(item.load?.volume != null ? { volume: item.load.volume } : {}),
+          ...(item.load?.cargoType ? { cargoType: item.load.cargoType } : {}),
+          ...(item.truck?.carTypes?.length ? { truckType: item.truck.carTypes.join(", ") } : {}),
+          ...(item.truck?.loadingTypes?.length ? { loadingType: item.truck.loadingTypes.join(", ") } : {}),
+          ...(loadingDate ? { loadingDate, expiresAt: new Date(loadingDate.getTime() + 2 * 24 * 60 * 60 * 1000) } : {}),
+          price: parsedRate.amountRub,
+          priceStatus: parsedRate.status,
+          priceRaw,
+          priceType,
+          vatIncluded: parsedRate.vatIncluded,
+          firmId: existing.firmId ?? (item.firm?.id ? String(item.firm.id) : null),
+          firmName: item.firm?.name ?? existing.firmName,
+          rawJson,
+        },
       })
       continue
     }
@@ -693,6 +761,7 @@ async function saveToCache(
       price: Math.round(price),
       priceType: priceType || undefined,
       priceStatus: parsedRate.status,
+      vatIncluded: parsedRate.vatIncluded,
       priceRaw:
         parsedRate.raw === null || parsedRate.raw === undefined
           ? null
@@ -727,38 +796,34 @@ async function saveToCache(
     seen.add(row.atiLoadId)
     return true
   })
-  if (uniqueCreate.length > 0) {
-    // Писать мелкими порциями и с падением на поштучную вставку: между нашим
-    // findMany и вставкой может вклиниться фоновый скан (кнопка «Собрать
-    // регион» и плановый обход ходят одновременно), тогда createMany падает
-    // на уникальном индексе [organizationId, atiLoadId] — и без этого
-    // fallback терялась бы ВСЯ пачка собранных грузов.
-    const CHUNK = 50
-    for (let i = 0; i < uniqueCreate.length; i += CHUNK) {
-      const chunk = uniqueCreate.slice(i, i + CHUNK)
-      try {
-        // skipDuplicates не поддерживается схемой SQLite (каноничная схема
-        // проекта), а дубли внутри пачки мы уже отсекли сами.
-        await prisma.atiCache.createMany({ data: chunk })
-      } catch (error) {
-        console.error("[saveToCache] createMany, порция поштучно:", error)
-        for (const row of chunk) {
-          try {
-            await prisma.atiCache.create({ data: row })
-          } catch (rowError) {
-            // Этот груз уже в базе — его создал параллельный скан, это норма
-            console.error("[saveToCache] груз уже в базе:", row.atiLoadId)
-          }
+  let createdCount = 0
+  let updatedCount = 0
+  const CHUNK = 50
+  for (let i = 0; i < uniqueCreate.length; i += CHUNK) {
+    const chunk = uniqueCreate.slice(i, i + CHUNK)
+    try {
+      const inserted = await prisma.atiCache.createMany({ data: chunk })
+      createdCount += inserted.count
+    } catch (error) {
+      // Гонка по уникальному ключу не должна терять остальные грузы. Другие
+      // ошибки записи нельзя выдавать за дубликат или успешный сбор.
+      if ((error as { code?: string }).code !== "P2002") throw error
+      for (const row of chunk) {
+        try {
+          await prisma.atiCache.create({ data: row })
+          createdCount += 1
+        } catch (rowError) {
+          if ((rowError as { code?: string }).code !== "P2002") throw rowError
         }
       }
     }
   }
   for (const row of toUpdate) {
-    try {
-      await prisma.atiCache.update({ where: { id: row.id }, data: row })
-    } catch (error) {
-      console.error("[saveToCache] update:", error)
-    }
+    const updated = await prisma.atiCache.updateMany({
+      where: { id: row.id, organizationId, status: "new" },
+      data: row.data,
+    })
+    updatedCount += updated.count
   }
 
   // Возвращаем строку на КАЖДЫЙ входной груз, в исходном порядке.
@@ -787,7 +852,7 @@ async function saveToCache(
     if (!row) continue
     result.push(decorateCacheRow(updatedById.get(row.id) ?? row))
   }
-  return { rows: result, created: toCreate.length, updated: toUpdate.length }
+  return { rows: result, created: createdCount, updated: updatedCount }
 }
 
 /**

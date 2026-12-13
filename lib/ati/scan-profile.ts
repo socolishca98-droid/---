@@ -7,8 +7,8 @@
 // серверу (cron выбирает, какие профили пора запускать), и интерфейсу (показать
 // расписание человеческим языком), и тестам.
 //
-// Главный принцип: живой ATI опрашивается только по расписанию. Поиск заказов
-// работает по накопленной базе (AtiCache), которую наполняют эти сканы.
+// Поиск может запускаться вручную, дежурным или по профилю; накопленная
+// база хранится отдельно для каждой организации.
 
 import { findRegionByNameLocal } from "./regions"
 
@@ -138,10 +138,7 @@ export function describeProfileSchedule(profile: ScanProfileRow): string {
  * Через сколько минут профиль запустится снова.
  * null — профиль выключен или ручной.
  */
-export function minutesUntilNextScan(
-  profile: ScanProfileRow,
-  now: Date = new Date(),
-): number | null {
+export function minutesUntilNextScan(profile: ScanProfileRow, now: Date = new Date()): number | null {
   const interval = Number(profile.autoScanInterval) || 0
   if (!profile.isActive || interval <= 0) return null
   if (!profile.lastScanAt) return 0

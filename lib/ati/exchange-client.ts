@@ -61,6 +61,8 @@ export type ExchangeSearchResult = {
   rootCount: number
   pages: number
   requests: number
+  /** Часть страниц не удалось прочитать. */
+  warnings?: string[]
   /** Признаки, которые сайт возвращает вместе с выдачей */
   flags: {
     loadBoardsNotAvailable?: unknown
@@ -78,7 +80,7 @@ export type ExchangeSearchResult = {
 export async function searchExchange(
   token: string,
   organizationId: string,
-  params: ExchangeSearchParams,
+  params: ExchangeSearchParams
 ): Promise<ExchangeSearchResult> {
   let fromCityId = Number(params.fromCityId) || 0
 
@@ -109,6 +111,7 @@ export async function searchExchange(
   let rootCount = 0
   let pages = 0
   let requests = 0
+  const warnings: string[] = []
   const flags: ExchangeSearchResult["flags"] = {}
 
   const pageStart = Math.max(1, Number(params.pageStart) || 1)
@@ -116,31 +119,37 @@ export async function searchExchange(
     // Заголовки — как у браузера на loads.ati.su: токен и в Authorization, и
     // в cookie sid (сайт присылает оба). Темп запросов держит atiFetch:
     // ~8 rps на организацию с ретраем на 429 — потолок ATI 10 rps.
-    const res = await atiFetch(
-      EXCHANGE_SEARCH_URL,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Cookie: `sid=${token};`,
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0",
-          Referer: "https://loads.ati.su/",
-          Origin: "https://loads.ati.su",
-          "Content-Type": "application/json",
-          Accept: "application/json",
+    let res: Response
+    try {
+      res = await atiFetch(
+        EXCHANGE_SEARCH_URL,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Cookie: `sid=${token};`,
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0",
+            Referer: "https://loads.ati.su/",
+            Origin: "https://loads.ati.su",
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            exclude_geo_dicts: true,
+            page,
+            items_per_page: EXCHANGE_ITEMS_PER_PAGE,
+            filter,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(25_000),
         },
-        body: JSON.stringify({
-          exclude_geo_dicts: true,
-          page,
-          items_per_page: EXCHANGE_ITEMS_PER_PAGE,
-          filter,
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(25_000),
-      },
-      organizationId,
-    )
+        organizationId
+      )
+    } catch (error) {
+      if (pages === 0) throw error
+      warnings.push("Связь с биржей прервалась: сбор неполный.")
+      break
+    }
     requests += 1
 
     if (!res.ok) {
@@ -148,7 +157,11 @@ export async function searchExchange(
       // ATI отвечает 404 (а не пустым списком). Раньше это бросало ошибку и
       // весь поиск обнулялся — диспетчер видел «0 грузов» при 85 реальных.
       // Поэтому на глубине просто заканчиваем обход и отдаём собранное.
-      if (page > pageStart) break
+      if (res.status === 404 && page > pageStart) break
+      if (page > pageStart) {
+        warnings.push("Общая биржа ответила не на все страницы: сбор неполный.")
+        break
+      }
       // Продолжение («Показать ещё»), ушедшее за последнюю страницу, — тот
       // же конец выборки, только сразу на первой запрошенной странице.
       // Живой замер «Ярославль → Казань»: биржа обещает 188 грузов, а
@@ -165,12 +178,16 @@ export async function searchExchange(
       throw new Error(
         res.status >= 500
           ? "Биржа ATI сейчас не отвечает. Попробуйте ещё раз через минуту."
-          : "ATI не приняла условие поиска — выберите город из подсказок.",
+          : "ATI не приняла условие поиска — выберите город из подсказок."
       )
     }
 
     const data: any = await res.json().catch(() => null)
-    if (!data) break
+    if (!data || !Array.isArray(data.loads)) {
+      if (pages === 0) throw new Error("Биржа ATI вернула некорректный ответ.")
+      warnings.push("Ответ одной из страниц биржи не прочитан: сбор неполный.")
+      break
+    }
 
     // Счётчики читаем с первой ПОЛУЧЕННОЙ страницы, а не с page === 1:
     // при продолжении обхода (pageStart) первая страница другая, и без этого
@@ -199,5 +216,5 @@ export async function searchExchange(
     if (page < pageStart + maxPages - 1) await sleep(PAUSE_BETWEEN_PAGES_MS)
   }
 
-  return { loads, totalItems, rootCount, pages, requests, flags }
+  return { loads, totalItems, rootCount, pages, requests, flags, warnings }
 }
