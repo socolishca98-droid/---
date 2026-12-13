@@ -96,6 +96,25 @@ it("в карточке водителя текущая машина отдел�
   ).toBeTruthy()
 })
 
+it("черновик зарплаты доступен в карточке и сохраняется при переключении вкладок, но не записывается", async () => {
+  mocks.data.person = { id: "d1", name: "Водитель", phone: null }
+  await act(async () => root.render(<FleetDetail kind="driver" id="d1" />))
+  await click("Расчёт зарплаты")
+  expect(host.textContent).toContain("данные не сохраняются")
+  const field = host.querySelector('input[inputmode="decimal"]') as HTMLInputElement
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+  await act(async () => {
+    setter.call(field, "1000")
+    field.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await click("Заказы и рейсы")
+  await click("Расчёт зарплаты")
+  expect(field.value).toBe("1000")
+  mocks.data.person = { id: "d2", name: "Другой водитель", phone: null }
+  await act(async () => root.render(<FleetDetail kind="driver" id="d2" />))
+  expect((host.querySelector('input[inputmode="decimal"]') as HTMLInputElement).value).toBe("")
+})
+
 it("показывает стоимость заказа отдельно от зарплаты и не выдаёт оценку за согласованную цену", async () => {
   mocks.data.person = { id: "d1", name: "Водитель", phone: null }
   mocks.data.orders = [
