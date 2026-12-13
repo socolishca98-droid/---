@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { timingSafeEqual } from "node:crypto"
 import { scanAtiLoads, cleanExpiredCache } from "@/lib/ati-client"
 import { getActiveAtiToken } from "@/lib/ati/connection"
+import { regionOfBaseAddress } from "@/lib/ati/base-region"
 import { prisma } from "@/lib/prisma"
 import { runDuty } from "@/lib/logist-mobile/duty-service"
 import { getDueScanProfiles, markProfileScanned, scanParamsForProfile } from "@/lib/ati/scan-schedule"
@@ -148,8 +149,17 @@ async function runScheduledScan(mode: string) {
 
     for (const profile of due) {
       try {
+        const params = scanParamsForProfile(profile, mode)
+        if (params.cityIds.length === 0) {
+          const settings = await prisma.fleetSettings.findFirst({
+            where: { organizationId },
+            select: { baseAddress: true },
+          })
+          const region = await regionOfBaseAddress(settings?.baseAddress)
+          if (region) params.cityIds = [region.id]
+        }
         const result = await scanAtiLoads({
-          ...scanParamsForProfile(profile, mode),
+          ...params,
           token: ati.token,
           organizationId,
         })

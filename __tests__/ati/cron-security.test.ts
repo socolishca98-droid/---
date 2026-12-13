@@ -11,8 +11,12 @@ const mocks = vi.hoisted(() => ({
   profiles: vi.fn(),
   mark: vi.fn(),
   params: vi.fn(),
+  base: vi.fn(),
+  region: vi.fn(),
 }))
-vi.mock("@/lib/prisma", () => ({ prisma: { atiConnection: { findMany: mocks.findMany } } }))
+vi.mock("@/lib/prisma", () => ({
+  prisma: { atiConnection: { findMany: mocks.findMany }, fleetSettings: { findFirst: mocks.base } },
+}))
 vi.mock("@/lib/logist-mobile/duty-service", () => ({ runDuty: mocks.duty }))
 vi.mock("@/lib/ati-client", () => ({ scanAtiLoads: mocks.scan, cleanExpiredCache: mocks.clean }))
 vi.mock("@/lib/ati/connection", () => ({ getActiveAtiToken: mocks.token }))
@@ -21,6 +25,7 @@ vi.mock("@/lib/ati/scan-schedule", () => ({
   markProfileScanned: mocks.mark,
   scanParamsForProfile: mocks.params,
 }))
+vi.mock("@/lib/ati/base-region", () => ({ regionOfBaseAddress: mocks.region }))
 vi.mock("@/lib/password-reset", () => ({ cleanupPasswordResetTokens: vi.fn() }))
 vi.mock("@/lib/sentry", () => ({ captureRouteError: mocks.capture }))
 import { GET } from "@/app/api/ati/cron/route"
@@ -80,6 +85,23 @@ describe("глобальный ATI cron", () => {
     )
     expect(response.status).toBe(500)
     expect(mocks.mark).not.toHaveBeenCalled()
+  })
+  it("для пустого профиля использует регион базы своей организации", async () => {
+    mocks.findMany.mockResolvedValue([{ organizationId: "org-a" }])
+    mocks.token.mockResolvedValue({ ok: true, token: "mock" })
+    mocks.profiles.mockResolvedValue({ active: [{ id: "p" }], due: [{ id: "p" }] })
+    mocks.params.mockReturnValue({ cityIds: [] })
+    mocks.base.mockResolvedValue({ baseAddress: "Ярославль" })
+    mocks.region.mockResolvedValue({ id: 88 })
+    mocks.scan.mockResolvedValue({ success: true, partial: false })
+    const response = await GET(
+      new NextRequest("http://example.test/api/ati/cron?action=scan", {
+        headers: { authorization: "Bearer test-only-secret" },
+      })
+    )
+    expect(response.status).toBe(200)
+    expect(mocks.base).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: "org-a" } }))
+    expect(mocks.scan).toHaveBeenCalledWith(expect.objectContaining({ cityIds: [88], organizationId: "org-a" }))
   })
   it("не запускает сбор, если активного профиля нет", async () => {
     mocks.findMany.mockResolvedValue([{ organizationId: "org-a" }])
