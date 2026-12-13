@@ -21,14 +21,7 @@
 // ---------------------------------------------------------------------------
 
 /** Группа, в которую попадает время статуса. Из них складывается аналитика. */
-export type ShiftBucket =
-  | "driving"
-  | "loading"
-  | "unloading"
-  | "waiting"
-  | "resting"
-  | "fueling"
-  | "other"
+export type ShiftBucket = "driving" | "loading" | "unloading" | "waiting" | "resting" | "fueling" | "other"
 
 /** Что это за статус по смыслу — от этого зависит место в потоке рейса. */
 export type ShiftStatusKind = "idle" | "move" | "point" | "rest" | "service"
@@ -277,7 +270,10 @@ export function applyStatusChange(input: StatusChangeInput): StatusChangeResult 
   let drivingSinceRestSeconds = before
   if (previousBucket === "driving") {
     drivingSinceRestSeconds = before + seconds
-  } else if ((previousBucket === "resting" || input.previous === "waiting") && seconds >= (input.minBreakSeconds ?? 45 * 60)) {
+  } else if (
+    (previousBucket === "resting" || input.previous === "waiting") &&
+    seconds >= (input.minBreakSeconds ?? 45 * 60)
+  ) {
     // Ориентир до следующего пересчёта по полной истории и настройкам организации.
     drivingSinceRestSeconds = 0
   }
@@ -327,9 +323,7 @@ export function buildTimeline(params: {
    */
   initialStatus?: string | null
 }): ShiftSegment[] {
-  const sorted = [...params.events].sort(
-    (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
-  )
+  const sorted = [...params.events].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
 
   const segments: ShiftSegment[] = []
   let cursor = new Date(params.shiftStart)
@@ -337,9 +331,7 @@ export function buildTimeline(params: {
   // статуса. Если журнал есть, он главный — иначе первый его статус
   // «растянулся» бы назад на всё время до первого переключения.
   let current: { status: string; orderId: string | null } | null =
-    sorted.length === 0 && params.initialStatus
-      ? { status: params.initialStatus, orderId: null }
-      : null
+    sorted.length === 0 && params.initialStatus ? { status: params.initialStatus, orderId: null } : null
 
   for (const event of sorted) {
     const at = new Date(event.at)

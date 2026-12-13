@@ -167,7 +167,12 @@ export async function getShiftSnapshot(params: {
   const historyIncomplete = hasIncompleteHistory(events, shift.status)
   // Для старых смен без полного журнала не растягиваем последний статус на всю смену.
   const restSegments = historyIncomplete
-    ? buildTimeline({ events: [], shiftStart: new Date(shift.lastStatusChangeAt), until: now, initialStatus: shift.status })
+    ? buildTimeline({
+        events: [],
+        shiftStart: new Date(shift.lastStatusChangeAt),
+        until: now,
+        initialStatus: shift.status,
+      })
     : segments
   const rest = restFromTimeline({
     segments: restSegments,
@@ -268,7 +273,7 @@ export async function changeShiftStatus(params: {
       shiftStart: new Date(shift.startedAt),
       until: since,
       initialStatus: previousStatus,
-    }),
+    })
   )
 
   // И берём максимум с уже записанным в смене: время не должно «испаряться»,
@@ -289,8 +294,19 @@ export async function changeShiftStatus(params: {
     select: { restDriveLimitMin: true, restMinBreakMin: true },
   })
   const historyIncomplete = hasIncompleteHistory(events, previousStatus)
-  const currentSegments = buildTimeline({ events: historyIncomplete ? [] : events, shiftStart: new Date(historyIncomplete ? shift.lastStatusChangeAt : shift.startedAt), until: now, initialStatus: previousStatus })
-  const currentRest = restFromTimeline({ segments: currentSegments, status: previousStatus, limitMin: restSettings?.restDriveLimitMin ?? 270, minBreakMin: restSettings?.restMinBreakMin ?? 45, historyIncomplete })
+  const currentSegments = buildTimeline({
+    events: historyIncomplete ? [] : events,
+    shiftStart: new Date(historyIncomplete ? shift.lastStatusChangeAt : shift.startedAt),
+    until: now,
+    initialStatus: previousStatus,
+  })
+  const currentRest = restFromTimeline({
+    segments: currentSegments,
+    status: previousStatus,
+    limitMin: restSettings?.restDriveLimitMin ?? 270,
+    minBreakMin: restSettings?.restMinBreakMin ?? 45,
+    historyIncomplete,
+  })
 
   const change = applyStatusChange({
     previous: previousStatus,
@@ -418,15 +434,14 @@ export async function closeShift(params: {
       shiftStart: new Date(shift.startedAt),
       until: now,
       initialStatus: shift.status,
-    }),
+    })
   )
 
   // Итоги закрытия — максимум из журнала и из уже записанных значений:
   // время никогда не должно «испариться» из-за расхождения часов или
   // события, которое не успело записаться.
   const stored = shift as unknown as Record<string, number>
-  const keep = (journal: number, field: string) =>
-    Math.max(journal, Number(stored[field]) || 0)
+  const keep = (journal: number, field: string) => Math.max(journal, Number(stored[field]) || 0)
 
   await prisma.$transaction(async (tx) => {
     await tx.driverShift.updateMany({

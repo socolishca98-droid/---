@@ -140,12 +140,7 @@ describe("таймлайн смены", () => {
   })
 
   it("делит смену на отрезки по переключениям", () => {
-    expect(segments.map((s) => s.status)).toEqual([
-      "driving",
-      "loading",
-      "driving",
-      "resting",
-    ])
+    expect(segments.map((s) => s.status)).toEqual(["driving", "loading", "driving", "resting"])
     // Первый статус действует с начала смены: минуты между «смена начата» и
     // первым нажатием кнопки не выпадают из аналитики
     expect(segments[0].seconds).toBe(3000) // 07:50 → 08:40 (в пути)
@@ -173,7 +168,7 @@ describe("таймлайн смены", () => {
 
   it("пустой журнал даёт пустой таймлайн", () => {
     expect(
-      buildTimeline({ events: [], shiftStart: at("2026-10-13T08:00:00Z"), until: at("2026-10-13T09:00:00Z") }),
+      buildTimeline({ events: [], shiftStart: at("2026-10-13T08:00:00Z"), until: at("2026-10-13T09:00:00Z") })
     ).toEqual([])
   })
 

@@ -18,12 +18,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
-import {
-  changeShiftStatus,
-  closeShift,
-  getActiveOrderForDriver,
-  getShiftSnapshot,
-} from "@/lib/shift/service"
+import { changeShiftStatus, closeShift, getActiveOrderForDriver, getShiftSnapshot } from "@/lib/shift/service"
 import { SELECTABLE_SHIFT_STATUSES } from "@/lib/shift/timeline"
 
 export const dynamic = "force-dynamic"
@@ -102,10 +97,7 @@ export async function POST(request: NextRequest) {
 
     if (action === "status") {
       if (!body.status) {
-        return NextResponse.json(
-          { success: false, error: "Укажите статус", code: "status_required" },
-          { status: 400 },
-        )
+        return NextResponse.json({ success: false, error: "Укажите статус", code: "status_required" }, { status: 400 })
       }
 
       const result = await changeShiftStatus({

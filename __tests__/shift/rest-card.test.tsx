@@ -3,9 +3,17 @@ import { expect, it } from "vitest"
 import { RestCard, type RestCardProps } from "@/components/driver-mobile/rest-card"
 
 const base: RestCardProps = {
-  resting: false, waitingRest: false, historyIncomplete: false, hasActiveTrip: false,
-  restDue: false, drivingMinutes: 0, minutesToRest: 270, currentBreakMin: 0,
-  breakCounts: false, limitMin: 270, minBreakMin: 45,
+  resting: false,
+  waitingRest: false,
+  historyIncomplete: false,
+  hasActiveTrip: false,
+  restDue: false,
+  drivingMinutes: 0,
+  minutesToRest: 270,
+  currentBreakMin: 0,
+  breakCounts: false,
+  limitMin: 270,
+  minBreakMin: 45,
 }
 
 it("при ожидании рейса не предлагает дополнительный отдых", () => {

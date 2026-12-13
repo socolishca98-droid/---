@@ -86,7 +86,7 @@ async function changeStatus(cookie: string, status: string) {
     makeRequest("POST", "/api/m/shift", {
       cookie,
       body: { action: "status", status },
-    }),
+    })
   )
   return { response, payload: await jsonOf(response) }
 }
@@ -117,9 +117,7 @@ describe("смена водителя: состояния и время", () => 
     memoryDb.insert("order", { ...order, status: "assigned" })
 
     const payload = await jsonOf(
-      await shiftPost(
-        makeRequest("POST", "/api/m/shift", { cookie: cookieDriverA, body: { action: "start" } }),
-      ),
+      await shiftPost(makeRequest("POST", "/api/m/shift", { cookie: cookieDriverA, body: { action: "start" } }))
     )
 
     expect(payload.success).toBe(true)
@@ -139,13 +137,21 @@ describe("смена водителя: состояния и время", () => 
   it("начало смены при уже начатом рейсе сохраняет статус движения", async () => {
     memoryDb.remove("driverShift", world.shiftA)
     makeOrderActive()
-    const payload = await jsonOf(await shiftPost(makeRequest("POST", "/api/m/shift", { cookie: cookieDriverA, body: { action: "start" } })))
+    const payload = await jsonOf(
+      await shiftPost(makeRequest("POST", "/api/m/shift", { cookie: cookieDriverA, body: { action: "start" } }))
+    )
     expect(payload.shift.status).toBe("driving")
   })
 
   it("неполный или повреждённый журнал помечается как неполный", async () => {
     seedShift(300, "driving")
-    memoryDb.insert("shiftEvent", { organizationId: world.orgA, shiftId: world.shiftA, type: "status", createdAt: new Date(), metadata: "broken" })
+    memoryDb.insert("shiftEvent", {
+      organizationId: world.orgA,
+      shiftId: world.shiftA,
+      type: "status",
+      createdAt: new Date(),
+      metadata: "broken",
+    })
     const payload = await jsonOf(await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })))
     expect(payload.rest.historyIncomplete).toBe(true)
   })
@@ -153,7 +159,14 @@ describe("смена водителя: состояния и время", () => 
   it("долгое ожидание рейса без маршрута не становится вождением", async () => {
     seedShift(600, "waiting")
     const payload = await jsonOf(await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })))
-    expect(payload.rest).toMatchObject({ resting: false, waitingRest: true, drivingMinutes: 0, restDue: false, breakCounts: true, historyIncomplete: false })
+    expect(payload.rest).toMatchObject({
+      resting: false,
+      waitingRest: true,
+      drivingMinutes: 0,
+      restDue: false,
+      breakCounts: true,
+      historyIncomplete: false,
+    })
     expect(payload.totals.waiting).toBeGreaterThanOrEqual(599 * 60)
     expect(payload.totals.resting).toBe(0)
   })
@@ -213,9 +226,7 @@ describe("смена водителя: состояния и время", () => 
     // таймлайн только при until > cursor, в одном и том же миллисекундном
     // тике он выпадает и тест становится флаким (в CI так и случилось).
     await new Promise((resolve) => setTimeout(resolve, 5))
-    const snapshot = await jsonOf(
-      await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })),
-    )
+    const snapshot = await jsonOf(await shiftGet(makeRequest("GET", "/api/m/shift", { cookie: cookieDriverA })))
     expect(snapshot.shift.status).toBe("waiting_point")
     expect(snapshot.segments.map((segment: any) => segment.status)).toEqual([
       "driving",
@@ -249,7 +260,11 @@ describe("смена водителя: состояния и время", () => 
     await changeStatus(cookieDriverA, "resting")
     await changeStatus(cookieDriverA, "sleeping")
     await changeStatus(cookieDriverA, "driving")
-    const statuses = memoryDb.rows("routeEvent").filter((row) => row.driverId === world.driverA).map((row) => row.status).filter((status) => status === "rest_start" || status === "rest_end")
+    const statuses = memoryDb
+      .rows("routeEvent")
+      .filter((row) => row.driverId === world.driverA)
+      .map((row) => row.status)
+      .filter((status) => status === "rest_start" || status === "rest_end")
     expect(statuses).toEqual(["rest_start", "rest_end"])
   })
 
@@ -282,9 +297,7 @@ describe("смена водителя: состояния и время", () => 
 
     await changeStatus(cookieDriverA, "loading")
     const payload = await jsonOf(
-      await shiftPost(
-        makeRequest("POST", "/api/m/shift", { cookie: cookieDriverA, body: { action: "end" } }),
-      ),
+      await shiftPost(makeRequest("POST", "/api/m/shift", { cookie: cookieDriverA, body: { action: "end" } }))
     )
 
     expect(payload.success).toBe(true)
