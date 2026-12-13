@@ -75,6 +75,8 @@ interface Shift {
 
 interface RestInfo {
   resting: boolean
+  waitingRest: boolean
+  historyIncomplete: boolean
   restDue: boolean
   drivingMinutes: number
   minutesToRest: number
@@ -775,7 +777,7 @@ export default function MobileHomePage() {
         })
       } else if (target === "resting" || target === "sleeping") {
         toast.success("Отдых начат", {
-          description: "Таймер отдыха идёт, время за рулём обнулится",
+          description: "Таймер отдыха идёт; порог зависит от настроек организации",
         })
       } else if (target === "driving" && statusId === "__rest_end__") {
         toast.success("Отдых завершён", { description: "Хорошего пути!" })
@@ -1316,6 +1318,9 @@ export default function MobileHomePage() {
             {rest && (
               <RestCard
                 resting={rest.resting}
+                waitingRest={rest.waitingRest}
+                historyIncomplete={rest.historyIncomplete}
+                hasActiveTrip={hasActiveTrip}
                 restDue={rest.restDue}
                 drivingMinutes={rest.drivingMinutes}
                 minutesToRest={rest.minutesToRest}

@@ -1,3 +1,4 @@
+import { isTripStarted } from "@/lib/shift/trip-state"
 // app/api/m/shift/route.ts
 //
 // Смена водителя: начать, переключить статус, завершить.
@@ -17,12 +18,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
-import {
-  changeShiftStatus,
-  closeShift,
-  getActiveOrderForDriver,
-  getShiftSnapshot,
-} from "@/lib/shift/service"
+import { changeShiftStatus, closeShift, getActiveOrderForDriver, getShiftSnapshot } from "@/lib/shift/service"
 import { SELECTABLE_SHIFT_STATUSES } from "@/lib/shift/timeline"
 
 export const dynamic = "force-dynamic"
@@ -101,10 +97,7 @@ export async function POST(request: NextRequest) {
 
     if (action === "status") {
       if (!body.status) {
-        return NextResponse.json(
-          { success: false, error: "Укажите статус", code: "status_required" },
-          { status: 400 },
-        )
+        return NextResponse.json({ success: false, error: "Укажите статус", code: "status_required" }, { status: 400 })
       }
 
       const result = await changeShiftStatus({
@@ -156,8 +149,8 @@ export async function POST(request: NextRequest) {
     // Активный заказ водителя — тем же способом, что и вся остальная смена
     const activeOrder = await getActiveOrderForDriver(driverId, org.organizationId)
 
-    // Стартовый статус: если рейс уже назначен — «в пути», иначе «ожидаю рейс»
-    const startStatus = activeOrder ? "driving" : "waiting"
+    // Назначение не означает движение; уже принятый рейс продолжает прежнее поведение.
+    const startStatus = isTripStarted(activeOrder) ? "driving" : "waiting"
 
     const now = new Date()
     const shift = await prisma.$transaction(async (tx) => {

@@ -21,14 +21,7 @@
 // ---------------------------------------------------------------------------
 
 /** Группа, в которую попадает время статуса. Из них складывается аналитика. */
-export type ShiftBucket =
-  | "driving"
-  | "loading"
-  | "unloading"
-  | "waiting"
-  | "resting"
-  | "fueling"
-  | "other"
+export type ShiftBucket = "driving" | "loading" | "unloading" | "waiting" | "resting" | "fueling" | "other"
 
 /** Что это за статус по смыслу — от этого зависит место в потоке рейса. */
 export type ShiftStatusKind = "idle" | "move" | "point" | "rest" | "service"
@@ -125,7 +118,7 @@ export const SHIFT_STATUSES: readonly ShiftStatusMeta[] = [
     bucket: "waiting",
     kind: "idle",
     color: "bg-gray-600",
-    hint: "Смена идёт, задания нет",
+    hint: "Ожидаю рейс: вождение не идёт, время ожидания учитывается как перерыв по настройкам",
   },
 ] as const
 
@@ -245,6 +238,8 @@ export interface StatusChangeInput {
   totals: ShiftTotals
   /** Секунды непрерывного вождения до переключения */
   drivingSinceRestSeconds?: number
+  /** Минимальная длительность отдыха в секундах. */
+  minBreakSeconds?: number
 }
 
 export interface StatusChangeResult {
@@ -260,8 +255,7 @@ export interface StatusChangeResult {
  * Переключение статуса: время предыдущего состояния добавляется в его группу,
  * счётчик непрерывного вождения растёт на время в пути и обнуляется на отдыхе.
  *
- * Повторное включение того же статуса даёт 0 секунд — двойное нажатие кнопки
- * не должно удваивать время.
+ * Повторные нажатия без новой записи отсекаются вызывающим сервисом.
  */
 export function applyStatusChange(input: StatusChangeInput): StatusChangeResult {
   const seconds = secondsBetween(input.since, input.now)
@@ -270,15 +264,17 @@ export function applyStatusChange(input: StatusChangeInput): StatusChangeResult 
     totals[bucketOf(input.previous)] += seconds
   }
 
-  const nextBucket = bucketOf(input.next)
+  const previousBucket = bucketOf(input.previous)
   const before = input.drivingSinceRestSeconds ?? 0
 
   let drivingSinceRestSeconds = before
-  if (nextBucket === "driving") {
+  if (previousBucket === "driving") {
     drivingSinceRestSeconds = before + seconds
-  } else if (nextBucket === "resting") {
-    // Отдых (в том числе сон) сбрасывает непрерывное вождение — это и есть
-    // смысл нормы: перерыв засчитывается, только если водитель реально стоял.
+  } else if (
+    (previousBucket === "resting" || input.previous === "waiting") &&
+    seconds >= (input.minBreakSeconds ?? 45 * 60)
+  ) {
+    // Ориентир до следующего пересчёта по полной истории и настройкам организации.
     drivingSinceRestSeconds = 0
   }
 
@@ -327,9 +323,7 @@ export function buildTimeline(params: {
    */
   initialStatus?: string | null
 }): ShiftSegment[] {
-  const sorted = [...params.events].sort(
-    (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
-  )
+  const sorted = [...params.events].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
 
   const segments: ShiftSegment[] = []
   let cursor = new Date(params.shiftStart)
@@ -337,9 +331,7 @@ export function buildTimeline(params: {
   // статуса. Если журнал есть, он главный — иначе первый его статус
   // «растянулся» бы назад на всё время до первого переключения.
   let current: { status: string; orderId: string | null } | null =
-    sorted.length === 0 && params.initialStatus
-      ? { status: params.initialStatus, orderId: null }
-      : null
+    sorted.length === 0 && params.initialStatus ? { status: params.initialStatus, orderId: null } : null
 
   for (const event of sorted) {
     const at = new Date(event.at)

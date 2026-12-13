@@ -9,23 +9,16 @@
 // жал «Погрузка», экран подсвечивал кнопку, а время нигде не учитывалось.
 //
 // Здесь это исправлено: смена — журнал переключений (ShiftEvent), итоги по
-// группам считаются из журнала, а отдых дополнительно пишется в RouteEvent,
-// потому что нормы отдыха считаются по рейсу.
+// группам и подсказки отдыха считаются из журнала, а события отдыха
+// дополнительно пишутся в RouteEvent для истории рейса.
 
 import { prisma } from "@/lib/prisma"
 import type { RouteEventInput } from "@/lib/routes/service"
 import { logRouteEvent } from "@/lib/routes/service"
 
 import { OCCUPYING_ORDER_STATUSES } from "@/lib/orders/stages"
-import {
-  REST_END,
-  REST_START,
-  currentBreak,
-  drivingMinutes,
-  restVerdict,
-  sumRestMinutes,
-  type RestEventLike,
-} from "@/lib/rest/norms"
+import { REST_END, REST_START } from "@/lib/rest/norms"
+import { restFromTimeline } from "@/lib/shift/rest-from-timeline"
 import {
   applyStatusChange,
   buildTimeline,
@@ -45,6 +38,8 @@ const ACTIVE_ORDER_STATUSES = OCCUPYING_ORDER_STATUSES
 
 export interface RestSnapshot {
   resting: boolean
+  waitingRest: boolean
+  historyIncomplete: boolean
   restDue: boolean
   drivingMinutes: number
   minutesToRest: number
@@ -85,66 +80,18 @@ export async function getActiveOrderForDriver(driverId: string, organizationId: 
       routeId: true,
       routeFrom: true,
       routeTo: true,
+      status: true,
     },
   })
 }
 
-/** Нормы отдыха по смене и событиям рейса. */
-async function computeRest(params: {
-  shiftStart: Date
-  routeId: string | null
-  driverId: string
-  organizationId: string
-  now: Date
-  /** Нормы отдыха, если их уже загрузил вызывающий (иначе — свой запрос) */
-  settings?: { restDriveLimitMin: number | null; restMinBreakMin: number | null } | null
-}): Promise<RestSnapshot> {
-  const settings =
-    params.settings !== undefined
-      ? params.settings
-      : await prisma.fleetSettings.findFirst({
-          where: { organizationId: params.organizationId } as any,
-          select: { restDriveLimitMin: true, restMinBreakMin: true },
-        })
-  const limitMin = settings?.restDriveLimitMin ?? 270
-  const minBreakMin = settings?.restMinBreakMin ?? 45
-
-  const events: RestEventLike[] = params.routeId
-    ? await prisma.routeEvent.findMany({
-        where: {
-          organizationId: params.organizationId,
-          routeId: params.routeId,
-          driverId: params.driverId,
-          type: "status",
-          status: { in: [REST_START, REST_END] },
-        } as any,
-        select: { status: true, createdAt: true },
-        orderBy: { createdAt: "asc" },
-      })
-    : []
-
-  const restMinutes = sumRestMinutes(events, params.shiftStart, params.now)
-  const breakInfo = currentBreak(events, params.now)
-  const verdict = restVerdict({
-    shiftStart: params.shiftStart,
-    now: params.now,
-    restMinutes,
-    resting: breakInfo.resting,
-    currentBreakMin: breakInfo.currentBreakMin,
-    limitMin,
-    minBreakMin,
-  })
-
-  return {
-    resting: verdict.resting,
-    restDue: verdict.restDue,
-    drivingMinutes: drivingMinutes(params.shiftStart, params.now, restMinutes),
-    minutesToRest: verdict.minutesToRest,
-    currentBreakMin: verdict.currentBreakMin,
-    breakCounts: verdict.breakCounts,
-    limitMin,
-    minBreakMin,
+/** Журнал пригоден для подсказки только при непрерывной цепочке известных статусов. */
+function hasIncompleteHistory(events: readonly ShiftStatusEvent[], currentStatus: string): boolean {
+  if (!events.length || events[0].from !== null || !shiftStatusMeta(events[0].status)) return true
+  for (let i = 1; i < events.length; i++) {
+    if (!shiftStatusMeta(events[i].status) || events[i].from !== events[i - 1].status) return true
   }
+  return events[events.length - 1].status !== currentStatus
 }
 
 /** Журнал переключений статусов смены в хронологическом порядке. */
@@ -159,18 +106,20 @@ async function loadShiftEvents(shiftId: string, organizationId: string): Promise
   // а тип события («status») сам по себе не говорит, во что переключились.
   return rows.map((row) => {
     let status = ""
+    let from: string | null | undefined
     let orderId: string | null = null
     if (row.metadata) {
       try {
-        const meta = JSON.parse(row.metadata) as { to?: string; orderId?: string | null }
+        const meta = JSON.parse(row.metadata) as { from?: string | null; to?: string; orderId?: string | null }
         if (typeof meta.to === "string") status = meta.to
+        if (typeof meta.from === "string" || meta.from === null) from = meta.from
         if (typeof meta.orderId === "string") orderId = meta.orderId
       } catch {
         // Битый metadata не должен ронять экран: событие просто не попадёт
         // в таймлайн, итоги пересчитаются по остальным.
       }
     }
-    return { at: row.createdAt, status, orderId }
+    return { at: row.createdAt, status, from, orderId }
   })
 }
 
@@ -206,23 +155,31 @@ export async function getShiftSnapshot(params: {
 
   if (!shift) return null
 
-  const [events, rest] = await Promise.all([
-    loadShiftEvents(shift.id, params.organizationId),
-    computeRest({
-      shiftStart: new Date(shift.startedAt),
-      routeId: activeOrder?.routeId ?? null,
-      driverId: params.driverId,
-      organizationId: params.organizationId,
-      now,
-      settings,
-    }),
-  ])
+  const events = await loadShiftEvents(shift.id, params.organizationId)
 
   const segments = buildTimeline({
     events,
     shiftStart: new Date(shift.startedAt),
     until: now,
     initialStatus: shift.status,
+  })
+
+  const historyIncomplete = hasIncompleteHistory(events, shift.status)
+  // Для старых смен без полного журнала не растягиваем последний статус на всю смену.
+  const restSegments = historyIncomplete
+    ? buildTimeline({
+        events: [],
+        shiftStart: new Date(shift.lastStatusChangeAt),
+        until: now,
+        initialStatus: shift.status,
+      })
+    : segments
+  const rest = restFromTimeline({
+    segments: restSegments,
+    status: shift.status,
+    limitMin: settings?.restDriveLimitMin ?? 270,
+    minBreakMin: settings?.restMinBreakMin ?? 45,
+    historyIncomplete,
   })
 
   // Итоги берём из таймлайна: он считается из журнала, поэтому не расходится
@@ -265,8 +222,8 @@ export interface ChangeStatusResult {
  *
  * Что происходит: время предыдущего статуса уходит в его группу, пишется
  * событие ShiftEvent, обновляются DriverShift.status/lastStatusChangeAt и
- * счётчик непрерывного вождения. Отдых дополнительно пишется в RouteEvent —
- * по нему считаются нормы (непрерывное время за рулём).
+ * счётчик непрерывного вождения. Отдых дополнительно пишется в RouteEvent
+ * для истории рейса; подсказки строятся по событиям смены.
  */
 export async function changeShiftStatus(params: {
   driverId: string
@@ -316,7 +273,7 @@ export async function changeShiftStatus(params: {
       shiftStart: new Date(shift.startedAt),
       until: since,
       initialStatus: previousStatus,
-    }),
+    })
   )
 
   // И берём максимум с уже записанным в смене: время не должно «испаряться»,
@@ -332,6 +289,25 @@ export async function changeShiftStatus(params: {
     resting: keep("resting", "totalRestingSeconds"),
   }
 
+  const restSettings = await prisma.fleetSettings.findFirst({
+    where: { organizationId: params.organizationId } as any,
+    select: { restDriveLimitMin: true, restMinBreakMin: true },
+  })
+  const historyIncomplete = hasIncompleteHistory(events, previousStatus)
+  const currentSegments = buildTimeline({
+    events: historyIncomplete ? [] : events,
+    shiftStart: new Date(historyIncomplete ? shift.lastStatusChangeAt : shift.startedAt),
+    until: now,
+    initialStatus: previousStatus,
+  })
+  const currentRest = restFromTimeline({
+    segments: currentSegments,
+    status: previousStatus,
+    limitMin: restSettings?.restDriveLimitMin ?? 270,
+    minBreakMin: restSettings?.restMinBreakMin ?? 45,
+    historyIncomplete,
+  })
+
   const change = applyStatusChange({
     previous: previousStatus,
     next: params.status,
@@ -339,6 +315,7 @@ export async function changeShiftStatus(params: {
     now,
     totals: totalsBefore,
     drivingSinceRestSeconds: shift.drivingSinceRestSeconds ?? 0,
+    minBreakSeconds: (restSettings?.restMinBreakMin ?? 45) * 60,
   })
 
   const activeOrder = await getActiveOrderForDriver(params.driverId, params.organizationId)
@@ -362,7 +339,7 @@ export async function changeShiftStatus(params: {
       data: {
         status: params.status,
         lastStatusChangeAt: now,
-        drivingSinceRestSeconds: change.drivingSinceRestSeconds,
+        drivingSinceRestSeconds: historyIncomplete ? change.drivingSinceRestSeconds : currentRest.drivingSeconds,
         // Итоги держим в БД как денормализацию: отчёты читают их без
         // пересчёта журнала, но пересчитать их можно в любой момент.
         totalDrivingSeconds: change.totals.driving,
@@ -397,8 +374,8 @@ export async function changeShiftStatus(params: {
     }
   })
 
-  // Отдых пишем и в рейс: нормы считаются по RouteEvent (rest_start/rest_end)
-  if (routeId && (isRestStart || wasResting)) {
+  // События рейса сохраняем для истории; подсказку смены считаем по ShiftEvent.
+  if (routeId && isRestStart !== wasResting) {
     const event: RouteEventInput = {
       organizationId: params.organizationId,
       routeId,
@@ -457,15 +434,14 @@ export async function closeShift(params: {
       shiftStart: new Date(shift.startedAt),
       until: now,
       initialStatus: shift.status,
-    }),
+    })
   )
 
   // Итоги закрытия — максимум из журнала и из уже записанных значений:
   // время никогда не должно «испариться» из-за расхождения часов или
   // события, которое не успело записаться.
   const stored = shift as unknown as Record<string, number>
-  const keep = (journal: number, field: string) =>
-    Math.max(journal, Number(stored[field]) || 0)
+  const keep = (journal: number, field: string) => Math.max(journal, Number(stored[field]) || 0)
 
   await prisma.$transaction(async (tx) => {
     await tx.driverShift.updateMany({
