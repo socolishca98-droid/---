@@ -11,6 +11,7 @@ import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
 import { VehicleDocsPanel } from "@/components/logist-mobile/vehicle-docs-panel"
 import { VehicleIllustration } from "@/components/logist-mobile/vehicle-illustration"
+import { DriverPayDraft } from "@/components/logist-mobile/driver-pay-draft"
 import { useStaffSession } from "@/hooks/use-staff-session"
 import { useJsonApi } from "@/hooks/use-json-api"
 import { orderStatusLabel } from "@/lib/orders/stages"
@@ -154,7 +155,10 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
           ["expenses", "Расходы"],
           ["service", "ТО и документы"],
         ]
-      : [["routes", "Заказы и рейсы"]]
+      : [
+          ["routes", "Заказы и рейсы"],
+          ["pay-draft", "Расчёт зарплаты"],
+        ]
   return (
     <>
       <LogistHeader
@@ -264,7 +268,7 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                 )}
               </Card>
             )}
-            {kind === "vehicle" && (
+            {
               <div className="flex gap-1.5 overflow-x-auto rounded-2xl bg-secondary/50 p-1">
                 {tabs.map(([key, label]) => (
                   <button
@@ -278,8 +282,8 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                   </button>
                 ))}
               </div>
-            )}
-            {kind === "driver" && (
+            }
+            {kind === "driver" && tab === "routes" && (
               <div className="pt-1">
                 <h2 className="text-base font-semibold">Заказы и рейсы</h2>
                 <p className="mt-1 text-xs text-muted-foreground">Стоимость заказа — не зарплата и не факт оплаты.</p>
@@ -429,6 +433,11 @@ export function FleetDetail({ kind, id }: { kind: "vehicle" | "driver"; id: stri
                 {(data.truncated.orders || data.truncated.routes) && (
                   <p className="text-xs text-amber-500">Показаны последние 100 записей; история может быть длиннее.</p>
                 )}
+              </div>
+            )}
+            {driver && (
+              <div hidden={tab !== "pay-draft"}>
+                <DriverPayDraft key={driver.id} />
               </div>
             )}
             {tab === "expenses" && vehicle && (
