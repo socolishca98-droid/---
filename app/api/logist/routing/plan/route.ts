@@ -53,6 +53,7 @@ export async function POST(request: NextRequest) {
       now: input.now,
       excludeIds: input.excludeIds,
       keepIds: input.keepIds,
+      agreedPrices: input.agreedPrices,
       vehicleId: input.vehicleId,
       selectedIds: input.selectedIds,
       bodyOverrideIds: input.bodyOverrideIds,

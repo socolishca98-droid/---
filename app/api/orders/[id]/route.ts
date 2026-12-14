@@ -1,3 +1,4 @@
+import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-conflict"
 // app/api/orders/[id]/route.ts
 
 import { requireStaffAuth } from "@/lib/api-auth"
@@ -139,11 +140,27 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const body = await request.json()
-    const { status, assignedDriverId, assignedVehicleId, ...other } = body as {
+    const { status, assignedDriverId, assignedVehicleId, assistantAgreement, ...other } = body as {
+      assistantAgreement?: unknown
       status?: string
       assignedDriverId?: string | null
       assignedVehicleId?: string | null
       [key: string]: unknown
+    }
+
+    if (
+      assistantAgreement !== undefined &&
+      (assistantAgreement !== true ||
+        status !== undefined ||
+        assignedDriverId !== undefined ||
+        assignedVehicleId !== undefined ||
+        Object.keys(other).some((key) => !["negotiationStatus", "agreedPrice"].includes(key)) ||
+        other.negotiationStatus !== "agreed" ||
+        !Number.isSafeInteger(other.agreedPrice) ||
+        (other.agreedPrice as number) <= 0 ||
+        (other.agreedPrice as number) > 2147483647)
+    ) {
+      return NextResponse.json({ success: false, error: "Некорректное согласование помощника" }, { status: 400 })
     }
 
     const forbiddenFields = Object.keys(other).filter((key) =>
@@ -240,6 +257,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         price: true,
         agreedPrice: true,
         negotiationStatus: true,
+        routeId: true,
         assignedDriverId: true,
         assignedVehicleId: true,
         isPaid: true,
@@ -251,6 +269,24 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     if (!existing) {
       return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
+    }
+
+    if (
+      assistantAgreement === true &&
+      (existing.routeId ||
+        existing.assignedDriverId ||
+        existing.assignedVehicleId ||
+        existing.archivedAt ||
+        !["search", "negotiation", "agreed"].includes(normalizeOrderStatus(existing.status) ?? ""))
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "assistant_order_unavailable",
+          error: "Заказ уже назначен, закрыт или недоступен. Обновите данные перед повтором.",
+        },
+        { status: 409 }
+      )
     }
 
     if ("clientName" in otherFields && otherFields.clientName !== null && typeof otherFields.clientName !== "string") {
@@ -385,19 +421,38 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const isCompleting = Boolean(nextStatus && isOrderClosed(nextStatus))
 
     const updatedOrder = await prisma.$transaction(async (tx: any) => {
-      // org-audit: ok — id заказа проверен на принадлежность организации выше
-      const order = await tx.order.update({
-        where: { id },
-        data: {
-          ...(nextStatus && { status: nextStatus }),
-          // Доставка запоминается временем: от него считается отсрочка платежа
-          ...(nextStatus === "delivered" && { deliveredAt: new Date() }),
-          ...(nextDriverId !== undefined && { assignedDriverId: nextDriverId }),
-          ...(nextVehicleId !== undefined && { assignedVehicleId: nextVehicleId }),
-          ...otherFields,
-          ...(clientNameChanged ? { clientId: null } : {}),
-        },
-      })
+      const updateData = {
+        ...(nextStatus && { status: nextStatus }),
+        ...(nextStatus === "delivered" && { deliveredAt: new Date() }),
+        ...(nextDriverId !== undefined && { assignedDriverId: nextDriverId }),
+        ...(nextVehicleId !== undefined && { assignedVehicleId: nextVehicleId }),
+        ...otherFields,
+        ...(clientNameChanged ? { clientId: null } : {}),
+      }
+      let order
+      if (assistantAgreement === true) {
+        // Сравнение и запись одним запросом: помощник не меняет заказ,
+        // который назначили или отредактировали после первоначальной проверки.
+        const claimed = await tx.order.updateMany({
+          where: scopedWhere(__org.organizationId, {
+            id,
+            routeId: null,
+            assignedDriverId: null,
+            assignedVehicleId: null,
+            archivedAt: null,
+            status: existing.status,
+            agreedPrice: existing.agreedPrice ?? null,
+            negotiationStatus: existing.negotiationStatus,
+          }),
+          data: updateData,
+        })
+        if (claimed.count !== 1) throw new Error("assistant_order_changed")
+        order = await tx.order.findFirst({ where: scopedWhere(__org.organizationId, { id }) })
+        if (!order) throw new Error("assistant_order_changed")
+      } else {
+        // org-audit: ok — id заказа проверен на принадлежность организации выше
+        order = await tx.order.update({ where: { id }, data: updateData })
+      }
 
       // Заказ уже едет (или передан водителю), но ни в одном рейсе — значит,
       // в приложении водителя он не появится: точки рейса берутся из Route.
@@ -641,6 +696,21 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       ...(clientWarning ? { warning: clientWarning } : {}),
     })
   } catch (error) {
+    if (error instanceof Error && error.message === "assistant_order_changed")
+      return NextResponse.json(
+        {
+          success: false,
+          code: "assistant_order_unavailable",
+          error: "Заказ изменился или был назначен. Обновите данные перед повтором.",
+        },
+        { status: 409 }
+      )
+    const crewConflict = routeCrewConflict(error)
+    if (crewConflict)
+      return NextResponse.json(
+        { success: false, code: `${crewConflict}_busy`, error: routeCrewConflictMessage(crewConflict) },
+        { status: 409 }
+      )
     const message = error instanceof Error ? error.message : "Order PATCH error"
     console.error("[Order API] PATCH Error:", message)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })

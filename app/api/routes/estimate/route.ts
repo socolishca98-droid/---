@@ -34,7 +34,9 @@ export async function POST(request: NextRequest) {
       key !== "driverId" &&
       key !== "returnToBase" &&
       key !== "operations" &&
-      key !== "userPoints"
+      key !== "userPoints" &&
+      key !== "maxHours" &&
+      key !== "start"
   )
   if (unknown.length > 0) {
     return NextResponse.json(
@@ -63,10 +65,14 @@ export async function POST(request: NextRequest) {
       returnToBase: body.returnToBase === true,
       operations: body.operations,
       userPoints: body.userPoints,
+      maxHours: body.maxHours as number | undefined,
+      start: body.start as { label: string; point: { lat: number; lng: number } } | undefined,
     })
 
     if (result.ok) {
-      return NextResponse.json({ success: true, ...result })
+      // Снимок входа нужен только транзакции создания рейса, не API оценки.
+      const { sourceOrders: _orders, sourceVehicle: _vehicle, sourceCaches: _caches, ...publicResult } = result
+      return NextResponse.json({ success: true, ...publicResult })
     }
 
     if (result.code === "orders_not_found") {
@@ -82,7 +88,9 @@ export async function POST(request: NextRequest) {
       result.code === "vehicle_required" ||
       result.code === "invalid_order_ids" ||
       result.code === "invalid_operations" ||
-      result.code === "invalid_user_points"
+      result.code === "invalid_user_points" ||
+      result.code === "invalid_max_hours" ||
+      result.code === "invalid_start"
     ) {
       return NextResponse.json({ success: false, ...result }, { status: 400 })
     }

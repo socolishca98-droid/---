@@ -96,7 +96,7 @@ const settings = (overrides = {}) => ({ ...R.DEFAULT_SETTINGS, ...overrides })
 async function planOne(orders, vehicleObj, settingsObj = settings()) {
   const result = await R.planVehicle(
     { orders, vehicles: [vehicleObj], settings: settingsObj, regions: REGIONS, now: NOW },
-    vehicleObj,
+    vehicleObj
   )
   return result
 }
@@ -109,9 +109,7 @@ function refKm(a, b, regions, mode) {
   const toRad = (deg) => (deg * Math.PI) / 180
   const dLat = toRad(b.lat - a.lat)
   const dLng = toRad(b.lng - a.lng)
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.sin(dLng / 2) ** 2 * Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat))
+  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat))
   const straight = 2 * R0 * Math.asin(Math.min(1, Math.sqrt(h)))
   return Math.round(straight * (regions[0]?.roadFactor ?? 1.2))
 }
@@ -158,8 +156,7 @@ function reference(orders, v, st, regions) {
     }
     if (clock > st.maxRouteHours + 1e-6) return null
     const shifts = Math.max(1, Math.ceil(driving / limit))
-    const driverPay =
-      v.cost.driverPay.kind === "perShift" ? v.cost.driverPay.perShift * shifts : 0
+    const driverPay = v.cost.driverPay.kind === "perShift" ? v.cost.driverPay.perShift * shifts : 0
     const net = Math.round(revenue - litres * v.cost.fuelPricePerL - perKm * km - driverPay)
     return { net, km, seq: seq.map((item) => item.id) }
   }
@@ -169,7 +166,7 @@ function reference(orders, v, st, regions) {
     list.length <= 1
       ? [list]
       : list.flatMap((item, index) =>
-          perms([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest]),
+          perms([...list.slice(0, index), ...list.slice(index + 1)]).map((rest) => [item, ...rest])
         )
   for (let mask = 1; mask < 1 << orders.length; mask += 1) {
     const subset = orders.filter((_, index) => mask & (1 << index))
@@ -184,10 +181,7 @@ function reference(orders, v, st, regions) {
 
 // ── S1. Выгодный груз туда и обратно ────────────────────────────────────────
 test("S1: кольцо туда-обратно, возврат с грузом", async () => {
-  const orders = [
-    order("there", "Ярославль", "Тула", 60000),
-    order("back", "Тула", "Ярославль", 58000),
-  ]
+  const orders = [order("there", "Ярославль", "Тула", 60000), order("back", "Тула", "Ярославль", 58000)]
   const result = await planOne(orders, vehicle())
   const best = result.recommended
   assert.ok(best, "маршрут должен собраться")
@@ -224,23 +218,18 @@ test("S3: дальний рейс и ближнее кольцо видны од
   const result = await planOne(orders, vehicle(), settings({ maxRouteHours: 120 }))
   assert.ok(result.variants.length >= 2, `вариантов ${result.variants.length}`)
   const hasFar = result.variants.some((plan) => plan.orderIds.includes("far"))
-  const hasRing = result.variants.some(
-    (plan) => plan.orderIds.includes("m2") && plan.orderIds.includes("m4"),
-  )
+  const hasRing = result.variants.some((plan) => plan.orderIds.includes("m2") && plan.orderIds.includes("m4"))
   assert.ok(hasFar, "дальний рейс должен быть в вариантах")
   assert.ok(hasRing, "ближнее кольцо должно быть в вариантах")
   const far = result.variants.find((plan) => plan.orderIds.includes("far"))
   assert.equal(far.returned.kind, "empty", "дальний рейс показан с порожним возвратом на базу")
   assert.ok(far.economics.emptyKm > 1000, `порожний возврат ${far.economics.emptyKm} км`)
-  assert.ok(
-    far.economics.netCommittedRub <= far.economics.netRub,
-    "при сравнении вариантов возврат на базу учтён",
-  )
+  assert.ok(far.economics.netCommittedRub <= far.economics.netRub, "при сравнении вариантов возврат на базу учтён")
 
   const byEmpty = await planOne(orders, vehicle(), settings({ maxRouteHours: 120, ranking: "emptyShare" }))
   assert.ok(
     byEmpty.recommended.economics.emptyShare <= far.economics.emptyShare,
-    "при критерии «меньше порожняка» рекомендация не хуже по порожнему пробегу",
+    "при критерии «меньше порожняка» рекомендация не хуже по порожнему пробегу"
   )
 })
 
@@ -258,7 +247,7 @@ test("S4: ожидание окна погрузки видно в календ�
   const noWindow = await planOne(
     [order("wait", "Ярославль", "Тула", 60000), orders[1]],
     vehicle(),
-    settings({ maxRouteHours: 120 }),
+    settings({ maxRouteHours: 120 })
   )
   const baseline = noWindow.variants.find((item) => item.orderIds.includes("wait"))
   const waited = plan.schedule.waitingHours - baseline.schedule.waitingHours
@@ -268,11 +257,11 @@ test("S4: ожидание окна погрузки видно в календ�
   const shift = (plan.schedule.endAt.getTime() - baseline.schedule.endAt.getTime()) / 3600000
   assert.ok(
     Math.abs(shift - waited) <= 0.5,
-    `ожидание ${waited} ч, а календарь сдвинулся на ${Math.round(shift * 10) / 10} ч`,
+    `ожидание ${waited} ч, а календарь сдвинулся на ${Math.round(shift * 10) / 10} ч`
   )
   assert.ok(
     plan.schedule.events.some((event) => event.kind === "wait"),
-    "ожидание есть в таймлайне",
+    "ожидание есть в таймлайне"
   )
 })
 
@@ -291,7 +280,7 @@ test("S5: сборный рейс везёт три груза, профиль �
   assert.ok(maxKg <= 20000, `в кузове максимум ${maxKg} кг`)
   assert.ok(
     consolidated.capacity.some((item) => item.kg >= 12000),
-    "в какой-то момент ехало больше одного груза — иначе это не сборный рейс",
+    "в какой-то момент ехало больше одного груза — иначе это не сборный рейс"
   )
 })
 
@@ -302,12 +291,9 @@ test("S6: отказ называет объём, а не вес", () => {
   assert.equal(check.fits, false)
   assert.ok(
     check.reasons.some((reason) => /объём/.test(reason)),
-    `причина должна быть про объём: ${check.reasons.join("; ")}`,
+    `причина должна быть про объём: ${check.reasons.join("; ")}`
   )
-  assert.ok(
-    !check.reasons.some((reason) => /тяжелее/.test(reason)),
-    "вес подходит — про вес говорить нельзя",
-  )
+  assert.ok(!check.reasons.some((reason) => /тяжелее/.test(reason)), "вес подходит — про вес говорить нельзя")
 })
 
 // ── S7. Цепочка с несколькими промежуточными городами ───────────────────────
@@ -358,11 +344,11 @@ test("S9: тяжёлый заказ не уходит на лёгкую маши
   const lightPlans = fleet.perVehicle.find((item) => item.vehicleId === "v-5t").variants
   assert.ok(
     lightPlans.every((plan) => !plan.orderIds.includes("heavy")),
-    "18 тонн не могут ехать на пятитонке",
+    "18 тонн не могут ехать на пятитонке"
   )
   assert.ok(
     fleet.perVehicle.some((item) => item.variants.some((plan) => plan.orderIds.includes("heavy"))),
-    "тяжёлый заказ кто-то должен взять",
+    "тяжёлый заказ кто-то должен взять"
   )
 })
 
@@ -388,15 +374,12 @@ test("G2: смена базы меняет маршрут, а не только 
     order("c", "Москва", "Тула", 40000),
   ]
   const fromYar = await planOne(orders, vehicle())
-  const fromMsk = await planOne(
-    orders,
-    vehicle({ id: "v-msk", homeBase: place("Москва") }),
-  )
+  const fromMsk = await planOne(orders, vehicle({ id: "v-msk", homeBase: place("Москва") }))
   assert.ok(fromYar.recommended && fromMsk.recommended)
   assert.notDeepEqual(
     fromYar.recommended.segments.map((segment) => segment.km),
     fromMsk.recommended.segments.map((segment) => segment.km),
-    "расстояния должны считаться от базы, а не быть одинаковыми",
+    "расстояния должны считаться от базы, а не быть одинаковыми"
   )
 })
 
@@ -411,21 +394,21 @@ test("G3: скорость берётся из параметров регион
   const v = vehicle({ id: "v-ekb", homeBase: place("Екатеринбург") })
   const fast = await R.planVehicle(
     { orders, vehicles: [v], settings: settings({ maxRouteHours: 400 }), regions: REGIONS, now: NOW },
-    v,
+    v
   )
   const slow = await R.planVehicle(
     { orders, vehicles: [v], settings: settings({ maxRouteHours: 400 }), regions: slowRegions, now: NOW },
-    v,
+    v
   )
   assert.ok(fast.recommended && slow.recommended)
   assert.equal(
     fast.recommended.economics.totalKm,
     slow.recommended.economics.totalKm,
-    "километры от скорости не зависят",
+    "километры от скорости не зависят"
   )
   assert.ok(
     slow.recommended.schedule.drivingHours > fast.recommended.schedule.drivingHours,
-    `на медленных дорогах вождение дольше: ${slow.recommended.schedule.drivingHours} ч против ${fast.recommended.schedule.drivingHours} ч`,
+    `на медленных дорогах вождение дольше: ${slow.recommended.schedule.drivingHours} ч против ${fast.recommended.schedule.drivingHours} ч`
   )
 
   // Параметры региона работают и на уровне отдельного участка.
@@ -433,9 +416,8 @@ test("G3: скорость берётся из параметров регион
   const engineSlow = new R.DistanceEngine({ regions: slowRegions })
   const leg = { a: v.homeBase, b: orders[0].delivery, mode: "loaded" }
   assert.ok(
-    engineSlow.segment(leg.a, leg.b, leg.mode).hours >
-      engineFast.segment(leg.a, leg.b, leg.mode).hours,
-    "время участка берётся из региона",
+    engineSlow.segment(leg.a, leg.b, leg.mode).hours > engineFast.segment(leg.a, leg.b, leg.mode).hours,
+    "время участка берётся из региона"
   )
 })
 
@@ -445,12 +427,12 @@ test("G5: переход часового пояса виден в календ�
   const v = vehicle({ id: "v-ekb", homeBase: place("Екатеринбург") })
   const result = await R.planVehicle(
     { orders, vehicles: [v], settings: settings({ maxRouteHours: 240 }), regions: REGIONS, now: NOW },
-    v,
+    v
   )
   assert.ok(result.recommended)
   assert.ok(
     result.recommended.schedule.timeZoneBreaks.length > 0,
-    `переходы поясов: ${JSON.stringify(result.recommended.schedule.timeZoneBreaks)}`,
+    `переходы поясов: ${JSON.stringify(result.recommended.schedule.timeZoneBreaks)}`
   )
   const ekb = R.localClock(NOW, "Asia/Yekaterinburg")
   const msk = R.localClock(NOW, "Europe/Moscow")
@@ -496,18 +478,18 @@ test("точность: на малых пулах результат совпа
       result.recommended.economics.netRub,
       expected.net,
       `кейс ${index}: ядро ${result.recommended.economics.netRub} ₽, перебор ${expected.net} ₽ ` +
-        `(${result.recommended.orderIds.join(" → ")} против ${expected.seq.join(" → ")})`,
+        `(${result.recommended.orderIds.join(" → ")} против ${expected.seq.join(" → ")})`
     )
 
     // Сборная модель — дополнительная возможность: она не может ухудшить результат.
     const withConsolidation = await planOne(
       orders,
       vehicle(),
-      settings({ maxRouteHours: 168, ranking: "profit", consolidationEnabled: true }),
+      settings({ maxRouteHours: 168, ranking: "profit", consolidationEnabled: true })
     )
     assert.ok(
       withConsolidation.recommended.economics.netCommittedRub >= expected.net - 1,
-      `кейс ${index}: сборная модель дала хуже перебора (${withConsolidation.recommended.economics.netCommittedRub} ₽)`,
+      `кейс ${index}: сборная модель дала хуже перебора (${withConsolidation.recommended.economics.netCommittedRub} ₽)`
     )
   }
 })
@@ -521,10 +503,7 @@ test("точность: запрет «один груз с одной точк�
     order("c", "Москва", "Ярославль", 44000, { weightKg: 4000 }),
   ]
   const result = await planOne(orders, vehicle(), settings({ maxRouteHours: 168 }))
-  assert.ok(
-    result.recommended.orderIds.length >= 2,
-    `взято ${result.recommended.orderIds.length} плеча`,
-  )
+  assert.ok(result.recommended.orderIds.length >= 2, `взято ${result.recommended.orderIds.length} плеча`)
   const startsFromHome = result.recommended.orderIds.length >= 2
   assert.ok(startsFromHome)
 })
@@ -536,23 +515,17 @@ test("экономика: каждая статья учитывается од�
   const baseNet = base.recommended.economics.netRub
   const km = base.recommended.economics.totalKm
 
-  const pricierFuel = await planOne(
-    orders,
-    vehicle({ cost: cost({ fuelPricePerL: 80 }) }),
-  )
+  const pricierFuel = await planOne(orders, vehicle({ cost: cost({ fuelPricePerL: 80 }) }))
   const fuelDelta = baseNet - pricierFuel.recommended.economics.netRub
   const litres = base.recommended.economics.fuelRub / 70
   assert.ok(
     Math.abs(fuelDelta - Math.round(litres * 10)) <= 2,
-    `рост цены топлива на 10 ₽ дал ${fuelDelta} ₽ при ${Math.round(litres)} л`,
+    `рост цены топлива на 10 ₽ дал ${fuelDelta} ₽ при ${Math.round(litres)} л`
   )
 
   const pricierTires = await planOne(orders, vehicle({ cost: cost({ tiresPerKm: 3.5 }) }))
   const tiresDelta = baseNet - pricierTires.recommended.economics.netRub
-  assert.ok(
-    Math.abs(tiresDelta - Math.round(km)) <= 2,
-    `рост шин на 1 ₽/км дал ${tiresDelta} ₽ при ${km} км`,
-  )
+  assert.ok(Math.abs(tiresDelta - Math.round(km)) <= 2, `рост шин на 1 ₽/км дал ${tiresDelta} ₽ при ${km} км`)
 })
 
 test("экономика: водитель по правилу «за смену» оплачивается за смены", async () => {
@@ -567,7 +540,12 @@ test("валидатор: находит превышение вместимос
   const orders = [order("a", "Ярославль", "Тула", 60000)]
   const result = await planOne(orders, vehicle())
   const plan = JSON.parse(JSON.stringify(result.recommended))
-  plan.stops = plan.stops.map((stop) => ({ ...stop, startAt: new Date(stop.startAt), arriveAt: new Date(stop.arriveAt), endAt: new Date(stop.endAt) }))
+  plan.stops = plan.stops.map((stop) => ({
+    ...stop,
+    startAt: new Date(stop.startAt),
+    arriveAt: new Date(stop.arriveAt),
+    endAt: new Date(stop.endAt),
+  }))
   plan.schedule = { ...plan.schedule, startAt: new Date(plan.schedule.startAt), endAt: new Date(plan.schedule.endAt) }
   plan.economics = { ...plan.economics, netRub: plan.economics.netRub + 1000 }
   const check = R.validatePlan(plan, orders, vehicle(), settings())
@@ -597,13 +575,10 @@ test("валидатор: все варианты плана проходят п
 test("производительность: 40 заказов строятся за разумное время", async () => {
   const cities = Object.keys(CITIES)
   const orders = Array.from({ length: 40 }, (_, index) =>
-    order(
-      `l${index}`,
-      cities[index % cities.length],
-      cities[(index * 3 + 1) % cities.length],
-      40000 + index * 1500,
-      { weightKg: 3000 + (index % 5) * 2000, volumeM3: 10 + (index % 4) * 5 },
-    ),
+    order(`l${index}`, cities[index % cities.length], cities[(index * 3 + 1) % cities.length], 40000 + index * 1500, {
+      weightKg: 3000 + (index % 5) * 2000,
+      volumeM3: 10 + (index % 4) * 5,
+    })
   )
   const started = Date.now()
   const result = await planOne(orders, vehicle(), settings({ maxRouteHours: 120 }))
@@ -614,7 +589,7 @@ test("производительность: 40 заказов строятся �
   console.log(
     `  40 заказов: ${elapsed} мс, состояний ${result.stats.consideredStates}, ` +
       `отсечено ${result.stats.prunedStates}, расстояний ${result.stats.distanceCalls} ` +
-      `(из кеша ${result.stats.distanceCacheHits}), точный: ${result.stats.exact}`,
+      `(из кеша ${result.stats.distanceCacheHits}), точный: ${result.stats.exact}`
   )
 })
 
@@ -636,10 +611,7 @@ test("G1: маршруты с базы Ярославль проходят не�
   })
   assert.ok(fleet.plans.length >= 1, "маршруты собраны")
   for (const item of fleet.validations) {
-    assert.ok(
-      item.result.ok,
-      `${item.planId}: ${item.result.issues.map((issue) => issue.message).join("; ")}`,
-    )
+    assert.ok(item.result.ok, `${item.planId}: ${item.result.issues.map((issue) => issue.message).join("; ")}`)
   }
 })
 
@@ -679,7 +651,7 @@ test("G4: возврат из гор считается по параметра�
   }
   const result = await R.planVehicle(
     { orders: [far], vehicles: [v], settings: settings({ maxRouteHours: 96 }), regions, now: NOW },
-    v,
+    v
   )
   const plan = result.recommended
   assert.ok(plan)
@@ -690,7 +662,7 @@ test("G4: возврат из гор считается по параметра�
   const straight = R.straightKm(v.homeBase.point, far.delivery.point)
   assert.ok(
     back.km > straight * 1.3,
-    `возврат ${back.km} км при прямой ${Math.round(straight)} км: горный коэффициент не применён`,
+    `возврат ${back.km} км при прямой ${Math.round(straight)} км: горный коэффициент не применён`
   )
 
   // Расстояние симметрично: участок не должен зависеть от направления расчёта.
@@ -708,41 +680,29 @@ test("оплата водителя: все правила дают свою ц�
   const hours = base.recommended.schedule
   const worked = hours.drivingHours + hours.handlingHours + hours.waitingHours
 
-  const perKm = await planOne(
-    orders,
-    vehicle({ cost: cost({ driverPay: { kind: "perKm", perKm: 6 } }) }),
-  )
+  const perKm = await planOne(orders, vehicle({ cost: cost({ driverPay: { kind: "perKm", perKm: 6 } }) }))
   assert.equal(perKm.recommended.economics.driverRub, Math.round(6 * km))
 
-  const perHour = await planOne(
-    orders,
-    vehicle({ cost: cost({ driverPay: { kind: "perHour", perHour: 700 } }) }),
-  )
+  const perHour = await planOne(orders, vehicle({ cost: cost({ driverPay: { kind: "perHour", perHour: 700 } }) }))
   assert.ok(
     Math.abs(perHour.recommended.economics.driverRub - Math.round(700 * worked)) <= 1,
-    `по часам: ${perHour.recommended.economics.driverRub} при ${Math.round(worked * 10) / 10} ч работы`,
+    `по часам: ${perHour.recommended.economics.driverRub} при ${Math.round(worked * 10) / 10} ч работы`
   )
 
-  const perTrip = await planOne(
-    orders,
-    vehicle({ cost: cost({ driverPay: { kind: "perTrip", perTrip: 15000 } }) }),
-  )
+  const perTrip = await planOne(orders, vehicle({ cost: cost({ driverPay: { kind: "perTrip", perTrip: 15000 } }) }))
   assert.equal(perTrip.recommended.economics.driverRub, 15000)
 
   const mixed = await planOne(
     orders,
-    vehicle({ cost: cost({ driverPay: { kind: "mixed", basePerShift: 5000, perKm: 4 } }) }),
+    vehicle({ cost: cost({ driverPay: { kind: "mixed", basePerShift: 5000, perKm: 4 } }) })
   )
-  assert.equal(
-    mixed.recommended.economics.driverRub,
-    5000 * Math.max(1, mixed.recommended.schedule.shifts) + 4 * km,
-  )
+  assert.equal(mixed.recommended.economics.driverRub, 5000 * Math.max(1, mixed.recommended.schedule.shifts) + 4 * km)
 
   // Ни одна статья не задвоена: остаток = выручка минус ровно перечисленные статьи.
   const e = perKm.recommended.economics
   assert.equal(
     e.netRub,
-    e.revenue - e.fuelRub - e.driverRub - e.maintenanceRub - e.tiresRub - e.otherRub - (e.tollsRub ?? 0),
+    e.revenue - e.fuelRub - e.driverRub - e.maintenanceRub - e.tiresRub - e.otherRub - (e.tollsRub ?? 0)
   )
 })
 
@@ -755,20 +715,17 @@ test("оплата по часам: ожидание окна стоит ден�
       window: { pickup: { from: future }, delivery: {} },
     }),
   ]
-  const byHour = await planOne(
-    orders,
-    vehicle({ cost: cost({ driverPay: { kind: "perHour", perHour: 700 } }) }),
-  )
+  const byHour = await planOne(orders, vehicle({ cost: cost({ driverPay: { kind: "perHour", perHour: 700 } }) }))
   const byShift = await planOne(orders, vehicle())
   const wait = byHour.recommended.schedule.waitingHours
   assert.ok(wait > 10, `ожидание ${wait} ч`)
   assert.ok(
     byHour.recommended.economics.driverRub > 700 * 10,
-    `по часам оплата за ожидание: ${byHour.recommended.economics.driverRub} ₽`,
+    `по часам оплата за ожидание: ${byHour.recommended.economics.driverRub} ₽`
   )
   assert.ok(
     byShift.recommended.economics.driverRub < byHour.recommended.economics.driverRub,
-    "по сменам простой не оплачивается отдельно",
+    "по сменам простой не оплачивается отдельно"
   )
 })
 
@@ -792,7 +749,7 @@ test("настройки одной организации не меняют р�
       regions: REGIONS,
       now: NOW,
     },
-    v1,
+    v1
   )
   const together = await R.planFleet({
     orders: [...ordersOrg1, org2Order],
@@ -805,7 +762,7 @@ test("настройки одной организации не меняют р�
   assert.equal(
     org1After.recommended.economics.netRub,
     alone.recommended.economics.netRub,
-    "расчёт первой организации изменился от присутствия второй",
+    "расчёт первой организации изменился от присутствия второй"
   )
   // Автопарк считается по одной организации: чужая машина в расчёт не попадает.
   assert.equal(together.perVehicle.length, 1, "в план попала только своя машина")
@@ -820,7 +777,7 @@ test("настройки одной организации не меняют р�
       regions: REGIONS,
       now: NOW,
     },
-    v2,
+    v2
   )
   assert.deepEqual(second.recommended.orderIds, ["b1"], "у второй организации свой заказ")
   assert.equal(second.organisationId, "org-2", "план помечен организацией машины")
@@ -828,7 +785,7 @@ test("настройки одной организации не меняют р�
   assert.notEqual(
     second.recommended.economics.netRub,
     alone.recommended.economics.netRub,
-    "свои ставки дают свою экономику",
+    "свои ставки дают свою экономику"
   )
 })
 
@@ -846,7 +803,7 @@ test("сборная модель: маршруты валидны и не ху�
         order(`c${index}`, from, to, 40000 + Math.round(random(index + 3) * 6) * 20000, {
           weightKg: 3000 + Math.round(random(index + 5) * 5) * 1500,
           volumeM3: 10 + Math.round(random(index + 9) * 4) * 5,
-        }),
+        })
       )
     }
     if (orders.length < 2) continue
@@ -860,7 +817,7 @@ test("сборная модель: маршруты валидны и не ху�
     for (const item of fleet.validations) {
       assert.ok(
         item.result.ok,
-        `seed ${seed} ${item.planId}: ${item.result.issues.map((issue) => issue.message).join("; ")}`,
+        `seed ${seed} ${item.planId}: ${item.result.issues.map((issue) => issue.message).join("; ")}`
       )
     }
     // Каждый сборный вариант обязан быть физически исполнимым: на каждом
@@ -887,6 +844,34 @@ test("убыточный рейс не выдаётся за рекоменда�
   assert.ok(plan.economics.netRub < 0)
   assert.ok(
     plan.warnings.some((warning) => /убыточен/.test(warning)),
-    `причина должна быть словами: ${plan.warnings.join("; ")}`,
+    `причина должна быть словами: ${plan.warnings.join("; ")}`
   )
+})
+
+test("валидатор: обнаруживает пропущенные, недоставленные и посторонние заказы", async () => {
+  const orders = [order("a", "Ярославль", "Тула", 60000)]
+  const result = await planOne(orders, vehicle())
+  const plan = result.recommended
+  assert.ok(plan)
+  const noUnload = { ...plan, stops: plan.stops.filter((stop) => stop.kind !== "unload") }
+  assert.ok(
+    R.validatePlan(noUnload, orders, vehicle(), settings()).issues.some((issue) => /не выгружен/.test(issue.message))
+  )
+  const missing = { ...plan, stops: plan.stops.filter((stop) => stop.orderId !== "a") }
+  assert.ok(
+    R.validatePlan(missing, orders, vehicle(), settings()).issues.some((issue) => /не погружен/.test(issue.message))
+  )
+  const other = { ...plan, stops: [{ ...plan.stops[0], orderId: "чужой" }, ...plan.stops] }
+  assert.ok(
+    R.validatePlan(other, orders, vehicle(), settings()).issues.some((issue) =>
+      /неизвестному заказу/.test(issue.message)
+    )
+  )
+})
+
+test("валидатор: отсутствие объёма машины не означает нулевой объём кузова", async () => {
+  const orders = [order("a", "Ярославль", "Тула", 60000)]
+  const result = await planOne(orders, vehicle())
+  const check = R.validatePlan(result.recommended, orders, vehicle({ capacityM3: 0 }), settings())
+  assert.ok(!check.issues.some((issue) => issue.rule === "вместимость" && /объём/.test(issue.message)))
 })

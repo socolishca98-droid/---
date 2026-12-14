@@ -18,6 +18,7 @@ import { sequentialOperations, validateManualOperations, type ManualOperation } 
 import { cityKey, parseAddress } from "./geo/address"
 import { geocodeRoutePlaces } from "./geo/route-geocoder"
 import { loadPlaces as loadPlacesGeo } from "./geo/places"
+import { atiOrderPlaces } from "./geo/ati-points"
 import {
   baseFromSettings,
   orderFromOrderRow,
@@ -29,7 +30,7 @@ import {
   type VehicleRow,
 } from "./adapter"
 import { materialize } from "./builder"
-import { compatible } from "./compatibility"
+import { bodyClass, compatible } from "./compatibility"
 import { DistanceEngine } from "./distance"
 import type { CapacityMove } from "./capacity"
 import type { Place, RoutePlan } from "./types"
@@ -107,6 +108,19 @@ export type ManualEstimateSuccess = {
   /** Возврат на базу включён в пробег и остаток, если база задана. */
   returnIncluded: boolean
   operations: ManualOperation[]
+  /** Серверный снимок входа для проверки изменений перед сохранением рейса. */
+  sourceOrders: Array<OrderRow & { status: string; atiCacheId: string | null }>
+  sourceVehicle: VehicleRow
+  sourceCaches: Array<{
+    id: string
+    routeFrom: string
+    routeTo: string
+    rawJson: string | null
+    truckType: string | null
+    status: string
+    loadingDate: Date | null
+    unloadingDate: Date | null
+  }>
   start: {
     kind: "driver" | "pickup" | "selected"
     point: { lat: number; lng: number }
@@ -115,6 +129,7 @@ export type ManualEstimateSuccess = {
   }
   endBase: { lat: number; lng: number } | null
   places: Record<string, { lat: number; lng: number }>
+  orderPlaces: Record<string, { fromPoint: { lat: number; lng: number }; toPoint: { lat: number; lng: number } }>
   vehicle: {
     id: string
     plate: string
@@ -225,6 +240,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
 
   type SelectedOrderRow = OrderRow & {
     organizationId: string | null
+    atiCacheId: string | null
     status: string
     routeId: string | null
   }
@@ -233,6 +249,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     select: {
       id: true,
       organizationId: true,
+      atiCacheId: true,
       routeFrom: true,
       routeTo: true,
       distance: true,
@@ -343,18 +360,57 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
       userPointAddresses.push(address)
     }
   }
+  const cacheIds = [...new Set(rows.map((row) => row.atiCacheId).filter((id): id is string => Boolean(id)))]
+  const linkedCaches = cacheIds.length
+    ? await prisma.atiCache.findMany({
+        where: scopedWhere(input.organizationId, { id: { in: cacheIds } }),
+        select: {
+          id: true,
+          routeFrom: true,
+          routeTo: true,
+          rawJson: true,
+          truckType: true,
+          status: true,
+          loadingDate: true,
+          unloadingDate: true,
+        },
+      })
+    : []
+  const cacheById = new Map(linkedCaches.map((row) => [row.id, row]))
+  const geocodeNeeded = new Set<string>()
+  for (const row of rows) {
+    const specific = atiOrderPlaces(row, row.atiCacheId ? cacheById.get(row.atiCacheId) : null, new Map())
+    if (!specific.pickup && !userPoints.has(cityKey(row.routeFrom))) geocodeNeeded.add(row.routeFrom)
+    if (!specific.delivery && !userPoints.has(cityKey(row.routeTo))) geocodeNeeded.add(row.routeTo)
+  }
   const located = await loadPlacesGeo(cities, geoSource, {
     preferredRegion: baseRegionHint,
     // Если справочник и проверенный кэш не знают точку, ищем её по имени
     // и региону. Ответ геокодера остаётся предварительным, а не verified.
-    geocode: geocodeRoutePlaces,
+    geocode: (batch) => geocodeRoutePlaces(batch.filter((address) => geocodeNeeded.has(address))),
     geocodeLimit: 100,
     preciseAddresses: true,
     userPoints,
   })
-  if (located.unresolved.length > 0) {
+  const specificById = new Map(
+    rows.map((row) => {
+      const specific = atiOrderPlaces(row, row.atiCacheId ? cacheById.get(row.atiCacheId) : null, located.places)
+      // Явно выбранная логистом точка важнее координаты из объявления.
+      if (userPoints.has(cityKey(row.routeFrom))) specific.pickup = undefined
+      if (userPoints.has(cityKey(row.routeTo))) specific.delivery = undefined
+      return [row.id, specific] as const
+    })
+  )
+  const requiredFallback = new Set<string>()
+  for (const row of rows) {
+    const specific = specificById.get(row.id)
+    if (!specific?.pickup) requiredFallback.add(row.routeFrom)
+    if (!specific?.delivery) requiredFallback.add(row.routeTo)
+  }
+  const unresolved = located.unresolved.filter((item) => requiredFallback.has(item.raw))
+  if (unresolved.length > 0) {
     // A city centre is only an initial map viewport, never a selected address.
-    const hints = located.unresolved.map(({ raw }) => {
+    const hints = unresolved.map(({ raw }) => {
       const parsed = parseAddress(raw)
       return parsed.city ? [parsed.city, parsed.region].filter(Boolean).join(", ") : ""
     })
@@ -363,7 +419,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
       ok: false,
       code: "route_not_ready",
       error: "Не удалось определить координаты части точек — маршрут не посчитан",
-      unresolved: located.unresolved.map((item, index) => ({
+      unresolved: unresolved.map((item, index) => ({
         raw: item.raw,
         status: item.status,
         note: item.note ?? null,
@@ -378,11 +434,25 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   const builtOrders = [] as NonNullable<ReturnType<typeof orderFromOrderRow>["order"]>[]
   const unpriced: Array<{ id: string; reason: string }> = []
   for (const row of adaptRows) {
-    const built = orderFromOrderRow(row, located.places, input.organizationId, located.statuses)
+    const built = orderFromOrderRow(
+      row,
+      located.places,
+      input.organizationId,
+      located.statuses,
+      specificById.get(row.id)
+    )
     if (!built.order) {
       orderProblems.push(...built.problems.map((problem) => `${row.id}: ${problem}`))
       continue
     }
+    // Тип кузова в объявлении ATI не является типом погрузки заказа.
+    // Не теряем его при переносе груза в заказ и повторном расчёте.
+    const cache = row.atiCacheId ? cacheById.get(row.atiCacheId) : null
+    if (cache?.truckType) built.order.bodyRequired = [bodyClass(cache.truckType)]
+    if (cache?.loadingDate)
+      built.order.window.pickup = { ...built.order.window.pickup, from: cache.loadingDate.toISOString() }
+    if (cache?.unloadingDate)
+      built.order.window.delivery = { ...built.order.window.delivery, from: cache.unloadingDate.toISOString() }
     // This screen measures the selected addresses, not a potentially stale
     // city-to-city kilometre value saved with the order.
     built.order.exchangeKm = null
@@ -528,11 +598,23 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   const economics = {
     ...plan.economics,
     status:
-      (located.geocoded.length || userPoints.size) && plan.economics.status === "complete"
+      (located.geocoded.length ||
+        userPoints.size ||
+        [...specificById.values()].some((item) => item.pickup || item.delivery)) &&
+      plan.economics.status === "complete"
         ? ("preliminary" as const)
         : plan.economics.status,
   }
+  const atiPointsUsed = [...specificById.values()].some((item) => item.pickup || item.delivery)
   const warnings = [
+    ...(cacheIds.some((id) => !cacheById.has(id))
+      ? [
+          "Не найдены исходные объявления ATI некоторых заказов: проверьте даты, требования кузова и адреса у фрахтователя.",
+        ]
+      : []),
+    ...(atiPointsUsed
+      ? ["Координаты из объявления ATI предварительные — уточните склады у отправителя и получателя."]
+      : []),
     ...(userPoints.size
       ? [`Точки выбраны логистом на карте: ${userPointAddresses.join(", ")}. Проверьте их точность.`]
       : []),
@@ -575,6 +657,9 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
       stopsCount: plan.stops.length,
     },
     operations,
+    sourceOrders: adaptRows,
+    sourceVehicle: vehicleOrg,
+    sourceCaches: linkedCaches,
     baseIncluded: false,
     returnIncluded: includeReturn,
     start: {
@@ -592,6 +677,9 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
         const place = located.places.get(cityKey(raw))
         return place ? [[raw, place.point]] : []
       })
+    ),
+    orderPlaces: Object.fromEntries(
+      builtOrders.map((order) => [order.id, { fromPoint: order.pickup.point!, toPoint: order.delivery.point! }])
     ),
     vehicle: {
       id: vehicle.id,

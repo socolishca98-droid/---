@@ -1,6 +1,9 @@
+import { matchesExpectedQuote } from "@/lib/routing/expected-quote"
+import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-conflict"
 import { cityKey } from "@/lib/routing/geo/address"
 import { estimateManualRoute } from "@/lib/routing/manual"
 import type { ManualRouteSnapshot } from "@/lib/routing/manual-operations"
+import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 // app/api/routes/route.ts
 // Рейсы (задача 2: Route — настоящая модель в БД, а не «виртуальная» группа заказов)
 //
@@ -72,6 +75,9 @@ type CreateRouteBody = {
   manualRoute?: {
     operations: unknown
     userPoints?: unknown
+    expectedPoints?: unknown
+    expectedQuote?: unknown
+    expectedWarnings?: unknown
     returnToBase: boolean
     maxHours?: number
     start?: { label: string; point: { lat: number; lng: number } }
@@ -448,6 +454,48 @@ export async function POST(request: NextRequest) {
         start: body.manualRoute.start,
       })
       if (!manualEstimate.ok) return NextResponse.json({ success: false, ...manualEstimate }, { status: 422 })
+      if (
+        body.manualRoute.expectedPoints !== undefined &&
+        !matchesExpectedPoints(body.manualRoute.expectedPoints, manualEstimate.operations, manualEstimate.orderPlaces)
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "route_points_changed",
+            error: "Координаты точек изменились после подбора. Пересоберите маршрут и проверьте адреса.",
+          },
+          { status: 409 }
+        )
+      }
+      const actualWarnings = manualEstimate.plan.warnings
+      if (
+        body.manualRoute.expectedWarnings !== undefined &&
+        (!Array.isArray(body.manualRoute.expectedWarnings) ||
+          body.manualRoute.expectedWarnings.length !== actualWarnings.length ||
+          body.manualRoute.expectedWarnings.some((warning, index) => warning !== actualWarnings[index]))
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "route_warnings_changed",
+            error: "Предупреждения рейса изменились. Пересчитайте и проверьте условия.",
+          },
+          { status: 409 }
+        )
+      }
+      if (
+        body.manualRoute.expectedQuote !== undefined &&
+        !matchesExpectedQuote(body.manualRoute.expectedQuote, manualEstimate.plan.economics)
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: "route_quote_changed",
+            error: "Расчёт рейса изменился после подтверждения. Обновите расчёт и проверьте суммы.",
+          },
+          { status: 409 }
+        )
+      }
     }
 
     // ── Машина и водитель: необязательны ──
@@ -633,6 +681,94 @@ export async function POST(request: NextRequest) {
         : null
 
     const created = await prisma.$transaction(async (tx: any) => {
+      // Ручной маршрут (включая помощника) рассчитан до транзакции. Сначала
+      // блокируем экипаж в порядке водитель → машина, затем проверяем занятость
+      // и неизменность параметров, по которым только что считали маршрут.
+      if (manualEstimate?.ok && vehicle) {
+        if (driverId) {
+          const currentDriver = await tx.driver.findFirst({
+            where: scopedWhere(org.organizationId, { id: driverId, archivedAt: null }),
+            select: { status: true, vehicleId: true },
+          })
+          if (
+            !currentDriver ||
+            currentDriver.status !== "available" ||
+            (currentDriver.vehicleId && currentDriver.vehicleId !== vehicle.id)
+          )
+            throw new Error("route_driver_busy")
+          const driverLock = await tx.driver.updateMany({
+            where: scopedWhere(org.organizationId, {
+              id: driverId,
+              archivedAt: null,
+              status: currentDriver.status,
+              vehicleId: currentDriver.vehicleId ?? null,
+            }),
+            data: { status: currentDriver.status },
+          })
+          if (driverLock.count !== 1) throw new Error("route_driver_busy")
+          const occupied = await tx.route.findFirst({
+            where: scopedWhere(org.organizationId, { driverId, status: { notIn: ["completed", "cancelled"] } }),
+            select: { id: true },
+          })
+          if (occupied) throw new Error("route_driver_busy")
+        }
+        // Быстрый отказ по уже занятой машине; повтор после блокировки ниже
+        // нужен для случая, когда другой запрос успел между чтением и записью.
+        const existingRoute = await tx.route.findFirst({
+          where: scopedWhere(org.organizationId, {
+            vehicleId: vehicle.id,
+            status: { notIn: ["completed", "cancelled"] },
+          }),
+          select: { id: true },
+        })
+        if (existingRoute) throw new Error("route_vehicle_busy_or_changed")
+        const source = manualEstimate.sourceVehicle
+        const reserved = await tx.vehicle.updateMany({
+          where: scopedWhere(org.organizationId, {
+            id: vehicle.id,
+            archivedAt: null,
+            status: "available",
+            capacity: source.capacity,
+            volume: source.volume ?? null,
+            type: source.type,
+            fuelConsumptionPer100: source.fuelConsumptionPer100 ?? null,
+            operatingCostPerKm: source.operatingCostPerKm ?? null,
+          }),
+          data: { status: "in_use" },
+        })
+        if (reserved.count !== 1) throw new Error("route_vehicle_busy_or_changed")
+        const occupied = await tx.route.findFirst({
+          where: scopedWhere(org.organizationId, {
+            vehicleId: vehicle.id,
+            status: { notIn: ["completed", "cancelled"] },
+          }),
+          select: { id: true },
+        })
+        if (occupied) throw new Error("route_vehicle_busy_or_changed")
+        if (driverId && (await findVehicleOccupant(tx, vehicle.id, driverId, org.organizationId))) {
+          throw new Error("route_vehicle_busy_or_changed")
+        }
+      }
+      if (manualEstimate?.ok) {
+        // Точки и требования кузова ATI не должны измениться между повторным
+        // расчётом и сохранением рейса. Условная запись берёт блокировку строки.
+        for (const cache of manualEstimate.sourceCaches) {
+          const locked = await tx.atiCache.updateMany({
+            where: scopedWhere(org.organizationId, {
+              id: cache.id,
+              routeFrom: cache.routeFrom,
+              routeTo: cache.routeTo,
+              rawJson: cache.rawJson ?? null,
+              truckType: cache.truckType ?? null,
+              loadingDate: cache.loadingDate ?? null,
+              unloadingDate: cache.unloadingDate ?? null,
+              status: cache.status,
+            }),
+            data: { status: cache.status },
+          })
+          if (locked.count !== 1) throw new Error("route_order_changed")
+        }
+      }
       const route = await tx.route.create({
         data: {
           organizationId: org.organizationId,
@@ -674,8 +810,8 @@ export async function POST(request: NextRequest) {
             id: order.id,
             from: order.routeFrom,
             to: order.routeTo,
-            fromPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeFrom] : null!,
-            toPoint: manualEstimate!.ok ? manualEstimate!.places[order.routeTo] : null!,
+            fromPoint: manualEstimate!.ok ? manualEstimate!.orderPlaces[order.id].fromPoint : null!,
+            toPoint: manualEstimate!.ok ? manualEstimate!.orderPlaces[order.id].toPoint : null!,
             fromSource:
               Array.isArray(body.manualRoute?.userPoints) &&
               body.manualRoute.userPoints.some(
@@ -732,8 +868,31 @@ export async function POST(request: NextRequest) {
         const current = normalizeOrderStatus(order.status)
         const next = canChangeOrderStatus(order.status, "in_route") ? "in_route" : current
 
+        const estimatedOrder = manualEstimate?.ok
+          ? manualEstimate.sourceOrders.find((item) => item.id === order.id)
+          : null
+        if (manualEstimate?.ok && !estimatedOrder) throw new Error("route_order_changed")
         const claimed = await tx.order.updateMany({
-          where: scopedWhere(org.organizationId, { id: order.id, routeId: null, status: order.status }),
+          where: scopedWhere(org.organizationId, {
+            id: order.id,
+            routeId: null,
+            status: estimatedOrder?.status ?? order.status,
+            ...(estimatedOrder
+              ? {
+                  routeFrom: estimatedOrder.routeFrom,
+                  routeTo: estimatedOrder.routeTo,
+                  distance: estimatedOrder.distance,
+                  weight: estimatedOrder.weight,
+                  volume: estimatedOrder.volume ?? null,
+                  price: estimatedOrder.price ?? null,
+                  agreedPrice: estimatedOrder.agreedPrice ?? null,
+                  priceStatus: estimatedOrder.priceStatus ?? null,
+                  loadingType: estimatedOrder.loadingType ?? null,
+                  deadline: estimatedOrder.deadline ?? null,
+                  atiCacheId: estimatedOrder.atiCacheId ?? null,
+                }
+              : {}),
+          }),
           data: {
             routeId: route.id,
             routeSequence: sequence,
@@ -890,11 +1049,39 @@ export async function POST(request: NextRequest) {
       warnings: jointLoadWarning && !manualEstimate?.ok ? [jointLoadWarning] : [],
     })
   } catch (error) {
+    const crewConflict = routeCrewConflict(error)
+    if (crewConflict)
+      return NextResponse.json(
+        { success: false, code: `${crewConflict}_busy`, error: routeCrewConflictMessage(crewConflict) },
+        { status: 409 }
+      )
     const message = error instanceof Error ? error.message : "Route creation error"
     console.error("[Routes API] POST /api/routes error:", message, error)
+    if (message === "route_driver_busy")
+      return NextResponse.json(
+        {
+          success: false,
+          code: "driver_busy",
+          error: "Водитель уже назначен на другой рейс или недоступен. Выберите другого водителя.",
+        },
+        { status: 409 }
+      )
+    if (message === "route_vehicle_busy_or_changed")
+      return NextResponse.json(
+        {
+          success: false,
+          code: "vehicle_busy_or_changed",
+          error: "Машина занята, недоступна или её данные изменились. Обновите данные и пересоберите маршрут.",
+        },
+        { status: 409 }
+      )
     if (message === "route_order_changed")
       return NextResponse.json(
-        { success: false, error: "Заказ изменился или уже включён в рейс. Обновите список и повторите расчёт." },
+        {
+          success: false,
+          code: "order_changed",
+          error: "Заказ или данные груза изменились либо заказ уже включён в рейс. Обновите список и повторите расчёт.",
+        },
         { status: 409 }
       )
     if ((error as { code?: string })?.code === "P2021")

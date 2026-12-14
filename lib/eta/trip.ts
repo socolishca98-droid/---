@@ -138,6 +138,8 @@ export interface TripStageForecast {
   /** Откуда → куда (для движения) */
   from?: Coordinates
   to?: Coordinates
+  /** Точка погрузки или выгрузки, в том числе для складов одного города. */
+  point?: Coordinates
   /** Расстояние плеча, м */
   distanceM?: number
   /** Плановое начало и конец этапа */
@@ -445,6 +447,7 @@ export function calculateTripEta(stages: readonly TripStageInput[], options: Tri
       address: stage.address,
       from: stage.from,
       to: stage.to,
+      point: stage.point,
       distanceM: stage.distanceM ?? undefined,
       actualStartAt: stage.actualStartAt ?? null,
       actualEndAt: stage.actualEndAt ?? null,

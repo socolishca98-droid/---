@@ -3062,6 +3062,20 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/routes/prepare:
+    post:
+      tags: [routes]
+      summary: routes/prepare
+      x-source: app/api/routes/prepare/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/sidebar-counts:
     get:
       tags: [sidebar-counts]

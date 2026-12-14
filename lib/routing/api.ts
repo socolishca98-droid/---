@@ -38,6 +38,7 @@ export interface PlanRequest {
   now: Date
   excludeIds?: string[]
   keepIds?: string[]
+  agreedPrices?: Array<{ id: string; amount: number }>
   vehicleId?: string
   selectedIds?: string[]
   bodyOverrideIds?: string[]
@@ -83,6 +84,23 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
     return value.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, IDS_MAX)
   }
 
+  const keepIds = idList(raw.keepIds)
+  const kept = new Set(keepIds ?? [])
+  const agreedPrices = Array.isArray(raw.agreedPrices)
+    ? raw.agreedPrices.slice(0, IDS_MAX).flatMap((item: unknown) => {
+        if (!item || typeof item !== "object") return []
+        const value = item as Record<string, unknown>
+        return typeof value.id === "string" &&
+          kept.has(value.id) &&
+          typeof value.amount === "number" &&
+          Number.isSafeInteger(value.amount) &&
+          value.amount > 0 &&
+          value.amount <= 2147483647
+          ? [{ id: value.id, amount: value.amount }]
+          : []
+      })
+    : undefined
+
   const point = raw.start && typeof raw.start === "object" ? (raw.start as Record<string, unknown>) : null
   const coords = point?.point && typeof point.point === "object" ? (point.point as Record<string, unknown>) : null
   const lat = coords?.lat,
@@ -114,7 +132,8 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
     source,
     now: moment,
     excludeIds: idList(raw.excludeIds),
-    keepIds: idList(raw.keepIds),
+    keepIds,
+    agreedPrices,
     vehicleId: typeof raw.vehicleId === "string" && raw.vehicleId.length > 0 ? raw.vehicleId : undefined,
   }
 }

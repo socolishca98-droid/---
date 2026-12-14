@@ -113,6 +113,8 @@ async function callEstimate(body: unknown, cookie?: string) {
 
 beforeEach(async () => {
   world = seedWorld()
+  // Машина и водитель свободны, когда тест создаёт новый рейс.
+  memoryDb.find("route", world.routeA)!.status = "completed"
   // заказы seedWorld уже привязаны к рейсам: каждый тест решает сам
   for (const id of [world.orderA, world.orderB]) {
     const row = memoryDb.find("order", id)

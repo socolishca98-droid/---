@@ -14,16 +14,7 @@
 
 import { bodyClass } from "./compatibility"
 import { fuelPriceForRegion } from "../fleet/fuel-price"
-import type {
-  CostGap,
-  CostProfile,
-  LoadOrder,
-  PayRule,
-  Place,
-  RegionParams,
-  Settings,
-  Vehicle,
-} from "./types"
+import type { CostGap, CostProfile, LoadOrder, PayRule, Place, RegionParams, Settings, Vehicle } from "./types"
 import { CITY_TIMEZONES, timeZoneForRegion } from "./timezones"
 import { cityKey, cityLookupKey, parseAddress } from "./geo/address"
 import { parseAtiRate, rateStatus } from "../pricing/status"
@@ -165,16 +156,13 @@ export function regionFromAddress(address: string | null | undefined): string | 
  */
 export function baseFromSettings(
   row: FleetSettingsRow | null,
-  hints?: { region?: string | null; timeZone?: string | null },
+  hints?: { region?: string | null; timeZone?: string | null }
 ): Place | null {
   if (!row) return null
   if (typeof row.baseLat !== "number" || typeof row.baseLng !== "number") return null
   const parsed = parseAddress(row.baseAddress)
   const region =
-    (row.baseRegion?.trim() ? row.baseRegion.trim() : null) ??
-    hints?.region?.trim() ??
-    parsed.region ??
-    null
+    (row.baseRegion?.trim() ? row.baseRegion.trim() : null) ?? hints?.region?.trim() ?? parsed.region ?? null
   const cityName = parsed.city ?? (row.baseAddress?.trim() ? row.baseAddress.trim() : "База")
   return {
     id: `base:${cityLookupKey(cityName)}`,
@@ -209,7 +197,7 @@ export function baseFromSettings(
 export function costFromSettings(
   settings: FleetSettingsRow | null,
   vehicle: VehicleRow | null,
-  baseRegion: string | null,
+  baseRegion: string | null
 ): { cost: CostProfile; notes: string[] } {
   const notes: string[] = []
   const gaps: CostGap[] = []
@@ -268,13 +256,12 @@ export function costFromSettings(
       if (includesDriver && perKm !== null && perKm !== undefined) {
         notes.push(
           "ставка ₽/км помечена как «включает водителя», а оплата задана отдельным правилом — " +
-            "возможен двойной учёт, снимите флаг «ставка включает водителя»",
+            "возможен двойной учёт, снимите флаг «ставка включает водителя»"
         )
         gaps.push({
           article: "водитель",
           reason:
-            "оплата задана отдельным правилом, но ставка ₽/км тоже включает водителя — " +
-            "возможен двойной учёт",
+            "оплата задана отдельным правилом, но ставка ₽/км тоже включает водителя — " + "возможен двойной учёт",
           estimateRub: null,
           inNet: false,
         })
@@ -283,7 +270,7 @@ export function costFromSettings(
   } else if (kind === "includedInPerKm" || kind === null) {
     notes.push(
       "ставка ₽/км задана одной цифрой (водитель, износ, шины, платные вместе) — " +
-        "раздельных статей в настройках нет",
+        "раздельных статей в настройках нет"
     )
   }
 
@@ -320,7 +307,7 @@ export function payRuleFromKind(
     perHour: number | null
     perTrip: number | null
     basePerShift: number | null
-  },
+  }
 ): PayRule | null {
   switch (kind) {
     case "perShift":
@@ -443,13 +430,11 @@ export function vehicleFromRow(
   row: VehicleRow,
   base: Place,
   settings: FleetSettingsRow | null,
-  baseRegion: string | null,
+  baseRegion: string | null
 ): Vehicle {
   const { cost } = costFromSettings(settings, row, baseRegion)
   const status =
-    row.status === "maintenance" || row.status === "in_use" || row.status === "available"
-      ? row.status
-      : "available"
+    row.status === "maintenance" || row.status === "in_use" || row.status === "available" ? row.status : "available"
   return {
     id: row.id,
     organisationId: row.organisationId,
@@ -515,11 +500,7 @@ function organisationOfRow(row: { organisationId?: string | null; organizationId
 export type PlaceStatuses = Map<string, { status: string; note: string | null }>
 
 /** Причина пропуска города: неоднозначность — не «нет координат». */
-function placeProblem(
-  raw: string,
-  statuses?: PlaceStatuses,
-  kind: "погрузки" | "выгрузки" = "погрузки",
-): string {
+function placeProblem(raw: string, statuses?: PlaceStatuses, kind: "погрузки" | "выгрузки" = "погрузки"): string {
   const status = statuses?.get(raw)
   if (status?.status === "ambiguous") {
     return `имя города «${raw}» неоднозначно — укажите область`
@@ -531,10 +512,11 @@ export function orderFromAtiRow(
   row: AtiLoadRow,
   places: Map<string, Place>,
   statuses?: PlaceStatuses,
+  specific?: { pickup?: Place; delivery?: Place }
 ): OrderBuildResult {
   const problems: string[] = []
-  const pickup = places.get(cityKey(row.routeFrom))
-  const delivery = places.get(cityKey(row.routeTo))
+  const pickup = specific?.pickup ?? places.get(cityKey(row.routeFrom))
+  const delivery = specific?.delivery ?? places.get(cityKey(row.routeTo))
   if (!pickup) problems.push(placeProblem(row.routeFrom, statuses, "погрузки"))
   if (!delivery) problems.push(placeProblem(row.routeTo, statuses, "выгрузки"))
   // Координаты — единственное, без чего заказ построить нельзя: без них нет
@@ -590,15 +572,16 @@ export function orderFromOrderRow(
   places: Map<string, Place>,
   organisationId: string,
   statuses?: PlaceStatuses,
+  specific?: { pickup?: Place; delivery?: Place }
 ): OrderBuildResult {
   const problems: string[] = []
-  const pickup = places.get(cityKey(row.routeFrom))
-  const delivery = places.get(cityKey(row.routeTo))
+  const pickup = specific?.pickup ?? places.get(cityKey(row.routeFrom))
+  const delivery = specific?.delivery ?? places.get(cityKey(row.routeTo))
   if (!pickup) problems.push(placeProblem(row.routeFrom, statuses, "погрузки"))
   if (!delivery) problems.push(placeProblem(row.routeTo, statuses, "выгрузки"))
   // Согласованная цена главнее: это деньги, о которых договорились.
   const agreed = row.agreedPrice !== null && row.agreedPrice !== undefined && row.agreedPrice > 0
-  const amount = agreed ? row.agreedPrice! : row.price ?? null
+  const amount = agreed ? row.agreedPrice! : (row.price ?? null)
   if (!pickup || !delivery) return { order: null, problems }
   const status = agreed
     ? "CONFIRMED"
@@ -615,7 +598,7 @@ export function orderFromOrderRow(
       volumeM3: row.volume ?? null,
       bodyRequired: row.loadingType ? [bodyClass(row.loadingType)] : null,
       window: { pickup: {}, delivery: windowTo(row.deadline) },
-      rate: { amount: agreed ? amount! : amount ?? 0, basis: "perTrip", status, raw: row.price ?? null },
+      rate: { amount: agreed ? amount! : (amount ?? 0), basis: "perTrip", status, raw: row.price ?? null },
       exchangeKm: row.distance && row.distance > 0 ? row.distance : null,
     },
     problems,
@@ -652,7 +635,7 @@ export function readiness(input: {
   if (!input.base) {
     blockers.push(
       "у организации не задан адрес базы и её координаты — маршрут не от чего строить " +
-        "(Настройки → Автопарк → адрес базы)",
+        "(Настройки → Автопарк → адрес базы)"
     )
   }
   if (input.vehicles.length === 0) {
@@ -662,16 +645,14 @@ export function readiness(input: {
     if (vehicle.consumptionEstimated) {
       warnings.push(
         `у машины ${vehicle.plate} не указан расход топлива — взята оценка ` +
-          `${vehicle.consumptionLPer100} л/100 км (укажите в карточке машины)`,
+          `${vehicle.consumptionLPer100} л/100 км (укажите в карточке машины)`
       )
     }
     if (!vehicle.capacityM3) {
       warnings.push(`у машины ${vehicle.plate} не указан объём кузова — объём не проверяется`)
     }
     if (!vehicle.homeBase.timeZone) {
-      warnings.push(
-        `у базы не определён часовой пояс — ожидание окон считается без сдвига пояса`,
-      )
+      warnings.push(`у базы не определён часовой пояс — ожидание окон считается без сдвига пояса`)
     }
   }
   // Грузы без подтверждённой цены. Их не «нет» — они есть, просто денег по
@@ -683,14 +664,14 @@ export function readiness(input: {
   if (estimated.length > 0) {
     warnings.push(
       `${estimated.length} гр. с расчётной стоимостью — доход по ним не подтверждён, ` +
-        `рейс с такой ценой не считается прибыльным до звонка перевозчику`,
+        `рейс с такой ценой не считается прибыльным до звонка перевозчику`
     )
   }
   const unknown = unpriced.length - estimated.length
   if (unknown > 0) {
     warnings.push(
       `${unknown} гр. без стоимости и без расчёта — по ним нужен звонок перевозчику, ` +
-        `в экономику они не подставлены (0 ₽ — не бесплатная перевозка)`,
+        `в экономику они не подставлены (0 ₽ — не бесплатная перевозка)`
     )
   }
 
@@ -699,14 +680,14 @@ export function readiness(input: {
       input.orderProblems.length > 0
         ? `ни одного груза с координатами и ставкой: ${input.orderProblems.slice(0, 3).join("; ")}`
         : "в пуле нет подходящих грузов — на этом направлении предложений нет. " +
-          "Стоимость можно оценить по аналогам: расчёт покажет диапазон и уверенность, " +
-          "а если аналогов нет — честно скажет, что данных недостаточно",
+            "Стоимость можно оценить по аналогам: расчёт покажет диапазон и уверенность, " +
+            "а если аналогов нет — честно скажет, что данных недостаточно"
     )
   }
   if (input.orderProblems.length > 0 && input.orders.length > 0) {
     warnings.push(
       `часть грузов пропущена: ${input.orderProblems.slice(0, 3).join("; ")}` +
-        (input.orderProblems.length > 3 ? ` и ещё ${input.orderProblems.length - 3}` : ""),
+        (input.orderProblems.length > 3 ? ` и ещё ${input.orderProblems.length - 3}` : "")
     )
   }
 

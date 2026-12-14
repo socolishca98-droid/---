@@ -216,10 +216,12 @@ test("client: биржевые номера уходят на сервер вм�
       maxHours: 72,
       excludeIds: ["cuid-2"],
       keepIds: ["cuid-1"],
+      agreedPrices: { "cuid-1": 76543, "cuid-2": 99999 },
     },
     fakeFetch
   )
 
+  assert.deepEqual(sent.agreedPrices, [{ id: loads[0].loadId, amount: 76543 }])
   assert.deepEqual(sent.excludeIds, [loads[1].loadId], "запрет должен уйти биржевым номером")
   assert.deepEqual(sent.keepIds, [loads[0].loadId], "согласованный груз должен уйти биржевым номером")
 })
@@ -535,4 +537,73 @@ test("client: аварийная сборка не принимает центр
   )
   assert.equal(outcome.origin, "local")
   assert.equal(outcome.variants.length, 0)
+})
+
+test("view: предупреждения ядра не теряются при переводе для мобильного экрана", async () => {
+  const { tile, result } = await planFor(3)
+  const plan = serialize(result.recommended ?? result.variants[0])
+  plan.warnings = ["погрузка в Туле позже окна на 2 ч", "объём груза не указан"]
+  const variants = VIEW.variantsFromServer(
+    { perVehicle: [{ ...result, variants: [plan], recommended: plan }] },
+    {
+      loads: builderLoads(tile.orders),
+      vehicles: [tile.vehicle],
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      maxHours: 72,
+    }
+  )
+  assert.deepEqual(variants[0].route.warnings, plan.warnings)
+})
+
+test("client: предупреждения готовности и маршрута видны вместе без повторов", async () => {
+  const { tile, result } = await planFor(3)
+  const plan = serialize(result.recommended ?? result.variants[0])
+  plan.warnings = ["объём груза не указан", "опоздание на выгрузку"]
+  const outcome = await CLIENT.requestServerPlan(
+    {
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      loads: builderLoads(tile.orders),
+      vehicles: [tile.vehicle],
+      fuelPriceRubPerL: 60,
+    },
+    async () => ({
+      ok: true,
+      json: async () => ({
+        ok: true,
+        readiness: { ok: true, warnings: ["объём кузова не указан", "объём груза не указан"] },
+        perVehicle: [{ ...result, variants: [plan], recommended: plan }],
+      }),
+    })
+  )
+  assert.deepEqual(outcome.variants[0].route.warnings, [
+    "объём кузова не указан",
+    "объём груза не указан",
+    "опоздание на выгрузку",
+  ])
+})
+
+test("client: при большом пуле сначала новые обратные грузы и согласованные", async () => {
+  const { tile } = await planFor(23)
+  const template = builderLoads(tile.orders)[0]
+  const loads = Array.from({ length: 230 }, (_, i) => ({ ...template, id: `cache-${i}`, loadId: `external-${i}` }))
+  let sent
+  await CLIENT.requestServerPlan(
+    {
+      startCity: "Москва",
+      startPoint: { lat: 55.75, lng: 37.61 },
+      loads,
+      vehicles: [tile.vehicle],
+      fuelPriceRubPerL: 60,
+      keepIds: ["cache-5"],
+      preferredIds: ["cache-229", "cache-228", ...loads.slice(0, 220).map((l) => l.id)],
+    },
+    async (_, init) => {
+      sent = JSON.parse(init.body)
+      return { ok: true, json: async () => ({ ok: true, perVehicle: [] }) }
+    }
+  )
+  assert.equal(sent.selectedIds.length, 200)
+  assert.deepEqual(sent.selectedIds.slice(0, 3), ["external-5", "external-229", "external-228"])
 })

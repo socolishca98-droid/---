@@ -22,10 +22,7 @@ import { requireStaffOrganization, notFoundInOrganization } from "@/lib/org"
 import { getRouteTripEta } from "@/lib/eta/trip-repository"
 import { checkEtaRateLimit } from "@/lib/eta/rate-limit"
 
-export async function GET(
-  request: NextRequest,
-  context: { params: Promise<{ routeId: string }> },
-) {
+export async function GET(request: NextRequest, context: { params: Promise<{ routeId: string }> }) {
   const auth = await requireStaffAuth(request)
   if (auth.error) return auth.error
   const org = requireStaffOrganization(auth.user)
@@ -117,6 +114,7 @@ export async function GET(
       sequence: stage.sequence,
       orderId: stage.orderId,
       address: stage.address,
+      point: stage.point ?? null,
       distanceM: stage.distanceM,
       plannedStartAt: stage.plannedStartAt?.toISOString() ?? null,
       plannedEndAt: stage.plannedEndAt?.toISOString() ?? null,

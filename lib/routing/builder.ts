@@ -115,7 +115,7 @@ interface StepResult {
  * событий — так «найденное» и «показанное» сверяются между собой, а не
  * переписываются из одного места в другое.
  */
-function takeOrder(context: BuildContext, label: Label, orderIndex: number): StepResult | null {
+function takeOrder(context: BuildContext, label: Label, orderIndex: number, maskIndex: number): StepResult | null {
   const { orders, vehicle, settings, distance } = context
   const order = orders[orderIndex]
   const fromPlace = label.last < 0 ? vehicle.homeBase : orders[label.last].delivery
@@ -186,7 +186,7 @@ function takeOrder(context: BuildContext, label: Label, orderIndex: number): Ste
   const waitHours = label.waitHours + ready.waitingHours + readyDelivery.waitingHours
 
   const next: Label = {
-    mask: label.mask | (1 << orderIndex),
+    mask: label.mask | (1 << maskIndex),
     last: orderIndex,
     time: unloadEnd.getTime(),
     state: driveLoaded.state,
@@ -674,21 +674,38 @@ export interface SearchOptions {
   exactLimit?: number
   /** Порядок, в котором заказы стоит подробно рассматривать (для сборной модели) */
   ordersByLikelihood?: LoadOrder[]
+  /** Согласованные заказы обязательны, а не фильтр уже готовых топ-вариантов. */
+  requiredIds?: readonly string[]
 }
 
 export function searchSequential(context: BuildContext, options: SearchOptions = {}): RoutePlan[] {
   const { orders, settings } = context
-  const exactLimit = options.exactLimit ?? 12
+  // Битовая маска относится к короткому списку кандидатов, не к индексам
+  // исходного пула (в JavaScript сдвиги 0 и 32 совпадают).
+  const exactLimit = Math.min(20, Math.max(1, Math.floor(options.exactLimit ?? 12)))
   const maxResults = options.maxResults ?? 40
   const n = orders.length
-  if (n === 0) return []
+  const required = new Set(options.requiredIds ?? [])
+  if (
+    n === 0 ||
+    required.size > exactLimit ||
+    required.size > settings.maxLegs ||
+    [...required].some((id) => !orders.some((order) => order.id === id))
+  )
+    return []
 
   // На большом пуле точный перебор невозможен — берём лучших по «деньгам за
   // километр» кандидатов, но говорим об этом честно (exact=false).
   let indices = orders.map((_, index) => index)
   let exact = n <= exactLimit
   if (!exact) {
-    indices = indices.sort((a, b) => scoreOrder(orders[b]) - scoreOrder(orders[a])).slice(0, exactLimit)
+    indices = indices
+      .sort(
+        (a, b) =>
+          Number(required.has(orders[b].id)) - Number(required.has(orders[a].id)) ||
+          scoreOrder(orders[b]) - scoreOrder(orders[a])
+      )
+      .slice(0, exactLimit)
     exact = false
   }
 
@@ -730,10 +747,10 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
         truncatedByStateCap = true
         break
       }
-      for (const index of indices) {
-        if (label.mask & (1 << index)) continue
+      for (const [maskIndex, index] of indices.entries()) {
+        if (label.mask & (1 << maskIndex)) continue
         if (label.sequence.length >= settings.maxLegs) break
-        const step = takeOrder(context, label, index)
+        const step = takeOrder(context, label, index, maskIndex)
         context.stats.consideredStates += 1
         if (!step) continue
         // Возврат на базу входит в проверку срока для режимов, где он ожидается
@@ -770,6 +787,7 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
   // Лучшие завершённые цепочки → материализация
   const unique = new Map<string, Label>()
   for (const label of completed) {
+    if (required.size && [...required].some((id) => !label.sequence.some((index) => orders[index].id === id))) continue
     const key = label.sequence.join(">")
     const prev = unique.get(key)
     if (!prev || label.net > prev.net) unique.set(key, label)
@@ -978,7 +996,7 @@ interface ConsolidatedStep {
  * погрузки рядом: тогда один подъезд обслуживает несколько грузов, а выгрузка
  * одного оказывается рядом с погрузкой другого.
  */
-function consolidationCandidates(context: BuildContext, now: Date): LoadOrder[] {
+function consolidationCandidates(context: BuildContext, now: Date, required: ReadonlySet<string>): LoadOrder[] {
   const { orders, vehicle, settings, distance } = context
   if (orders.length < 2) return []
 
@@ -997,10 +1015,11 @@ function consolidationCandidates(context: BuildContext, now: Date): LoadOrder[] 
     return km
   }
 
-  // Живые грузы: дата погрузки не в прошлом (окно ещё можно успеть).
+  // Начало окна в прошлом не означает, что окно уже закрыто. Отсекаем
+  // только грузы с истекшим концом, как это делает входной фильтр ядра.
   const alive = orders.filter((order) => {
-    const from = order.window.pickup.from ? new Date(order.window.pickup.from) : null
-    return !from || Number.isNaN(from.getTime()) || from.getTime() >= now.getTime() - 24 * 3600000
+    const to = order.window.pickup.to ? new Date(order.window.pickup.to) : null
+    return !to || Number.isNaN(to.getTime()) || to.getTime() >= now.getTime() - 12 * 3600000
   })
 
   // Маленький пул: география не нужна, перебираем всё. Отбор по близости
@@ -1046,7 +1065,31 @@ function consolidationCandidates(context: BuildContext, now: Date): LoadOrder[] 
     for (const order of nearestToBase.slice(0, CONSOLIDATED_CANDIDATES)) chosen.set(order.id, order)
   }
 
-  return [...chosen.values()].slice(0, CONSOLIDATED_CANDIDATES)
+  // Не заполняем весь лимит грузами с соседними погрузками: после выгрузки
+  // машина может взять груз совсем в другом городе. Оставляем места для
+  // продолжений из точек выгрузки, отдавая при равной близости предпочтение
+  // доставке ближе к базе. Это ограниченная эвристика, а не полный перебор.
+  const requiredOrders = alive.filter((order) => required.has(order.id))
+  const anchors = [...requiredOrders, ...[...chosen.values()].filter((order) => !required.has(order.id))].slice(
+    0,
+    Math.max(requiredOrders.length, CONSOLIDATED_CANDIDATES - 4)
+  )
+  const anchorIds = new Set(anchors.map((order) => order.id))
+  const continuations = alive
+    .filter((order) => !anchorIds.has(order.id))
+    .map((order) => ({
+      order,
+      link: Math.min(...anchors.map((anchor) => distance.segment(anchor.delivery, order.pickup, "deadhead").km)),
+      home: distance.segment(order.delivery, base, "deadhead").km,
+    }))
+    .filter((item) => item.link <= radiusKm)
+    .sort((a, b) => a.link - b.link || a.home - b.home || scoreOrder(b.order) - scoreOrder(a.order))
+  for (const item of continuations.slice(0, CONSOLIDATED_CANDIDATES - anchorIds.size)) anchorIds.add(item.order.id)
+  for (const order of chosen.values()) {
+    if (anchorIds.size >= CONSOLIDATED_CANDIDATES) break
+    anchorIds.add(order.id)
+  }
+  return alive.filter((order) => anchorIds.has(order.id))
 }
 
 /**
@@ -1099,7 +1142,13 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
 
   // Отбор кандидатов: география, а не «топ по деньгам».
   const preferred = new Set((options.ordersByLikelihood ?? []).map((order) => order.id))
-  const candidates = consolidationCandidates(context, context.now)
+  const required = new Set(options.requiredIds ?? [])
+  if (required.size > maxGroup || [...required].some((id) => !orders.some((order) => order.id === id))) return []
+  const candidates = consolidationCandidates(context, context.now, required)
+  if ([...required].some((id) => !candidates.some((order) => order.id === id))) return []
+  if (candidates.length < orders.length) {
+    context.stats.truncations.push(`модель Б: отобрано ${candidates.length} грузов из ${orders.length}`)
+  }
   if (candidates.length < 2) return []
 
   const n = candidates.length
@@ -1136,6 +1185,7 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
     const picked: LoadOrder[] = []
     for (let i = 0; i < n; i += 1) if (mask & (1 << i)) picked.push(candidates[i])
     if (picked.length < 2 || picked.length > maxGroup) continue
+    if ([...required].some((id) => !picked.some((order) => order.id === id))) continue
 
     // Проверка вместимости — по УЧАСТКАМ, а не по сумме набора (дефект D1).
     //
@@ -1253,7 +1303,7 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
   if (budget.left <= 0) {
     context.stats.truncations.push("модель Б: исчерпан бюджет состояний перебора")
   }
-  if (!exhaustive || !exactGroups || budget.left <= 0) {
+  if (!exhaustive || !exactGroups || budget.left <= 0 || candidates.length < orders.length) {
     for (const plan of plans) {
       plan.exact = false
       plan.optimality = "best-of-checked"
@@ -1527,6 +1577,23 @@ function bestConsolidatedOrder(
         if (canUnload) kinds.push("unload")
 
         for (const kind of kinds) {
+          if (kind === "load" && node.count > 0) {
+            const onboard = group.filter((_, i) => node.pickedMask & (1 << i) && !(node.doneMask & (1 << i)))
+            if (
+              !(vehicle.capacityKg > 0) ||
+              !(vehicle.capacityM3 > 0) ||
+              [...onboard, order].some(
+                (item) =>
+                  item.weightKg == null ||
+                  item.weightKg <= 0 ||
+                  item.volumeM3 == null ||
+                  item.volumeM3 <= 0 ||
+                  !Number.isFinite(item.weightKg) ||
+                  !Number.isFinite(item.volumeM3)
+              )
+            )
+              continue
+          }
           const weightAfter = node.kg + (kind === "load" ? (order.weightKg ?? 0) : -(order.weightKg ?? 0))
           const volumeAfter = node.m3 + (kind === "load" ? (order.volumeM3 ?? 0) : -(order.volumeM3 ?? 0))
           const countAfter = node.count + (kind === "load" ? 1 : -1)
