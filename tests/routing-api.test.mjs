@@ -143,7 +143,7 @@ test("момент расчёта: свежий принимается, далё
   // Воспроизводимость нужна: по одному и тому же «сейчас» считают тесты и разбор.
   assert.equal(
     api.parsePlanRequest({ now: "2026-11-02T03:00:00.000Z" }, NOW).now.toISOString(),
-    "2026-11-02T03:00:00.000Z",
+    "2026-11-02T03:00:00.000Z"
   )
   // Позавчерашний момент — это не воспроизводимость, а сломанный план.
   assert.equal(api.parsePlanRequest({ now: "2026-10-01T00:00:00.000Z" }, NOW).now.getTime(), NOW.getTime())
@@ -153,10 +153,7 @@ test("момент расчёта: свежий принимается, далё
 })
 
 test("списки идентификаторов: только строки, только разумная длина", () => {
-  const input = api.parsePlanRequest(
-    { excludeIds: ["a", "", 42, null, "b"], keepIds: "строка вместо списка" },
-    NOW,
-  )
+  const input = api.parsePlanRequest({ excludeIds: ["a", "", 42, null, "b"], keepIds: "строка вместо списка" }, NOW)
   assert.deepEqual(input.excludeIds, ["a", "b"])
   assert.equal(input.keepIds, undefined, "список должен быть списком")
 
@@ -204,7 +201,17 @@ test("плана нет — в ответе есть причина, а не п�
   const out = api.planResponse({
     readiness: { ok: false, blockers: ["нет базы организации в настройках"], warnings: ["нет ставки"] },
     plan: null,
-    summary: { ordersInPool: 0, ordersUsable: 0, ordersExcluded: 0, skipped: [], geocoded: [], vehicles: 0, horizonHours: 72, now: NOW.toISOString(), elapsedMs: 1 },
+    summary: {
+      ordersInPool: 0,
+      ordersUsable: 0,
+      ordersExcluded: 0,
+      skipped: [],
+      geocoded: [],
+      vehicles: 0,
+      horizonHours: 72,
+      now: NOW.toISOString(),
+      elapsedMs: 1,
+    },
   })
   assert.equal(out.ok, false)
   assert.equal(out.message, "нет базы организации в настройках", "первый блокер — в поле message")
@@ -231,7 +238,17 @@ test("план есть — в ответе машины, проверка ва�
       validations: [{ planId: "plan-1", result: { ok: true, issues: [] } }],
       stats: {},
     },
-    summary: { ordersInPool: 1, ordersUsable: 1, ordersExcluded: 0, skipped: [], geocoded: [], vehicles: 1, horizonHours: 72, now: NOW.toISOString(), elapsedMs: 5 },
+    summary: {
+      ordersInPool: 1,
+      ordersUsable: 1,
+      ordersExcluded: 0,
+      skipped: [],
+      geocoded: [],
+      vehicles: 1,
+      horizonHours: 72,
+      now: NOW.toISOString(),
+      elapsedMs: 5,
+    },
   })
   assert.equal(out.ok, true)
   assert.equal(out.perVehicle.length, 1)
@@ -239,4 +256,21 @@ test("план есть — в ответе машины, проверка ва�
   // Проверка независимым валидатором — в ответе, а не только в логах сервера.
   assert.equal(out.validations[0].ok, true)
   assert.equal(out.organisationId, "org-1")
+})
+
+test("согласованные ставки берутся только для сохранённых грузов и проходят проверку", () => {
+  const result = api.parsePlanRequest(
+    {
+      keepIds: ["kept"],
+      agreedPrices: [
+        { id: "kept", amount: 76543 },
+        { id: "other", amount: 200000 },
+        { id: "kept", amount: -1 },
+        { id: "kept", amount: 1.5 },
+        { id: "kept", amount: "80000" },
+      ],
+    },
+    NOW
+  )
+  assert.deepEqual(result.agreedPrices, [{ id: "kept", amount: 76543 }])
 })

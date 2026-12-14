@@ -15,16 +15,7 @@ import { DistanceEngine, straightKm, type DistanceCacheStore, type RouterEndpoin
 import { rankVariants, explainRejections } from "./optimizer"
 import { validatePlan, type ValidationResult } from "./validator"
 import { rateStatus } from "../pricing/status"
-import type {
-  LoadOrder,
-  Place,
-  PlanResult,
-  PlanStats,
-  RegionParams,
-  RoutePlan,
-  Settings,
-  Vehicle,
-} from "./types"
+import type { LoadOrder, Place, PlanResult, PlanStats, RegionParams, RoutePlan, Settings, Vehicle } from "./types"
 
 export * from "./types"
 export { DistanceEngine, straightKm, regionKey } from "./distance"
@@ -36,19 +27,8 @@ export { computeEconomics, driverPay, workingHours } from "./economics"
 export { validatePlan } from "./validator"
 export { rankVariants, explainRejections } from "./optimizer"
 // Эталон качества — только для проверок: полный перебор без отсечений.
-export {
-  referencePlan,
-  referenceSequential,
-  referenceConsolidated,
-  type ReferenceResult,
-} from "./reference"
-export {
-  materialize,
-  searchSequential,
-  searchConsolidated,
-  handlingHours,
-  fuelLiters,
-} from "./builder"
+export { referencePlan, referenceSequential, referenceConsolidated, type ReferenceResult } from "./reference"
+export { materialize, searchSequential, searchConsolidated, handlingHours, fuelLiters } from "./builder"
 export { zoneOffsetMinutes, localClock, formatLocal, atLocalHour } from "./time"
 
 /** Настройки по умолчанию — нейтральные, без единого города и региона. */
@@ -96,6 +76,8 @@ export interface PlanInput {
   requestBudget?: number
   /** Предел заказов, при котором перебор точный */
   exactLimit?: number
+  /** Обязательные согласованные заказы в каждом предлагаемом варианте. */
+  requiredIds?: readonly string[]
   fetchImpl?: typeof fetch
 }
 
@@ -140,8 +122,7 @@ export function filterOrders(orders: LoadOrder[], organisationId: string, now: D
  * Предзагрузка идёт до поиска, чтобы внутри поиска не было сети.
  */
 function likelyPairs(orders: LoadOrder[], vehicles: Vehicle[]) {
-  const pairs: Array<{ a: LoadOrder["pickup"]; b: LoadOrder["pickup"]; mode: "loaded" | "deadhead" }> =
-    []
+  const pairs: Array<{ a: LoadOrder["pickup"]; b: LoadOrder["pickup"]; mode: "loaded" | "deadhead" }> = []
   for (const vehicle of vehicles) {
     for (const order of orders) {
       pairs.push({ a: vehicle.homeBase, b: order.pickup, mode: "deadhead" })
@@ -159,7 +140,7 @@ function likelyPairs(orders: LoadOrder[], vehicles: Vehicle[]) {
 /** План для одной машины. */
 export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<PlanResult> {
   const startedAt = Date.now()
-  const exactLimit = input.exactLimit ?? 12
+  const exactLimit = Math.min(20, Math.max(1, Math.floor(input.exactLimit ?? 12)))
   const stats = emptyStats(exactLimit)
   const orders = filterOrders(input.orders, vehicle.organisationId, input.now)
 
@@ -225,14 +206,12 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // Поэтому второй проход: измеряем недостающие плечи ИМЕННО выбранных
   // вариантов и пересчитываем. Не больше одного лишнего прохода — расчёт не
   // должен зависеть от того, как долго отвечает сеть.
-  const byLikelihood = [...compatibleOrders].sort(
-    (a, b) => scoreForConsolidation(b) - scoreForConsolidation(a),
-  )
+  const byLikelihood = [...compatibleOrders].sort((a, b) => scoreForConsolidation(b) - scoreForConsolidation(a))
   const runSearch = () => ({
-    sequential: searchSequential(context, { exactLimit }),
+    sequential: searchSequential(context, { exactLimit, requiredIds: input.requiredIds }),
     // Сборная модель считает сначала самые перспективные по деньгам заказы,
     // а не первые попавшиеся из пула.
-    consolidated: searchConsolidated(context, { ordersByLikelihood: byLikelihood }),
+    consolidated: searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds }),
   })
   let search = runSearch()
   // Проходов не больше трёх. Измеряем ровно те плечи, которые ПОНАДОБИЛИСЬ
@@ -252,9 +231,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // вариантов шло по числам, часть которых — догадка. Об этом говорится прямо.
   const leftoverEstimates = distance.takeEstimateMisses()
   if (leftoverEstimates.length > 0) {
-    stats.truncations.push(
-      `часть расстояний осталась оценкой (${leftoverEstimates.length} плеч) — оптимум не доказан`,
-    )
+    stats.truncations.push(`часть расстояний осталась оценкой (${leftoverEstimates.length} плеч) — оптимум не доказан`)
     for (const plan of [...search.sequential, ...search.consolidated]) {
       if (plan.exact) {
         plan.exact = false
@@ -300,9 +277,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   const bestSequential = bestOf(sequential)
   const bestConsolidated = bestOf(consolidated)
   const exactSequential =
-    compatibleOrders.length > 0 &&
-    compatibleOrders.length <= exactLimit &&
-    bestSequential?.exact === true
+    compatibleOrders.length > 0 && compatibleOrders.length <= exactLimit && bestSequential?.exact === true
   const exactConsolidated = bestConsolidated?.exact === true
   stats.exactSequential = exactSequential
   stats.exactConsolidated = exactConsolidated
@@ -316,14 +291,10 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // полный перебор находил 46 026 ₽.
   stats.exact = exactSequential && exactConsolidated
   if (recommended && recommended.model === "sequential" && !exactConsolidated) {
-    stats.truncations.push(
-      "модель Б перебрана не полностью — рекомендация может быть не лучшей из возможных",
-    )
+    stats.truncations.push("модель Б перебрана не полностью — рекомендация может быть не лучшей из возможных")
   }
   if (recommended && recommended.model === "consolidated" && !exactSequential) {
-    stats.truncations.push(
-      "модель А перебрана не полностью — рекомендация может быть не лучшей из возможных",
-    )
+    stats.truncations.push("модель А перебрана не полностью — рекомендация может быть не лучшей из возможных")
   }
   // Откуда километры. Считается по ВАРИАНТАМ, которые увидит логист: доли
   // измеренного и оценённого в том, что реально показано.
@@ -394,7 +365,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
             model: "sequential",
             includeReturn: input.settings.returnMode !== "free",
             exact: true,
-          },
+          }
         )
         if (!single.plan) {
           // Одиночный рейс не собирается вовсе (не влезает в горизонт, окно
@@ -406,7 +377,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
           totalKm: Math.round(single.plan.economics.totalKm),
           emptyKm: Math.round(single.plan.economics.emptyKm),
         }
-      },
+      }
     ),
     stats,
   }
@@ -420,26 +391,24 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
  */
 function compareModels(
   sequential: RoutePlan[],
-  consolidated: RoutePlan[],
+  consolidated: RoutePlan[]
 ): { winner: "sequential" | "consolidated"; winnerNet: number; text: string } | null {
   if (sequential.length === 0 || consolidated.length === 0) return null
   const bestSequential = sequential.reduce((best, plan) =>
-    plan.economics.netCommittedRub > best.economics.netCommittedRub ? plan : best,
+    plan.economics.netCommittedRub > best.economics.netCommittedRub ? plan : best
   )
   const bestConsolidated = consolidated.reduce((best, plan) =>
-    plan.economics.netCommittedRub > best.economics.netCommittedRub ? plan : best,
+    plan.economics.netCommittedRub > best.economics.netCommittedRub ? plan : best
   )
   const difference = bestConsolidated.economics.netCommittedRub - bestSequential.economics.netCommittedRub
   const scale = Math.max(1, Math.abs(bestSequential.economics.netCommittedRub))
   if (Math.abs(difference) / scale < 0.01) {
     return {
-      winner: bestConsolidated.economics.netCommittedRub >= bestSequential.economics.netCommittedRub
-        ? "consolidated"
-        : "sequential",
-      winnerNet: Math.max(
-        bestConsolidated.economics.netCommittedRub,
-        bestSequential.economics.netCommittedRub,
-      ),
+      winner:
+        bestConsolidated.economics.netCommittedRub >= bestSequential.economics.netCommittedRub
+          ? "consolidated"
+          : "sequential",
+      winnerNet: Math.max(bestConsolidated.economics.netCommittedRub, bestSequential.economics.netCommittedRub),
       text: "Сборная и последовательная схемы дают практически одинаковый результат — выбирайте по удобству для клиента",
     }
   }
@@ -474,7 +443,7 @@ export async function planFleet(input: PlanInput): Promise<FleetPlan> {
   // Только свои машины и только те, что не в ремонте. Чужая машина в расчёт
   // попасть не может: организация — не параметр запроса, а свойство машины.
   const vehicles = input.vehicles.filter(
-    (vehicle) => vehicle.organisationId === organisationId && vehicle.status !== "maintenance",
+    (vehicle) => vehicle.organisationId === organisationId && vehicle.status !== "maintenance"
   )
 
   const perVehicle: PlanResult[] = []
@@ -492,10 +461,7 @@ export async function planFleet(input: PlanInput): Promise<FleetPlan> {
   stats.consideredStates = perVehicle.reduce((sum, item) => sum + item.stats.consideredStates, 0)
   stats.prunedStates = perVehicle.reduce((sum, item) => sum + item.stats.prunedStates, 0)
   stats.distanceCalls = perVehicle.reduce((sum, item) => sum + item.stats.distanceCalls, 0)
-  stats.distanceCacheHits = perVehicle.reduce(
-    (sum, item) => sum + item.stats.distanceCacheHits,
-    0,
-  )
+  stats.distanceCacheHits = perVehicle.reduce((sum, item) => sum + item.stats.distanceCacheHits, 0)
   stats.exact = perVehicle.every((item) => item.stats.exact)
   stats.exactSequential = perVehicle.every((item) => item.stats.exactSequential)
   stats.exactConsolidated = perVehicle.every((item) => item.stats.exactConsolidated)

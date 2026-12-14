@@ -1,3 +1,4 @@
+import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-conflict"
 // app/api/routes/[routeId]/route.ts
 //
 // Рейс как запись в таблице Route (задача 2):
@@ -478,6 +479,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       summary,
     })
   } catch (error) {
+    const crewConflict = routeCrewConflict(error)
+    if (crewConflict)
+      return NextResponse.json(
+        { success: false, code: `${crewConflict}_busy`, error: routeCrewConflictMessage(crewConflict) },
+        { status: 409 }
+      )
     const message = error instanceof Error ? error.message : "Unknown error"
     console.error("[Route API] PATCH Error:", message)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })

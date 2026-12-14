@@ -1,3 +1,4 @@
+import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-conflict"
 // app/api/orders/route.ts - P0 secured + P1-6 zod
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
@@ -293,6 +294,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, order, ...(clientWarning ? { warning: clientWarning } : {}) })
   } catch (error: any) {
+    const crewConflict = routeCrewConflict(error)
+    if (crewConflict)
+      return NextResponse.json(
+        { success: false, code: `${crewConflict}_busy`, error: routeCrewConflictMessage(crewConflict) },
+        { status: 409 }
+      )
     console.error("[Orders API] POST Error:", error)
     captureRouteError("api/orders", error)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })

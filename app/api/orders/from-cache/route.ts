@@ -187,6 +187,9 @@ export async function POST(request: NextRequest) {
         loadingType: cache.loadingType || "other",
         requirements: cache.note || null,
         price: cache.price ?? 0,
+        // Сохраняем происхождение ставки: числовая оценка не становится
+        // согласованной ценой просто из-за переноса объявления в заказ.
+        priceStatus: cache.priceStatus ?? null,
         priceNegotiable: !cache.price,
         paymentType: cache.paymentType || null,
         clientName: cache.firmName || null,

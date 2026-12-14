@@ -121,6 +121,8 @@ export interface BuildRouteOptions {
   skipGrowthCheck?: boolean
   /** Newly fetched loads, to retain them when the server pool is capped. */
   preferredIds?: readonly string[]
+  /** Ставки, согласованные логистом в текущем подборе, только для keepIds. */
+  agreedPrices?: Readonly<Record<string, number>>
   /**
    * Стоимость работы машины без топлива, ₽/км: водитель, износ, ТО, шины,
    * платные дороги, стоянки. По умолчанию — DEFAULT_OPERATING_COST_PER_KM.
@@ -287,6 +289,8 @@ export interface BuiltRoute {
   homeAt: Date
   /** Сколько плеч с риском «не успеваем к дате загрузки» */
   lateRiskLegs: number
+  /** Важные предупреждения серверного расчёта: окна, вместимость и прочее. */
+  warnings?: string[]
   totalRevenue: number
   /**
    * Из выручки — подтверждённая часть (ставка из источника или согласованная

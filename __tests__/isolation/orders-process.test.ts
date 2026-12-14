@@ -12,9 +12,10 @@
 //
 // Запуск: npm run test:isolation
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
+import { prisma } from "@/lib/prisma"
 import {
   cid,
   expectNoForeignIds,
@@ -594,6 +595,64 @@ describe("этапы заказа (PATCH /api/orders/:id)", () => {
       agreedPrice: null,
       price: 25000,
     })
+  })
+
+  it("помощник не меняет назначенный или закрытый заказ и чужие заказы", async () => {
+    for (const [slug, overrides] of [
+      ["route", { routeId: world.routeA }],
+      ["driver", { assignedDriverId: world.driverA }],
+      ["closed", { status: "delivered" }],
+      ["archived", { archivedAt: new Date() }],
+    ] as const) {
+      const orderId = seedOrder(`guard${slug}`, world.orgA, { agreedPrice: 100, ...overrides })
+      const response = await orderPatch(
+        makeRequest("PATCH", `/api/orders/${orderId}`, {
+          cookie: cookieA,
+          body: { assistantAgreement: true, negotiationStatus: "agreed", agreedPrice: 200 },
+        }),
+        routeContext({ id: orderId })
+      )
+      expect(response.status).toBe(409)
+      expect(rowOf("order", orderId).agreedPrice).toBe(100)
+    }
+    const foreign = seedOrder("guardforeign", world.orgB, { agreedPrice: 100 })
+    const response = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${foreign}`, {
+        cookie: cookieA,
+        body: { assistantAgreement: true, negotiationStatus: "agreed", agreedPrice: 200 },
+      }),
+      routeContext({ id: foreign })
+    )
+    expect(response.status).toBe(404)
+  })
+
+  it("помощник сохраняет ставку только пока заказ не назначили и не изменили", async () => {
+    const orderId = seedOrder("guardsuccess", world.orgA, {
+      status: "search",
+      negotiationStatus: "new",
+      agreedPrice: null,
+    })
+    const request = () =>
+      makeRequest("PATCH", `/api/orders/${orderId}`, {
+        cookie: cookieA,
+        body: { assistantAgreement: true, negotiationStatus: "agreed", agreedPrice: 27000 },
+      })
+    const update = prisma.order.updateMany.bind(prisma.order)
+    const spy = vi.spyOn(prisma.order, "updateMany").mockImplementationOnce((args) => {
+      memoryDb.find("order", orderId)!.routeId = world.routeA
+      return update(args)
+    })
+    try {
+      const stale = await orderPatch(request(), routeContext({ id: orderId }))
+      expect(stale.status).toBe(409)
+      expect(rowOf("order", orderId).agreedPrice).toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+    memoryDb.find("order", orderId)!.routeId = null
+    const success = await orderPatch(request(), routeContext({ id: orderId }))
+    expect(success.status).toBe(200)
+    expect(rowOf("order", orderId)).toMatchObject({ status: "agreed", agreedPrice: 27000 })
   })
 
   it("итог переговоров переводит заказ: договорились → согласован", async () => {

@@ -106,7 +106,15 @@ export function canCarryTogether(orders: LoadOrder[], vehicle: Vehicle, limits: 
   // ситуация в отборе наборов.
   const sumKg = kg.reduce((sum, value) => sum + value, 0)
   const sumM3 = m3.reduce((sum, value) => sum + value, 0)
+  const known = (order: LoadOrder) =>
+    order.weightKg != null &&
+    order.weightKg > 0 &&
+    order.volumeM3 != null &&
+    order.volumeM3 > 0 &&
+    Number.isFinite(order.weightKg) &&
+    Number.isFinite(order.volumeM3)
   const allTogether =
+    (n <= 1 || (vehicle.capacityKg > 0 && vehicle.capacityM3 > 0 && orders.every(known))) &&
     sumKg <= vehicle.capacityKg + 1e-6 &&
     (vehicle.capacityM3 <= 0 || sumM3 <= vehicle.capacityM3 + 1e-6) &&
     (maxConcurrent === null || n <= maxConcurrent)
@@ -156,7 +164,12 @@ export function canCarryTogether(orders: LoadOrder[], vehicle: Vehicle, limits: 
       const overKg = use.sumKg > vehicle.capacityKg + 1e-6
       const overM3 = vehicle.capacityM3 > 0 && use.sumM3 > vehicle.capacityM3 + 1e-6
       const overCount = maxConcurrent !== null && use.count > maxConcurrent
-      if (overKg || overM3 || overCount) {
+      const unverifiedOverlap =
+        use.count > 1 &&
+        (!(vehicle.capacityKg > 0) ||
+          !(vehicle.capacityM3 > 0) ||
+          orders.some((item, j) => Boolean(nextPicked & (1 << j)) && !(nextDone & (1 << j)) && !known(item)))
+      if (overKg || overM3 || overCount || unverifiedOverlap) {
         if (!worst || use.sumKg > worst.kg) {
           worst = { kg: use.sumKg, m3: use.sumM3, count: use.count }
         }
@@ -262,6 +275,27 @@ export function capacityProfile(moves: CapacityMove[], vehicle: Vehicle): Capaci
     else inTruck.delete(move.order.id)
     snapshot(index)
     const use = perSegment[perSegment.length - 1]
+    // Совместную загрузку можно разрешить только при проверяемых данных.
+    // Для одиночного груза неизвестные параметры по-прежнему показываются
+    // предупреждением, но два груза с неизвестным объёмом или весом нельзя
+    // автоматически объявлять поместившимися.
+    if (
+      violation === null &&
+      inTruck.size > 1 &&
+      (!(vehicle.capacityKg > 0) ||
+        !(vehicle.capacityM3 > 0) ||
+        [...inTruck.values()].some(
+          (order) =>
+            order.weightKg == null ||
+            order.weightKg <= 0 ||
+            order.volumeM3 == null ||
+            order.volumeM3 <= 0 ||
+            !Number.isFinite(order.weightKg) ||
+            !Number.isFinite(order.volumeM3)
+        ))
+    ) {
+      violation = `на участке ${index + 1} совместную загрузку нельзя проверить без веса и объёма всех грузов и вместимости машины`
+    }
     if (violation === null && use.kg > vehicle.capacityKg + 1e-6) {
       violation =
         `на участке ${index + 1} в кузове ${Math.round(use.kg / 1000)} т ` +

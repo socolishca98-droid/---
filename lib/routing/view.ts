@@ -305,6 +305,7 @@ function toBuiltRoute(
     departAt,
     homeAt,
     lateRiskLegs: 0,
+    warnings: [...plan.warnings],
     totalRevenue: Math.round(plan.economics.revenue),
     totalFuelCostRub: Math.round(plan.economics.fuelRub),
     // «Остаток по рейсу» — выручка минус известные статьи: топливо, водитель,

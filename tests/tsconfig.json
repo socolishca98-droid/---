@@ -31,6 +31,7 @@
     "../lib/auth/password.ts",
     "../lib/auth/owner.ts",
     "../lib/routes/model.ts",
+    "../lib/routes/crew-conflict.ts",
     "../lib/orders/stages.ts",
     "../lib/orders/parse-request-text.ts",
     "../lib/cargomart/mapping.ts",

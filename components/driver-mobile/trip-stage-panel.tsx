@@ -50,6 +50,7 @@ interface TripStage {
   label: string
   status: "planned" | "active" | "completed"
   address?: string
+  point?: { lat: number; lng: number } | null
   actualStartAt: string | null
   actualEndAt: string | null
 }
@@ -473,6 +474,16 @@ export function TripStagePanel({ routeId, trip: tripProp, onRefresh }: TripStage
                   {stage.index + 1}. {stage.label}
                   {stage.address ? ` — ${stage.address}` : ""}
                 </p>
+                {stage.point && Number.isFinite(stage.point.lat) && Number.isFinite(stage.point.lng) ? (
+                  <a
+                    href={`https://yandex.ru/maps/?pt=${stage.point.lng},${stage.point.lat}&z=15&l=map`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[36px] items-center text-xs text-sky-400 underline"
+                  >
+                    Открыть точку в Яндекс Картах
+                  </a>
+                ) : null}
                 {stage.actualStartAt ? (
                   <p className="text-[11px] text-gray-600">
                     {new Date(stage.actualStartAt).toLocaleTimeString("ru-RU", {

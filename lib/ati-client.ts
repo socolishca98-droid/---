@@ -1,3 +1,4 @@
+import { keepCachePoint } from "./ati/cache-points"
 // lib/ati-client.ts
 // ATI.su интеграция — без лишних логов и без создания Order
 
@@ -664,20 +665,20 @@ async function saveToCache(
       } catch {
         /* старый формат */
       }
-      const rawJson = JSON.stringify({
-        ...oldPoints,
-        fromPoint: item.loading?.point ?? oldPoints.fromPoint ?? null,
-        toPoint: item.unloading?.point ?? oldPoints.toPoint ?? null,
-        source: isExchange ? "exchange" : (oldPoints.source ?? "boards"),
-      })
-      // Обновляем только поля, которые источник действительно прислал;
-      // пустой ответ не должен стирать известные даты и характеристики.
+      // Координаты относятся к прежнему пункту; при смене адреса нельзя
+      // незаметно переносить их на новый, если источник новых точек не дал.
       const updatedRoute = (loc: any) => {
         const city = loc?.city || loc?.cityName
         return city ? cityWithRegion(city, loc.region || loc.region_name || "") : null
       }
       const routeFrom = updatedRoute(item.loading?.location)
       const routeTo = updatedRoute(item.unloading?.location)
+      const rawJson = JSON.stringify({
+        ...oldPoints,
+        fromPoint: keepCachePoint(item.loading?.point, oldPoints.fromPoint, routeFrom, existing.routeFrom),
+        toPoint: keepCachePoint(item.unloading?.point, oldPoints.toPoint, routeTo, existing.routeTo),
+        source: isExchange ? "exchange" : (oldPoints.source ?? "boards"),
+      })
       const date = item.loading?.firstDate ? new Date(item.loading.firstDate) : null
       const loadingDate = date && !Number.isNaN(date.getTime()) ? date : null
       // Отсутствующая или снятая ставка не должна оставаться подтверждённой.

@@ -16,12 +16,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import {
-  OCCUPYING_ORDER_STATUSES,
-  isOrderClosed,
-  normalizeOrderStatus,
-  orderStatusLabel,
-} from "@/lib/orders/stages"
+import { OCCUPYING_ORDER_STATUSES, isOrderClosed, normalizeOrderStatus, orderStatusLabel } from "@/lib/orders/stages"
 import { buildTripSummary } from "@/lib/trips/history"
 import { getRouteTripEta } from "@/lib/eta/trip-repository"
 import { availableTripActions } from "@/lib/eta/trip-actions"
@@ -130,9 +125,7 @@ export async function GET(request: NextRequest) {
   // Диагностика скорости: ?timing=1 добавляет в ответ разбивку по шагам.
   // Без флага ничего не меняется. Нужна, чтобы спорить о медленном экране
   // числами, а не ощущениями.
-  const timings: Record<string, number> | null = request.nextUrl.searchParams.has("timing")
-    ? {}
-    : null
+  const timings: Record<string, number> | null = request.nextUrl.searchParams.has("timing") ? {} : null
   let mark = Date.now()
   const lap = (name: string) => {
     if (!timings) return
@@ -231,75 +224,77 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       success: true,
       ...(timings ? { timings } : {}),
-      trip: trip && tripActions
-        ? {
-            startedAt: route?.startedAt?.toISOString() ?? null,
-            currentStageIndex: tripActions.currentStageIndex,
-            finished: tripActions.finished,
-            actions: tripActions.available,
-            blocked: tripActions.blocked,
-            nextPoint: trip.nextPoint
-              ? {
-                  address: trip.nextPoint.address,
-                  operation: trip.nextPoint.operation,
-                  orderId: trip.nextPoint.orderId,
-                  distanceM: trip.nextPoint.distanceM,
-                  drivingSec: Math.round(trip.nextPoint.drivingSec),
-                  arrivalAt: trip.nextPoint.arrivalAt.toISOString(),
-                }
-              : null,
-            remaining: {
-              drivingSec: Math.round(trip.remaining.drivingSec),
-              stopsSec: Math.round(trip.remaining.stopsSec),
-              restSec: Math.round(trip.remaining.restSec),
-              totalSec: Math.round(trip.remaining.totalSec),
-              arrivalAt: trip.remaining.arrivalAt.toISOString(),
-            },
-            returnToBase: trip.returnToBase
-              ? {
-                  address: trip.returnToBase.address,
-                  distanceM: trip.returnToBase.distanceM,
-                  drivingSec: Math.round(trip.returnToBase.drivingSec),
-                  arrivalAt: trip.returnToBase.arrivalAt.toISOString(),
-                }
-              : null,
-            completionAt: trip.completionAt.toISOString(),
-            // Обязательные перерывы: сумма была и раньше, но без привязки ко
-            // времени водитель не понимал, когда именно ему нужно остановиться.
-            restPlan: {
-              breaks: trip.restPlan.breaks.map((rest) => ({
-                afterStageIndex: rest.afterStageIndex,
-                minutes: rest.minutes,
-                kind: rest.kind,
-                reason: rest.reason,
-                startAt: rest.startAt.toISOString(),
-                endAt: rest.endAt.toISOString(),
+      trip:
+        trip && tripActions
+          ? {
+              startedAt: route?.startedAt?.toISOString() ?? null,
+              currentStageIndex: tripActions.currentStageIndex,
+              finished: tripActions.finished,
+              actions: tripActions.available,
+              blocked: tripActions.blocked,
+              nextPoint: trip.nextPoint
+                ? {
+                    address: trip.nextPoint.address,
+                    operation: trip.nextPoint.operation,
+                    orderId: trip.nextPoint.orderId,
+                    distanceM: trip.nextPoint.distanceM,
+                    drivingSec: Math.round(trip.nextPoint.drivingSec),
+                    arrivalAt: trip.nextPoint.arrivalAt.toISOString(),
+                  }
+                : null,
+              remaining: {
+                drivingSec: Math.round(trip.remaining.drivingSec),
+                stopsSec: Math.round(trip.remaining.stopsSec),
+                restSec: Math.round(trip.remaining.restSec),
+                totalSec: Math.round(trip.remaining.totalSec),
+                arrivalAt: trip.remaining.arrivalAt.toISOString(),
+              },
+              returnToBase: trip.returnToBase
+                ? {
+                    address: trip.returnToBase.address,
+                    distanceM: trip.returnToBase.distanceM,
+                    drivingSec: Math.round(trip.returnToBase.drivingSec),
+                    arrivalAt: trip.returnToBase.arrivalAt.toISOString(),
+                  }
+                : null,
+              completionAt: trip.completionAt.toISOString(),
+              // Обязательные перерывы: сумма была и раньше, но без привязки ко
+              // времени водитель не понимал, когда именно ему нужно остановиться.
+              restPlan: {
+                breaks: trip.restPlan.breaks.map((rest) => ({
+                  afterStageIndex: rest.afterStageIndex,
+                  minutes: rest.minutes,
+                  kind: rest.kind,
+                  reason: rest.reason,
+                  startAt: rest.startAt.toISOString(),
+                  endAt: rest.endAt.toISOString(),
+                })),
+                totalMinutes: trip.restPlan.totalMinutes,
+                priorDrivingUnknown: trip.restPlan.priorDrivingUnknown,
+                warning: trip.restPlan.warning ?? null,
+              },
+              stages: trip.stages.map((stage) => ({
+                index: stage.index,
+                kind: stage.kind,
+                label: stage.label,
+                status: stage.status,
+                address: stage.address,
+                point: stage.point ?? null,
+                actualStartAt: stage.actualStartAt?.toISOString() ?? null,
+                actualEndAt: stage.actualEndAt?.toISOString() ?? null,
               })),
-              totalMinutes: trip.restPlan.totalMinutes,
-              priorDrivingUnknown: trip.restPlan.priorDrivingUnknown,
-              warning: trip.restPlan.warning ?? null,
-            },
-            stages: trip.stages.map((stage) => ({
-              index: stage.index,
-              kind: stage.kind,
-              label: stage.label,
-              status: stage.status,
-              address: stage.address,
-              actualStartAt: stage.actualStartAt?.toISOString() ?? null,
-              actualEndAt: stage.actualEndAt?.toISOString() ?? null,
-            })),
-            // Предупреждения — массив строк: панель водителя показывает их
-            // дословно («расстояние оценено по прямой», «погода отключена»)
-            dataQuality: trip.dataQuality.warnings,
-            // Надёжность + причина: без них водитель видел «приеду в 00:45»
-            // без оговорки, даже когда часть заказов не геокодировалась и
-            // маршрут построен короче реального. Предупреждения в dataQuality
-            // панель печатает мелким шрифтом; reliable/reliabilityNote дают
-            // ей возможность сказать об ограничении прямо.
-            reliable: trip.reliable,
-            reliabilityNote: trip.reliabilityNote ?? null,
-          }
-        : null,
+              // Предупреждения — массив строк: панель водителя показывает их
+              // дословно («расстояние оценено по прямой», «погода отключена»)
+              dataQuality: trip.dataQuality.warnings,
+              // Надёжность + причина: без них водитель видел «приеду в 00:45»
+              // без оговорки, даже когда часть заказов не геокодировалась и
+              // маршрут построен короче реального. Предупреждения в dataQuality
+              // панель печатает мелким шрифтом; reliable/reliabilityNote дают
+              // ей возможность сказать об ограничении прямо.
+              reliable: trip.reliable,
+              reliabilityNote: trip.reliabilityNote ?? null,
+            }
+          : null,
       route: route
         ? {
             id: route.id,

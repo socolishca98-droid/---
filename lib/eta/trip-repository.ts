@@ -860,14 +860,25 @@ export async function getRouteTripEta(source: RouteTripSource): Promise<TripEtaR
       const volume = [...carried].reduce((sum, id) => sum + (orders.get(id)?.volume ?? 0), 0)
       const capacity = loaded.vehicle?.capacity ?? 0
       const maxVolume = loaded.vehicle?.volume ?? 0
-      if (
-        !stage.completed &&
-        !stage.actualStartAt &&
+      const unverified =
+        carried.size > 1 &&
+        (!(capacity > 0) ||
+          !(maxVolume > 0) ||
+          [...carried].some((id) => {
+            const cargo = orders.get(id)
+            return (
+              !cargo ||
+              !(Number.isFinite(cargo.weight) && (cargo.weight ?? 0) > 0) ||
+              !(Number.isFinite(cargo.volume) && (cargo.volume ?? 0) > 0)
+            )
+          }))
+      const overload =
         !orders.get(stage.orderId)?.overloadApproved &&
         ((capacity > 0 && weight > capacity) || (maxVolume > 0 && volume > maxVolume))
-      ) {
-        stage.loadingBlockReason =
-          "Погрузка превысит вместимость машины. Логисту нужно изменить порядок грузов или согласовать перегруз"
+      if (!stage.completed && !stage.actualStartAt && (unverified || overload)) {
+        stage.loadingBlockReason = unverified
+          ? "Совместную загрузку нельзя проверить без веса и объёма всех грузов и вместимости машины. Обратитесь к логисту."
+          : "Погрузка превысит вместимость машины. Логисту нужно изменить порядок грузов или согласовать перегруз"
         if (!result.dataQuality.warnings.includes(stage.loadingBlockReason))
           result.dataQuality.warnings.push(stage.loadingBlockReason)
         result.reliable = false

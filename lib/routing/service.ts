@@ -15,6 +15,7 @@
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
 import { geocodeRoutePlaces } from "./geo/route-geocoder"
+import { atiOrderPlaces } from "./geo/ati-points"
 
 import {
   baseFromSettings,
@@ -65,6 +66,8 @@ export interface OptimizerInput {
    * вошёл в план — это честно сказано в предупреждениях, а не спрятано.
    */
   keepIds?: string[]
+  /** Ставки этого черновика, не сохраняются в заказ или ATI. */
+  agreedPrices?: Array<{ id: string; amount: number }>
   /** Считать только под эту машину (выбор логиста). Чужая машина игнорируется. */
   vehicleId?: string
   selectedIds?: string[]
@@ -200,14 +203,14 @@ export async function regionOfCity(city: string | null): Promise<string | null> 
   }
 }
 
-/** Машины организации, кроме архивных и тех, что в ремонте. */
+/** Машины организации, доступные для назначения в новый рейс. */
 async function loadVehicles(
   organisationId: string,
   base: Place,
   settingsRow: FleetSettingsRow | null
 ): Promise<Vehicle[]> {
   const rows = await prisma.vehicle.findMany({
-    where: { ...scopedWhere(organisationId), archivedAt: null, status: { not: "maintenance" } },
+    where: { ...scopedWhere(organisationId), archivedAt: null, status: "available" },
     select: {
       id: true,
       organizationId: true,
@@ -259,6 +262,7 @@ async function loadVehicles(
 
 interface LoadedPool {
   orders: LoadOrder[]
+  atiPointOrderIds: string[]
   skipped: Array<{ id: string; problems: string[] }>
   cities: string[]
   /** Какие города пришлось геокодировать в этом расчёте */
@@ -299,6 +303,7 @@ async function loadPool(
 
   let atiRows: Array<{
     atiLoadId: string
+    rawJson: string | null
     organizationId: string | null
     routeFrom: string
     routeTo: string
@@ -308,11 +313,14 @@ async function loadPool(
     truckType: string | null
     price: number | null
     priceType: string | null
+    priceStatus: string | null
+    priceRaw: string | null
     loadingDate: Date | null
     unloadingDate: Date | null
   }> = []
   let orderRows: Array<{
     id: string
+    atiCacheId: string | null
     organizationId: string | null
     routeFrom: string
     routeTo: string
@@ -321,6 +329,7 @@ async function loadPool(
     volume: number | null
     price: number | null
     agreedPrice: number | null
+    priceStatus: string | null
     loadingType: string | null
     deadline: Date | null
   }> = []
@@ -337,6 +346,7 @@ async function loadPool(
       take: 400,
       select: {
         atiLoadId: true,
+        rawJson: true,
         organizationId: true,
         routeFrom: true,
         routeTo: true,
@@ -346,6 +356,8 @@ async function loadPool(
         truckType: true,
         price: true,
         priceType: true,
+        priceStatus: true,
+        priceRaw: true,
         loadingDate: true,
         unloadingDate: true,
       },
@@ -366,6 +378,7 @@ async function loadPool(
       take: 200,
       select: {
         id: true,
+        atiCacheId: true,
         organizationId: true,
         routeFrom: true,
         routeTo: true,
@@ -374,6 +387,7 @@ async function loadPool(
         volume: true,
         price: true,
         agreedPrice: true,
+        priceStatus: true,
         loadingType: true,
         deadline: true,
       },
@@ -381,8 +395,30 @@ async function loadPool(
     for (const row of orderRows) cities.push(row.routeFrom, row.routeTo)
   }
 
+  const cacheIds = [...new Set(orderRows.map((row) => row.atiCacheId).filter((id): id is string => Boolean(id)))]
+  const linkedCaches = cacheIds.length
+    ? await prisma.atiCache.findMany({
+        where: scopedWhere(organisationId, { id: { in: cacheIds } }),
+        select: { id: true, routeFrom: true, routeTo: true, rawJson: true },
+      })
+    : []
+  const cacheById = new Map(linkedCaches.map((row) => [row.id, row]))
+  // Геокодер нужен только тем адресам, у которых нет координат ATI.
+  const geocodeNeeded = new Set<string>()
+  for (const row of atiRows) {
+    const specific = atiOrderPlaces(row, row, new Map())
+    if (!specific.pickup) geocodeNeeded.add(row.routeFrom)
+    if (!specific.delivery) geocodeNeeded.add(row.routeTo)
+  }
+  for (const row of orderRows) {
+    const specific = atiOrderPlaces(row, row.atiCacheId ? cacheById.get(row.atiCacheId) : null, new Map())
+    if (!specific.pickup) geocodeNeeded.add(row.routeFrom)
+    if (!specific.delivery) geocodeNeeded.add(row.routeTo)
+  }
   const located = await loadPlacesGeo(cities, geoSource, {
-    geocode: geocodeMissing ? (batch) => geocodeMissingPlaces(batch) : undefined,
+    geocode: geocodeMissing
+      ? (batch) => geocodeMissingPlaces(batch.filter((address) => geocodeNeeded.has(address)))
+      : undefined,
     geocodeLimit: MAX_GEOCODE_CITIES,
     preciseAddresses: true,
     preferredRegion,
@@ -394,31 +430,51 @@ async function loadPool(
   // настоящую, а не универсальное «нет координат точки …».
   const statuses = located.statuses
 
+  const needsFallback = new Set<string>()
+  const atiPointOrderIds: string[] = []
   const problemsOf: Array<{ id: string; problems: string[] }> = []
   for (const row of atiRows) {
     if (!row.organizationId) continue
-    const built = orderFromAtiRow({ ...row, organisationId: row.organizationId } as AtiLoadRow, places, statuses)
-    if (built.order) orders.push(built.order)
-    else problemsOf.push({ id: row.atiLoadId, problems: built.problems })
+    const specific = atiOrderPlaces(row, row, places)
+    if (!specific.pickup) needsFallback.add(row.routeFrom)
+    if (!specific.delivery) needsFallback.add(row.routeTo)
+    const built = orderFromAtiRow(
+      { ...row, organisationId: row.organizationId } as AtiLoadRow,
+      places,
+      statuses,
+      specific
+    )
+    if (built.order) {
+      orders.push(built.order)
+      if (specific.pickup || specific.delivery) atiPointOrderIds.push(built.order.id)
+    } else problemsOf.push({ id: row.atiLoadId, problems: built.problems })
   }
   for (const row of orderRows) {
+    const specific = atiOrderPlaces(row, row.atiCacheId ? cacheById.get(row.atiCacheId) : null, places)
+    if (!specific.pickup) needsFallback.add(row.routeFrom)
+    if (!specific.delivery) needsFallback.add(row.routeTo)
     const built = orderFromOrderRow(
       { ...row, organisationId: row.organizationId } as OrderRow,
       places,
       organisationId,
-      statuses
+      statuses,
+      specific
     )
-    if (built.order) orders.push(built.order)
-    else problemsOf.push({ id: row.id, problems: built.problems })
+    if (built.order) {
+      orders.push(built.order)
+      if (specific.pickup || specific.delivery) atiPointOrderIds.push(built.order.id)
+    } else problemsOf.push({ id: row.id, problems: built.problems })
   }
+  const missing = unresolved.filter((item) => needsFallback.has(item.raw))
 
   return {
     orders,
+    atiPointOrderIds,
     skipped: problemsOf,
     cities,
     geocoded: located.geocoded,
-    missingCoordinates: unresolved.map((item) => item.raw),
-    unresolved,
+    missingCoordinates: missing.map((item) => item.raw),
+    unresolved: missing,
     geoStats: located.stats,
   }
 }
@@ -577,9 +633,23 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   const excludeIds = new Set((input.excludeIds ?? []).filter((id) => typeof id === "string"))
   const keepIds = new Set((input.keepIds ?? []).filter((id) => typeof id === "string"))
   const overrideIds = new Set(input.bodyOverrideIds ?? [])
+  const agreedPrices = new Map(
+    (input.agreedPrices ?? [])
+      .filter(({ id, amount }) => keepIds.has(id) && Number.isSafeInteger(amount) && amount > 0 && amount <= 2147483647)
+      .map(({ id, amount }) => [id, amount])
+  )
   const usableOrders = pool.orders
     .filter((order) => !excludeIds.has(order.id))
-    .map((order) => (overrideIds.has(order.id) ? { ...order, bodyRequired: null } : order))
+    .map((order) => {
+      const amount = agreedPrices.get(order.id)
+      return {
+        ...order,
+        ...(overrideIds.has(order.id) ? { bodyRequired: null } : {}),
+        ...(amount !== undefined
+          ? { rate: { ...order.rate, amount, basis: "perTrip" as const, status: "CONFIRMED" as const, estimate: null } }
+          : {}),
+      }
+    })
 
   // Цена: где её нет в источнике — считаем ориентир по аналогам и кладём в
   // заказ со статусом ESTIMATED. Дальше сборщик работает с этой суммой как с
@@ -675,7 +745,10 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   ])
 
   const planInput: PlanInput = {
-    orders: ordersWithPrices.slice(0, input.poolLimit ?? 120),
+    orders: [...ordersWithPrices]
+      .sort((a, b) => Number(keepIds.has(b.id)) - Number(keepIds.has(a.id)))
+      .slice(0, input.poolLimit ?? 120),
+    requiredIds: [...keepIds],
     vehicles,
     settings,
     regions,
@@ -703,6 +776,17 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         const text = `согласованный груз ${id} не вошёл в цепочку: ${reason}`
         if (!item.recommended) continue
         if (!item.recommended.warnings.includes(text)) item.recommended.warnings.push(text)
+      }
+    }
+  }
+
+  const atiPointIds = new Set(pool.atiPointOrderIds)
+  for (const item of plan.perVehicle) {
+    for (const variant of item.variants) {
+      if (variant.orderIds.some((id) => atiPointIds.has(id))) {
+        variant.warnings.push(
+          "Координаты из объявления ATI предварительные — уточните склады у отправителя и получателя."
+        )
       }
     }
   }

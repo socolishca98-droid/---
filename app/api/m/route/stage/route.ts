@@ -358,6 +358,7 @@ function respond(
       label: stage.label,
       status: stage.status,
       address: stage.address,
+      point: stage.point ?? null,
       actualStartAt: stage.actualStartAt?.toISOString() ?? null,
       actualEndAt: stage.actualEndAt?.toISOString() ?? null,
     })),

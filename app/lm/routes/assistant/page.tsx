@@ -47,6 +47,10 @@ import {
 import dynamic from "next/dynamic"
 
 import { LogistHeader } from "@/components/logist-mobile/app-header"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useConfirm } from "@/components/ui/confirm-dialog"
+import { expectedQuote, type ExpectedQuote } from "@/lib/routing/expected-quote"
+import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 import { BuilderModeTabs } from "@/components/logist-mobile/builder-mode-tabs"
 import { LoadSheet } from "@/components/logist-mobile/load-sheet"
 import { baseAreaPool, mergeLoads, regionRootOf } from "@/lib/logist-mobile/pool"
@@ -57,7 +61,8 @@ import { useStaffSession } from "@/hooks/use-staff-session"
 import { findRegionByNameLocal } from "@/lib/ati/regions"
 import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
-import { assistantOperations } from "@/lib/routing/assistant-send"
+import { assistantExpectedPoints, assistantOperations } from "@/lib/routing/assistant-send"
+import { mergeExtensionResults } from "@/lib/routing/extension-pool"
 import { parseAddress } from "@/lib/routing/geo/address"
 import { hasExplicitHouse } from "@/lib/routing/geo/house"
 import {
@@ -279,6 +284,7 @@ export default function RouteAssistantPage() {
       cargoType: string | null
       price: number | null
       agreedPrice: number | null
+      updatedAt: string
       distance: number | null
       clientName: string | null
       clientContact?: string | null
@@ -323,6 +329,14 @@ export default function RouteAssistantPage() {
   }, [route])
   /** Договорённости по грузам: позвонил → согласовано / отказ */
   const [calls, setCalls] = useState<Record<string, CallStatus>>({})
+  const [agreedPrices, setAgreedPrices] = useState<Record<string, number>>({})
+  const agreedPricesRef = useRef<Record<string, number>>({})
+  const [preparedVersions, setPreparedVersions] = useState<Record<string, string>>({})
+  const [preparedCaches, setPreparedCaches] = useState<Record<string, { id: string; agreedPrice: number }>>({})
+  const [rateLoadId, setRateLoadId] = useState<string | null>(null)
+  const [rateInput, setRateInput] = useState("")
+  const [selectedDriverId, setSelectedDriverId] = useState("")
+  const confirmDispatch = useConfirm()
   /**
    * Грузы, которые логист согласился взять, хотя кузов не совпадает.
    *
@@ -517,15 +531,7 @@ export default function RouteAssistantPage() {
   const loads = useMemo<BuilderLoad[]>(
     () => [
       ...mergeLoads(loadsState.data?.items ?? [], wideLoadsState.data?.items ?? [])
-        .filter(
-          (row) =>
-            !(ownOrdersState.data?.orders ?? []).some(
-              (order) =>
-                !order.routeId &&
-                order.atiCacheId === row.id &&
-                !["delivered", "cancelled", "rejected", "expired"].includes(order.status)
-            )
-        )
+        .filter((row) => !(ownOrdersState.data?.orders ?? []).some((order) => order.atiCacheId === row.id))
         .map((row) => ({
           id: row.id,
           loadId: row.atiLoadId,
@@ -1031,10 +1037,19 @@ export default function RouteAssistantPage() {
   const fuelNote = useMemo(() => fuelPriceNote(baseRegionName), [baseRegionName])
 
   const buildTimer = useRef<number | null>(null)
+  // Устаревший ответ не должен перезаписывать более новый выбор логиста.
+  const buildGeneration = useRef(0)
+  function cancelBuild() {
+    buildGeneration.current += 1
+    if (buildTimer.current !== null) window.clearInterval(buildTimer.current)
+    buildTimer.current = null
+    setRebuilding(false)
+  }
   /** Сколько раз автододобор грузов «по пути» уже срабатывал в этой сборке. */
   const autoExtendRef = useRef(0)
   useEffect(
     () => () => {
+      buildGeneration.current += 1
       if (buildTimer.current !== null) window.clearInterval(buildTimer.current)
     },
     []
@@ -1067,7 +1082,8 @@ export default function RouteAssistantPage() {
      * одно плечо, без цепочки «по пути». Пусто — обычная сборка.
      */
     onlyLoadId: string | null = null,
-    radiusOverride?: number
+    radiusOverride?: number,
+    preservePreviousOnFailure = false
   ) {
     // Своя сборка — свой счётчик додоборов: иначе одна автоматическая
     // догрузка «съедала» бы попытки всех следующих нажатий. Пересборку после
@@ -1079,7 +1095,11 @@ export default function RouteAssistantPage() {
       return
     }
 
+    cancelBuild()
+    const generation = buildGeneration.current
+    const isCurrent = () => buildGeneration.current === generation
     const build = async () => {
+      if (!isCurrent()) return
       // Мгновенная пересборка не показывает экран «собираю», и на экране
       // ничего не происходит: логист думает, что кнопка не сработала.
       // Сборка синхронная, поэтому без короткой паузы индикатор не успевает
@@ -1097,6 +1117,7 @@ export default function RouteAssistantPage() {
         await new Promise((resolve) => window.setTimeout(resolve, 500))
       }
 
+      if (!isCurrent()) return
       // Сборщику отдаём ГОРОД базы, а не полный адрес. Ключ города он
       // считает через shortCity + normalizeCityKey: «Ярославль. Ул.
       // Докучалова 12» превращается в «ярославль ул докучалова 12» и не
@@ -1158,21 +1179,24 @@ export default function RouteAssistantPage() {
           if (!response.ok || !result.ok || !result.point) throw new Error(result.error || "Адрес старта не найден")
           chosenStartPoint = result.point
         } catch (error) {
+          if (!isCurrent()) return
           setRebuilding(false)
           if (!instant) setPhase("setup")
           toast.error(error instanceof Error ? error.message : "Не удалось определить координаты адреса старта")
           return
         }
       }
+      if (!isCurrent()) return
       const outcome = await requestServerPlan({
         startCity: start.trim(),
         loads: pool,
-        preferredIds: extra.map((load) => load.id),
+        preferredIds: extraLoads.map((load) => load.id),
         vehicles: buildVehicles,
         // Цена дизеля — по региону базы: там машина заправляется перед
         // выездом. Зашитые 62 ₽ давали прибыль на 3–4 тысячи выше реальной.
         fuelPriceRubPerL: fuelPrice,
         keepIds: keepAll,
+        agreedPrices: agreedPricesRef.current,
         excludeIds: excludeAll,
         detourKm,
         startRadiusKm: radiusOverride ?? startRadiusKm,
@@ -1186,11 +1210,34 @@ export default function RouteAssistantPage() {
         // получится «в пятитонку положили десять тонн», как было раньше.
         vehicleId: chosenId || null,
       })
+      if (!isCurrent()) return
       const built = outcome.variants
       // Кто посчитал — словами и в каждом варианте: логист должен знать,
       // серверная это цепочка или упрощённая.
       for (const variant of built) {
         if (!variant.route.reasons.includes(outcome.note)) variant.route.reasons.unshift(outcome.note)
+      }
+      if (built.length === 0 && instant && keepAll.length > 0 && routeRef.current && !preservePreviousOnFailure) {
+        setRebuilding(false)
+        const message = excludeAll.length
+          ? "Не удалось подобрать замену. Согласования сохранены; отказанный груз отправить нельзя. Попробуйте пересобрать ещё раз."
+          : "Не удалось пересобрать маршрут. Предыдущий вариант и согласования сохранены. Попробуйте ещё раз."
+        setExtendNote({ kind: "empty", text: message })
+        toast.error(message)
+        return
+      }
+      if (built.length === 0 && preservePreviousOnFailure) {
+        setRebuilding(false)
+        setExtendNote({
+          kind: "exchange",
+          text: `Новые грузы не удалось включить: ${outcome.note}. Предыдущий вариант сохранён.`,
+        })
+        return
+      }
+      if (built.length > 0) {
+        setExtendNote((previous) =>
+          previous?.kind === "empty" && previous.text.startsWith("Не удалось") ? null : previous
+        )
       }
       setVariants(built)
       setVariantIndex(0)
@@ -1221,7 +1268,7 @@ export default function RouteAssistantPage() {
       // любого города собирался в одно плечо: в своём регионе грузов «по
       // пути» почти не бывает, зато биржа рядом с машиной их отдаёт.
       const stalled = built[0]?.route
-      if (!onlyLoadId && stalled && canExtend(stalled)) void extendAlongRoute(stalled)
+      if (!onlyLoadId && stalled && canExtend(stalled)) void extendAlongRoute(stalled, generation)
     }
 
     if (instant) {
@@ -1237,6 +1284,10 @@ export default function RouteAssistantPage() {
     const startedAt = Date.now()
     let step = 0
     const tick = window.setInterval(() => {
+      if (!isCurrent()) {
+        window.clearInterval(tick)
+        return
+      }
       step += 1
       if (step < BUILD_STEPS.length) {
         setBuildStep(step)
@@ -1429,6 +1480,7 @@ export default function RouteAssistantPage() {
         weightKg: row.weight,
         volumeM3: row.volume,
         cargoType: row.cargoType,
+        truckType: row.truckType ?? null,
         priceRub: row.price,
         priceWithNds: row.vatIncluded ? row.price : null,
         distanceKm: row.distance,
@@ -1448,7 +1500,8 @@ export default function RouteAssistantPage() {
     })
   }
 
-  async function extendAlongRoute(route: BuiltRoute) {
+  async function extendAlongRoute(route: BuiltRoute, generation: number) {
+    const isCurrent = () => buildGeneration.current === generation
     const place = lastDeliveryCity(route)
     const city = shortCity(place)
     if (!city || city === "—") return
@@ -1466,6 +1519,7 @@ export default function RouteAssistantPage() {
       (await lookupAtiPlace(city)) ??
       (region ? await lookupAtiPlace(region) : null) ??
       (serverRegionRoot ? await lookupAtiPlace(serverRegionRoot) : null)
+    if (!isCurrent()) return
     if (!geo) {
       setExtendNote({
         kind: "geo",
@@ -1484,6 +1538,7 @@ export default function RouteAssistantPage() {
           ? await lookupAtiPlace(serverRegionRoot)
           : null
 
+    if (!isCurrent()) return
     // Два поиска вокруг точки, где стоит машина.
     //
     // 1) Все грузы nearby — цепочка может продолжаться дальше.
@@ -1527,50 +1582,50 @@ export default function RouteAssistantPage() {
       : Promise.resolve({ ok: false, error: "Регион базы не определён" })
     const [nearby, home] = await Promise.all([apiSend<ScanAnswer>("/api/ati/scan", "POST", scanBody({})), homeScan])
 
-    const failed = [nearby, home].find((item) => !item.ok || !item.data?.success)
-    if (failed) {
-      // Текст ошибки ATI часто заканчивается точкой — вторую не добавляем.
-      const reason = String(
-        (failed as { data?: { error?: string } }).data?.error ?? (failed as { error?: string }).error ?? "нет связи"
-      ).replace(/[.\s]+$/, "")
-      setExtendNote({
-        kind: "exchange",
-        text: `Биржа ATI не отдала грузы рядом с ${geo.name}: ${reason}. Маршрут собран только из грузов вашей базы.`,
-      })
-      return
-    }
+    if (!isCurrent()) return
+    const nearbyOk = Boolean(nearby.ok && nearby.data?.success)
+    const homeOk = Boolean(home.ok && home.data?.success)
+    const failed = [nearby, home].filter((item) => !item.ok || !item.data?.success)
+    const warning = failed.length
+      ? `Не все поиски ATI выполнены: ${failed.map((item) => item.data?.error ?? item.error ?? "нет связи").join("; ")}. Использованы доступные результаты.`
+      : null
+    if (warning) setExtendNote({ kind: "exchange", text: warning })
+    if (!nearbyOk && !homeOk) return
 
-    const nearbyRows = nearby.data?.loads ?? []
-    const homeRows = home.data?.loads ?? []
-    const rowsFound = [...nearbyRows, ...homeRows]
-    if (rowsFound.length === 0) {
-      setExtendNote({
-        kind: "empty",
-        text: `В радиусе ${detourKm} км от ${geo.name} биржа отдала грузы, но все без ставки или не по нашей специализации.`,
-      })
+    const nearbyRows = nearbyOk ? (nearby.data?.loads ?? []) : []
+    const homeRows = homeOk ? (home.data?.loads ?? []) : []
+    const rowsFound = [...homeRows, ...nearbyRows]
+    const added = mergeExtensionResults(
+      { ok: nearbyOk, rows: scanRowsToLoads(nearbyRows) },
+      { ok: homeOk, rows: scanRowsToLoads(homeRows) },
+      foundLoadsRef.current.map((load) => load.id)
+    )
+    if (added.length === 0) {
+      if (!warning) setExtendNote({ kind: "empty", text: `Новых грузов рядом с ${geo.name} не найдено.` })
       return
     }
-    const withPoints = scanRowsToLoads(rowsFound)
-    const seen = new Set(foundLoadsRef.current.map((load) => load.id))
-    const added = withPoints.filter((load) => !seen.has(load.id))
     foundLoadsRef.current = [...foundLoadsRef.current, ...added]
     setFoundLoads(foundLoadsRef.current)
-    setExtendNote(null)
+    if (!warning) setExtendNote(null)
     toast(`Рядом с «${geo.name}» нашлись грузы — пересобираю маршрут`, {
       description:
         homeRows.length > 0
           ? `Биржа отдала ${rowsFound.length} грузов вокруг точки, где стоит машина, из них ${homeRows.length} везут в ${homeGeo?.name ?? "регион базы"}`
           : `Биржа отдала ${rowsFound.length} грузов вокруг точки, где стоит машина`,
     })
-    // Пересборка сохраняет уже собранные плечи: они согласованы или просто
-    // выбраны, и терять их из-за додобора нельзя.
+    // Фиксируем только согласованные грузы: предварительное предложение
+    // можно улучшить, а согласованные обязательны при пересборке.
     runBuild(
       startCity,
-      route.legs.map((leg) => leg.load.id),
+      keepRef.current,
       excludeIds,
       route.maxHours,
       true,
-      foundLoadsRef.current
+      [...added, ...foundLoadsRef.current.filter((load) => !added.some((item) => item.id === load.id))],
+      false,
+      null,
+      undefined,
+      true
     )
   }
 
@@ -1823,6 +1878,7 @@ export default function RouteAssistantPage() {
       toast.error("В этом варианте нет согласованного груза — пересоберите маршрут")
       return
     }
+    cancelBuild()
     setVariantIndex(index)
   }
 
@@ -1859,6 +1915,10 @@ export default function RouteAssistantPage() {
 
   /** Убрать груз из маршрута без статуса отказа. */
   function removeLoad(loadId: string) {
+    const prices = { ...agreedPricesRef.current }
+    delete prices[loadId]
+    agreedPricesRef.current = prices
+    setAgreedPrices(prices)
     const keep = keepRef.current.filter((id) => id !== loadId)
     const exclude = Array.from(new Set([...excludeRef.current, loadId]))
     keepRef.current = keep
@@ -1874,35 +1934,43 @@ export default function RouteAssistantPage() {
   }
 
   function markCall(loadId: string, status: CallStatus) {
-    setCalls((prev) => ({ ...prev, [loadId]: status }))
-    if (status === "agreed" && !keepIds.includes(loadId)) {
-      const keep = Array.from(new Set([...keepRef.current, loadId]))
-      keepRef.current = keep
-      setKeepIds(keep)
-      // В объяснении сразу видно, что согласованный груз закреплён: он
-      // останется в маршруте при любой пересборке
-      setVariants((current) =>
-        current.map((variant, index) =>
-          index === variantIndex
-            ? {
-                ...variant,
-                route: {
-                  ...variant.route,
-                  reasons: [
-                    ...variant.route.reasons.filter((reason) => !reason.startsWith("Согласованные грузы")),
-                    `Согласованные грузы сохранены: ${
-                      variant.route.legs.filter((leg) => keep.includes(leg.load.id)).length
-                    }`,
-                  ],
-                },
-              }
-            : variant
-        )
-      )
+    if (status === "agreed") {
+      setRateLoadId(loadId)
+      setRateInput(agreedPrices[loadId] !== undefined ? String(agreedPrices[loadId]) : "")
+      return
     }
     if (status === "declined") {
+      const prices = { ...agreedPricesRef.current }
+      delete prices[loadId]
+      agreedPricesRef.current = prices
+      setAgreedPrices(prices)
       declineLoad(loadId)
     }
+  }
+
+  function confirmRate() {
+    if (!rateLoadId || !route?.legs.some((leg) => leg.load.id === rateLoadId)) return
+    const raw = rateInput.trim().replace(/\s/g, "")
+    const rate = Number(raw)
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(rate) || rate <= 0 || rate > 2147483647) {
+      toast.error("Укажите согласованную ставку в рублях целым положительным числом")
+      return
+    }
+    cancelBuild()
+    const prices = { ...agreedPricesRef.current, [rateLoadId]: rate }
+    agreedPricesRef.current = prices
+    setAgreedPrices(prices)
+    setCalls((previous) => ({ ...previous, [rateLoadId]: "agreed" }))
+    // Если после неудачной замены логист снова договорился по прежнему грузу,
+    // явное согласование снимает его прошлый отказ и не создаёт противоречие
+    // между обязательными и исключёнными грузами при следующей пересборке.
+    const exclude = excludeRef.current.filter((id) => id !== rateLoadId)
+    excludeRef.current = exclude
+    setExcludeIds(exclude)
+    const keep = Array.from(new Set([...keepRef.current, rateLoadId]))
+    keepRef.current = keep
+    setKeepIds(keep)
+    setRateLoadId(null)
   }
 
   /** Отправить машину: грузы → заказы → рейс с экипажем. */
@@ -1921,6 +1989,15 @@ export default function RouteAssistantPage() {
       toast.error("Порядок погрузок и выгрузок повреждён — пересоберите маршрут")
       return
     }
+    if (
+      !assistantExpectedPoints(
+        route,
+        route.legs.map((leg) => leg.load.id)
+      )
+    ) {
+      toast.error("В маршруте не хватает координат погрузки или выгрузки — пересоберите маршрут")
+      return
+    }
     // В рейс идут только согласованные заказы — это правило сервера (409
     // orders_not_agreed). Проверяем то же условие ДО запроса и говорим, что
     // именно нажать: иначе кнопка «Отправить машину» отдавала техническую
@@ -1935,7 +2012,22 @@ export default function RouteAssistantPage() {
       )
       return
     }
+    if (route.legs.some((leg) => !Number.isSafeInteger(agreedPrices[leg.load.id]) || agreedPrices[leg.load.id] <= 0)) {
+      toast.error("Для каждого груза укажите фактически согласованную ставку")
+      return
+    }
+    const chosenDriver = drivers.find((item) => item.id === selectedDriverId)
+    if (
+      !chosenDriver ||
+      chosenDriver.status !== "available" ||
+      (chosenDriver.vehicleId && chosenDriver.vehicleId !== route.vehicle.id)
+    ) {
+      toast.error("Выберите доступного водителя для рейса")
+      return
+    }
+    cancelBuild()
     setPhase("sending")
+    let preparationStarted = false
     try {
       const vehicle = vehicles.find((item) => item.id === route.vehicle?.id) ?? null
       if (!vehicle) {
@@ -1943,64 +2035,86 @@ export default function RouteAssistantPage() {
         setPhase("route")
         return
       }
-      const driver = vehicle
-        ? (drivers.find((item) => item.vehicleId === vehicle.id) ??
-          drivers.find((item) => item.status === "available") ??
-          null)
-        : null
-
-      // 1. Каждый груз биржи становится нашим заказом (этап «Поиск»)
-      const orderIds: string[] = []
-      for (const leg of route.legs) {
-        const result = await apiSend<{
-          order: { id: string }
-          code?: string
-          warning?: string
-        }>("/api/orders/from-cache", "POST", {
-          cacheId: leg.load.id,
-          // fetchContacts НЕ передаём намеренно: ATI.SU делает замечания за
-          // автоматический сбор контактных данных. Телефон фрахтователя
-          // диспетчер добирает кнопкой «Узнать телефон», когда сам решит
-          // позвонить, — это отдельное осознанное действие, а не побочный
-          // эффект отправки маршрута.
-        })
-        if (result.ok && result.data?.order) {
-          if (result.data.warning) toast.warning(result.data.warning)
-          orderIds.push(result.data.order.id)
-        } else if (result.data?.code === "already_taken" && result.data?.order?.id) {
-          // Груз уже взят в работу раньше (например, с экрана биржи) —
-          // используем тот заказ, дубликат не нужен
-          orderIds.push(result.data.order.id)
-        } else {
-          toast.error(
-            result.error ?? `Не удалось взять груз ${shortCity(leg.load.fromCity)} → ${shortCity(leg.load.toCity)}`
-          )
-          setPhase("route")
-          return
-        }
+      const driver = chosenDriver
+      // Заказы сохраняются пакетом до расчёта, но отдельно от отправки рейса.
+      // При последующей отмене подготовленные данные остаются.
+      const prepare = await confirmDispatch({
+        title: "Подготовить заказы к расчёту?",
+        description:
+          "Будут созданы недостающие заказы и сохранены введённые согласованные ставки, в том числе изменены ставки существующих заказов. Весь пакет сохраняется одной операцией. При отмене последующей отправки подготовленные заказы и ставки останутся. Рейс и назначение водителя пока не создаются.",
+        confirmLabel: "Сохранить и рассчитать",
+        cancelLabel: "Назад без сохранения",
+      })
+      if (!prepare) {
+        setPhase("route")
+        return
       }
+      preparationStarted = true
 
-      // 1b. «Договорились» на плече — это решение логиста, и оно должно дойти
-      // до заказа. Раньше ✓ меняла только вид кнопки: сервер по-прежнему
-      // считал заказ несогласованным и отвечал 409 orders_not_agreed, то есть
-      // маршрут было не отправить вообще.
-      for (let index = 0; index < route.legs.length; index += 1) {
-        const leg = route.legs[index]
-        const orderId = orderIds[index]
-        if (!orderId || calls[leg.load.id] !== "agreed") continue
-        const agreed = await apiSend<{ success?: boolean; error?: string }>(`/api/orders/${orderId}`, "PATCH", {
-          negotiationStatus: "agreed",
-          agreedPrice: leg.load.priceWithNds ?? leg.load.priceRub ?? undefined,
-        })
-        if (!agreed.ok) {
-          toast.error(
-            agreed.error ??
-              `Не удалось отметить согласование: ${shortCity(leg.load.fromCity)} → ${shortCity(leg.load.toCity)}`
-          )
-          setPhase("route")
-          return
+      const items = route.legs.map((leg) => {
+        if (!leg.load.isOwnOrder) {
+          const previous = preparedCaches[leg.load.id]
+          return {
+            source: "cache" as const,
+            id: leg.load.id,
+            agreedPrice: agreedPrices[leg.load.id],
+            expectedCargo: {
+              routeFrom: leg.load.fromCity,
+              routeTo: leg.load.toCity,
+              weight: leg.load.weightKg,
+              volume: leg.load.volumeM3,
+              truckType: leg.load.truckType ?? null,
+              loadingDate: leg.load.loadingDate,
+            },
+            ...(previous ? { expectedOrderId: previous.id, previousAgreedPrice: previous.agreedPrice } : {}),
+          }
         }
+        const previous = ownOrdersState.data?.orders.find((order) => order.id === leg.load.id)
+        return {
+          source: "order" as const,
+          id: leg.load.id,
+          agreedPrice: agreedPrices[leg.load.id],
+          expectedUpdatedAt: preparedVersions[leg.load.id] ?? previous?.updatedAt,
+        }
+      })
+      if (items.some((item) => item.source === "order" && !item.expectedUpdatedAt)) {
+        toast.error("Не удалось проверить версию заказа. Обновите список и пересоберите маршрут.")
+        setPhase("route")
+        return
       }
+      const prepared = await apiSend<{
+        success: boolean
+        orders: Array<{ id: string; updatedAt: string }>
+        warning?: string
+      }>("/api/routes/prepare", "POST", { items })
+      if (!prepared.ok || !prepared.data?.success || prepared.data.orders.length !== items.length) {
+        toast.error(
+          `${prepared.error ?? "Не удалось подготовить заказы"}. Проверьте заказы перед повтором; рейс пока не создан.`,
+          { duration: 10000 }
+        )
+        setPhase("route")
+        return
+      }
+      if (prepared.data.warning) toast.warning(prepared.data.warning)
+      const orderIds = prepared.data.orders.map((order) => order.id)
+      setPreparedCaches((previous) => ({
+        ...previous,
+        ...Object.fromEntries(
+          items.flatMap((item, index) =>
+            item.source === "cache"
+              ? [[item.id, { id: prepared.data!.orders[index].id, agreedPrice: item.agreedPrice }]]
+              : []
+          )
+        ),
+      }))
+      setPreparedVersions((previous) => ({
+        ...previous,
+        ...Object.fromEntries(
+          items.flatMap((item, index) =>
+            item.source === "order" ? [[item.id, prepared.data!.orders[index].updatedAt]] : []
+          )
+        ),
+      }))
 
       const operations = assistantOperations(route, orderIds)
       if (!operations) {
@@ -2008,8 +2122,60 @@ export default function RouteAssistantPage() {
         setPhase("route")
         return
       }
-      // 2. The server recalculates/validates against the actual orders and
-      // saves the exact stop order in the same transaction as the route.
+      const expectedPoints = assistantExpectedPoints(route, orderIds)
+      if (!expectedPoints) {
+        toast.error("В маршруте не хватает координат погрузки или выгрузки — пересоберите маршрут")
+        setPhase("route")
+        return
+      }
+      // Показываем новую оценку ПОСЛЕ ввода фактических ставок: она может
+      // отличаться от первоначального предложения помощника.
+      const quoteResult = await apiSend<{
+        success?: boolean
+        ok?: boolean
+        error?: string
+        plan?: { economics: ExpectedQuote; warnings: string[] }
+        orderPlaces?: Record<string, { fromPoint: Point; toPoint: Point }>
+      }>("/api/routes/estimate", "POST", {
+        orderIds,
+        vehicleId: vehicle.id,
+        driverId: driver.id,
+        operations,
+        returnToBase: route.returnToStart ?? true,
+        maxHours: route.maxHours,
+        start: { label: route.startCity, point: route.startPoint },
+      })
+      const quoteData = quoteResult.data
+      if (!quoteResult.ok || !quoteData?.success || !quoteData.plan || !quoteData.orderPlaces) {
+        toast.error(
+          `${quoteResult.error ?? quoteData?.error ?? "Не удалось пересчитать рейс по согласованным ставкам"}. Заказы и ставки сохранены, рейс не создан.`,
+          { duration: 10000 }
+        )
+        setPhase("route")
+        return
+      }
+      if (!matchesExpectedPoints(expectedPoints, operations, quoteData.orderPlaces)) {
+        toast.error(
+          "Координаты точек изменились — пересоберите маршрут и проверьте адреса. Заказы и ставки сохранены, рейс не создан.",
+          { duration: 10000 }
+        )
+        setPhase("route")
+        return
+      }
+      const quote = expectedQuote(quoteData.plan.economics)
+      const decision = await confirmDispatch({
+        title: "Подтвердите отправку машины",
+        description: `Водитель: ${driver.name}. Машина: ${vehicle.plate}. Доход ${formatMoney(quote.revenue)}, известные расходы ${formatMoney(quote.knownCostRub)}, остаток с учётом возврата ${formatMoney(quote.netCommittedRub)}. Расчёт: ${quote.status === "complete" ? "полный" : "предварительный или неполный"}. ${quoteData.plan.warnings.join(" ")}`,
+        confirmLabel: "Создать и отправить рейс",
+        cancelLabel: "Проверить ещё раз",
+      })
+      if (!decision) {
+        toast.info("Рейс не создан. Подготовленные заказы и согласованные ставки сохранены.", { duration: 7000 })
+        setPhase("route")
+        return
+      }
+      // Сервер перепроверит условия и подтверждённые суммы перед созданием.
+
       const created = await apiSend<{ route: { id: string } }>("/api/routes", "POST", {
         orderIds,
         vehicleId: vehicle?.id ?? null,
@@ -2017,20 +2183,31 @@ export default function RouteAssistantPage() {
         name: `Маршрут: ${route.path.join(" → ")}`,
         manualRoute: {
           operations,
+          expectedPoints,
+          expectedQuote: quote,
+          expectedWarnings: quoteData.plan.warnings,
           returnToBase: route.returnToStart ?? true,
           maxHours: route.maxHours,
           start: { label: route.startCity, point: route.startPoint },
         },
       })
       if (created.ok && created.data?.route) {
-        toast.success("Рейс создан и пересчитан по актуальным данным" + (driver ? "" : " — назначьте водителя"))
+        toast.success("Рейс создан и отправлен выбранному водителю")
         router.push(`/lm/routes/${created.data.route.id}`)
       } else {
-        toast.error(created.error ?? "Не удалось создать рейс")
+        toast.error(
+          `${created.error ?? "Не удалось создать рейс"}. Заказы и ставки сохранены; проверьте список рейсов перед повтором.`,
+          { duration: 10000 }
+        )
         setPhase("route")
       }
     } catch {
-      toast.error("Не удалось отправить машину")
+      toast.error(
+        preparationStarted
+          ? "Операция прервана. Часть заказов или ставок могла сохраниться, а рейс мог быть создан. Проверьте заказы и список рейсов перед повтором."
+          : "Не удалось подготовить отправку. Заказы не изменены.",
+        { duration: 10000 }
+      )
       setPhase("route")
     }
   }
@@ -2038,6 +2215,40 @@ export default function RouteAssistantPage() {
   // ═══════════════ Экран ═══════════════
   return (
     <>
+      <Dialog
+        open={rateLoadId !== null}
+        onOpenChange={(open) => {
+          if (!open) setRateLoadId(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Согласованная ставка</DialogTitle>
+            <DialogDescription>
+              Введите сумму, которую подтвердил фрахтователь. Расчётная цена объявления не считается договорённостью.
+            </DialogDescription>
+          </DialogHeader>
+          <label htmlFor="agreed-rate" className="text-sm font-medium">
+            Сумма за рейс, ₽
+          </label>
+          <input
+            id="agreed-rate"
+            inputMode="numeric"
+            type="text"
+            value={rateInput}
+            onChange={(event) => setRateInput(event.target.value)}
+            className="min-h-[48px] w-full rounded-lg border border-border bg-background px-3 text-foreground"
+            placeholder="Например, 120000"
+          />
+          <button
+            type="button"
+            onClick={confirmRate}
+            className="min-h-[48px] rounded-lg bg-amber-500 px-4 font-semibold text-zinc-950"
+          >
+            Подтвердить договорённость
+          </button>
+        </DialogContent>
+      </Dialog>
       <LogistHeader
         title="Сборка маршрута"
         subtitle="Грузы биржи → маршрут"
@@ -2141,6 +2352,10 @@ export default function RouteAssistantPage() {
             <RoutePhase
               route={route}
               calls={calls}
+              agreedPrices={agreedPrices}
+              drivers={drivers}
+              selectedDriverId={selectedDriverId}
+              onSelectDriver={setSelectedDriverId}
               phones={phones}
               contactBusy={contactBusy}
               onFetchPhone={(loadId) => void fetchPhone(loadId)}
@@ -2148,12 +2363,12 @@ export default function RouteAssistantPage() {
               onCall={markCall}
               onRemove={removeLoad}
               onRebuild={() => {
-                setCalls({})
-                setKeepIds([])
-                setExcludeIds([])
-                runBuild(startCity, [], [], variants[variantIndex]?.hours, true)
+                runBuild(startCity, keepRef.current, excludeRef.current, variants[variantIndex]?.hours, true)
               }}
-              onBack={() => setPhase("setup")}
+              onBack={() => {
+                cancelBuild()
+                setPhase("setup")
+              }}
               onSend={() => void sendRoute()}
               sending={phase === "sending"}
               variants={variants}
@@ -2196,7 +2411,10 @@ export default function RouteAssistantPage() {
               window.localStorage.setItem(START_CITY_KEY, city)
               runBuild(city, keepIds, excludeIds, maxHours, true)
             }}
-            onOtherCity={() => setPhase("setup")}
+            onOtherCity={() => {
+              cancelBuild()
+              setPhase("setup")
+            }}
             onRefresh={refreshAll}
             expiredCount={expiredLoads}
             onAllowBody={allowBodyMismatch}
@@ -3577,6 +3795,10 @@ function FailedPhase({
 function RoutePhase({
   route,
   calls,
+  agreedPrices,
+  drivers,
+  selectedDriverId,
+  onSelectDriver,
   phones,
   contactBusy,
   onFetchPhone,
@@ -3598,6 +3820,10 @@ function RoutePhase({
 }: {
   route: BuiltRoute
   calls: Record<string, CallStatus>
+  agreedPrices: Record<string, number>
+  drivers: MobileDriver[]
+  selectedDriverId: string
+  onSelectDriver: (id: string) => void
   keepIds: string[]
   onCall: (loadId: string, status: CallStatus) => void
   onRemove: (loadId: string) => void
@@ -3627,6 +3853,9 @@ function RoutePhase({
 
   const agreedCount = route.legs.filter((leg) => calls[leg.load.id] === "agreed").length
   const declinedCount = route.legs.filter((leg) => calls[leg.load.id] === "declined").length
+  const pricesChanged = route.legs.some(
+    (leg) => calls[leg.load.id] === "agreed" && agreedPrices[leg.load.id] !== leg.revenue
+  )
   const mapPoints = routeMapPoints(route)
 
   return (
@@ -3636,6 +3865,19 @@ function RoutePhase({
     // это девять блоков подряд, и на мониторе они уходят за экран.
     <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] lg:items-start lg:gap-6 lg:space-y-0">
       <div className="space-y-5 lg:min-w-0">
+        {route.warnings && route.warnings.length > 0 ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+          >
+            <p className="font-semibold">Проверьте перед отправкой</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {route.warnings.map((warning, index) => (
+                <li key={`${index}-${warning}`}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {/* Итог: деньги — главное */}
         <Card className="border-amber-500/25 bg-amber-500/[0.07]">
           <p className="text-[13px] text-muted-foreground">
@@ -3662,6 +3904,15 @@ function RoutePhase({
               ]
                 .filter(Boolean)
                 .join(" · ")}
+            </p>
+          ) : null}
+          {pricesChanged ? (
+            <p
+              role="status"
+              className="mt-2 rounded-lg bg-amber-500/15 px-3 py-2 text-sm font-medium text-amber-700 dark:text-amber-300"
+            >
+              Согласованные ставки изменились: цифры ниже пока по старому расчёту. Пересоберите маршрут или проверьте
+              итог перед отправкой.
             </p>
           ) : null}
           {/* Главная цифра — то, что РЕАЛЬНО остаётся: выручка минус топливо и
@@ -4115,7 +4366,7 @@ function RoutePhase({
 
                       {status === "agreed" ? (
                         <p className="mt-1.5 text-[12px] font-medium text-amber-400">
-                          Согласовано — груз останется в маршруте при пересборке
+                          Согласовано: {formatMoney(agreedPrices[leg.load.id])} — груз останется при пересборке
                         </p>
                       ) : null}
                     </div>
@@ -4135,6 +4386,28 @@ function RoutePhase({
 
         {/* Отправка машины */}
         <Card className="border-amber-500/25 bg-amber-500/[0.07]">
+          <label htmlFor="dispatch-driver" className="mb-2 block text-sm font-medium">
+            Водитель рейса
+          </label>
+          <select
+            id="dispatch-driver"
+            value={selectedDriverId}
+            onChange={(event) => onSelectDriver(event.target.value)}
+            className="mb-3 min-h-[48px] w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+          >
+            <option value="">Выберите водителя</option>
+            {drivers
+              .filter(
+                (driver) =>
+                  driver.status === "available" && (!driver.vehicleId || driver.vehicleId === route.vehicle?.id)
+              )
+              .map((driver) => (
+                <option key={driver.id} value={driver.id}>
+                  {driver.name}
+                  {driver.vehicleId === route.vehicle?.id ? " · закреплён за машиной" : ""}
+                </option>
+              ))}
+          </select>
           <p className="text-[12.5px] leading-snug text-muted-foreground">
             {agreedCount === route.legs.length && route.legs.length > 0
               ? "Все фрахтователи согласованы — можно отправлять."
@@ -4143,7 +4416,7 @@ function RoutePhase({
           <button
             type="button"
             onClick={onSend}
-            disabled={sending || route.unprofitable}
+            disabled={sending}
             className="mt-3 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[16px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-40"
           >
             {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Truck className="h-5 w-5" />}

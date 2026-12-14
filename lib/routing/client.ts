@@ -52,15 +52,22 @@ export async function requestServerPlan(
       Math.abs(point.lat) <= 90 &&
       Math.abs(point.lng) <= 180 &&
       (point.lat !== 0 || point.lng !== 0)
-    const safeLoads = options.loads.filter(
-      (load) =>
-        !parseAddress(load.fromCity).street &&
-        !hasExplicitHouse(load.fromCity) &&
-        !parseAddress(load.toCity).street &&
-        !hasExplicitHouse(load.toCity) &&
-        validPoint(load.fromPoint) &&
-        validPoint(load.toPoint)
-    )
+    const safeLoads = options.loads
+      .map((load) => {
+        const price = options.keepIds?.includes(load.id) ? options.agreedPrices?.[load.id] : undefined
+        return Number.isSafeInteger(price) && price! > 0 && price! <= 2147483647
+          ? { ...load, priceRub: price!, priceWithNds: null }
+          : load
+      })
+      .filter(
+        (load) =>
+          !parseAddress(load.fromCity).street &&
+          !hasExplicitHouse(load.fromCity) &&
+          !parseAddress(load.toCity).street &&
+          !hasExplicitHouse(load.toCity) &&
+          validPoint(load.fromPoint) &&
+          validPoint(load.toPoint)
+      )
     const built = buildRouteVariants({ ...options, loads: safeLoads }).filter((variant) =>
       (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id))
     )
@@ -88,16 +95,21 @@ export async function requestServerPlan(
   }
   // At most 200 scoped IDs: do not silently replace the chosen set with a
   // different database pool. Prioritise the agreed loads when truncating.
+  const preferredRank = new Map((options.preferredIds ?? []).map((id, index) => [id, index]))
   const orderedLoads = [...options.loads]
-    .sort(
-      (a, b) =>
+    .sort((a, b) => {
+      const priority =
         Number((options.keepIds ?? []).includes(b.id)) * 4 +
-        Number((options.preferredIds ?? []).includes(b.id)) * 2 +
+        Number(preferredRank.has(b.id)) * 2 +
         Number(b.isOwnOrder === true) -
         (Number((options.keepIds ?? []).includes(a.id)) * 4 +
-          Number((options.preferredIds ?? []).includes(a.id)) * 2 +
+          Number(preferredRank.has(a.id)) * 2 +
           Number(a.isOwnOrder === true))
-    )
+      return (
+        priority ||
+        (preferredRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (preferredRank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+      )
+    })
     .slice(0, 200)
   const body = {
     selectedIds: orderedLoads.map((load) => load.loadId || load.id),
@@ -111,6 +123,12 @@ export async function requestServerPlan(
     horizonHours: Math.min(Math.max(Math.round(options.maxHours ?? 72), 1), 24 * 14),
     excludeIds: (options.excludeIds ?? []).map(externalId),
     keepIds: (options.keepIds ?? []).map(externalId),
+    agreedPrices: (options.keepIds ?? []).flatMap((id) => {
+      const amount = options.agreedPrices?.[id]
+      return Number.isSafeInteger(amount) && amount! > 0 && amount! <= 2147483647
+        ? [{ id: externalId(id), amount }]
+        : []
+    }),
     vehicleId: options.vehicleId ?? null,
   }
 
@@ -173,6 +191,9 @@ export async function requestServerPlan(
 
   // Происхождение цифр — на видном месте в «Почему собрал так».
   for (const variant of variants) {
+    // Предупреждения готовности (например, отсутствующий объём кузова) так же
+    // важны, как предупреждения конкретного варианта.
+    variant.route.warnings = [...new Set([...(payload.readiness?.warnings ?? []), ...(variant.route.warnings ?? [])])]
     if (!variant.route.reasons.includes(SERVER_NOTE)) variant.route.reasons.push(SERVER_NOTE)
     if (options.loads.length > orderedLoads.length)
       variant.route.reasons.push(
