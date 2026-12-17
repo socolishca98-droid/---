@@ -113,3 +113,241 @@
 .assistant-metrics p {
   overflow-wrap: anywhere;
 }
+
+/* Постоянная навигация не должна въезжать заново вместе с анимацией сборки. */
+nav[data-lm-bottom-nav].assistant-dock {
+  animation: none;
+}
+
+/* One clear sequence on mobile; on a wide screen, keep the action in view. */
+.assistant-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.assistant-setup-main,
+.assistant-setup-aside {
+  display: contents;
+}
+.assistant-setup-route {
+  order: 1;
+}
+.assistant-setup-vehicle {
+  order: 2;
+}
+.assistant-setup-time {
+  order: 3;
+}
+.assistant-setup-action {
+  order: 4;
+}
+.assistant-setup-unpriced {
+  order: 5;
+}
+.assistant-setup-unpriced:empty {
+  display: none;
+}
+.assistant-setup-advanced {
+  order: 6;
+}
+.assistant-setup-loads {
+  order: 7;
+}
+.assistant-setup-region {
+  order: 8;
+}
+.assistant-setup-search {
+  order: 9;
+}
+.assistant-setup-source {
+  order: 10;
+}
+.assistant-setup-source:empty {
+  display: none;
+}
+
+.assistant-intro {
+  margin: 8px 2px 20px;
+  max-width: 680px;
+}
+.assistant-intro h2 {
+  margin-top: 5px;
+  color: var(--foreground);
+  font-size: clamp(20px, 4vw, 27px);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.assistant-intro > p:last-child {
+  margin-top: 7px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.assistant-step-label {
+  color: #d7b48d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.assistant-section-title {
+  margin-top: 3px;
+  font-size: 16px;
+}
+.assistant-setup .assistant-panel {
+  padding: 20px;
+}
+.assistant-setup .assistant-action-panel {
+  padding: 20px;
+}
+.assistant-setup-unpriced > details {
+  margin-bottom: 0;
+}
+.assistant-map-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.assistant-map-visual {
+  order: -1;
+  min-width: 0;
+}
+.assistant-itinerary {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant-itinerary li {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding-bottom: 14px;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.assistant-itinerary li:last-child {
+  padding-bottom: 0;
+}
+.assistant-itinerary li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  bottom: 0;
+  left: 10px;
+  width: 1px;
+  background: rgb(233 192 142 / 0.3);
+}
+.assistant-itinerary li b {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+.assistant-itinerary-dot {
+  z-index: 1;
+  display: grid;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid rgb(233 192 142 / 0.38);
+  border-radius: 50%;
+  color: #e7bf8e;
+  background: #20252d;
+  font-size: 10px;
+  font-weight: 700;
+}
+.assistant-itinerary-dot--start {
+  border-color: #d7b48d;
+  background: #d7b48d;
+  box-shadow: inset 0 0 0 6px #20252d;
+}
+
+@media (min-width: 1024px) {
+  .assistant-setup {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 390px);
+    align-items: start;
+    gap: 20px;
+  }
+  .assistant-setup-main,
+  .assistant-setup-aside {
+    display: block;
+    min-width: 0;
+  }
+  .assistant-setup-main > * + *,
+  .assistant-setup-aside > * + * {
+    margin-top: 16px;
+  }
+}
+
+/* The map comes immediately after the financial summary on a phone and sits
+   alongside it on a wide screen. Contacts and dispatch remain below the loads. */
+.assistant-result {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.assistant-result-main,
+.assistant-result-aside {
+  display: contents;
+}
+.assistant-result-warning {
+  order: 1;
+}
+.assistant-result-summary {
+  order: 2;
+}
+.assistant-result-map {
+  order: 3;
+}
+.assistant-result-legs {
+  order: 4;
+}
+.assistant-result-progress {
+  order: 5;
+}
+.assistant-result-contacts {
+  order: 6;
+}
+.assistant-result-other-contacts {
+  order: 7;
+}
+.assistant-result-dispatch {
+  order: 8;
+}
+.assistant-result-calls {
+  order: 9;
+}
+.assistant-result-unpriced {
+  order: 10;
+}
+.assistant-result-unpriced:empty {
+  display: none;
+}
+.assistant-result-leftover {
+  order: 11;
+}
+.assistant-result-why {
+  order: 12;
+}
+@media (min-width: 1024px) {
+  .assistant-result {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 390px);
+    align-items: start;
+    gap: 20px;
+  }
+  .assistant-result-main,
+  .assistant-result-aside {
+    display: block;
+    min-width: 0;
+  }
+  .assistant-result-main > * + *,
+  .assistant-result-aside > * + * {
+    margin-top: 16px;
+  }
+}

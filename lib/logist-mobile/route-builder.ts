@@ -56,6 +56,8 @@ export interface BuilderLoad {
   priceWithNds: number | null
   /** Статус исходной ставки; оценка не является выручкой. */
   priceStatus?: "CONFIRMED" | "ESTIMATED" | "NEGOTIATION_REQUIRED" | "UNKNOWN" | null
+  /** Только для отображения: ориентир никогда не является ставкой. */
+  priceDisplay?: import("../pricing/format").PriceDisplay | null
   /** Километры гружёного плеча по данным ATI */
   distanceKm: number | null
   firmName: string | null
@@ -1693,9 +1695,9 @@ export interface RouteMapPoint {
 /**
  * Точки для карты: база → погрузка → выгрузка → …
  *
- * Дубли убираем: соседние точки ближе 5 км — это один и тот же город, второй
- * маркер только шумит на экране. Чистая функция — её проверяют тесты, а
- * экран просто рисует.
+ * Объединяем только точно совпадающие соседние координаты: близкие адреса
+ * всё равно могут быть разными точками маршрута. Полный список операций
+ * показывается отдельно, даже если несколько из них совпадают на карте.
  */
 
 /** Сколько остаётся после топлива и работы машины. */
@@ -1801,10 +1803,15 @@ export function routeMapPoints(route: BuiltRoute): RouteMapPoint[] {
   ) => {
     if (!point) return
     const last = points[points.length - 1]
-    if (last && haversineKm(last, point) < 5) return
+    if (last && last.lat === point.lat && last.lng === point.lng) return
     points.push({ lat: point.lat, lng: point.lng, label, index, home, kind })
   }
 
+  if (!route.startPoint) return [] // нельзя скрывать неизвестный старт и рисовать сокращённую дорогу
+  const hasReturn = route.operations ? route.returnToStart : route.returnDeadheadKm > 0
+  // An explicitly different destination without coordinates cannot be replaced by the start.
+  if (hasReturn && route.returnCity && route.returnCity !== route.startCity && !route.returnPoint) return []
+  const destination = route.returnPoint ?? route.startPoint
   push(route.startPoint, `${route.operations ? "Старт" : "База"}: ${route.path[0]}`, undefined, true)
   if (route.operations) {
     for (const [index, operation] of route.operations.entries()) {
@@ -1822,7 +1829,6 @@ export function routeMapPoints(route: BuiltRoute): RouteMapPoint[] {
         })
       }
     }
-    const destination = route.returnPoint ?? route.startPoint
     if (route.returnToStart && destination) {
       const last = points[points.length - 1]
       if (!last || last.lat !== destination.lat || last.lng !== destination.lng)
@@ -1830,12 +1836,16 @@ export function routeMapPoints(route: BuiltRoute): RouteMapPoint[] {
     }
     return points
   }
+  if (route.legs.some((leg) => !leg.load.fromPoint || !leg.load.toPoint)) return []
   route.legs.forEach((leg, index) => {
     // kind нужен карте: погрузка и выгрузка различаются цветом кружка —
     // «откуда забрали» и «куда везём» считываются без чтения подписей.
     push(leg.load.fromPoint, `${index + 1}. Погрузка: ${shortCity(leg.load.fromCity)}`, index + 1, false, "load")
     push(leg.load.toPoint, `${index + 1}. Выгрузка: ${shortCity(leg.load.toCity)}`, index + 1, false, "unload")
   })
+  if (route.returnDeadheadKm > 0) {
+    push(destination, `Возврат: ${route.returnCity ?? route.path[0]}`, undefined, true)
+  }
   return points
 }
 

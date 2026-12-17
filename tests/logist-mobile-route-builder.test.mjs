@@ -188,11 +188,38 @@ test("машина выбирается по прибыли за час, а не
   }
   const loads = [
     // Ближнее плечо с жирной ставкой: влезает в любую машину
-    load({ id: "light", fromCity: "Москва", toCity: "Серпухов", distanceKm: 110, priceRub: 22000, weightKg: 3000, fromPoint: P.Москва, toPoint: P.Серпухов }),
+    load({
+      id: "light",
+      fromCity: "Москва",
+      toCity: "Серпухов",
+      distanceKm: 110,
+      priceRub: 22000,
+      weightKg: 3000,
+      fromPoint: P.Москва,
+      toPoint: P.Серпухов,
+    }),
     // Дальнее плечо полегче по ставке: только 20-тонная фура
-    load({ id: "heavy", fromCity: "Москва", toCity: "Нижний Новгород", distanceKm: 420, priceRub: 90000, weightKg: 20000, fromPoint: P.Москва, toPoint: P.НижнийНовгород }),
+    load({
+      id: "heavy",
+      fromCity: "Москва",
+      toCity: "Нижний Новгород",
+      distanceKm: 420,
+      priceRub: 90000,
+      weightKg: 20000,
+      fromPoint: P.Москва,
+      toPoint: P.НижнийНовгород,
+    }),
     // Продолжение цепочки из Нижнего Новгорода
-    load({ id: "heavy2", fromCity: "Нижний Новгород", toCity: "Ухта", distanceKm: 1100, priceRub: 116000, weightKg: 3000, fromPoint: P.НижнийНовгород, toPoint: P.Ухта }),
+    load({
+      id: "heavy2",
+      fromCity: "Нижний Новгород",
+      toCity: "Ухта",
+      distanceKm: 1100,
+      priceRub: 116000,
+      weightKg: 3000,
+      fromPoint: P.НижнийНовгород,
+      toPoint: P.Ухта,
+    }),
   ]
   const route = buildRoute({
     startCity: "Москва",
@@ -212,7 +239,10 @@ test("машина выбирается по прибыли за час, а не
   assert.ok(route)
   assert.equal(route.vehicle?.id, "big", "должна выбраться машина, которая больше зарабатывает за час")
   assert.equal(route.legs.length, 2)
-  assert.deepEqual(route.legs.map((leg) => leg.load.id), ["heavy", "heavy2"])
+  assert.deepEqual(
+    route.legs.map((leg) => leg.load.id),
+    ["heavy", "heavy2"]
+  )
   // У длинного рейса ставка за километр ниже (длинный порожний возврат), но за
   // час он выгоднее — именно поэтому выбор идёт по часам. Часы теперь включают
   // отдых водителя (11 ч на каждую ночь), поэтому 1100 км — это не 20 ч, а
@@ -233,8 +263,26 @@ test("обраткой считается груз в свой регион, а 
     Рыбинск: { lat: 58.0447, lng: 38.8581 },
   }
   const loads = [
-    load({ id: "out", fromCity: "Ярославль", toCity: "Домодедово", distanceKm: 400, priceRub: 60000, weightKg: 18000, fromPoint: P.Ярославль, toPoint: P.Домодедово }),
-    load({ id: "back", fromCity: "Домодедово", toCity: "Рыбинск", distanceKm: 300, priceRub: 40000, weightKg: 18000, fromPoint: P.Домодедово, toPoint: P.Рыбинск }),
+    load({
+      id: "out",
+      fromCity: "Ярославль",
+      toCity: "Домодедово",
+      distanceKm: 400,
+      priceRub: 60000,
+      weightKg: 18000,
+      fromPoint: P.Ярославль,
+      toPoint: P.Домодедово,
+    }),
+    load({
+      id: "back",
+      fromCity: "Домодедово",
+      toCity: "Рыбинск",
+      distanceKm: 300,
+      priceRub: 40000,
+      weightKg: 18000,
+      fromPoint: P.Домодедово,
+      toPoint: P.Рыбинск,
+    }),
   ]
   const route = buildRoute({
     startCity: "Ярославль",
@@ -249,7 +297,10 @@ test("обраткой считается груз в свой регион, а 
   assert.equal(route.legs.length, 2, "плечо домой должно закрыть выезд")
   assert.equal(route.legs[1].load.id, "back")
   // До базы осталось 80 км — это честный порожний остаток, а не 400 км
-  assert.ok(route.returnDeadheadKm > 0 && route.returnDeadheadKm < 150, `остаток ${Math.round(route.returnDeadheadKm)} км`)
+  assert.ok(
+    route.returnDeadheadKm > 0 && route.returnDeadheadKm < 150,
+    `остаток ${Math.round(route.returnDeadheadKm)} км`
+  )
   assert.ok((route.totalProfitRub ?? 0) > 0)
 })
 
@@ -262,11 +313,29 @@ test("обратка закрывает выезд даже когда груз 
     Ярославль: { lat: 57.6261, lng: 39.8845 },
     Ростов: { lat: 47.2357, lng: 39.7015 },
     Липецк: { lat: 52.6031, lng: 39.5709 },
-    Воронеж: { lat: 51.6720, lng: 39.1843 },
+    Воронеж: { lat: 51.672, lng: 39.1843 },
   }
   const loads = [
-    load({ id: "out", fromCity: "Ярославль", toCity: "Ростов", distanceKm: 1100, priceRub: 150000, weightKg: 18000, fromPoint: P.Ярославль, toPoint: P.Ростов }),
-    load({ id: "back", fromCity: "Липецк", toCity: "Ярославль", distanceKm: 400, priceRub: 60000, weightKg: 18000, fromPoint: P.Липецк, toPoint: P.Ярославль }),
+    load({
+      id: "out",
+      fromCity: "Ярославль",
+      toCity: "Ростов",
+      distanceKm: 1100,
+      priceRub: 150000,
+      weightKg: 18000,
+      fromPoint: P.Ярославль,
+      toPoint: P.Ростов,
+    }),
+    load({
+      id: "back",
+      fromCity: "Липецк",
+      toCity: "Ярославль",
+      distanceKm: 400,
+      priceRub: 60000,
+      weightKg: 18000,
+      fromPoint: P.Липецк,
+      toPoint: P.Ярославль,
+    }),
   ]
   const route = buildRoute({
     startCity: "Ярославль",
@@ -311,7 +380,7 @@ test("согласованные грузы (keepIds) остаются в мар
   assert.ok(route)
   assert.ok(
     route.legs.some((leg) => leg.load.id === "b"),
-    "согласованный груз должен остаться в маршруте",
+    "согласованный груз должен остаться в маршруте"
   )
 })
 
@@ -459,14 +528,24 @@ test("с координатами «по пути» продолжает цеп�
     startCity: "Москва",
     loads: [
       load({
-        id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000,
-        fromPoint: { lat: 55.7558, lng: 37.6173 }, toPoint: { lat: 51.6720, lng: 39.1843 },
+        id: "a",
+        fromCity: "Москва",
+        toCity: "Воронеж",
+        distanceKm: 526,
+        priceRub: 120000,
+        fromPoint: { lat: 55.7558, lng: 37.6173 },
+        toPoint: { lat: 51.672, lng: 39.1843 },
       }),
       // Коломна ~110 км от Воронежа? Нет — но в радиусе проверки используем
       // реальные близкие точки: Липецк ~150 км от Воронежа
       load({
-        id: "b", fromCity: "Липецк", toCity: "Тамбов", distanceKm: 300, priceRub: 90000,
-        fromPoint: { lat: 52.6088, lng: 39.5992 }, toPoint: { lat: 52.7212, lng: 41.4523 },
+        id: "b",
+        fromCity: "Липецк",
+        toCity: "Тамбов",
+        distanceKm: 300,
+        priceRub: 90000,
+        fromPoint: { lat: 52.6088, lng: 39.5992 },
+        toPoint: { lat: 52.7212, lng: 41.4523 },
       }),
     ],
     vehicles: [vehicle()],
@@ -492,15 +571,25 @@ test("«по пути» ограничено своим радиусом: 300 к
     startCity: "Москва",
     loads: [
       load({
-        id: "a", fromCity: "Москва", toCity: "Рязань", distanceKm: 200, priceRub: 60000,
-        fromPoint: { lat: 55.7558, lng: 37.6173 }, toPoint: { lat: 54.6296, lng: 39.7417 },
+        id: "a",
+        fromCity: "Москва",
+        toCity: "Рязань",
+        distanceKm: 200,
+        priceRub: 60000,
+        fromPoint: { lat: 55.7558, lng: 37.6173 },
+        toPoint: { lat: 54.6296, lng: 39.7417 },
       }),
       // Владимир ~190 км от Рязани: в радиус поиска первого груза (300)
       // попадает, в «по пути» (150) — нет. Взять его вторым плечом — значит
       // соврать про «по пути».
       load({
-        id: "b", fromCity: "Владимир", toCity: "Нижний Новгород", distanceKm: 450, priceRub: 120000,
-        fromPoint: { lat: 56.1290, lng: 40.4066 }, toPoint: { lat: 56.3269, lng: 44.0059 },
+        id: "b",
+        fromCity: "Владимир",
+        toCity: "Нижний Новгород",
+        distanceKm: 450,
+        priceRub: 120000,
+        fromPoint: { lat: 56.129, lng: 40.4066 },
+        toPoint: { lat: 56.3269, lng: 44.0059 },
       }),
     ],
     vehicles: [vehicle()],
@@ -521,13 +610,23 @@ test("тот же груз берётся, когда «по пути» его �
     startCity: "Москва",
     loads: [
       load({
-        id: "a", fromCity: "Москва", toCity: "Рязань", distanceKm: 200, priceRub: 60000,
-        fromPoint: { lat: 55.7558, lng: 37.6173 }, toPoint: { lat: 54.6296, lng: 39.7417 },
+        id: "a",
+        fromCity: "Москва",
+        toCity: "Рязань",
+        distanceKm: 200,
+        priceRub: 60000,
+        fromPoint: { lat: 55.7558, lng: 37.6173 },
+        toPoint: { lat: 54.6296, lng: 39.7417 },
       }),
       // Коломна ~115 км от Рязани — в «по пути» 150 км попадает
       load({
-        id: "b", fromCity: "Коломна", toCity: "Владимир", distanceKm: 250, priceRub: 70000,
-        fromPoint: { lat: 55.0794, lng: 38.7536 }, toPoint: { lat: 56.1290, lng: 40.4066 },
+        id: "b",
+        fromCity: "Коломна",
+        toCity: "Владимир",
+        distanceKm: 250,
+        priceRub: 70000,
+        fromPoint: { lat: 55.0794, lng: 38.7536 },
+        toPoint: { lat: 56.129, lng: 40.4066 },
       }),
     ],
     vehicles: [vehicle()],
@@ -550,8 +649,13 @@ test("порожний возврат домой учитывается в ки�
     startCity: "Москва",
     loads: [
       load({
-        id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000,
-        fromPoint: { lat: 55.7558, lng: 37.6173 }, toPoint: { lat: 51.6720, lng: 39.1843 },
+        id: "a",
+        fromCity: "Москва",
+        toCity: "Воронеж",
+        distanceKm: 526,
+        priceRub: 120000,
+        fromPoint: { lat: 55.7558, lng: 37.6173 },
+        toPoint: { lat: 51.672, lng: 39.1843 },
       }),
     ],
     vehicles: [vehicle({ fuelConsumptionPer100: 30 })],
@@ -573,8 +677,13 @@ test("груз домой закрывает обратное плечо", () =>
     startCity: "Москва",
     loads: [
       load({
-        id: "a", fromCity: "Воронеж", toCity: "Москва", distanceKm: 526, priceRub: 120000,
-        fromPoint: { lat: 51.6720, lng: 39.1843 }, toPoint: { lat: 55.7558, lng: 37.6173 },
+        id: "a",
+        fromCity: "Воронеж",
+        toCity: "Москва",
+        distanceKm: 526,
+        priceRub: 120000,
+        fromPoint: { lat: 51.672, lng: 39.1843 },
+        toPoint: { lat: 55.7558, lng: 37.6173 },
       }),
     ],
     vehicles: [vehicle()],
@@ -604,7 +713,9 @@ test("объяснение: из города нет грузов", () => {
 test("объяснение: грузы не влезают в машины", () => {
   const reason = explainFailure({
     startCity: "Вязники",
-    loads: [load({ id: "a", fromCity: "Вязники г.", toCity: "Пермь", distanceKm: 1229, priceRub: 203100, weightKg: 20000 })],
+    loads: [
+      load({ id: "a", fromCity: "Вязники г.", toCity: "Пермь", distanceKm: 1229, priceRub: 203100, weightKg: 20000 }),
+    ],
     vehicles: [vehicle({ capacity: 5000 })],
     fuelPriceRubPerL: FUEL,
     now: NOW,
@@ -651,9 +762,24 @@ test("объяснение: каждая причина считается од�
     startCity: "Ярославль",
     loads: [
       // слишком тяжёлый
-      load({ id: "heavy", fromCity: "Ярославль", toCity: "Пермь", distanceKm: 1200, priceRub: 200000, weightKg: 20000 }),
+      load({
+        id: "heavy",
+        fromCity: "Ярославль",
+        toCity: "Пермь",
+        distanceKm: 1200,
+        priceRub: 200000,
+        weightKg: 20000,
+      }),
       // без ставки И с прошедшей датой — раньше считался дважды
-      load({ id: "old", fromCity: "Ярославль", toCity: "Тверь", distanceKm: 300, priceRub: 0, priceWithNds: null, loadingDate: "2026-10-20T08:00:00Z" }),
+      load({
+        id: "old",
+        fromCity: "Ярославль",
+        toCity: "Тверь",
+        distanceKm: 300,
+        priceRub: 0,
+        priceWithNds: null,
+        loadingDate: "2026-10-20T08:00:00Z",
+      }),
       // нормальный
       load({ id: "ok", fromCity: "Ярославль", toCity: "Кострома", distanceKm: 90, priceRub: 25000, weightKg: 3000 }),
     ],
@@ -664,12 +790,15 @@ test("объяснение: каждая причина считается од�
   })
   assert.ok(reason)
   const sum =
-    reason.noPrice + reason.overdue + reason.tooHeavy + reason.tooVolumetric +
-    reason.tooBody + reason.tooLong + reason.waitingLate + reason.unprofitable
-  assert.ok(
-    sum <= reason.loadsFromCity,
-    `причины (${sum}) не могут быть больше грузов (${reason.loadsFromCity})`,
-  )
+    reason.noPrice +
+    reason.overdue +
+    reason.tooHeavy +
+    reason.tooVolumetric +
+    reason.tooBody +
+    reason.tooLong +
+    reason.waitingLate +
+    reason.unprofitable
+  assert.ok(sum <= reason.loadsFromCity, `причины (${sum}) не могут быть больше грузов (${reason.loadsFromCity})`)
   assert.equal(reason.tooHeavy, 1)
   assert.equal(reason.noPrice, 1)
   assert.equal(reason.overdue, 0, "груз без ставки не должен попадать ещё и в «даты прошли»")
@@ -682,8 +811,22 @@ test("объяснение: грузы подходят, но кольцо не 
   const reason = explainFailure({
     startCity: "Ярославль",
     loads: [
-      load({ id: "heavy1", fromCity: "Ярославль", toCity: "Пермь", distanceKm: 1200, priceRub: 200000, weightKg: 20000 }),
-      load({ id: "heavy2", fromCity: "Ярославль", toCity: "Пермь", distanceKm: 1200, priceRub: 200000, weightKg: 18000 }),
+      load({
+        id: "heavy1",
+        fromCity: "Ярославль",
+        toCity: "Пермь",
+        distanceKm: 1200,
+        priceRub: 200000,
+        weightKg: 20000,
+      }),
+      load({
+        id: "heavy2",
+        fromCity: "Ярославль",
+        toCity: "Пермь",
+        distanceKm: 1200,
+        priceRub: 200000,
+        weightKg: 18000,
+      }),
       load({ id: "ok1", fromCity: "Ярославль", toCity: "Кострома", distanceKm: 90, priceRub: 25000, weightKg: 3000 }),
       load({ id: "ok2", fromCity: "Ярославль", toCity: "Тутаев", distanceKm: 40, priceRub: 14000, weightKg: 2000 }),
     ],
@@ -697,14 +840,16 @@ test("объяснение: грузы подходят, но кольцо не 
   assert.doesNotMatch(
     reason.headline,
     /^Грузы из .* не влезают/,
-    "нельзя начинать с «нужна большегрузная», когда грузы подходят",
+    "нельзя начинать с «нужна большегрузная», когда грузы подходят"
   )
 })
 
 test("объяснение: город в родительном падеже", () => {
   const reason = explainFailure({
     startCity: "Ярославль",
-    loads: [load({ id: "a", fromCity: "Ярославль", toCity: "Пермь", distanceKm: 1200, priceRub: 200000, weightKg: 20000 })],
+    loads: [
+      load({ id: "a", fromCity: "Ярославль", toCity: "Пермь", distanceKm: 1200, priceRub: 200000, weightKg: 20000 }),
+    ],
     vehicles: [vehicle({ capacity: 5000 })],
     fuelPriceRubPerL: FUEL,
     now: NOW,
@@ -741,21 +886,21 @@ test("без координат выгрузки возврат домой не 
   assert.ok(route, "рейс должен собираться")
   assert.ok(
     route.returnDeadheadKm >= 1336,
-    `возврат учтён по длине гружёного плеча, получено ${route.returnDeadheadKm}`,
+    `возврат учтён по длине гружёного плеча, получено ${route.returnDeadheadKm}`
   )
   assert.ok(
     route.totalDistanceKm >= 1336 * 2,
-    `общий пробег включает обратную дорогу, получено ${route.totalDistanceKm}`,
+    `общий пробег включает обратную дорогу, получено ${route.totalDistanceKm}`
   )
   assert.ok(
     route.reasons.some((reason) => /по длине гружёного плеча/.test(reason)),
-    "подпись должна называть возврат оценкой, а не молчать о нём",
+    "подпись должна называть возврат оценкой, а не молчать о нём"
   )
   // И деньги не должны быть «как без возврата»: 180 000 ₽ на 2 672 км
   assert.ok(route.netProfitRub !== null)
   assert.ok(
     route.netProfitRub < 110000,
-    `остаток не может быть как без обратной дороги, получено ${route.netProfitRub}`,
+    `остаток не может быть как без обратной дороги, получено ${route.netProfitRub}`
   )
 })
 
@@ -794,16 +939,10 @@ test("без обратки: рейс не собирается, пока лог
   assert.ok(oneWay, "по просьбе логиста рейс должен собраться")
   assert.equal(oneWay.oneWay, true, "рейс в одну сторону помечен")
   assert.ok(oneWay.emptyReturnKm > 900, `пустой возврат посчитан, получено ${oneWay.emptyReturnKm}`)
-  assert.ok(
-    (oneWay.netProfitRub ?? 0) > 0,
-    "убыточный рейс не показываем даже по просьбе",
-  )
+  assert.ok((oneWay.netProfitRub ?? 0) > 0, "убыточный рейс не показываем даже по просьбе")
   // Возврат учтён в деньгах: без него остаток был бы на 24 ₽ × 900 км больше
   const безВозврата = 100000 - (oneWay.totalFuelCostRub ?? 0)
-  assert.ok(
-    oneWay.netProfitRub < безВозврата,
-    "пустая дорога домой должна уменьшать остаток",
-  )
+  assert.ok(oneWay.netProfitRub < безВозврата, "пустая дорога домой должна уменьшать остаток")
 })
 
 test("закрытый круг не помечается «в одну сторону»", () => {
@@ -848,8 +987,13 @@ test("первый груз берётся шире «по пути»: ради�
     startCity: "Коломна",
     loads: [
       load({
-        id: "far", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 300, priceRub: 90000,
-        fromPoint: { lat: 51.6720, lng: 39.1843 }, toPoint: { lat: 52.6088, lng: 39.5992 },
+        id: "far",
+        fromCity: "Воронеж",
+        toCity: "Липецк",
+        distanceKm: 300,
+        priceRub: 90000,
+        fromPoint: { lat: 51.672, lng: 39.1843 },
+        toPoint: { lat: 52.6088, lng: 39.5992 },
       }),
     ],
     vehicles: [vehicle()],
@@ -857,7 +1001,7 @@ test("первый груз берётся шире «по пути»: ради�
     now: NOW,
     detourKm: 150,
     startRadiusKm: 600,
-    startPoint: { lat: 55.0938, lng: 38.7670 },
+    startPoint: { lat: 55.0938, lng: 38.767 },
   })
 
   assert.ok(route, "груз за пределами «по пути», но в радиусе поиска — берём")
@@ -873,8 +1017,13 @@ test("за пределами радиуса поиска первый груз 
     startCity: "Коломна",
     loads: [
       load({
-        id: "far", fromCity: "Сочи", toCity: "Краснодар", distanceKm: 300, priceRub: 90000,
-        fromPoint: { lat: 43.6028, lng: 39.7342 }, toPoint: { lat: 45.0355, lng: 38.9753 },
+        id: "far",
+        fromCity: "Сочи",
+        toCity: "Краснодар",
+        distanceKm: 300,
+        priceRub: 90000,
+        fromPoint: { lat: 43.6028, lng: 39.7342 },
+        toPoint: { lat: 45.0355, lng: 38.9753 },
       }),
     ],
     vehicles: [vehicle()],
@@ -882,7 +1031,7 @@ test("за пределами радиуса поиска первый груз 
     now: NOW,
     detourKm: 150,
     startRadiusKm: 600,
-    startPoint: { lat: 55.0938, lng: 38.7670 },
+    startPoint: { lat: 55.0938, lng: 38.767 },
   })
   assert.equal(route, null)
 })
@@ -970,7 +1119,7 @@ test("груз, к дате которого не успеть, вторым п�
   assert.equal(route.legs[0].load.id, "a")
   assert.ok(
     route.reasons.some((line) => /приедет позже|не (успе|влез)/.test(line)),
-    `причины: ${route.reasons.join(" | ")}`,
+    `причины: ${route.reasons.join(" | ")}`
   )
 })
 
@@ -1071,10 +1220,42 @@ test("помощник предлагает варианты: как выбра�
   const TAMBOV = { lat: 52.72, lng: 41.45 }
   const SARATOV = { lat: 51.53, lng: 46.03 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000, fromPoint: MOSCOW, toPoint: VORONEZH }),
-    load({ id: "b", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 280, priceRub: 70000, fromPoint: VORONEZH, toPoint: LIPETSK }),
-    load({ id: "c", fromCity: "Липецк", toCity: "Тамбов", distanceKm: 300, priceRub: 80000, fromPoint: LIPETSK, toPoint: TAMBOV }),
-    load({ id: "d", fromCity: "Тамбов", toCity: "Саратов", distanceKm: 400, priceRub: 100000, fromPoint: TAMBOV, toPoint: SARATOV }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 526,
+      priceRub: 120000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
+    load({
+      id: "b",
+      fromCity: "Воронеж",
+      toCity: "Липецк",
+      distanceKm: 280,
+      priceRub: 70000,
+      fromPoint: VORONEZH,
+      toPoint: LIPETSK,
+    }),
+    load({
+      id: "c",
+      fromCity: "Липецк",
+      toCity: "Тамбов",
+      distanceKm: 300,
+      priceRub: 80000,
+      fromPoint: LIPETSK,
+      toPoint: TAMBOV,
+    }),
+    load({
+      id: "d",
+      fromCity: "Тамбов",
+      toCity: "Саратов",
+      distanceKm: 400,
+      priceRub: 100000,
+      fromPoint: TAMBOV,
+      toPoint: SARATOV,
+    }),
   ]
   // Плечи занимают 43.5 ч: в сутки влезают два, в двое — все четыре
   const variants = buildRouteVariants({
@@ -1090,7 +1271,7 @@ test("помощник предлагает варианты: как выбра�
   assert.ok(kinds.includes("chosen"), "первый — как выбрано")
   assert.ok(
     variants.every((variant) => variant.hours > 0 && variant.route.legs.length > 0),
-    "у каждого варианта есть часы и плечи",
+    "у каждого варианта есть часы и плечи"
   )
   // «Быстрее домой» короче по времени, «больше денег» — не короче
   const fast = variants.find((variant) => variant.kind === "fast")
@@ -1106,9 +1287,25 @@ test("карта маршрута: база, погрузки и выгрузк�
   const MOSCOW = { lat: 55.75, lng: 37.62 }
   const VORONEZH = { lat: 51.67, lng: 39.21 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000, fromPoint: MOSCOW, toPoint: VORONEZH }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 526,
+      priceRub: 120000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
     // выгрузка здесь же, где следующая погрузка: второй маркер не нужен
-    load({ id: "b", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 280, priceRub: 70000, fromPoint: VORONEZH, toPoint: { lat: 52.61, lng: 39.59 } }),
+    load({
+      id: "b",
+      fromCity: "Воронеж",
+      toCity: "Липецк",
+      distanceKm: 280,
+      priceRub: 70000,
+      fromPoint: VORONEZH,
+      toPoint: { lat: 52.61, lng: 39.59 },
+    }),
   ]
   const route = buildRoute({
     startCity: "Москва",
@@ -1126,7 +1323,9 @@ test("карта маршрута: база, погрузки и выгрузк�
   assert.equal(points[1].index, 1, "выгрузка первого плеча — Воронеж")
   // Воронеж один раз: погрузка второго плеча совпала с выгрузкой первого
   assert.equal(points[2].index, 2, "выгрузка второго плеча — Липецк")
-  assert.equal(points.length, 3, `точек: ${points.length}`)
+  assert.equal(points.length, 4, `точек: ${points.length}`)
+  assert.equal(points.at(-1).label, "Возврат: Москва")
+  assert.deepEqual({ lat: points.at(-1).lat, lng: points.at(-1).lng }, MOSCOW)
 })
 
 test("подписи лимита времени: 24 → «1 день», 72 → «3 дня»", () => {
@@ -1146,10 +1345,20 @@ test("длина маршрута ограничена временем в пу�
     load({ id: "d", fromCity: "Тамбов", toCity: "Саратов", distanceKm: 150, weightKg: 5000, priceRub: 45000 }),
   ]
   const short = buildRoute({
-    startCity: "Москва", loads, vehicles: [vehicle()], fuelPriceRubPerL: FUEL, now: NOW, maxHours: 24,
+    startCity: "Москва",
+    loads,
+    vehicles: [vehicle()],
+    fuelPriceRubPerL: FUEL,
+    now: NOW,
+    maxHours: 24,
   })
   const long = buildRoute({
-    startCity: "Москва", loads, vehicles: [vehicle()], fuelPriceRubPerL: FUEL, now: NOW, maxHours: 72,
+    startCity: "Москва",
+    loads,
+    vehicles: [vehicle()],
+    fuelPriceRubPerL: FUEL,
+    now: NOW,
+    maxHours: 72,
   })
   assert.ok(short && long)
   // Инварианты, а не зашитые числа: срок соблюдён, длинный вариант не короче
@@ -1164,7 +1373,7 @@ test("длина маршрута ограничена временем в пу�
   const expected = Math.round((300 / 55 + 3) * 10) / 10
   assert.ok(
     Math.abs(first.hours - expected) < 0.05,
-    `часы плеча 300 км на 5 т = 300/55 + 3 ч погрузки = ${expected}, получено ${first.hours}`,
+    `часы плеча 300 км на 5 т = 300/55 + 3 ч погрузки = ${expected}, получено ${first.hours}`
   )
 })
 
@@ -1176,18 +1385,66 @@ test("цепочка обрезается, если вместе с возвра
   const TAMBOV = { lat: 52.72, lng: 41.45 }
   const SARATOV = { lat: 51.53, lng: 46.03 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 300, weightKg: 5000, priceRub: 90000, fromPoint: MOSCOW, toPoint: VORONEZH }),
-    load({ id: "b", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 200, weightKg: 5000, priceRub: 60000, fromPoint: VORONEZH, toPoint: LIPETSK }),
-    load({ id: "c", fromCity: "Липецк", toCity: "Тамбов", distanceKm: 180, weightKg: 5000, priceRub: 50000, fromPoint: LIPETSK, toPoint: TAMBOV }),
-    load({ id: "d", fromCity: "Тамбов", toCity: "Саратов", distanceKm: 150, weightKg: 5000, priceRub: 45000, fromPoint: TAMBOV, toPoint: SARATOV }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 300,
+      weightKg: 5000,
+      priceRub: 90000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
+    load({
+      id: "b",
+      fromCity: "Воронеж",
+      toCity: "Липецк",
+      distanceKm: 200,
+      weightKg: 5000,
+      priceRub: 60000,
+      fromPoint: VORONEZH,
+      toPoint: LIPETSK,
+    }),
+    load({
+      id: "c",
+      fromCity: "Липецк",
+      toCity: "Тамбов",
+      distanceKm: 180,
+      weightKg: 5000,
+      priceRub: 50000,
+      fromPoint: LIPETSK,
+      toPoint: TAMBOV,
+    }),
+    load({
+      id: "d",
+      fromCity: "Тамбов",
+      toCity: "Саратов",
+      distanceKm: 150,
+      weightKg: 5000,
+      priceRub: 45000,
+      fromPoint: TAMBOV,
+      toPoint: SARATOV,
+    }),
   ]
   const tight = buildRoute({
-    startCity: "Москва", loads, vehicles: [vehicle()], fuelPriceRubPerL: FUEL, now: NOW,
-    maxHours: 40, detourKm: 0, startPoint: MOSCOW,
+    startCity: "Москва",
+    loads,
+    vehicles: [vehicle()],
+    fuelPriceRubPerL: FUEL,
+    now: NOW,
+    maxHours: 40,
+    detourKm: 0,
+    startPoint: MOSCOW,
   })
   const loose = buildRoute({
-    startCity: "Москва", loads, vehicles: [vehicle()], fuelPriceRubPerL: FUEL, now: NOW,
-    maxHours: 120, detourKm: 0, startPoint: MOSCOW,
+    startCity: "Москва",
+    loads,
+    vehicles: [vehicle()],
+    fuelPriceRubPerL: FUEL,
+    now: NOW,
+    maxHours: 120,
+    detourKm: 0,
+    startPoint: MOSCOW,
   })
   assert.ok(tight && loose)
   // Смысл теста: время сильнее жадности — при коротком сроке плеч меньше,
@@ -1197,19 +1454,17 @@ test("цепочка обрезается, если вместе с возвра
   assert.ok(loose.legs.length > tight.legs.length, "с большим сроком плеч больше")
   assert.ok(
     tight.reasons.some((line) => /не влезал|не влезало|лимит|остав/i.test(line)),
-    `причины объясняют: ${tight.reasons.join(" | ")}`,
+    `причины объясняют: ${tight.reasons.join(" | ")}`
   )
   assert.ok(
     tight.reasons.some((line) => line.startsWith("Маршрут занял")),
-    `причины показывают занятое время: ${tight.reasons.join(" | ")}`,
+    `причины показывают занятое время: ${tight.reasons.join(" | ")}`
   )
 })
 
 // ── 19c. Провал по времени объясняется словами ────────────────────────────
 test("если грузы есть, но едут дольше срока — провал объясняет это", () => {
-  const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000 }),
-  ]
+  const loads = [load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000 })]
   const reason = explainFailure({
     startCity: "Москва",
     loads,
@@ -1234,7 +1489,16 @@ test("причина остановки называется по факту, а
   const HIMKI = { lat: 55.897, lng: 37.4293 }
   const RAMENSKOE = { lat: 55.567, lng: 38.227 }
   const loads = [
-    load({ id: "a", fromCity: "Домодедово", toCity: "Химки", distanceKm: 54, priceRub: 16500, weightKg: 5000, fromPoint: MOSCOW, toPoint: HIMKI }),
+    load({
+      id: "a",
+      fromCity: "Домодедово",
+      toCity: "Химки",
+      distanceKm: 54,
+      priceRub: 16500,
+      weightKg: 5000,
+      fromPoint: MOSCOW,
+      toPoint: HIMKI,
+    }),
     // Груз «по пути» из Химок: готов только послезавтра — ждать двое суток
     load({
       id: "b",
@@ -1263,22 +1527,13 @@ test("причина остановки называется по факту, а
   const lines = route.reasons.join(" | ")
   assert.ok(
     !lines.includes("Дальше грузы были, но маршрут не влезал в лимит времени"),
-    `не должно было быть старой лживой строки: ${lines}`,
+    `не должно было быть старой лживой строки: ${lines}`
   )
-  assert.ok(
-    lines.includes("Ближайший груз по пути — Раменское → Москва"),
-    `причина называет груз: ${lines}`,
-  )
+  assert.ok(lines.includes("Ближайший груз по пути — Раменское → Москва"), `причина называет груз: ${lines}`)
   assert.ok(lines.includes("ждать"), `причина называет ожидание: ${lines}`)
-  assert.ok(
-    lines.includes("лимит 48 ч"),
-    `причина называет лимит: ${lines}`,
-  )
+  assert.ok(lines.includes("лимит 48 ч"), `причина называет лимит: ${lines}`)
   // Время — честно: сколько заняли и сколько осталось
-  assert.ok(
-    lines.includes(`Маршрут занял ${Math.round(route.totalHours)} ч`),
-    `время маршрута в причинах: ${lines}`,
-  )
+  assert.ok(lines.includes(`Маршрут занял ${Math.round(route.totalHours)} ч`), `время маршрута в причинах: ${lines}`)
   assert.ok(lines.includes("осталось"), `остаток лимита в причинах: ${lines}`)
   assert.equal(route.growthHours, 72, "подсказка поднимает лимит на следующий шаг")
   assert.ok(route.growthHint?.includes("Раменское"), `подсказка роста: ${route.growthHint}`)
@@ -1289,8 +1544,24 @@ test("маршрут не вылезает за лимит времени — с
   const VORONEZH = { lat: 51.67, lng: 39.21 }
   const LIPETSK = { lat: 52.61, lng: 39.59 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000, fromPoint: MOSCOW, toPoint: VORONEZH }),
-    load({ id: "b", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 280, priceRub: 70000, fromPoint: VORONEZH, toPoint: LIPETSK }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 526,
+      priceRub: 120000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
+    load({
+      id: "b",
+      fromCity: "Воронеж",
+      toCity: "Липецк",
+      distanceKm: 280,
+      priceRub: 70000,
+      fromPoint: VORONEZH,
+      toPoint: LIPETSK,
+    }),
   ]
   const route = buildRoute({
     startCity: "Москва",
@@ -1308,17 +1579,14 @@ test("маршрут не вылезает за лимит времени — с
   // в двое суток влезает одно плечо: 23,6 ч пути + 559 км домой = 43,9 ч.
   // Ожидание пересчитано под правду, лимит не откатываем.
   assert.ok(route.legs.length >= 1, "маршрут есть")
-  assert.ok(
-    route.totalHours <= route.maxHours,
-    `в пути ${route.totalHours} ч при лимите ${route.maxHours} ч`,
-  )
+  assert.ok(route.totalHours <= route.maxHours, `в пути ${route.totalHours} ч при лимите ${route.maxHours} ч`)
   assert.ok(
     route.totalHours > route.legs.reduce((sum, leg) => sum + leg.hours + leg.waitHours, 0),
-    "в часы маршрута входит дорога домой",
+    "в часы маршрута входит дорога домой"
   )
   assert.ok(
     route.reasons.some((line) => line.startsWith("Маршрут занял")),
-    `причины показывают занятое время: ${route.reasons.join(" | ")}`,
+    `причины показывают занятое время: ${route.reasons.join(" | ")}`
   )
 })
 
@@ -1329,9 +1597,27 @@ test("длинный груз не влез — берём более корот
   const loads = [
     // Выгоднее за километр, но ехать 700 км — в 24 ч вместе с отдыхом и
     // возвратом не влезает никак
-    load({ id: "long", fromCity: "Москва", toCity: "Воронеж", distanceKm: 700, weightKg: 5000, priceRub: 250000, fromPoint: MOSCOW, toPoint: VORONEZH }),
+    load({
+      id: "long",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 700,
+      weightKg: 5000,
+      priceRub: 250000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
     // Короче и дешевле за километр, но в лимит укладывается
-    load({ id: "short", fromCity: "Москва", toCity: "Тула", distanceKm: 180, weightKg: 5000, priceRub: 40000, fromPoint: MOSCOW, toPoint: TULA }),
+    load({
+      id: "short",
+      fromCity: "Москва",
+      toCity: "Тула",
+      distanceKm: 180,
+      weightKg: 5000,
+      priceRub: 40000,
+      fromPoint: MOSCOW,
+      toPoint: TULA,
+    }),
   ]
   const route = buildRoute({
     startCity: "Москва",
@@ -1369,9 +1655,13 @@ test("«осталось на бирже» считает пригодные г�
   assert.equal(route.leftover.noRate, 1, "один груз без ставки")
   assert.equal(route.leftover.notFit, 1, "один не влезает в машину")
   assert.equal(
-    route.leftover.usable + route.leftover.notFit + route.leftover.noRate + route.leftover.pastDate + route.leftover.other,
+    route.leftover.usable +
+      route.leftover.notFit +
+      route.leftover.noRate +
+      route.leftover.pastDate +
+      route.leftover.other,
     route.excluded.length,
-    "счётчики сходятся с полным списком отложенных",
+    "счётчики сходятся с полным списком отложенных"
   )
 })
 
@@ -1386,7 +1676,7 @@ test("расстояния помечены как оценка по прямо�
   assert.ok(route)
   assert.ok(
     route.reasons.some((line) => line.includes("по прямой")),
-    `причины помечают оценки: ${route.reasons.join(" | ")}`,
+    `причины помечают оценки: ${route.reasons.join(" | ")}`
   )
 })
 
@@ -1412,7 +1702,7 @@ test("на предельном лимите подсказки роста не�
   assert.equal(route.growthHours, null, "расти некуда — выше 168 ч лимита нет")
   assert.ok(
     route.growthHint === null || route.growthHint.includes("радиус"),
-    `подсказка на предельном лимите не про время: ${route.growthHint}`,
+    `подсказка на предельном лимите не про время: ${route.growthHint}`
   )
 })
 
@@ -1442,7 +1732,7 @@ test("провал в городе без грузов ведёт строить
   assert.equal(reason.loadsNearbyPriced, 1, "со ставкой")
   assert.ok(
     reason.headline.includes("рядом") && reason.headline.includes("300"),
-    `заголовок ведёт строить от ближайшего: ${reason.headline}`,
+    `заголовок ведёт строить от ближайшего: ${reason.headline}`
   )
 })
 
@@ -1450,7 +1740,14 @@ test("если рядом тоже пусто — говорим это прям
   const MOSCOW = { lat: 55.75, lng: 37.62 }
   const NOVOSIBIRSK = { lat: 55.03, lng: 82.92 }
   const loads = [
-    load({ id: "a", fromCity: "Новосибирск", toCity: "Омск", distanceKm: 600, priceRub: 70000, fromPoint: NOVOSIBIRSK }),
+    load({
+      id: "a",
+      fromCity: "Новосибирск",
+      toCity: "Омск",
+      distanceKm: 600,
+      priceRub: 70000,
+      fromPoint: NOVOSIBIRSK,
+    }),
   ]
   const reason = explainFailure({
     startCity: "Москва",
@@ -1463,10 +1760,7 @@ test("если рядом тоже пусто — говорим это прям
   })
   assert.ok(reason)
   assert.equal(reason.loadsNearby, 0)
-  assert.ok(
-    reason.headline.includes("рядом"),
-    `без грузов рядом не обещаем строить: ${reason.headline}`,
-  )
+  assert.ok(reason.headline.includes("рядом"), `без грузов рядом не обещаем строить: ${reason.headline}`)
 })
 
 test("груз без ставки не считается кандидатом «рядом»", () => {
@@ -1498,9 +1792,33 @@ test("обратный груз на базу закрывает выезд", ()
   const VORONEZH = { lat: 51.67, lng: 39.21 }
   const LIPETSK = { lat: 52.61, lng: 39.59 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000, fromPoint: MOSCOW, toPoint: VORONEZH }),
-    load({ id: "b", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 280, priceRub: 70000, fromPoint: VORONEZH, toPoint: LIPETSK }),
-    load({ id: "back", fromCity: "Липецк", toCity: "Москва", distanceKm: 450, priceRub: 90000, fromPoint: LIPETSK, toPoint: MOSCOW }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 526,
+      priceRub: 120000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
+    load({
+      id: "b",
+      fromCity: "Воронеж",
+      toCity: "Липецк",
+      distanceKm: 280,
+      priceRub: 70000,
+      fromPoint: VORONEZH,
+      toPoint: LIPETSK,
+    }),
+    load({
+      id: "back",
+      fromCity: "Липецк",
+      toCity: "Москва",
+      distanceKm: 450,
+      priceRub: 90000,
+      fromPoint: LIPETSK,
+      toPoint: MOSCOW,
+    }),
   ]
   const route = buildRoute({
     startCity: "Москва",
@@ -1519,7 +1837,7 @@ test("обратный груз на базу закрывает выезд", ()
   assert.equal(route.returnsHomeWithLoad, true)
   assert.ok(
     route.reasons.some((line) => line.includes("Возврат домой с грузом")),
-    `причины объясняют обратку: ${route.reasons.join(" | ")}`,
+    `причины объясняют обратку: ${route.reasons.join(" | ")}`
   )
 })
 
@@ -1528,10 +1846,34 @@ test("убыточная обратка не берётся — остаётся
   const VORONEZH = { lat: 51.67, lng: 39.21 }
   const LIPETSK = { lat: 52.61, lng: 39.59 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Воронеж", distanceKm: 526, priceRub: 120000, fromPoint: MOSCOW, toPoint: VORONEZH }),
-    load({ id: "b", fromCity: "Воронеж", toCity: "Липецк", distanceKm: 280, priceRub: 70000, fromPoint: VORONEZH, toPoint: LIPETSK }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Воронеж",
+      distanceKm: 526,
+      priceRub: 120000,
+      fromPoint: MOSCOW,
+      toPoint: VORONEZH,
+    }),
+    load({
+      id: "b",
+      fromCity: "Воронеж",
+      toCity: "Липецк",
+      distanceKm: 280,
+      priceRub: 70000,
+      fromPoint: VORONEZH,
+      toPoint: LIPETSK,
+    }),
     // 450 км за 3000 ₽ — топливо дороже ставки
-    load({ id: "back", fromCity: "Липецк", toCity: "Москва", distanceKm: 450, priceRub: 3000, fromPoint: LIPETSK, toPoint: MOSCOW }),
+    load({
+      id: "back",
+      fromCity: "Липецк",
+      toCity: "Москва",
+      distanceKm: 450,
+      priceRub: 3000,
+      fromPoint: LIPETSK,
+      toPoint: MOSCOW,
+    }),
   ]
   const route = buildRoute({
     startCity: "Москва",
@@ -1548,7 +1890,7 @@ test("убыточная обратка не берётся — остаётся
   assert.equal(route.returnsHomeWithLoad, false)
   assert.ok(
     route.reasons.some((line) => line.includes("порожнем")),
-    `причины называют порожний возврат: ${route.reasons.join(" | ")}`,
+    `причины называют порожний возврат: ${route.reasons.join(" | ")}`
   )
 })
 
@@ -1557,8 +1899,24 @@ test("обратка везёт домой и в свой городской о�
   const HIMKI = { lat: 55.897, lng: 37.4293 }
   const KONST = { lat: 55.4, lng: 37.72 }
   const loads = [
-    load({ id: "a", fromCity: "Домодедово", toCity: "Химки", distanceKm: 133, priceRub: 16500, fromPoint: BASE, toPoint: HIMKI }),
-    load({ id: "back", fromCity: "Химки", toCity: "Константиново с. (г.о. Домодедово)", distanceKm: 40, priceRub: 12000, fromPoint: HIMKI, toPoint: KONST }),
+    load({
+      id: "a",
+      fromCity: "Домодедово",
+      toCity: "Химки",
+      distanceKm: 133,
+      priceRub: 16500,
+      fromPoint: BASE,
+      toPoint: HIMKI,
+    }),
+    load({
+      id: "back",
+      fromCity: "Химки",
+      toCity: "Константиново с. (г.о. Домодедово)",
+      distanceKm: 40,
+      priceRub: 12000,
+      fromPoint: HIMKI,
+      toPoint: KONST,
+    }),
   ]
   const route = buildRoute({
     startCity: "Домодедово",
@@ -1578,8 +1936,26 @@ test("обратка не берётся, если не влезает в лим
   const MOSCOW = { lat: 55.75, lng: 37.62 }
   const TULA = { lat: 54.19, lng: 37.62 }
   const loads = [
-    load({ id: "a", fromCity: "Москва", toCity: "Тула", distanceKm: 180, priceRub: 60000, loadingDate: null, fromPoint: MOSCOW, toPoint: TULA }),
-    load({ id: "back", fromCity: "Тула", toCity: "Москва", distanceKm: 180, priceRub: 55000, loadingDate: null, fromPoint: TULA, toPoint: MOSCOW }),
+    load({
+      id: "a",
+      fromCity: "Москва",
+      toCity: "Тула",
+      distanceKm: 180,
+      priceRub: 60000,
+      loadingDate: null,
+      fromPoint: MOSCOW,
+      toPoint: TULA,
+    }),
+    load({
+      id: "back",
+      fromCity: "Тула",
+      toCity: "Москва",
+      distanceKm: 180,
+      priceRub: 55000,
+      loadingDate: null,
+      fromPoint: TULA,
+      toPoint: MOSCOW,
+    }),
   ]
   // Плечо с погрузкой и выгрузкой — около 5 ч, с дорогой домой выезд выходит за
   // 12 ч. Поэтому в лимит встаёт только первое плечо, а «домой» машина едет
@@ -1611,9 +1987,33 @@ test("машина пришла на базу — маршрут законче�
     startCity: "Нижний Новгород",
     startPoint: NN,
     loads: [
-      load({ id: "out", fromCity: "Нижний Новгород", toCity: "Москва", distanceKm: 440, priceRub: 110000, fromPoint: NN, toPoint: MSK }),
-      load({ id: "back", fromCity: "Москва", toCity: "Нижний Новгород", distanceKm: 440, priceRub: 100000, fromPoint: MSK, toPoint: NN }),
-      load({ id: "after", fromCity: "Дзержинск", toCity: "Дзержинск", distanceKm: 40, priceRub: 30000, fromPoint: DZ, toPoint: DZ }),
+      load({
+        id: "out",
+        fromCity: "Нижний Новгород",
+        toCity: "Москва",
+        distanceKm: 440,
+        priceRub: 110000,
+        fromPoint: NN,
+        toPoint: MSK,
+      }),
+      load({
+        id: "back",
+        fromCity: "Москва",
+        toCity: "Нижний Новгород",
+        distanceKm: 440,
+        priceRub: 100000,
+        fromPoint: MSK,
+        toPoint: NN,
+      }),
+      load({
+        id: "after",
+        fromCity: "Дзержинск",
+        toCity: "Дзержинск",
+        distanceKm: 40,
+        priceRub: 30000,
+        fromPoint: DZ,
+        toPoint: DZ,
+      }),
     ],
     vehicles: [vehicle()],
     fuelPriceRubPerL: FUEL,
@@ -1622,7 +2022,11 @@ test("машина пришла на базу — маршрут законче�
     startRadiusKm: 300,
   })
   assert.ok(route)
-  assert.deepEqual(route.legs.map((leg) => leg.load.id), ["out", "back"], "плечо после возврата домой не берём")
+  assert.deepEqual(
+    route.legs.map((leg) => leg.load.id),
+    ["out", "back"],
+    "плечо после возврата домой не берём"
+  )
   assert.equal(route.returnDeadheadKm, 0, "дома — пустого возврата нет")
 })
 
@@ -1693,7 +2097,7 @@ test("тип кузова: груз «только рефрижератор» в
   assert.equal(
     buildRoute({ ...base, loads: [load(cold)], vehicles: [vehicle({ type: "тент" })] }),
     null,
-    "тент не берёт температурный груз",
+    "тент не берёт температурный груз"
   )
   const ok = buildRoute({ ...base, loads: [load(cold)], vehicles: [vehicle({ type: "рефрижератор" })] })
   assert.ok(ok, "рефрижератор берёт температурный груз")
@@ -1717,7 +2121,7 @@ test("изотерм берёт сухой груз, а тент не берёт
   }
   assert.ok(
     buildRoute({ ...base, loads: [load(dry)], vehicles: [vehicle({ type: "изотерм", capacity: 5000, volume: 32 })] }),
-    "сухой груз в изотерм ставим",
+    "сухой груз в изотерм ставим"
   )
   assert.equal(
     buildRoute({
@@ -1726,7 +2130,7 @@ test("изотерм берёт сухой груз, а тент не берёт
       vehicles: [vehicle({ type: "тент" })],
     }),
     null,
-    "тент не берёт груз, которому нужен изотерм",
+    "тент не берёт груз, которому нужен изотерм"
   )
 })
 
@@ -1785,7 +2189,7 @@ test("одна машина — только её: сборщик не подм�
   assert.equal(route[0].route.vehicle.id, "v5")
   assert.ok(
     route[0].route.legs.every((leg) => (leg.load.weightKg ?? 0) <= 5000),
-    "тяжёлый груз в пятитонку не попал",
+    "тяжёлый груз в пятитонку не попал"
   )
 })
 
@@ -1811,7 +2215,11 @@ test("водитель не едет 20 часов подряд: отдых вх
   assert.equal(DRIVE_LIMIT_HOURS, 9)
   assert.equal(REST_HOURS, 11)
   // За рулём 8 ч с последнего отдыха — ещё 3 ч влезают без отдыха
-  assert.deepEqual(restForSegment(8, 3), { restHours: 11, driveAfter: 2 }, "3 ч не влезают в остаток нормы — отдых, потом 2 ч")
+  assert.deepEqual(
+    restForSegment(8, 3),
+    { restHours: 11, driveAfter: 2 },
+    "3 ч не влезают в остаток нормы — отдых, потом 2 ч"
+  )
   // За рулём 5 ч — 4 ч влезают в норму без отдыха
   assert.deepEqual(restForSegment(5, 4), { restHours: 0, driveAfter: 9 })
   // 8 + 10 = 18 ч: норма выработана, нужен отдых, после него остаётся 9 ч
@@ -1851,8 +2259,26 @@ test("круг либо закрыт с грузом, либо заканчив�
   const closed = buildRoute({
     ...base,
     loads: [
-      load({ id: "out", fromCity: "Ярославль", toCity: "Москва", distanceKm: 270, weightKg: 5000, priceRub: 60000, fromPoint: P.Ярославль, toPoint: P.Москва }),
-      load({ id: "back", fromCity: "Москва", toCity: "Ярославль", distanceKm: 270, weightKg: 5000, priceRub: 55000, fromPoint: P.Москва, toPoint: P.Ярославль }),
+      load({
+        id: "out",
+        fromCity: "Ярославль",
+        toCity: "Москва",
+        distanceKm: 270,
+        weightKg: 5000,
+        priceRub: 60000,
+        fromPoint: P.Ярославль,
+        toPoint: P.Москва,
+      }),
+      load({
+        id: "back",
+        fromCity: "Москва",
+        toCity: "Ярославль",
+        distanceKm: 270,
+        weightKg: 5000,
+        priceRub: 55000,
+        fromPoint: P.Москва,
+        toPoint: P.Ярославль,
+      }),
     ],
   })
   assert.ok(closed)
@@ -1863,7 +2289,16 @@ test("круг либо закрыт с грузом, либо заканчив�
   const open = buildRoute({
     ...base,
     loads: [
-      load({ id: "out", fromCity: "Ярославль", toCity: "Москва", distanceKm: 270, weightKg: 5000, priceRub: 90000, fromPoint: P.Ярославль, toPoint: P.Москва }),
+      load({
+        id: "out",
+        fromCity: "Ярославль",
+        toCity: "Москва",
+        distanceKm: 270,
+        weightKg: 5000,
+        priceRub: 90000,
+        fromPoint: P.Ярославль,
+        toPoint: P.Москва,
+      }),
     ],
   })
   assert.ok(open)
@@ -1904,9 +2339,7 @@ test("объяснение: груз не влезает по объёму, а �
 test("объяснение: груз тяжелее любой машины — это про вес", () => {
   const reason = explainFailure({
     startCity: "Ярославль",
-    loads: [
-      load({ id: "a", fromCity: "Ярославль", distanceKm: 400, priceRub: 90000, weightKg: 20000, volumeM3: 60 }),
-    ],
+    loads: [load({ id: "a", fromCity: "Ярославль", distanceKm: 400, priceRub: 90000, weightKg: 20000, volumeM3: 60 })],
     vehicles: [vehicle({ capacity: 5000, volume: 32 })],
     fuelPriceRubPerL: FUEL,
     now: NOW,
