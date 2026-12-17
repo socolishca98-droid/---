@@ -34,6 +34,12 @@ export default defineConfig({
         find: /^@\/lib\/prisma$/,
         replacement: path.resolve(__dirname, "__tests__/__mocks__/prisma-memory.ts"),
       },
+      // Pricing imports the same module relatively; it must use the same
+      // isolated database instead of opening an unexpected real Prisma client.
+      {
+        find: /^\.\.\/prisma$/,
+        replacement: path.resolve(__dirname, "__tests__/__mocks__/prisma-memory.ts"),
+      },
       {
         find: /^server-only$/,
         replacement: path.resolve(__dirname, "__tests__/__mocks__/server-only.ts"),

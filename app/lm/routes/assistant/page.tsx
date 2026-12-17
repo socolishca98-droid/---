@@ -53,7 +53,9 @@ import { expectedQuote, type ExpectedQuote } from "@/lib/routing/expected-quote"
 import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 import { BuilderModeTabs } from "@/components/logist-mobile/builder-mode-tabs"
 import { LoadSheet } from "@/components/logist-mobile/load-sheet"
-import { baseAreaPool, mergeLoads, regionRootOf } from "@/lib/logist-mobile/pool"
+import { baseAreaPool, mergeLoads, mergeRecentLoads, regionRootOf } from "@/lib/logist-mobile/pool"
+import { assistantDraftKey, readAssistantDraft, type AssistantDraft } from "@/lib/logist-mobile/assistant-draft"
+import { DraftWriter } from "@/lib/logist-mobile/draft-writer"
 import { Card, EmptyState, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
 import { apiSend, useJsonApi } from "@/hooks/use-json-api"
 import type { ApiMutationResult } from "@/hooks/use-json-api"
@@ -63,6 +65,7 @@ import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
 import { assistantExpectedPoints, assistantOperations } from "@/lib/routing/assistant-send"
 import { mergeExtensionResults } from "@/lib/routing/extension-pool"
+import { phonesForRoute } from "@/lib/routing/fresh-phones"
 import { parseAddress } from "@/lib/routing/geo/address"
 import { hasExplicitHouse } from "@/lib/routing/geo/house"
 import {
@@ -96,6 +99,7 @@ import { type MobileDriver } from "@/lib/logist-mobile/types"
 import {
   formatCount,
   formatDateShort,
+  formatDateTime,
   formatMoney,
   formatWeightKg,
   shortCity,
@@ -137,7 +141,7 @@ type CallStatus = "pending" | "agreed" | "declined"
 
 /** Шаги анимации построения маршрута. */
 const BUILD_STEPS = [
-  "Ищем грузы с биржи…",
+  "Подбираем из доступных грузов…",
   "Складываем цепочку плеч…",
   "Считаем деньги по каждому плечу…",
   "Проверяем, что маршрут в плюс…",
@@ -145,6 +149,30 @@ const BUILD_STEPS = [
 
 /** Сколько страниц общей биржи вытягиваем за одно нажатие «Собрать регион». */
 const HARVEST_PAGES = 25
+
+/** Observation time is not a reservation or proof of current availability. */
+function observedAtText(value: string | Date | null | undefined): string {
+  if (!value) return "Время получения неизвестно"
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return "Время получения неизвестно"
+  return `Получен ${new Intl.DateTimeFormat("ru-RU", {
+    timeZone: "Europe/Moscow",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date)} МСК`
+}
+
+/** datetime-local is deliberately displayed in the device time zone. */
+function deadlineLocalValue(iso: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return ""
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
 
 const START_CITY_KEY = "assistant-start-city"
 
@@ -164,6 +192,7 @@ type ApiLoadRow = {
   /** Ссылка на паспорт фирмы в ATI — там телефон фрахтователя */
   firmUrl?: string | null
   contactPhone: string | null
+  scannedAt?: string | null
   status: string
   truckType?: string | null
   fromPoint: { lat: number; lng: number } | null
@@ -199,7 +228,7 @@ type LoadsResponse = {
 
 export default function RouteAssistantPage() {
   const router = useRouter()
-  const { user } = useStaffSession()
+  const { user, organization } = useStaffSession()
   const [focusOrder, setFocusOrder] = useState<{
     id: string
     routeFrom: string
@@ -297,6 +326,9 @@ export default function RouteAssistantPage() {
 
   // ── Состояние помощника ──
   const [startCity, setStartCity] = useState("")
+  // Empty means return to the selected start (compatible with old drafts).
+  const [returnCity, setReturnCity] = useState("")
+  const [returnBy, setReturnBy] = useState("")
   const [vehicleId, setVehicleId] = useState("")
   /**
    * Выбранная машина «прямо сейчас».
@@ -321,6 +353,7 @@ export default function RouteAssistantPage() {
    * Логист выбирает сам — помощник не решает за него.
    */
   const [variants, setVariants] = useState<RouteVariant[]>([])
+  const [buildFailure, setBuildFailure] = useState<string | null>(null)
   const [variantIndex, setVariantIndex] = useState(0)
   const route = variants[variantIndex]?.route ?? null
   // Маршрут «до пересборки» — чтобы после отказа сказать, что именно поменялось
@@ -329,6 +362,7 @@ export default function RouteAssistantPage() {
   }, [route])
   /** Договорённости по грузам: позвонил → согласовано / отказ */
   const [calls, setCalls] = useState<Record<string, CallStatus>>({})
+  const callsRef = useRef<Record<string, CallStatus>>({})
   const [agreedPrices, setAgreedPrices] = useState<Record<string, number>>({})
   const agreedPricesRef = useRef<Record<string, number>>({})
   const [preparedVersions, setPreparedVersions] = useState<Record<string, string>>({})
@@ -376,7 +410,6 @@ export default function RouteAssistantPage() {
   }, [])
   /** Грузы, которые убираем: отказались или логист исключил */
   const [excludeIds, setExcludeIds] = useState<string[]>([])
-  const [refreshing, setRefreshing] = useState(false)
   /** Телефоны фрахтователей, добытые кнопкой «Узнать телефон» */
 
   // Источник грузов: площадки организации (официальный API ATI), общая биржа
@@ -453,6 +486,336 @@ export default function RouteAssistantPage() {
   useEffect(() => {
     foundLoadsRef.current = foundLoads
   }, [foundLoads])
+  // A tab-local recovery copy is intentionally separate from persisted orders.
+  // On recovery we re-read organisation data and require renewed confirmation.
+  const [draftKey, setDraftKey] = useState<string | null>(null)
+  const [draftToRestore, setDraftToRestore] = useState<AssistantDraft | null>(null)
+  const [draftCorrupt, setDraftCorrupt] = useState(false)
+  const [draftError, setDraftError] = useState<string | null>(null)
+  const [localDraftAvailable, setLocalDraftAvailable] = useState(true)
+  const [restoringDraft, setRestoringDraft] = useState(false)
+  const [recoveredNotice, setRecoveredNotice] = useState(false)
+  const dispatchUncertainRef = useRef(false)
+  const draftDisabledRef = useRef(false)
+  const [remoteCandidate, setRemoteCandidate] = useState<AssistantDraft | null>(null)
+  const [remoteStatus, setRemoteStatus] = useState<"loading" | "choose" | "saving" | "saved" | "conflict" | "error">(
+    "loading"
+  )
+  const [remoteMessage, setRemoteMessage] = useState<string | null>(null)
+  const [remoteAccepted, setRemoteAccepted] = useState(false)
+  const remoteRevision = useRef<string | null>(null)
+  const remoteProblem = useRef<"conflict" | "error" | null>(null)
+  const remoteWriter = useRef<DraftWriter<AssistantDraft> | null>(null)
+  const scope = user?.id && organization?.id ? assistantDraftKey(organization.id, user.id) : null
+  const currentScopeRef = useRef(scope)
+  currentScopeRef.current = scope
+
+  useEffect(() => {
+    if (!scope) return
+    // A change of account must not copy the previous account's state into it.
+    if (draftKey && draftKey !== scope) {
+      setDraftError("Учётная запись изменилась. Перезагрузите страницу перед продолжением.")
+      draftDisabledRef.current = true
+      return
+    }
+    try {
+      const raw = window.sessionStorage.getItem(scope)
+      const draft = readAssistantDraft(raw)
+      setDraftToRestore(draft)
+      setDraftCorrupt(Boolean(raw && !draft))
+      setDraftKey(scope)
+    } catch {
+      setLocalDraftAvailable(false)
+      setDraftError("Браузер не позволяет сохранять локальную копию черновика.")
+      setDraftKey(scope)
+    }
+  }, [scope, draftKey])
+
+  function makeRemoteWriter(revision: string | null) {
+    remoteWriter.current?.close()
+    remoteProblem.current = null
+    remoteWriter.current = new DraftWriter<AssistantDraft>(
+      revision,
+      async (value, currentRevision) => {
+        if (value === null && currentRevision === null) return { ok: true, revision: null }
+        const response =
+          value === null
+            ? await apiSend<{ code?: string }>(
+                "/api/logist/routing/draft",
+                "DELETE",
+                { revision: currentRevision },
+                AbortSignal.timeout(15000)
+              )
+            : await apiSend<{ revision?: string; code?: string }>(
+                "/api/logist/routing/draft",
+                "PUT",
+                { revision: currentRevision, draft: value },
+                AbortSignal.timeout(15000)
+              )
+        if (!response.ok)
+          return {
+            ok: false,
+            conflict: response.data?.code === "draft_conflict",
+            message: response.error ?? "Не удалось сохранить черновик на сервере.",
+          }
+        if (value === null) return { ok: true, revision: null }
+        const nextRevision = (response.data as { revision?: string } | undefined)?.revision
+        if (!nextRevision) return { ok: false, conflict: false, message: "Сервер не подтвердил версию черновика." }
+        return { ok: true, revision: nextRevision }
+      },
+      (state, message) => {
+        if (state === "conflict" || state === "error") remoteProblem.current = state
+        setRemoteStatus(state)
+        setRemoteMessage(message ?? null)
+      }
+    )
+    setRemoteAccepted(true)
+    setRemoteStatus("saved")
+    setRemoteMessage(null)
+  }
+
+  useEffect(() => {
+    if (!scope || draftKey !== scope) return
+    let alive = true
+    setRemoteStatus("loading")
+    setRemoteAccepted(false)
+    remoteWriter.current?.close()
+    remoteWriter.current = null
+    void (async () => {
+      try {
+        const response = await fetch("/api/logist/routing/draft", {
+          credentials: "include",
+          cache: "no-store",
+          signal: AbortSignal.timeout(15000),
+        })
+        const data = await response.json()
+        if (!response.ok) throw new Error(data?.error || "Серверное сохранение черновика недоступно.")
+        if (!alive) return
+        if (data?.draft === null && data?.revision === null) {
+          remoteRevision.current = null
+          setRemoteCandidate(null)
+          makeRemoteWriter(null)
+        } else {
+          const recovered = readAssistantDraft(JSON.stringify(data?.draft))
+          if (!recovered || typeof data?.revision !== "string")
+            throw new Error("Не удалось прочитать серверный черновик.")
+          remoteRevision.current = data.revision
+          // A URL-supplied mandatory load could have been set while loading.
+          // Surface its local copy too; never silently replace it.
+          try {
+            const local = readAssistantDraft(window.sessionStorage.getItem(scope))
+            if (local) setDraftToRestore(local)
+          } catch {
+            /* the server copy remains recoverable */
+          }
+          setRemoteCandidate(recovered)
+          setRemoteStatus("choose")
+        }
+      } catch (error) {
+        if (!alive) return
+        remoteProblem.current = "error"
+        setRemoteStatus("error")
+        setRemoteMessage(error instanceof Error ? error.message : "Серверное сохранение черновика недоступно.")
+      }
+    })()
+    return () => {
+      alive = false
+      remoteWriter.current?.close()
+      remoteWriter.current = null
+    }
+    // One load per authenticated account, not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, draftKey])
+
+  function saveDraft(uncertain = dispatchUncertainRef.current): AssistantDraft | null {
+    if (
+      !draftKey ||
+      scope !== draftKey ||
+      draftToRestore ||
+      draftCorrupt ||
+      remoteCandidate ||
+      draftDisabledRef.current
+    )
+      return null
+    let value: AssistantDraft | null = null
+    if (keepRef.current.length || excludeRef.current.length) {
+      const prices = Object.fromEntries(
+        Object.entries(agreedPricesRef.current).filter(([id]) => keepRef.current.includes(id))
+      )
+      value = {
+        version: 1,
+        savedAt: new Date().toISOString(),
+        startCity,
+        returnCity,
+        returnBy: returnBy || undefined,
+        vehicleId,
+        maxHours,
+        detourKm,
+        startRadiusKm,
+        keepIds: keepRef.current,
+        excludeIds: excludeRef.current,
+        prices,
+        dispatchUncertain: uncertain,
+      }
+      if (!readAssistantDraft(JSON.stringify(value))) {
+        setDraftError("Не удалось сохранить черновик: слишком много грузов или некорректные данные.")
+        return null
+      }
+    }
+    try {
+      if (value) window.sessionStorage.setItem(draftKey, JSON.stringify(value))
+      else window.sessionStorage.removeItem(draftKey)
+      setLocalDraftAvailable(true)
+      setDraftError(null)
+    } catch {
+      setLocalDraftAvailable(false)
+      setDraftError("Не удалось сохранить копию в этой вкладке. Проверьте статус серверного черновика.")
+    }
+    if (remoteAccepted && remoteWriter.current) void remoteWriter.current.enqueue(value)
+    return value
+  }
+
+  useEffect(() => {
+    if (!draftKey || draftToRestore || draftCorrupt || scope !== draftKey) return
+    saveDraft()
+    // The refs are updated synchronously by the same actions as these state values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    draftKey,
+    scope,
+    draftToRestore,
+    draftCorrupt,
+    startCity,
+    returnCity,
+    returnBy,
+    vehicleId,
+    maxHours,
+    detourKm,
+    startRadiusKm,
+    keepIds,
+    excludeIds,
+    agreedPrices,
+    remoteAccepted,
+  ])
+
+  async function restoreDraft(source: "local" | "server") {
+    const draft = source === "local" ? draftToRestore : remoteCandidate
+    if (!draft || restoringDraft) return
+    const differentCopies = Boolean(
+      draftToRestore && remoteCandidate && JSON.stringify(draftToRestore) !== JSON.stringify(remoteCandidate)
+    )
+    if (
+      source === "local" &&
+      differentCopies &&
+      !window.confirm("На сервере есть другая копия. Заменить её данными этой вкладки после проверки?")
+    )
+      return
+    if (
+      source === "server" &&
+      (differentCopies || draftCorrupt) &&
+      !window.confirm("В этой вкладке есть другая копия. Восстановить серверную вместо неё?")
+    )
+      return
+    if (
+      draft.dispatchUncertain &&
+      !window.confirm(
+        "Перед продолжением проверьте список рейсов и заказов: предыдущая отправка могла завершиться. Вы уже проверили?"
+      )
+    )
+      return
+    setRestoringDraft(true)
+    try {
+      const ids = [...new Set([...draft.keepIds, ...draft.excludeIds])]
+      if (ids.length > 200) throw new Error("В черновике слишком много грузов для проверки.")
+      const response = await apiSend<{ loads: Array<BuilderLoad & { updatedAt?: string }> }>(
+        "/api/logist/routing/draft-loads",
+        "POST",
+        { ids }
+      )
+      if (!response.ok || !Array.isArray(response.data?.loads))
+        throw new Error(response.error || "Не удалось проверить грузы.")
+      const loads = response.data.loads
+      const received = new Set(loads.map((item) => item.id))
+      const missing = draft.keepIds.filter((id) => !received.has(id))
+      if (missing.length)
+        throw new Error(
+          `Не найдены или уже недоступны обязательные грузы: ${missing.join(", ")}. Черновик сохранён; проверьте заказы и грузы.`
+        )
+      setStartCity(draft.startCity)
+      setReturnCity(draft.returnCity ?? "")
+      setReturnBy(draft.returnBy ?? "")
+      vehicleIdRef.current = draft.vehicleId
+      setVehicleId(draft.vehicleId)
+      setMaxHours(draft.maxHours)
+      setDetourKm(draft.detourKm)
+      setStartRadiusKm(draft.startRadiusKm)
+      keepRef.current = draft.keepIds
+      excludeRef.current = draft.excludeIds
+      agreedPricesRef.current = draft.prices
+      setKeepIds(draft.keepIds)
+      setExcludeIds(draft.excludeIds)
+      setAgreedPrices(draft.prices)
+      // Rates are recovered as notes, not as evidence of current agreement.
+      const restoredCalls = Object.fromEntries(draft.excludeIds.map((id) => [id, "declined" as const]))
+      callsRef.current = restoredCalls
+      setCalls(restoredCalls)
+      setPreparedVersions(
+        Object.fromEntries(
+          loads.flatMap((load) => (load.isOwnOrder && load.updatedAt ? [[load.id, load.updatedAt]] : []))
+        )
+      )
+      foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, loads)
+      setFoundLoads(foundLoadsRef.current)
+      dispatchUncertainRef.current = false
+      setDraftToRestore(null)
+      setDraftCorrupt(false)
+      setRemoteCandidate(null)
+      if (remoteStatus !== "error" && remoteStatus !== "conflict" && !remoteWriter.current)
+        makeRemoteWriter(remoteRevision.current)
+      setRecoveredNotice(true)
+      setDraftError(null)
+    } catch (error) {
+      setDraftError(error instanceof Error ? error.message : "Не удалось восстановить черновик")
+    } finally {
+      setRestoringDraft(false)
+    }
+  }
+
+  async function discardRemoteDraft() {
+    if (!remoteCandidate || !remoteRevision.current || restoringDraft) return
+    if (!window.confirm("Удалить серверный черновик? Заказы и рейсы не изменятся; копия вкладки останется.")) return
+    setRestoringDraft(true)
+    const result = await apiSend<{ code?: string }>(
+      "/api/logist/routing/draft",
+      "DELETE",
+      { revision: remoteRevision.current },
+      AbortSignal.timeout(15000)
+    )
+    setRestoringDraft(false)
+    if (!result.ok) {
+      remoteProblem.current = result.data?.code === "draft_conflict" ? "conflict" : "error"
+      setRemoteStatus(remoteProblem.current)
+      setRemoteMessage(result.error ?? "Не удалось удалить серверный черновик.")
+      return
+    }
+    remoteRevision.current = null
+    setRemoteCandidate(null)
+    makeRemoteWriter(null)
+  }
+
+  function discardDraft() {
+    if (!draftKey || !window.confirm("Удалить черновик из этой вкладки? Сохранённые заказы и рейсы не изменятся."))
+      return
+    try {
+      window.sessionStorage.removeItem(draftKey)
+      setDraftToRestore(null)
+      setDraftCorrupt(false)
+      setDraftError(null)
+    } catch {
+      setDraftError("Не удалось удалить черновик в браузере.")
+    }
+  }
+
   /** С какой страницы общей биржи продолжать сбор региона */
   const [harvestPage, setHarvestPage] = useState(1)
   /**
@@ -547,6 +910,7 @@ export default function RouteAssistantPage() {
           firmName: row.firmName,
           firmUrl: row.firmUrl ?? null,
           contactPhone: row.contactPhone,
+          scannedAt: row.scannedAt ?? null,
           loadingDate: row.loadingDate,
           status: row.status,
           // Точные координаты точки погрузки/выгрузки из груза ATI —
@@ -691,17 +1055,30 @@ export default function RouteAssistantPage() {
    * сам: диспетчер нажимает кнопку — уходит один запрос официальным методом
    * API, ровно как он сам нажимает «показать» на сайте ATI.
    */
+  const [suggestedContacts, setSuggestedContacts] = useState<string[]>([])
   const [phones, setPhones] = useState<Record<string, string>>({})
+  const [openedAt, setOpenedAt] = useState<Record<string, string | Date | null>>({})
   const [contactBusy, setContactBusy] = useState<string | null>(null)
+  const contactBusyRef = useRef(false)
 
-  async function fetchPhone(loadId: string) {
+  async function fetchPhone(loadId: string, manualPhone?: string) {
+    if (contactBusyRef.current) return
+    contactBusyRef.current = true
     setContactBusy(loadId)
+    // Bind the explicit opening to the snapshot visible when the request starts.
+    // A scan that arrives later must still be able to invalidate the number.
+    const snapshot =
+      loadsWithPoints.find((load) => load.id === loadId)?.scannedAt ??
+      route?.legs.find((leg) => leg.load.id === loadId)?.load.scannedAt ??
+      null
     try {
       const result = await apiSend<{ phone: string | null; name: string | null }>("/api/ati/loads/contacts", "POST", {
         cacheId: loadId,
+        ...(manualPhone !== undefined ? { manualPhone } : {}),
       })
       if (result.ok && result.data?.phone) {
         setPhones((prev) => ({ ...prev, [loadId]: result.data?.phone as string }))
+        setOpenedAt((prev) => ({ ...prev, [loadId]: snapshot }))
         loadsState.reload()
         toast.success("Контакт фрахтователя получен")
       } else {
@@ -710,6 +1087,7 @@ export default function RouteAssistantPage() {
     } catch {
       toast.error("Не удалось получить контакт")
     } finally {
+      contactBusyRef.current = false
       setContactBusy(null)
     }
   }
@@ -837,8 +1215,7 @@ export default function RouteAssistantPage() {
     // «больше вариантов», а нарушение правила: объём сбора — регион базы из
     // настроек организации, а не вся Россия.
     if (foundLoads.length === 0) return withPoints(usableLoads)
-    const seen = new Set(usableLoads.map((load) => load.id))
-    const extra = foundLoads.filter((load) => !seen.has(load.id))
+    const merged = mergeRecentLoads(usableLoads, foundLoads)
     // Один и тот же груз приходит из двух мест — из кэша региона и из живой
     // выдачи биржи — с РАЗНЫМИ id. Живой замер: в блоке «Что осталось на
     // бирже» одна и та же «Ступино → Красногорск» от частника без ставки
@@ -857,7 +1234,7 @@ export default function RouteAssistantPage() {
     }
     const seenPrint = new Set<string>()
     const unique: BuilderLoad[] = []
-    for (const load of [...usableLoads, ...extra]) {
+    for (const load of merged) {
       const key = fingerprint(load)
       if (seenPrint.has(key)) continue
       seenPrint.add(key)
@@ -865,6 +1242,13 @@ export default function RouteAssistantPage() {
     }
     return withPoints(unique)
   }, [usableLoads, foundLoads, cityPoints])
+
+  // A more recent scan may have changed the firm/contact and invalidated its
+  // phone. Do not keep showing the old plan's number after that observation.
+  const effectivePhones = useMemo(
+    () => phonesForRoute(route?.legs.map((leg) => leg.load) ?? [], loadsWithPoints, phones, openedAt),
+    [route, loadsWithPoints, phones, openedAt]
+  )
 
   /** Пул с учётом грузов, которые логист взял, несмотря на чужой кузов. */
   const loadsForScreen = useMemo<BuilderLoad[]>(
@@ -892,8 +1276,9 @@ export default function RouteAssistantPage() {
    * и живой замер показывал список без километража — сортировка по близости
    * молча не работала.
    */
+  const startPointForSort = resolveStartPoint(startCity)
   const nearestLoads = useMemo(() => {
-    const origin = basePointForSort
+    const origin = startPointForSort
     const withKm = loadsWithPoints.map((load) => {
       const point = load.fromPoint ?? null
       const km =
@@ -907,10 +1292,10 @@ export default function RouteAssistantPage() {
       return (b.load.priceRub ?? 0) - (a.load.priceRub ?? 0)
     })
     return withKm.slice(0, 6)
-  }, [loadsWithPoints, basePointForSort])
+  }, [loadsWithPoints, startPointForSort])
 
   const topFromCities = useMemo(() => {
-    const origin = basePointForSort
+    const origin = startPointForSort
     // Сколько грузов в каждом городе
     const counts = new Map<string, number>()
     for (const load of loadsWithPoints) {
@@ -935,7 +1320,7 @@ export default function RouteAssistantPage() {
       return b.count - a.count
     })
     return rows.slice(0, 6)
-  }, [loadsWithPoints, basePointForSort])
+  }, [loadsWithPoints, startPointForSort])
 
   /**
    * Список берём из грузов кэша и додобранных — но НЕ из loadsWithPoints.
@@ -1094,6 +1479,10 @@ export default function RouteAssistantPage() {
       toast.error("Укажите город, откуда едете")
       return
     }
+    if (returnBy && Date.parse(returnBy) <= Date.now()) {
+      toast.error("Указанный срок завершения уже прошёл. Измените его перед построением.")
+      return
+    }
 
     cancelBuild()
     const generation = buildGeneration.current
@@ -1128,9 +1517,7 @@ export default function RouteAssistantPage() {
       // (startPoint), а стыковка идёт по названию города.
       // Живой замер: додобор дважды отвечал 200 и по 39 грузов, а маршрут
       // оставался из одного плеча — пересборка шла по прошлому списку.
-      const seen = new Set(loadsWithPoints.map((load) => load.id))
-      const extra = extraLoads.filter((load) => !seen.has(load.id))
-      const basePool = extra.length > 0 ? [...loadsWithPoints, ...extra] : loadsWithPoints
+      const basePool = mergeRecentLoads(loadsWithPoints, extraLoads)
       const overrides = bodyOverridesRef.current
       const scoped = basePool.map((load) => (overrides.includes(load.id) ? { ...load, bodyOverride: true } : load))
       // «Только этот рейс»: в пул попадает один груз, и помощник не ищет
@@ -1186,22 +1573,75 @@ export default function RouteAssistantPage() {
           return
         }
       }
+      if (!chosenStartPoint && !parseAddress(start).street && !hasExplicitHouse(start)) {
+        try {
+          const response = await fetch(`/api/ati/cities/points?places=${encodeURIComponent(start.trim())}`, {
+            credentials: "include",
+            cache: "no-store",
+            signal: AbortSignal.timeout(30000),
+          })
+          const data = await response.json()
+          if (response.ok) chosenStartPoint = data?.points?.[normalizeCityKey(cityOfAddress(start))] ?? null
+        } catch {
+          /* the planner will report an unresolved start */
+        }
+      }
       if (!isCurrent()) return
-      const outcome = await requestServerPlan({
+      const target = returnCity.trim() || start.trim()
+      let targetPoint = target === start.trim() ? chosenStartPoint : resolveStartPoint(target)
+      if (!targetPoint && target !== start.trim()) {
+        try {
+          if (parseAddress(target).street || hasExplicitHouse(target)) {
+            const response = await fetch("/api/logist/routing/start-point", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ address: target }),
+              signal: AbortSignal.timeout(30000),
+            })
+            const data = await response.json()
+            if (response.ok && data?.ok) targetPoint = data.point ?? null
+          } else {
+            const response = await fetch(`/api/ati/cities/points?places=${encodeURIComponent(target)}`, {
+              credentials: "include",
+              cache: "no-store",
+              signal: AbortSignal.timeout(30000),
+            })
+            const data = await response.json()
+            if (response.ok) targetPoint = data?.points?.[normalizeCityKey(cityOfAddress(target))] ?? null
+          }
+        } catch {
+          /* explicit error below; never substitute the start */
+        }
+      }
+      if (!isCurrent()) return
+      if (!targetPoint) {
+        setRebuilding(false)
+        if (!instant) setPhase("setup")
+        toast.error("Не удалось определить точку возврата. Проверьте город или полный адрес с номером дома.")
+        return
+      }
+      const planOptions: Parameters<typeof requestServerPlan>[0] = {
         startCity: start.trim(),
         loads: pool,
+        // Unknown contacts are not evidence that a load is unusable.
+        contactableOnly: false,
         preferredIds: extraLoads.map((load) => load.id),
         vehicles: buildVehicles,
         // Цена дизеля — по региону базы: там машина заправляется перед
         // выездом. Зашитые 62 ₽ давали прибыль на 3–4 тысячи выше реальной.
         fuelPriceRubPerL: fuelPrice,
         keepIds: keepAll,
-        agreedPrices: agreedPricesRef.current,
+        agreedPrices: Object.fromEntries(
+          Object.entries(agreedPricesRef.current).filter(([id]) => callsRef.current[id] === "agreed")
+        ),
         excludeIds: excludeAll,
         detourKm,
         startRadiusKm: radiusOverride ?? startRadiusKm,
         maxHours: hoursLimit ?? maxHours,
         startPoint: chosenStartPoint,
+        returnCity: target,
+        returnPoint: targetPoint,
+        ...(returnBy ? { returnBy } : {}),
         // Ставка работы машины из настроек организации: без неё «прибыль» на
         // экране снова станет «после одного топлива».
         operatingCostPerKmRub: operatingCostPerKm,
@@ -1209,15 +1649,28 @@ export default function RouteAssistantPage() {
         // «Сборка под эту машину»: сервер обязан считать именно её, иначе
         // получится «в пятитонку положили десять тонн», как было раньше.
         vehicleId: chosenId || null,
-      })
+      }
+      const outcome = await requestServerPlan(planOptions)
       if (!isCurrent()) return
-      const built = outcome.variants
+      // The entire result is a proposal until each load is agreed and has a known phone.
+      // Planning itself never opens contacts.
+      setSuggestedContacts([])
+      // By default show a complete trip including a return to the start.
+      // Open routes are only considered when the dispatcher explicitly asks.
+      const built = oneWay
+        ? outcome.variants
+        : outcome.variants.filter((variant) => variant.route.returnToStart !== false)
+      const buildNote =
+        built.length === 0 && outcome.variants.length > 0
+          ? "Полный круг не найден. Можно отдельно рассмотреть рейс без возврата."
+          : outcome.note
+      setBuildFailure(built.length === 0 ? buildNote : null)
       // Кто посчитал — словами и в каждом варианте: логист должен знать,
       // серверная это цепочка или упрощённая.
       for (const variant of built) {
         if (!variant.route.reasons.includes(outcome.note)) variant.route.reasons.unshift(outcome.note)
       }
-      if (built.length === 0 && instant && keepAll.length > 0 && routeRef.current && !preservePreviousOnFailure) {
+      if (built.length === 0 && instant && routeRef.current && !preservePreviousOnFailure) {
         setRebuilding(false)
         const message = excludeAll.length
           ? "Не удалось подобрать замену. Согласования сохранены; отказанный груз отправить нельзя. Попробуйте пересобрать ещё раз."
@@ -1260,7 +1713,7 @@ export default function RouteAssistantPage() {
       }
       if (built.length === 0) {
         setRebuilding(false)
-        toast.error(outcome.note || "Из этого города не собралось ни одного окупаемого плеча")
+        toast.error(buildNote || "Из этого города не собралось ни одного окупаемого плеча")
         return
       }
       // Цепочка оборвалась, а срок не выбран — хватаем грузы рядом с той
@@ -1380,6 +1833,8 @@ export default function RouteAssistantPage() {
     found?: number
     loads?: Array<Record<string, unknown>>
     error?: string
+    partial?: boolean
+    errors?: string[]
   }
 
   /** Взять груз, хотя кузов не совпадает: логист уточнит у фрахтователя. */
@@ -1437,14 +1892,18 @@ export default function RouteAssistantPage() {
     const added = scanRowsToLoads(rows as Array<Record<string, any>>)
     const seen = new Set(foundLoadsRef.current.map((load) => load.id))
     const fresh = added.filter((load) => !seen.has(load.id))
-    if (fresh.length > 0) {
-      foundLoadsRef.current = [...foundLoadsRef.current, ...fresh]
+    if (added.length > 0) {
+      foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, added)
       setFoundLoads(foundLoadsRef.current)
     }
 
     if (!answer.ok || !answer.data?.success) {
       setRadiusNote(
         `Биржа не ответила на запрос в радиусе ${wider} км: ${answer.data?.error ?? answer.error ?? "нет связи"}`
+      )
+    } else if (answer.data.partial) {
+      setRadiusNote(
+        `Поиск в радиусе ${wider} км неполный: ${(answer.data.errors ?? []).join(" ") || "ATI вернула частичный результат"}. Полученные грузы участвуют в сборке.`
       )
     } else if (fresh.length === 0) {
       setRadiusNote(
@@ -1487,6 +1946,7 @@ export default function RouteAssistantPage() {
         firmName: row.firmName,
         firmUrl: row.firmUrl ?? null,
         contactPhone: row.contactPhone,
+        scannedAt: row.scannedAt ?? null,
         loadingDate: row.loadingDate,
         status: row.status ?? "new",
         fromPoint: row.fromPoint ?? null,
@@ -1528,15 +1988,8 @@ export default function RouteAssistantPage() {
       return
     }
 
-    // Регион базы — цель обратки. Его считает сервер из адреса организации,
-    // id — сайтовый (биржа принимает в фильтре только числовой id).
-    const baseRegion = loadsState.data?.baseRegion ?? null
-    const homeGeo =
-      baseRegion && baseRegion.id > 0
-        ? { id: baseRegion.id, name: baseRegion.name }
-        : serverRegionRoot
-          ? await lookupAtiPlace(serverRegionRoot)
-          : null
+    // Search return cargo toward the destination used by this exact plan.
+    const homeGeo = await lookupAtiPlace(route.returnCity ?? route.startCity)
 
     if (!isCurrent()) return
     // Два поиска вокруг точки, где стоит машина.
@@ -1585,9 +2038,12 @@ export default function RouteAssistantPage() {
     if (!isCurrent()) return
     const nearbyOk = Boolean(nearby.ok && nearby.data?.success)
     const homeOk = Boolean(home.ok && home.data?.success)
-    const failed = [nearby, home].filter((item) => !item.ok || !item.data?.success)
-    const warning = failed.length
-      ? `Не все поиски ATI выполнены: ${failed.map((item) => item.data?.error ?? item.error ?? "нет связи").join("; ")}. Использованы доступные результаты.`
+    const warnings = [nearby, home].flatMap((item) => {
+      if (!item.ok || !item.data?.success) return [item.data?.error ?? item.error ?? "нет связи"]
+      return item.data.partial ? (item.data.errors?.length ? item.data.errors : ["частичный ответ ATI"]) : []
+    })
+    const warning = warnings.length
+      ? `Не все поиски ATI выполнены: ${warnings.join("; ")}. Использованы доступные результаты.`
       : null
     if (warning) setExtendNote({ kind: "exchange", text: warning })
     if (!nearbyOk && !homeOk) return
@@ -1600,14 +2056,24 @@ export default function RouteAssistantPage() {
       { ok: homeOk, rows: scanRowsToLoads(homeRows) },
       foundLoadsRef.current.map((load) => load.id)
     )
-    if (added.length === 0) {
+    const observed = scanRowsToLoads([...homeRows, ...nearbyRows])
+    const previousById = new Map(foundLoadsRef.current.map((load) => [load.id, load]))
+    const mergedObserved = mergeRecentLoads(foundLoadsRef.current, observed)
+    const changed = mergedObserved.some((load) => {
+      const previous = previousById.get(load.id)
+      if (!previous || previous === load) return false
+      const { scannedAt: _previousTime, ...oldData } = previous
+      const { scannedAt: _currentTime, ...newData } = load
+      return JSON.stringify(oldData) !== JSON.stringify(newData)
+    })
+    foundLoadsRef.current = mergedObserved
+    setFoundLoads(foundLoadsRef.current)
+    if (added.length === 0 && !changed) {
       if (!warning) setExtendNote({ kind: "empty", text: `Новых грузов рядом с ${geo.name} не найдено.` })
       return
     }
-    foundLoadsRef.current = [...foundLoadsRef.current, ...added]
-    setFoundLoads(foundLoadsRef.current)
     if (!warning) setExtendNote(null)
-    toast(`Рядом с «${geo.name}» нашлись грузы — пересобираю маршрут`, {
+    toast(`Данные рядом с «${geo.name}» обновились — пересобираю маршрут`, {
       description:
         homeRows.length > 0
           ? `Биржа отдала ${rowsFound.length} грузов вокруг точки, где стоит машина, из них ${homeRows.length} везут в ${homeGeo?.name ?? "регион базы"}`
@@ -1621,8 +2087,8 @@ export default function RouteAssistantPage() {
       excludeIds,
       route.maxHours,
       true,
-      [...added, ...foundLoadsRef.current.filter((load) => !added.some((item) => item.id === load.id))],
-      false,
+      foundLoadsRef.current,
+      route.returnToStart === false,
       null,
       undefined,
       true
@@ -1640,7 +2106,7 @@ export default function RouteAssistantPage() {
     // Откуда собирать регион: поле поиска → база организации → город старта.
     // База организации главнее памяти браузера: у каждой компании свой
     // регион, и собрать надо вокруг её стоянки.
-    const from = searchFrom.trim() || baseCity.trim() || startCity.trim()
+    const from = searchFrom.trim() || startCity.trim() || baseCity.trim()
     if (!from) {
       toast.error("Укажите город базы — от него и собираем регион")
       return
@@ -1654,6 +2120,7 @@ export default function RouteAssistantPage() {
     if (freshStart) {
       setHarvestScope(scope)
       setHarvestPage(1)
+      foundLoadsRef.current = []
       setFoundLoads([])
     }
     const startPage = freshStart ? 1 : harvestPage
@@ -1682,6 +2149,8 @@ export default function RouteAssistantPage() {
         totalItems?: number
         nextPageStart?: number
         error?: string
+        partial?: boolean
+        errors?: string[]
       }>("/api/ati/scan", "POST", {
         manualMode: true,
         source: "exchange",
@@ -1719,16 +2188,15 @@ export default function RouteAssistantPage() {
           firmName: row.firmName,
           firmUrl: row.firmUrl ?? null,
           contactPhone: row.contactPhone,
+          scannedAt: row.scannedAt ?? null,
           loadingDate: row.loadingDate,
           status: row.status ?? "new",
           fromPoint: row.fromPoint ?? null,
           toPoint: row.toPoint ?? null,
           source: row.source === "exchange" ? "exchange" : "boards",
         }))
-        setFoundLoads((prev) => {
-          const seen = new Set(prev.map((load) => load.id))
-          return [...prev, ...mapped.filter((load) => !seen.has(load.id))]
-        })
+        foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, mapped)
+        setFoundLoads(foundLoadsRef.current)
       }
 
       const total = result.data.totalItems ?? 0
@@ -1740,13 +2208,16 @@ export default function RouteAssistantPage() {
         totalItems: total,
       })
       const inBuilder = freshStart ? collected : foundLoads.length + collected
-      toast.success(
-        collected > 0
-          ? `Собрано грузов: ${collected}. Помощнику доступно ${inBuilder}.`
-          : freshStart
-            ? "По этому городу биржа грузов не отдала — попробуйте увеличить радиус"
-            : "На этой странице биржи новых грузов нет — нажмите ещё раз"
-      )
+      if (result.data.partial)
+        toast.warning(`Сбор неполный. ${(result.data.errors ?? []).join(" ") || "ATI вернула частичный результат."}`)
+      else
+        toast.success(
+          collected > 0
+            ? `Собрано грузов: ${collected}. Помощнику доступно ${inBuilder}.`
+            : freshStart
+              ? "По этому городу биржа грузов не отдала — попробуйте увеличить радиус"
+              : "На этой странице биржи новых грузов нет — нажмите ещё раз"
+        )
       loadsState.reload()
     } finally {
       setSearchBusy(false)
@@ -1850,16 +2321,15 @@ export default function RouteAssistantPage() {
         firmName: row.firmName,
         firmUrl: row.firmUrl ?? null,
         contactPhone: row.contactPhone,
+        scannedAt: row.scannedAt ?? null,
         loadingDate: row.loadingDate,
         status: row.status ?? "new",
         fromPoint: row.fromPoint ?? null,
         toPoint: row.toPoint ?? null,
         source: row.source === "exchange" ? "exchange" : "boards",
       }))
-      setFoundLoads((prev) => {
-        const seen = new Set(prev.map((load) => load.id))
-        return [...prev, ...mapped.filter((load) => !seen.has(load.id))]
-      })
+      foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, mapped)
+      setFoundLoads(foundLoadsRef.current)
     }
 
     toast.success(
@@ -1874,6 +2344,10 @@ export default function RouteAssistantPage() {
   function selectVariant(index: number) {
     const variant = variants[index]
     if (!variant) return
+    if (excludeRef.current.some((id) => variant.route.legs.some((leg) => leg.load.id === id))) {
+      toast.error("В этом варианте есть исключённый груз — пересоберите маршрут")
+      return
+    }
     if (keepRef.current.some((id) => !variant.route.legs.some((leg) => leg.load.id === id))) {
       toast.error("В этом варианте нет согласованного груза — пересоберите маршрут")
       return
@@ -1883,24 +2357,24 @@ export default function RouteAssistantPage() {
   }
 
   function refreshAll() {
-    setRefreshing(true)
+    // These reload the organisation's saved lists; they do not query ATI.
+    // Never rebuild on a timer: the responses can still be in flight.
     loadsState.reload()
     wideLoadsState.reload()
     ownOrdersState.reload()
     vehiclesState.reload()
     driversState.reload()
-    window.setTimeout(() => {
-      setRefreshing(false)
-      toast.success("Данные обновлены")
-      // Маршрут уже построен — пересобираем на свежих грузах, иначе он
-      // показывает вчерашнюю биржу
-      if (route) runBuild(startCity, keepIds, excludeIds, route ? variants[variantIndex]?.hours : undefined)
-    }, 800)
+    toast.message(
+      route
+        ? "Обновляем сохранённые данные. После загрузки пересоберите маршрут."
+        : "Обновляем сохранённые данные. Для новых грузов используйте поиск ATI."
+    )
   }
 
   /** Отказ фрахтователя: убираем груз и пересобираем, согласованные остаются. */
   function declineLoad(loadId: string) {
-    setCalls((prev) => ({ ...prev, [loadId]: "declined" }))
+    callsRef.current = { ...callsRef.current, [loadId]: "declined" }
+    setCalls(callsRef.current)
     // ref пишем ДО сборки: иначе auto-додобор внутри runBuild пересоберёт
     // маршрут по старому списку запретов, и отказанный груз вернётся.
     const keep = keepRef.current.filter((id) => id !== loadId)
@@ -1910,7 +2384,7 @@ export default function RouteAssistantPage() {
     setKeepIds(keep)
     setExcludeIds(exclude)
     toast("Груз убран — пересобираю маршрут")
-    runBuild(startCity, keep, exclude, variants[variantIndex]?.hours, true)
+    runBuild(startCity, keep, exclude, route?.maxHours ?? maxHours, true, [], route?.returnToStart === false)
   }
 
   /** Убрать груз из маршрута без статуса отказа. */
@@ -1925,12 +2399,11 @@ export default function RouteAssistantPage() {
     excludeRef.current = exclude
     setKeepIds(keep)
     setExcludeIds(exclude)
-    setCalls((prev) => {
-      const next = { ...prev }
-      delete next[loadId]
-      return next
-    })
-    runBuild(startCity, keep, exclude, variants[variantIndex]?.hours, true)
+    const nextCalls = { ...callsRef.current }
+    delete nextCalls[loadId]
+    callsRef.current = nextCalls
+    setCalls(nextCalls)
+    runBuild(startCity, keep, exclude, route?.maxHours ?? maxHours, true, [], route?.returnToStart === false)
   }
 
   function markCall(loadId: string, status: CallStatus) {
@@ -1960,7 +2433,8 @@ export default function RouteAssistantPage() {
     const prices = { ...agreedPricesRef.current, [rateLoadId]: rate }
     agreedPricesRef.current = prices
     setAgreedPrices(prices)
-    setCalls((previous) => ({ ...previous, [rateLoadId]: "agreed" }))
+    callsRef.current = { ...callsRef.current, [rateLoadId]: "agreed" }
+    setCalls(callsRef.current)
     // Если после неудачной замены логист снова договорился по прежнему грузу,
     // явное согласование снимает его прошлый отказ и не создаёт противоречие
     // между обязательными и исключёнными грузами при следующей пересборке.
@@ -1976,6 +2450,14 @@ export default function RouteAssistantPage() {
   /** Отправить машину: грузы → заказы → рейс с экипажем. */
   async function sendRoute() {
     if (!route) return
+    if (rebuilding || route.legs.some((leg) => excludeRef.current.includes(leg.load.id))) {
+      toast.error("Маршрут содержит исключённый груз или ещё пересчитывается")
+      return
+    }
+    if (route.legs.some((leg) => !telHref(effectivePhones[leg.load.id] ?? leg.load.contactPhone))) {
+      toast.error("Сначала проверьте телефон для каждого груза")
+      return
+    }
     if (!route.startPoint || !route.vehicle?.id) {
       toast.error("Для создания рейса нужны выбранная машина и координаты точки старта")
       return
@@ -2016,6 +2498,10 @@ export default function RouteAssistantPage() {
       toast.error("Для каждого груза укажите фактически согласованную ставку")
       return
     }
+    if (route.returnBy && Date.parse(route.returnBy) <= Date.now()) {
+      toast.error("Срок завершения уже прошёл. Измените его и пересоберите маршрут; заказы не изменены.")
+      return
+    }
     const chosenDriver = drivers.find((item) => item.id === selectedDriverId)
     if (
       !chosenDriver ||
@@ -2046,6 +2532,41 @@ export default function RouteAssistantPage() {
         cancelLabel: "Назад без сохранения",
       })
       if (!prepare) {
+        setPhase("route")
+        return
+      }
+      // Persist the uncertain marker before any server-side mutation.
+      dispatchUncertainRef.current = true
+      const snapshot = saveDraft(true)
+      const synced = snapshot && remoteWriter.current ? await remoteWriter.current.enqueue(snapshot) : false
+      if (!synced) {
+        if (remoteProblem.current === "conflict") {
+          toast.error(
+            "Черновик изменился в другом окне. Обновите страницу и выберите нужную копию; заказы не менялись.",
+            { duration: 9000 }
+          )
+          setPhase("route")
+          return
+        }
+        const proceed = await confirmDispatch({
+          title: "Черновик не сохранён на сервере",
+          description:
+            "Продолжить без серверной копии? При обрыве проверьте заказы и рейсы перед повтором на любом устройстве. Локальная копия может исчезнуть при закрытии вкладки.",
+          confirmLabel: "Продолжить без копии",
+          cancelLabel: "Вернуться",
+        })
+        if (!proceed) {
+          setPhase("route")
+          return
+        }
+      }
+      if (!scope || currentScopeRef.current !== scope || draftDisabledRef.current) {
+        toast.error("Учётная запись изменилась. Обновите страницу перед отправкой.")
+        setPhase("route")
+        return
+      }
+      if (route.returnBy && Date.parse(route.returnBy) <= Date.now()) {
+        toast.error("Срок завершения уже прошёл. Измените его и пересоберите маршрут; заказы не изменены.")
         setPhase("route")
         return
       }
@@ -2143,7 +2664,11 @@ export default function RouteAssistantPage() {
         operations,
         returnToBase: route.returnToStart ?? true,
         maxHours: route.maxHours,
+        ...(route.returnBy ? { returnBy: route.returnBy } : {}),
         start: { label: route.startCity, point: route.startPoint },
+        ...(route.returnPoint
+          ? { destination: { label: route.returnCity ?? route.startCity, point: route.returnPoint } }
+          : {}),
       })
       const quoteData = quoteResult.data
       if (!quoteResult.ok || !quoteData?.success || !quoteData.plan || !quoteData.orderPlaces) {
@@ -2165,7 +2690,7 @@ export default function RouteAssistantPage() {
       const quote = expectedQuote(quoteData.plan.economics)
       const decision = await confirmDispatch({
         title: "Подтвердите отправку машины",
-        description: `Водитель: ${driver.name}. Машина: ${vehicle.plate}. Доход ${formatMoney(quote.revenue)}, известные расходы ${formatMoney(quote.knownCostRub)}, остаток с учётом возврата ${formatMoney(quote.netCommittedRub)}. Расчёт: ${quote.status === "complete" ? "полный" : "предварительный или неполный"}. ${quoteData.plan.warnings.join(" ")}`,
+        description: `Водитель: ${driver.name}. Машина: ${vehicle.plate}. Доход ${formatMoney(quote.revenue)}, известные расходы ${formatMoney(quote.knownCostRub)}, остаток с учётом возврата ${formatMoney(quote.netCommittedRub)}. Расчёт: ${quote.status === "complete" ? "полный" : "предварительный или неполный"}. Ограничения дорог для грузовика и фактическое время отдыха водителя не проверены — проверьте отдельно. ${quoteData.plan.warnings.join(" ")}`,
         confirmLabel: "Создать и отправить рейс",
         cancelLabel: "Проверить ещё раз",
       })
@@ -2175,6 +2700,13 @@ export default function RouteAssistantPage() {
         return
       }
       // Сервер перепроверит условия и подтверждённые суммы перед созданием.
+      if (!scope || currentScopeRef.current !== scope || draftDisabledRef.current) {
+        toast.error("Учётная запись изменилась. Заказы могли сохраниться; проверьте их перед продолжением.", {
+          duration: 10000,
+        })
+        setPhase("route")
+        return
+      }
 
       const created = await apiSend<{ route: { id: string } }>("/api/routes", "POST", {
         orderIds,
@@ -2188,10 +2720,30 @@ export default function RouteAssistantPage() {
           expectedWarnings: quoteData.plan.warnings,
           returnToBase: route.returnToStart ?? true,
           maxHours: route.maxHours,
+          ...(route.returnBy ? { returnBy: route.returnBy } : {}),
           start: { label: route.startCity, point: route.startPoint },
+          ...(route.returnPoint
+            ? { destination: { label: route.returnCity ?? route.startCity, point: route.returnPoint } }
+            : {}),
         },
       })
       if (created.ok && created.data?.route) {
+        // Keep the local uncertain marker if server cleanup is not confirmed.
+        // A stale server copy must never be mistaken for an uncreated trip.
+        draftDisabledRef.current = true
+        const cleared = remoteWriter.current ? await remoteWriter.current.enqueue(null) : false
+        if (cleared) {
+          try {
+            if (draftKey) window.sessionStorage.removeItem(draftKey)
+          } catch {
+            /* uncertain copy is safe to retain */
+          }
+        } else {
+          toast.warning(
+            "Рейс создан, но очистка серверного черновика не подтверждена. При восстановлении проверьте список рейсов.",
+            { duration: 12000 }
+          )
+        }
         toast.success("Рейс создан и отправлен выбранному водителю")
         router.push(`/lm/routes/${created.data.route.id}`)
       } else {
@@ -2258,11 +2810,10 @@ export default function RouteAssistantPage() {
           <button
             type="button"
             onClick={refreshAll}
-            disabled={refreshing}
             aria-label="Обновить"
             className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 active:bg-secondary/60 disabled:opacity-50"
           >
-            <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} />
+            <RefreshCw className="h-5 w-5" />
           </button>
         }
       />
@@ -2271,7 +2822,138 @@ export default function RouteAssistantPage() {
         <div className="mb-4">
           <BuilderModeTabs active="assistant" confirmLeave={phase !== "setup"} />
         </div>
-        {error ? (
+        {draftError ? (
+          <p role="alert" className="mb-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
+            {draftError}
+          </p>
+        ) : null}
+        {remoteStatus === "error" || remoteStatus === "conflict" ? (
+          <div role="alert" className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <p>
+              {remoteMessage ?? "Серверный черновик недоступен."} Локальная копия, если доступна, остаётся в этой
+              вкладке.
+            </p>
+            <button
+              type="button"
+              className="mt-2 min-h-[40px] underline"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Обновить страницу? Убедитесь, что локальная копия доступна; если браузер запретил её сохранение, текущие изменения могут потеряться."
+                  )
+                )
+                  window.location.reload()
+              }}
+            >
+              Повторить проверку серверной копии
+            </button>
+          </div>
+        ) : null}
+        {remoteCandidate ? (
+          <div
+            className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+            role="region"
+            aria-label="Серверный черновик"
+          >
+            <p className="font-semibold">Найден черновик на сервере</p>
+            <p className="mt-1">
+              Грузов в подборе: {remoteCandidate.keepIds.length}. Проверьте заказы и рейсы, затем пересоберите маршрут и
+              подтвердите ставки заново. Это не бронь.
+            </p>
+            <p className="mt-1 text-xs">
+              {observedAtText(remoteCandidate.savedAt).replace("Получен", "Черновик сохранён")}
+            </p>
+            {remoteCandidate.dispatchUncertain ? (
+              <p className="mt-2 font-semibold">
+                Предыдущая подготовка или отправка могла завершиться. Сначала проверьте заказы и список рейсов.
+              </p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={restoringDraft}
+                onClick={() => void restoreDraft("server")}
+                className="min-h-[44px] rounded-lg bg-amber-500 px-3 font-semibold text-zinc-950"
+              >
+                Восстановить с сервера
+              </button>
+              <button
+                type="button"
+                disabled={restoringDraft}
+                onClick={() => void discardRemoteDraft()}
+                className="min-h-[44px] rounded-lg border border-border px-3"
+              >
+                Удалить серверный черновик
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {draftToRestore || draftCorrupt ? (
+          <div
+            className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+            role="region"
+            aria-label="Восстановление черновика"
+          >
+            <p className="font-semibold">
+              {draftCorrupt ? "Черновик вкладки не удалось прочитать" : "Найден черновик этой вкладки"}
+            </p>
+            <p className="mt-1">
+              {draftCorrupt
+                ? "Он не будет перезаписан автоматически. Удалите его, если восстановить данные не требуется."
+                : `Грузов в подборе: ${draftToRestore?.keepIds.length ?? 0}. Это не бронь и не сохранённые заказы. После восстановления постройте маршрут заново и проверьте договорённости.`}
+            </p>
+            {draftToRestore ? (
+              <p className="mt-1 text-xs">
+                {observedAtText(draftToRestore.savedAt).replace("Получен", "Черновик сохранён")}
+              </p>
+            ) : null}
+            {draftToRestore?.dispatchUncertain ? (
+              <p className="mt-2 font-semibold">
+                Предыдущая подготовка или отправка могла завершиться. Сначала проверьте заказы и список рейсов.
+              </p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {draftToRestore ? (
+                <button
+                  type="button"
+                  disabled={restoringDraft || remoteStatus === "loading"}
+                  onClick={() => void restoreDraft("local")}
+                  className="min-h-[44px] rounded-lg bg-amber-500 px-3 font-semibold text-zinc-950"
+                >
+                  {restoringDraft ? "Проверяем…" : "Восстановить черновик"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={restoringDraft}
+                onClick={discardDraft}
+                className="min-h-[44px] rounded-lg border border-border px-3"
+              >
+                Удалить черновик вкладки
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {recoveredNotice ? (
+          <p className="mb-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            Черновик восстановлен. Пересоберите маршрут, проверьте наличие грузов и заново подтвердите каждую ставку;
+            старые отметки не считаются подтверждением.
+          </p>
+        ) : null}
+        {!draftToRestore && !remoteCandidate && draftKey && (keepIds.length > 0 || excludeIds.length > 0) ? (
+          <p className="mb-3 text-xs text-muted-foreground">
+            {remoteStatus === "saved"
+              ? localDraftAvailable
+                ? "Черновик сохранён на сервере и в этой вкладке; это не сохранённые заказы."
+                : "Черновик сохранён на сервере, локальная копия недоступна; это не сохранённые заказы."
+              : remoteStatus === "saving"
+                ? "Сохраняем черновик на сервере…"
+                : "Серверная копия не подтверждена; проверьте сообщение выше."}
+          </p>
+        ) : null}
+        {scope && draftKey && scope !== draftKey ? null : remoteStatus === "loading" && scope ? (
+          <ListSkeleton rows={3} />
+        ) : draftToRestore || draftCorrupt || remoteCandidate ? null : error ? (
           <ErrorState
             message={error}
             onRetry={() => {
@@ -2289,6 +2971,10 @@ export default function RouteAssistantPage() {
               setStartCity(value)
               window.localStorage.setItem(START_CITY_KEY, value)
             }}
+            returnCity={returnCity}
+            setReturnCity={setReturnCity}
+            returnBy={returnBy}
+            setReturnBy={setReturnBy}
             topFromCities={topFromCities}
             nearestLoads={nearestLoads}
             baseCity={baseCity}
@@ -2356,14 +3042,23 @@ export default function RouteAssistantPage() {
               drivers={drivers}
               selectedDriverId={selectedDriverId}
               onSelectDriver={setSelectedDriverId}
-              phones={phones}
+              phones={effectivePhones}
               contactBusy={contactBusy}
               onFetchPhone={(loadId) => void fetchPhone(loadId)}
+              onSavePhone={(loadId, phone) => void fetchPhone(loadId, phone)}
               keepIds={keepIds}
               onCall={markCall}
               onRemove={removeLoad}
               onRebuild={() => {
-                runBuild(startCity, keepRef.current, excludeRef.current, variants[variantIndex]?.hours, true)
+                runBuild(
+                  startCity,
+                  keepRef.current,
+                  excludeRef.current,
+                  route?.maxHours ?? maxHours,
+                  true,
+                  [],
+                  route?.returnToStart === false
+                )
               }}
               onBack={() => {
                 cancelBuild()
@@ -2374,18 +3069,26 @@ export default function RouteAssistantPage() {
               variants={variants}
               activeVariant={variantIndex}
               onSelectVariant={selectVariant}
+              contactCandidates={loadsForScreen.filter((load) => !excludeIds.includes(load.id))}
               loadsScanned={loads.length}
               loadsTotal={loadsState.data?.total ?? loads.length}
               extendNote={extendNote}
               fuelNote={fuelNote}
               onMoreHours={(hours) => {
                 setMaxHours(hours)
-                runBuild(startCity, keepIds, excludeIds, hours, true)
+                runBuild(startCity, keepIds, excludeIds, hours, true, [], route.returnToStart === false)
               }}
             />
           </>
         ) : (
           <FailedPhase
+            failure={buildFailure}
+            suggestedContacts={suggestedContacts}
+            phones={phones}
+            contactBusy={contactBusy}
+            onFetchPhone={(id) => void fetchPhone(id)}
+            onSavePhone={(id, phone) => void fetchPhone(id, phone)}
+            onRetry={() => runBuild(startCity, keepRef.current, excludeRef.current, maxHours, true)}
             startCity={cityOfAddress(startCity) || startCity}
             loads={loadsForScreen}
             // Только свободные: предлагать «собрать на А421ВС750», которая уже
@@ -2607,14 +3310,13 @@ function LiveSearchCard({
             </div>
             <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
               «Площадки» — официальный API ATI: грузы организаций, где мы участник. «Общая биржа» — поиск сайта
-              loads.ati.su: все грузы биржи. «Всё» — оба источника сразу.
+              loads.ati.su; доступ и полнота результатов не гарантированы. «Всё» — оба источника.
             </p>
           </div>
 
           <p className="mt-2 text-[11.5px] leading-snug text-muted-foreground">
-            {baseCity.trim()
-              ? `Регион сбора — вокруг вашей базы: ${baseCity.trim()}. База берётся из настроек автопарка, у каждой компании своя.`
-              : "Регион сбора — вокруг города из поля «Откуда»."}
+            Сбор региона ищет вокруг {from.trim() || defaultFrom.trim() || baseCity.trim() || "указанной точки старта"}.
+            Это запрос страниц общей биржи, а не подтверждение, что найденные грузы свободны.
           </p>
 
           <div className="flex gap-2">
@@ -2686,6 +3388,10 @@ function LiveSearchCard({
 function SetupPhase({
   startCity,
   setStartCity,
+  returnCity,
+  setReturnCity,
+  returnBy,
+  setReturnBy,
   topFromCities,
   nearestLoads,
   baseCity,
@@ -2717,6 +3423,10 @@ function SetupPhase({
 }: {
   startCity: string
   setStartCity: (value: string) => void
+  returnCity: string
+  setReturnCity: (value: string) => void
+  returnBy: string
+  setReturnBy: (value: string) => void
   topFromCities: Array<{ city: string; count: number; km: number | null }>
   /** Ближайшие к базе грузы — «заказы», которые видит пользователь */
   nearestLoads: Array<{ load: BuilderLoad; km: number | null }>
@@ -2828,6 +3538,26 @@ function SetupPhase({
           </p>
         )}
 
+        <label className="mt-4 block text-[13px] font-medium text-foreground" htmlFor="route-return-city">
+          Куда вернуть машину
+        </label>
+        <input
+          id="route-return-city"
+          maxLength={200}
+          value={returnCity}
+          onChange={(event) => setReturnCity(event.target.value)}
+          placeholder={startCity.trim() ? `Как старт: ${startCity}` : "Как точка старта"}
+          className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px]"
+        />
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          Оставьте пустым для возврата к месту старта. Время и расходы на возврат входят в расчёт.
+        </p>
+        {baseCity.trim() ? (
+          <button type="button" onClick={() => setReturnCity(baseCity)} className="mt-2 min-h-[40px] text-sm underline">
+            Вернуть на базу: {baseCity}
+          </button>
+        ) : null}
+
         {pointsLoading ? (
           <p className="mt-2 text-[12px] text-muted-foreground">Считаю расстояния между городами биржи…</p>
         ) : noStartPoint ? (
@@ -2885,7 +3615,7 @@ function SetupPhase({
                   </p>
                   <p className="truncate text-[11.5px] text-muted-foreground">
                     {[
-                      km !== null ? `${Math.round(km)} км от базы` : null,
+                      km !== null ? `≈ ${Math.round(km)} км от старта по прямой` : null,
                       load.weightKg ? `${Math.round(load.weightKg / 1000)} т` : null,
                       load.loadingDate ? `с ${formatDateShort(load.loadingDate)}` : null,
                     ]
@@ -2900,7 +3630,7 @@ function SetupPhase({
           </div>
           <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
             Нажмите на груз, чтобы посмотреть объём, кузов, дату и что останется после топлива, — и собрать рейс от
-            него. Кнопка «Собрать маршрут» складывает цепочку от вашей базы сама.
+            него. Кнопка «Построить маршрут» складывает цепочку от указанного старта.
           </p>
         </Card>
       ) : null}
@@ -2912,8 +3642,7 @@ function SetupPhase({
             В {baseRegionName ?? "вашем регионе"} грузов в базе пока нет
           </p>
           <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
-            Помощник берёт грузы только из вашего региона — компании из Ярославля не нужен груз из Новосибирска.
-            Соберите биржу региона: помощник запросит её у ATI и сложит к себе.
+            В сохранённых данных региона базы грузов не найдено. Можно запросить биржу вокруг указанного места машины.
           </p>
           <button
             type="button"
@@ -2922,7 +3651,7 @@ function SetupPhase({
             className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-50"
           >
             {harvestBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />}
-            {harvestBusy ? "Собираю биржу региона…" : `Собрать биржу ${baseRegionName ?? "региона"}`}
+            {harvestBusy ? "Собираю биржу региона…" : "Собрать биржу вокруг машины"}
           </button>
         </Card>
       ) : null}
@@ -3011,8 +3740,34 @@ function SetupPhase({
         <p className="text-[13px] font-medium text-foreground">Сколько едем</p>
         <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
           Помощник набирает грузы, пока маршрут укладывается в это время: около 55 км/ч с грузом, от 2 до 5 часов на
-          погрузку-выгрузку по весу груза, отдых водителя после 9 часов за рулём и ожидание дат загрузки. Чем дольше
-          едем — тем больше денег, но и больше смен в пути.
+          погрузку-выгрузку по весу груза, расчётный отдых водителя и ожидание дат загрузки. Более долгий рейс не
+          обязательно выгоднее.
+        </p>
+        <label htmlFor="route-deadline" className="mt-3 block text-[13px] font-medium">
+          Вернуть машину не позднее (необязательно)
+        </label>
+        <input
+          id="route-deadline"
+          type="datetime-local"
+          value={deadlineLocalValue(returnBy)}
+          onChange={(event) => {
+            const value = event.target.value
+            if (!value) {
+              setReturnBy("")
+              return
+            }
+            const date = new Date(value)
+            if (!Number.isFinite(date.getTime()) || deadlineLocalValue(date.toISOString()) !== value) {
+              toast.error("Проверьте дату и время с учётом часового пояса устройства.")
+              return
+            }
+            setReturnBy(date.toISOString())
+          }}
+          className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px]"
+        />
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          Дата и время по часовому поясу устройства. Учитываются и срок, и выбранный ниже лимит часов; фактическое
+          прибытие может отличаться. Для рейса без возврата срок относится только к завершению рейса.
         </p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {HOURS_STEPS.map((hours) => (
@@ -3055,7 +3810,7 @@ function SetupPhase({
         {advancedOpen ? (
           <div className="mt-3 space-y-4 border-t border-border pt-3">
             <div>
-              <p className="text-[13px] font-medium text-foreground">Радиус поиска от базы</p>
+              <p className="text-[13px] font-medium text-foreground">Радиус поиска от старта</p>
               <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
                 Насколько километров от начала маршрута ищем первый груз. Грузов из вашего города нет — помощник возьмёт
                 ближайший в этом радиусе. Порожний выезд уже учтён в прибыли.
@@ -3209,7 +3964,143 @@ function BuildingPhase({ step, waitingPoints }: { step: number; waitingPoints?: 
 // Провал: объясняем причину и показываем, откуда можно строить
 // ---------------------------------------------------------------------------
 
+/** Contacts are fetched only when the dispatcher explicitly selects one firm. */
+function ContactLookup({
+  loads,
+  suggestedContacts = [],
+  phones,
+  contactBusy,
+  onFetchPhone,
+  onSavePhone,
+  onRetry,
+  routeContacts = false,
+}: {
+  loads: BuilderLoad[]
+  suggestedContacts?: string[]
+  phones: Record<string, string>
+  contactBusy: string | null
+  onFetchPhone: (id: string) => void
+  onSavePhone: (id: string, phone: string) => void
+  onRetry?: () => void
+  routeContacts?: boolean
+}) {
+  const [manualPhones, setManualPhones] = useState<Record<string, string>>({})
+  const [visibleCount, setVisibleCount] = useState(6)
+  const candidates = loads.filter(
+    (load) =>
+      !load.isOwnOrder && load.status === "new" && isFreshLoad(load) && !telHref(phones[load.id] ?? load.contactPhone)
+  )
+  if (candidates.length === 0 && !onRetry) return null
+  return (
+    <details
+      className="group rounded-xl border border-amber-500/35 bg-card text-foreground"
+      open={onRetry ? true : undefined}
+    >
+      <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <Phone aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-500" />
+        <span className="flex-1">
+          {onRetry
+            ? "Нет доступных телефонов для подбора"
+            : routeContacts
+              ? `Проверить контакты цепочки · ${candidates.length}`
+              : `Открыть контакты других грузов · ${candidates.length}`}
+        </span>
+        {!onRetry ? (
+          <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+        ) : null}
+      </summary>
+      <div className="border-t border-border px-4 py-3">
+        <p className="text-sm text-muted-foreground">
+          {suggestedContacts.length > 0
+            ? "Для предварительного круга сначала откройте контакты отмеченных грузов. Это ещё не готовый маршрут: после открытия телефонов повторите подбор."
+            : "Выберите груз и откройте его контакт. Автоматически контакты не запрашиваются."}
+        </p>
+        <div className="mt-3 space-y-2">
+          {candidates.slice(0, visibleCount).map((load) => (
+            <div key={load.id} className="rounded-lg border border-border p-3 text-sm">
+              <p className="font-medium text-foreground">
+                {load.firmName || "Фрахтователь"} · {shortCity(load.fromCity)} → {shortCity(load.toCity)}
+                {suggestedContacts.includes(load.id) ? " · предварительный круг" : ""}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onFetchPhone(load.id)}
+                  disabled={contactBusy !== null}
+                  className="min-h-[40px] rounded-lg border border-border px-3 text-foreground disabled:opacity-50"
+                >
+                  {contactBusy === load.id ? "Получаем…" : "Показать контакт"}
+                </button>
+                {load.firmUrl ? (
+                  <a
+                    href={load.firmUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-foreground underline"
+                  >
+                    Открыть фирму в ATI
+                  </a>
+                ) : null}
+              </div>
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm text-muted-foreground underline">
+                  Ввести номер вручную
+                </summary>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <input
+                    aria-label={`Телефон ${load.firmName || "фрахтователя"}`}
+                    type="tel"
+                    value={manualPhones[load.id] ?? ""}
+                    onChange={(event) => setManualPhones((prev) => ({ ...prev, [load.id]: event.target.value }))}
+                    placeholder="+7 900 000-00-00"
+                    className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-border bg-background px-3"
+                  />
+                  <button
+                    type="button"
+                    disabled={contactBusy !== null}
+                    onClick={() => onSavePhone(load.id, manualPhones[load.id] ?? "")}
+                    className="min-h-[40px] rounded-lg border border-border px-3 disabled:opacity-50"
+                  >
+                    Сохранить
+                  </button>
+                </div>
+              </details>
+            </div>
+          ))}
+        </div>
+        {visibleCount < candidates.length ? (
+          <button
+            type="button"
+            onClick={() => setVisibleCount((count) => count + 6)}
+            className="mt-3 min-h-[40px] rounded-lg border border-border px-3 text-sm"
+          >
+            Показать ещё грузы
+          </button>
+        ) : null}
+        {onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-3 min-h-[44px] rounded-xl bg-amber-500 px-4 font-semibold text-zinc-950"
+          >
+            Попробовать собрать снова
+          </button>
+        ) : routeContacts ? (
+          <p className="mt-3 text-sm text-muted-foreground">Телефон появится в цепочке без пересборки.</p>
+        ) : null}
+      </div>
+    </details>
+  )
+}
+
 function FailedPhase({
+  failure,
+  suggestedContacts,
+  phones,
+  contactBusy,
+  onFetchPhone,
+  onSavePhone,
+  onRetry,
   startCity,
   loads,
   vehicles,
@@ -3232,6 +4123,13 @@ function FailedPhase({
   expiredCount,
   onAllowBody,
 }: {
+  failure: string | null
+  suggestedContacts: string[]
+  phones: Record<string, string>
+  contactBusy: string | null
+  onFetchPhone: (id: string) => void
+  onSavePhone: (id: string, phone: string) => void
+  onRetry: () => void
   startCity: string
   loads: BuilderLoad[]
   vehicles: BuilderVehicle[]
@@ -3463,9 +4361,27 @@ function FailedPhase({
       {/* Сначала честно — откуда грузы: провал не должен выглядеть поломкой */}
       <SourceNoteCard note={sourceNote} loadsCount={loads.length} />
 
+      {failure?.includes("телефон") ? (
+        <ContactLookup
+          loads={[...loads].sort((a, b) => {
+            const rank = (id: string) => {
+              const index = suggestedContacts.indexOf(id)
+              return index < 0 ? Number.MAX_SAFE_INTEGER : index
+            }
+            return rank(a.id) - rank(b.id)
+          })}
+          suggestedContacts={suggestedContacts}
+          onSavePhone={onSavePhone}
+          phones={phones}
+          contactBusy={contactBusy}
+          onFetchPhone={onFetchPhone}
+          onRetry={onRetry}
+        />
+      ) : null}
+
       <Card className="border-warning/30 bg-warning/[0.06]">
         <p className="text-[16px] font-semibold text-foreground">Маршрут не собрался</p>
-        <p className="mt-1 text-[13.5px] leading-snug text-foreground/90">{reason?.headline}</p>
+        <p className="mt-1 text-[13.5px] leading-snug text-foreground/90">{failure ?? reason?.headline}</p>
         {reason && reason.loadsFromCity > 0 ? (
           <ul className="mt-2.5 space-y-1">
             {reason.tooHeavy > 0 ? (
@@ -3743,7 +4659,7 @@ function FailedPhase({
           className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-500 text-[14px] font-semibold text-zinc-950 active:opacity-70"
         >
           <Truck className="h-4 w-4" />
-          Ехать без обратки
+          Рассмотреть рейс без возврата
         </button>
         {maxHours < 168 ? (
           <button
@@ -3802,6 +4718,7 @@ function RoutePhase({
   phones,
   contactBusy,
   onFetchPhone,
+  onSavePhone,
   keepIds,
   onCall,
   onRemove,
@@ -3814,6 +4731,7 @@ function RoutePhase({
   onSelectVariant,
   loadsScanned,
   loadsTotal,
+  contactCandidates,
   extendNote,
   onMoreHours,
   fuelNote,
@@ -3837,6 +4755,7 @@ function RoutePhase({
   /** Сколько грузов биржи осмотрел помощник и сколько их всего в кэше */
   loadsScanned: number
   loadsTotal: number
+  contactCandidates: BuilderLoad[]
   /** Пересобрать маршрут с бóльшим лимитом времени */
   onMoreHours: (hours: number) => void
   /** Что стало с додобором грузов «по пути» — показываем, если он не сработал */
@@ -3847,6 +4766,7 @@ function RoutePhase({
   phones: Record<string, string>
   contactBusy: string | null
   onFetchPhone: (loadId: string) => void
+  onSavePhone: (loadId: string, phone: string) => void
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [whyOpen, setWhyOpen] = useState(false)
@@ -3866,31 +4786,44 @@ function RoutePhase({
     <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] lg:items-start lg:gap-6 lg:space-y-0">
       <div className="space-y-5 lg:min-w-0">
         {route.warnings && route.warnings.length > 0 ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
-          >
-            <p className="font-semibold">Проверьте перед отправкой</p>
-            <ul className="mt-1 list-disc space-y-1 pl-5">
+          <details className="group rounded-xl border border-amber-500/35 bg-card text-foreground">
+            <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+              <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-500" />
+              <span className="flex-1">Что проверить · {route.warnings.length}</span>
+              <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+            </summary>
+            <ul className="max-h-64 list-disc space-y-2 overflow-y-auto border-t border-border px-4 py-3 pl-9 text-sm leading-snug [overflow-wrap:anywhere]">
               {route.warnings.map((warning, index) => (
                 <li key={`${index}-${warning}`}>{warning}</li>
               ))}
             </ul>
-          </div>
+          </details>
         ) : null}
         {/* Итог: деньги — главное */}
         <Card className="border-amber-500/25 bg-amber-500/[0.07]">
           <p className="text-[13px] text-muted-foreground">
-            Маршрут собран · {route.path[0]} → {route.path[route.path.length - 1]}
+            Предварительная цепочка · {route.path[0]} → {route.path[route.path.length - 1]}
             {route.vehicle?.plate ? ` · ${route.vehicle.plate}` : ""}
+          </p>
+          <p className="mt-1 text-[12px] text-muted-foreground">
+            Проверьте условия и согласуйте грузы. Телефоны указаны:{" "}
+            {route.legs.filter((leg) => telHref(phones[leg.load.id] ?? leg.load.contactPhone)).length} из{" "}
+            {route.legs.length}; неизвестный телефон не означает, что он недоступен.
+          </p>
+          <p className="mt-1 text-[12px] text-muted-foreground">
+            Ограничения дорог для грузовика и фактическое время отдыха водителя не проверены — проверьте отдельно.
           </p>
           {/* Рейс в одну сторону: обратного груза на бирже нет, и это сказано
             вслух, а не спрятано в «почему собрал так». Логист имеет право
             уехать — но должен видеть, за сколько километров пустого хода. */}
-          {route.oneWay && route.emptyReturnKm > 0 ? (
+          {route.returnToStart === false ? (
             <p className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[12px] leading-snug text-amber-700 dark:text-amber-300">
-              Рейс в одну сторону: обратного груза домой на бирже нет, {route.emptyReturnKm} км машина проедет порожней
-              — эти километры уже вычтены из суммы выше. Появится обратка — останется больше.
+              Открытый рейс: возврат машины не включён в маршрут и срок его завершения. Организуйте возврат отдельно.
+            </p>
+          ) : route.oneWay && route.emptyReturnKm > 0 ? (
+            <p className="mt-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[12px] leading-snug text-amber-700 dark:text-amber-300">
+              В этом варианте обратный груз не найден: {route.emptyReturnKm} км возврата рассчитаны порожними. Наличие
+              других грузов и фактические расходы нужно проверить отдельно.
             </p>
           ) : null}
           {/* Что за машина: логист должен видеть, под что собрано — иначе
@@ -3943,7 +4876,7 @@ function RoutePhase({
           {route.netProfitRub !== null ? (
             <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
               после топлива и работы машины{" "}
-              {route.returnToStart === false ? "без возврата к старту" : "с учётом возврата к старту"}
+              {route.returnToStart === false ? "без возврата" : `с возвратом в ${route.returnCity ?? route.startCity}`}
               {route.operatingCostRub !== null
                 ? ` (${route.operatingCostPerKm} ₽/км: водитель, износ, ТО, платные дороги)`
                 : ""}
@@ -4046,15 +4979,26 @@ function RoutePhase({
 
           {/* Когда выезжаем и когда дома — план поездки, а не только деньги */}
           <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground">
-            <span>Выезд {formatDateShort(route.departAt.toISOString())}</span>
+            <span>Выезд ≈ {formatDateTime(route.departAt.toISOString())}</span>
             <ArrowRight className="h-3 w-3 shrink-0" />
-            <span>дома ≈ {formatDateShort(route.homeAt.toISOString())}</span>
+            <span>
+              {route.returnToStart === false ? "Завершение рейса" : `Возврат в ${route.returnCity ?? route.startCity}`}{" "}
+              ≈ {formatDateTime(route.homeAt.toISOString())}
+            </span>
             {route.lateRiskLegs > 0 ? (
               <span className="inline-flex items-center gap-1 font-medium text-amber-600">
                 <AlertTriangle className="h-3 w-3" />
                 {formatCount(route.lateRiskLegs, ["плечо", "плеча", "плеч"])} с риском по дате
               </span>
             ) : null}
+          </p>
+          {route.returnBy ? (
+            <p className="mt-1 text-[12px] font-medium text-amber-600">
+              Завершить не позднее {formatDateTime(route.returnBy)} (время устройства).
+            </p>
+          ) : null}
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Время приблизительное, показано по часовому поясу вашего устройства.
           </p>
 
           {/* Варианты: логист выбирает, а не программа за него */}
@@ -4064,7 +5008,7 @@ function RoutePhase({
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {variants.map((variant, index) => (
                   <button
-                    key={variant.kind}
+                    key={`${index}-${variant.route.id}`}
                     type="button"
                     onClick={() => onSelectVariant(index)}
                     className={`min-h-[38px] rounded-lg border px-3 text-left active:opacity-70 ${
@@ -4075,7 +5019,13 @@ function RoutePhase({
                   >
                     <span className="block text-[13px] font-medium">{variant.label}</span>
                     <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                      {variant.hint} · {formatMoney(variant.route.netProfitRub ?? variant.route.totalProfitRub ?? 0)}
+                      {variant.hint} ·{" "}
+                      {variant.route.netProfitRub === null
+                        ? "остаток не рассчитан"
+                        : formatMoney(variant.route.netProfitRub)}
+                      {" · "}телефонов{" "}
+                      {variant.route.legs.filter((leg) => telHref(phones[leg.load.id] ?? leg.load.contactPhone)).length}
+                      /{variant.route.legs.length}
                     </span>
                   </button>
                 ))}
@@ -4086,22 +5036,29 @@ function RoutePhase({
           {/* Круг «база → база»: логист должен видеть, чем именно заканчивается
             рейс. Раньше строка появлялась только для порожнего возврата, и
             закрытый с грузом круг выглядел так же, как незакрытый. */}
-          {route.returnsHomeWithLoad && route.returnDeadheadKm === 0 ? (
+          {route.returnToStart === false ? (
+            <p className="mt-2 text-[12px] leading-snug text-amber-600">
+              Это открытый рейс: возвращение к выбранной точке в маршрут не входит. Проверьте расходы на обратную
+              дорогу.
+            </p>
+          ) : route.returnsHomeWithLoad && route.returnDeadheadKm === 0 ? (
             <p className="mt-2 text-[12px] leading-snug text-emerald-600">
-              Круг закрыт: машина возвращается в {route.path[route.path.length - 1]} с грузом — порожнего возврата нет.
+              Машина возвращается в {route.returnCity ?? route.path[route.path.length - 1]} с грузом — порожнего
+              возврата нет.
             </p>
           ) : route.returnDeadheadKm > 0 ? (
             <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
-              Круг закрыт{route.returnsHomeWithLoad ? " с грузом" : ""}, но последние ≈ {route.returnDeadheadKm} км
+              Возврат учтён{route.returnsHomeWithLoad ? " с грузом" : ""}, но последние ≈ {route.returnDeadheadKm} км
               {/* Часы — только когда они осмысленны: «≈ 1 ч» на 8 км читается как ошибка */}
               {route.returnDeadheadKm >= 30
                 ? ` (≈ ${Math.round(route.returnDeadheadKm / AVG_DEADHEAD_KMH)} ч в пути)`
                 : ""}{" "}
-              до базы ({route.path[0]}) — порожняком; топливо и часы на них уже учтены в прибыли и в сроке.
+              до точки возврата ({route.returnCity ?? route.path[0]}) — порожняком; топливо и часы на них уже учтены в
+              прибыли и в сроке.
             </p>
           ) : (
-            <p className="mt-2 text-[12px] leading-snug text-amber-600">
-              База не определена — дорога домой в расчёт не попала, прибыль может быть завышена.
+            <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
+              Возврат в {route.returnCity ?? route.startCity} учтён в расчёте маршрута.
             </p>
           )}
 
@@ -4168,6 +5125,7 @@ function RoutePhase({
         {/* Кому позвонить: рабочий список в порядке плеч */}
         <CallSheet
           route={route}
+          variants={variants}
           calls={calls}
           phones={phones}
           contactBusy={contactBusy}
@@ -4260,6 +5218,12 @@ function RoutePhase({
                         ) : null}
                       </p>
 
+                      {!leg.load.isOwnOrder ? (
+                        <p className="mt-1 text-[12px] text-muted-foreground">
+                          {observedAtText(leg.load.scannedAt)} · наличие груза нужно подтвердить у заказчика
+                        </p>
+                      ) : null}
+
                       {/* Дата загрузки: по ней логист понимает, успевает ли цепочка */}
                       <p
                         className={`mt-0.5 flex items-center gap-1 text-[12.5px] ${
@@ -4318,11 +5282,18 @@ function RoutePhase({
                             <Phone className="h-3.5 w-3.5" />
                             Позвонить
                           </a>
+                        ) : leg.load.isOwnOrder ? (
+                          <Link
+                            href={`/lm/orders/${encodeURIComponent(leg.load.id)}`}
+                            className="inline-flex min-h-[38px] items-center rounded-lg border border-border px-3 text-[13px] underline"
+                          >
+                            Указать телефон в заказе
+                          </Link>
                         ) : (
                           <button
                             type="button"
                             onClick={() => onFetchPhone(leg.load.id)}
-                            disabled={contactBusy === leg.load.id}
+                            disabled={contactBusy !== null}
                             title="Показать контакт фрахтователя — один запрос в ATI по вашему нажатию"
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1f6f3f] px-3 text-[13px] font-medium text-white active:opacity-70 disabled:opacity-50"
                           >
@@ -4384,6 +5355,22 @@ function RoutePhase({
           </p>
         ) : null}
 
+        <ContactLookup
+          loads={route.legs.map((leg) => leg.load)}
+          phones={phones}
+          contactBusy={contactBusy}
+          onFetchPhone={onFetchPhone}
+          onSavePhone={onSavePhone}
+          routeContacts
+        />
+        <ContactLookup
+          loads={contactCandidates.filter((load) => !route.legs.some((leg) => leg.load.id === load.id))}
+          onSavePhone={onSavePhone}
+          phones={phones}
+          contactBusy={contactBusy}
+          onFetchPhone={onFetchPhone}
+        />
+
         {/* Отправка машины */}
         <Card className="border-amber-500/25 bg-amber-500/[0.07]">
           <label htmlFor="dispatch-driver" className="mb-2 block text-sm font-medium">
@@ -4409,9 +5396,11 @@ function RoutePhase({
               ))}
           </select>
           <p className="text-[12.5px] leading-snug text-muted-foreground">
-            {agreedCount === route.legs.length && route.legs.length > 0
-              ? "Все фрахтователи согласованы — можно отправлять."
-              : "Сначала отметьте согласование каждого груза."}
+            {agreedCount === route.legs.length &&
+            route.legs.length > 0 &&
+            route.legs.every((leg) => telHref(phones[leg.load.id] ?? leg.load.contactPhone))
+              ? "Все грузы согласованы, телефоны указаны. Проверьте расчёт перед отправкой."
+              : "Для отправки согласуйте каждый груз и укажите телефон."}
           </p>
           <button
             type="button"
@@ -4540,9 +5529,9 @@ function RoutePhase({
                 именно оптимизирует помощник: срок — жёсткий, деньги — внутри
                 него. Иначе «почему не взял этот груз» остаётся догадкой. */}
               <li className="text-[12.5px] leading-snug text-muted-foreground">
-                · Срок — жёсткий: маршрут никогда не длиннее {route.maxHours} ч. Внутри срока беру то, что даёт больше
-                прибыли за час машины — время и деньги не смешиваю в одну цифру. Нужно наоборот — переключитесь на
-                «Быстрее домой» выше.
+                · Расчёт ограничен {route.maxHours} ч{route.returnBy ? " и выбранной датой завершения" : ""}.
+                Рекомендация сравнивает расчётный остаток за рейс с учётом возврата; показатель в час показан отдельно.
+                Фактическое время и затраты могут отличаться, а не все грузы обязательно попали в поиск.
               </li>
             </ul>
           ) : null}
@@ -4572,6 +5561,7 @@ const RouteChainMapLazy = dynamic(
  */
 function CallSheet({
   route,
+  variants,
   calls,
   phones,
   contactBusy,
@@ -4579,6 +5569,7 @@ function CallSheet({
   onCall,
 }: {
   route: BuiltRoute
+  variants: RouteVariant[]
   calls: Record<string, CallStatus>
   onCall: (loadId: string, status: CallStatus) => void
   /** Контакты фрахтователей, показанные по нажатию диспетчера */
@@ -4587,6 +5578,19 @@ function CallSheet({
   onFetchPhone: (loadId: string) => void
 }) {
   const agreed = route.legs.filter((leg) => calls[leg.load.id] === "agreed").length
+  const prioritized = route.legs
+    .map((leg, index) => ({
+      leg,
+      index,
+      shared: variants.filter((variant) => variant.route.legs.some((item) => item.load.id === leg.load.id)).length,
+    }))
+    .sort(
+      (a, b) =>
+        Number(calls[a.leg.load.id] === "agreed") - Number(calls[b.leg.load.id] === "agreed") ||
+        b.shared - a.shared ||
+        Number(b.leg.returnsHome) - Number(a.leg.returnsHome) ||
+        a.index - b.index
+    )
   return (
     <Card>
       <div className="flex items-baseline justify-between gap-2">
@@ -4596,10 +5600,11 @@ function CallSheet({
         </p>
       </div>
       <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-        Порядок звонков — по порядку плеч. «Договорились» закрепляет груз: он останется в маршруте при любой пересборке.
+        Сначала общие для вариантов грузы и обратка. Согласованные грузы обязательны при пересчёте; подходящий круг не
+        гарантирован.
       </p>
       <div className="mt-2.5 space-y-1.5">
-        {route.legs.map((leg, index) => {
+        {prioritized.map(({ leg, index }) => {
           const status = calls[leg.load.id] ?? "pending"
           const phone = telHref(phones[leg.load.id] ?? leg.load.contactPhone)
           return (
@@ -4637,7 +5642,7 @@ function CallSheet({
                 <button
                   type="button"
                   onClick={() => onFetchPhone(leg.load.id)}
-                  disabled={contactBusy === leg.load.id}
+                  disabled={contactBusy !== null}
                   title="Показать контакт фрахтователя — один запрос в ATI по вашему нажатию"
                   className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#1f6f3f] px-2.5 text-[12.5px] font-medium text-white active:opacity-70 disabled:opacity-50"
                 >

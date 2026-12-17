@@ -26,6 +26,8 @@ export interface Place {
   point: Point
   /** IANA-пояс («Asia/Yekaterinburg»). null — пояс не определён */
   timeZone: string | null
+  /** Центр города и выбранный/геокодированный адрес — разная точность. */
+  precision?: "city" | "address"
 }
 
 /** Параметры региона: скорость и коэффициент дорожной сети. */
@@ -213,8 +215,10 @@ export interface Vehicle {
   id: string
   organisationId: string
   plate: string
-  /** Домашняя база машины: с неё начинается и на неё возвращается маршрут */
+  /** Точка отправления. */
   homeBase: Place
+  /** Если задана, конечная точка отличается от места отправления. */
+  returnBase?: Place
   capacityKg: number
   capacityM3: number
   /** Типы кузова, которыми машина располагает */
@@ -284,6 +288,8 @@ export interface PlannedStop {
   startAt: Date
   /** Конец операции */
   endAt: Date
+  /** Опоздание к концу известного окна; null означает, что оно не нарушено или не задано. */
+  lateByHours?: number | null
   waitingHours: number
   handlingHours: number
 }

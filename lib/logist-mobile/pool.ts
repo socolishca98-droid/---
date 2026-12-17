@@ -43,7 +43,7 @@ export function regionRootOf(regionName: string | null | undefined): string | nu
 export function cityInBaseArea(
   city: string | null | undefined,
   point: Point | null | undefined,
-  area: BaseArea,
+  area: BaseArea
 ): boolean {
   const text = String(city ?? "")
   if (area.regionRoot && text.includes(area.regionRoot)) return true
@@ -60,10 +60,7 @@ export function cityInBaseArea(
  * всегда заканчивается порожним пробегом.
  */
 export function loadInBaseArea(load: BuilderLoad, area: BaseArea): boolean {
-  return (
-    cityInBaseArea(load.fromCity, load.fromPoint, area) ||
-    cityInBaseArea(load.toCity, load.toPoint, area)
-  )
+  return cityInBaseArea(load.fromCity, load.fromPoint, area) || cityInBaseArea(load.toCity, load.toPoint, area)
 }
 
 /** Пул района базы: оба конца проверяем, дубликатов не бывает. */
@@ -79,16 +76,39 @@ export function baseAreaPool(loads: readonly BuilderLoad[], area: BaseArea): Bui
  * пятитонке грузов нет, а в 300 км, в Москве, они есть). Один и тот же груз
  * приходит в обеих выборках с одним id — берём первую версию.
  */
-export function mergeLoads<T extends { id: string }>(
-  primary: readonly T[],
-  extra: readonly T[],
-): T[] {
+export function mergeLoads<T extends { id: string }>(primary: readonly T[], extra: readonly T[]): T[] {
   const seen = new Set(primary.map((load) => load.id))
   const out = [...primary]
   for (const load of extra) {
     if (seen.has(load.id)) continue
     seen.add(load.id)
     out.push(load)
+  }
+  return out
+}
+
+/** Merge snapshots by cache row id, keeping the latest known observation.
+ * Missing/invalid times are not evidence that a row is newer; ties keep primary.
+ */
+export function mergeRecentLoads<T extends { id: string; scannedAt?: string | Date | null }>(
+  primary: readonly T[],
+  extra: readonly T[]
+): T[] {
+  const out = [...primary]
+  const indexes = new Map(out.map((load, index) => [load.id, index]))
+  const time = (value: string | Date | null | undefined): number => {
+    if (!value) return -Infinity
+    const result = new Date(value).getTime()
+    return Number.isFinite(result) ? result : -Infinity
+  }
+  for (const load of extra) {
+    const index = indexes.get(load.id)
+    if (index === undefined) {
+      indexes.set(load.id, out.length)
+      out.push(load)
+    } else if (time(load.scannedAt) > time(out[index].scannedAt)) {
+      out[index] = load
+    }
   }
   return out
 }

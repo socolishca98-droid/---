@@ -137,6 +137,46 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("расчёт ручного маршрута (POST /api/routes/estimate)", () => {
+  it("не оценивает и не создаёт ручной рейс с превышением числа одновременных грузов", async () => {
+    const ids = [0, 1, 2, 3].map((index) => seedOrder(`jointLimit${index}`, { weight: 2000, volume: 5 }))
+    const operations = [
+      ...ids.map((orderId) => ({ kind: "load", orderId })),
+      ...ids.map((orderId) => ({ kind: "unload", orderId })),
+    ]
+    // По весу и объёму четыре груза помещаются, но лимит модели — три одновременно.
+    const estimate = await callEstimate({ orderIds: ids, vehicleId: world.vehicleA, operations }, cookieA)
+    expect(estimate.data.success).toBe(false)
+    expect(estimate.data.code).toBe("infeasible")
+    expect(estimate.data.error).toContain("одновременно")
+
+    const before = memoryDb.rows("route").length
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: ids,
+          vehicleId: world.vehicleA,
+          manualRoute: { operations, returnToBase: false },
+        },
+      })
+    )
+    const data = await jsonOf(response)
+    expect(response.status).toBe(422)
+    expect(data.code).toBe("infeasible")
+    expect(memoryDb.rows("route")).toHaveLength(before)
+    for (const id of ids) expect(memoryDb.find("order", id)?.routeId).toBeNull()
+
+    const sequential = ids.flatMap((orderId) => [
+      { kind: "load", orderId },
+      { kind: "unload", orderId },
+    ])
+    const allowed = await callEstimate(
+      { orderIds: ids, vehicleId: world.vehicleA, operations: sequential, maxHours: 240 },
+      cookieA
+    )
+    expect(allowed.data.success).toBe(true)
+  })
+
   it("сам находит отсутствующую точку и рассчитывает маршрут, даже если карта закешировала непроверенную точку", async () => {
     const destination = "Алабуга, Республика Татарстан"
     memoryDb.insert("geoCache", {
@@ -353,6 +393,103 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
     expect(closed.data.returnIncluded).toBe(true)
     expect(closed.data.endBase).toEqual({ lat: 57.626, lng: 39.894 })
     expect(closed.data.plan.economics.totalKm).toBeGreaterThan(open.data.plan.economics.totalKm)
+  })
+
+  it("срок перепроверяется при оценке и создании без изменения заказов при опоздании", async () => {
+    const id = seedOrder("deadlineEstimate")
+    const start = { label: "Ярославль", point: { lat: 57.626, lng: 39.894 } }
+    const operations = [
+      { kind: "load", orderId: id },
+      { kind: "unload", orderId: id },
+    ]
+    const base = { orderIds: [id], vehicleId: world.vehicleA, operations, start, returnToBase: true }
+    const deadline = new Date(Date.now() + 72 * 3600000).toISOString()
+    const valid = await callEstimate({ ...base, returnBy: deadline }, cookieA)
+    expect(valid.data.success).toBe(true)
+    expect(Date.parse(valid.data.plan.schedule.endAt)).toBeLessThanOrEqual(Date.parse(deadline))
+    const early = new Date(Date.now() + 3 * 3600000).toISOString()
+    const tooSoon = await callEstimate({ ...base, returnBy: early }, cookieA)
+    expect(tooSoon.data.success).toBe(false)
+    expect(tooSoon.data.code).toBe("infeasible")
+    const invalid = await callEstimate({ ...base, returnBy: "2026-12-01T12:00" }, cookieA)
+    expect(invalid.response.status).toBe(400)
+    const response = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [id],
+          vehicleId: world.vehicleA,
+          manualRoute: { operations, start, returnToBase: true, returnBy: early },
+        },
+      })
+    )
+    expect(response.status).toBe(422)
+    expect(memoryDb.find("order", id)?.routeId).toBeNull()
+    expect(memoryDb.find("vehicle", world.vehicleA)?.status).toBe("available")
+    const created = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [id],
+          vehicleId: world.vehicleA,
+          manualRoute: { operations, start, returnToBase: true, returnBy: deadline },
+        },
+      })
+    )
+    expect(created.status).toBe(200)
+    const data = await jsonOf(created)
+    const row = memoryDb.rows("manualRoutePlan").find((item) => item.routeId === data.route.id)!
+    expect(JSON.parse(row.payload).returnBy).toBe(deadline)
+    const detail = await routeGet(
+      makeRequest("GET", `/api/routes/${data.route.id}`, { cookie: cookieA }),
+      routeContext({ routeId: data.route.id })
+    )
+    expect((await jsonOf(detail)).route.manualReturnBy).toBe(deadline)
+  })
+
+  it("отдельный возврат совпадает в оценке и сохранённом рейсе", async () => {
+    const id = seedOrder("separateDestination")
+    const start = { label: "Москва", point: { lat: 55.7558, lng: 37.6173 } }
+    const destination = { label: "Ярославль", point: { lat: 57.626, lng: 39.894 } }
+    const operations = [
+      { kind: "load", orderId: id },
+      { kind: "unload", orderId: id },
+    ]
+    const result = await callEstimate(
+      { orderIds: [id], vehicleId: world.vehicleA, start, destination, returnToBase: true, operations },
+      cookieA
+    )
+    expect(result.data.success).toBe(true)
+    expect(result.data.start.point).toEqual(start.point)
+    expect(result.data.endBase).toEqual(destination.point)
+    expect(result.data.endLabel).toBe(destination.label)
+    const invalid = await callEstimate(
+      {
+        orderIds: [id],
+        vehicleId: world.vehicleA,
+        start,
+        destination: { label: "Некорректная", point: { lat: 999, lng: 0 } },
+        returnToBase: true,
+      },
+      cookieA
+    )
+    expect(invalid.response.status).toBe(400)
+    const res = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orderIds: [id],
+          vehicleId: world.vehicleA,
+          manualRoute: { operations, start, destination, returnToBase: true },
+        },
+      })
+    )
+    const data = await jsonOf(res)
+    expect(res.status).toBe(200)
+    const row = memoryDb.rows("manualRoutePlan").find((item) => item.routeId === data.route.id)!
+    const snapshot = JSON.parse(row.payload)
+    expect(snapshot.start).toEqual({ ...start.point, label: start.label, kind: "selected" })
+    expect(snapshot.returnBase).toEqual({ ...destination.point, label: destination.label })
   })
 
   it("созданный рейс сохраняет догруз и выбранный свободный финиш для водителя", async () => {

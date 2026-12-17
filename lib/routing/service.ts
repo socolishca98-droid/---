@@ -1,3 +1,4 @@
+import { hoursUntilDeadline } from "./deadline"
 // lib/routing/service.ts
 //
 // Серверный слой: собрать данные организации и посчитать план.
@@ -16,6 +17,7 @@ import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
 import { geocodeRoutePlaces } from "./geo/route-geocoder"
 import { atiOrderPlaces } from "./geo/ati-points"
+import { resolveRoutePhones } from "./contactable"
 
 import {
   baseFromSettings,
@@ -44,6 +46,7 @@ export interface OptimizerInput {
   poolLimit?: number
   /** Горизонт планирования, часы */
   horizonHours?: number
+  returnBy?: Date
   /** Текущий момент; по умолчанию системный */
   now?: Date
   /** Источник пула: накопительная база ATI, взятые в работу заказы, оба */
@@ -71,14 +74,17 @@ export interface OptimizerInput {
   /** Считать только под эту машину (выбор логиста). Чужая машина игнорируется. */
   vehicleId?: string
   selectedIds?: string[]
+  contactableOnly?: boolean
   bodyOverrideIds?: string[]
   start?: { city: string; point: { lat: number; lng: number } }
+  destination?: { city: string; point: { lat: number; lng: number } }
   startRadiusKm?: number
   detourKm?: number
   allowOneWay?: boolean
 }
 
 export interface OptimizerOutput {
+  contactPhones?: Array<{ id: string; phone: string }>
   readiness: Readiness
   plan: FleetPlan | null
   /** Что именно посчитано: сколько грузов, машин, за какой горизонт */
@@ -261,6 +267,8 @@ async function loadVehicles(
 }
 
 interface LoadedPool {
+  contactPhones: Array<{ id: string; phone: string }>
+  withoutPhone: number
   orders: LoadOrder[]
   atiPointOrderIds: string[]
   skipped: Array<{ id: string; problems: string[] }>
@@ -294,7 +302,8 @@ async function loadPool(
   now: Date,
   geocodeMissing: boolean,
   preferredRegion: string | null,
-  selectedIds?: string[]
+  selectedIds?: string[],
+  contactableOnly = false
 ): Promise<LoadedPool> {
   const orders: LoadOrder[] = []
   const skipped: Array<{ id: string; problems: string[] }> = []
@@ -303,6 +312,9 @@ async function loadPool(
 
   let atiRows: Array<{
     atiLoadId: string
+    firmId: string | null
+    firmName: string | null
+    contactPhone: string | null
     rawJson: string | null
     organizationId: string | null
     routeFrom: string
@@ -321,6 +333,9 @@ async function loadPool(
   let orderRows: Array<{
     id: string
     atiCacheId: string | null
+    clientId: string | null
+    clientName: string | null
+    clientContact: string
     organizationId: string | null
     routeFrom: string
     routeTo: string
@@ -346,6 +361,9 @@ async function loadPool(
       take: 400,
       select: {
         atiLoadId: true,
+        firmId: true,
+        firmName: true,
+        contactPhone: true,
         rawJson: true,
         organizationId: true,
         routeFrom: true,
@@ -379,6 +397,9 @@ async function loadPool(
       select: {
         id: true,
         atiCacheId: true,
+        clientId: true,
+        clientName: true,
+        clientContact: true,
         organizationId: true,
         routeFrom: true,
         routeTo: true,
@@ -399,10 +420,26 @@ async function loadPool(
   const linkedCaches = cacheIds.length
     ? await prisma.atiCache.findMany({
         where: scopedWhere(organisationId, { id: { in: cacheIds } }),
-        select: { id: true, routeFrom: true, routeTo: true, rawJson: true },
+        select: { id: true, routeFrom: true, routeTo: true, rawJson: true, firmId: true, contactPhone: true },
       })
     : []
   const cacheById = new Map(linkedCaches.map((row) => [row.id, row]))
+  const phones = contactableOnly
+    ? await resolveRoutePhones(organisationId, atiRows, orderRows, linkedCaches)
+    : new Map<string, string>()
+  const withoutPhone = contactableOnly
+    ? atiRows.length +
+      orderRows.length -
+      atiRows.filter((row) => phones.has(row.atiLoadId)).length -
+      orderRows.filter((row) => phones.has(row.id)).length
+    : 0
+  if (contactableOnly) {
+    atiRows = atiRows.filter((row) => phones.has(row.atiLoadId))
+    orderRows = orderRows.filter((row) => phones.has(row.id))
+    // Do not geocode excluded companies or let them consume the geocoder budget.
+    cities.length = 0
+    for (const row of [...atiRows, ...orderRows]) cities.push(row.routeFrom, row.routeTo)
+  }
   // Геокодер нужен только тем адресам, у которых нет координат ATI.
   const geocodeNeeded = new Set<string>()
   for (const row of atiRows) {
@@ -468,6 +505,8 @@ async function loadPool(
   const missing = unresolved.filter((item) => needsFallback.has(item.raw))
 
   return {
+    contactPhones: [...phones].map(([id, phone]) => ({ id, phone })),
+    withoutPhone,
     orders,
     atiPointOrderIds,
     skipped: problemsOf,
@@ -621,9 +660,22 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     now,
     input.geocodeMissing ?? false,
     baseRegionHint,
-    input.selectedIds
+    input.selectedIds,
+    input.contactableOnly
   )
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
+  if (input.destination) {
+    const lookup = await loadPlacesGeo([input.destination.city], geoSource)
+    const known = lookup.places.get(cityKey(input.destination.city))
+    const destination = {
+      id: `point:${input.destination.point.lat.toFixed(6)},${input.destination.point.lng.toFixed(6)}`,
+      city: input.destination.city,
+      point: input.destination.point,
+      region: known?.region ?? null,
+      timeZone: known?.timeZone ?? null,
+    }
+    vehicles = vehicles.map((vehicle) => ({ ...vehicle, returnBase: destination }))
+  }
   if (input.vehicleId) {
     const chosen = vehicles.filter((vehicle) => vehicle.id === input.vehicleId)
     // Не подменять выбранную машину другой.
@@ -708,6 +760,14 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     orderProblems,
   })
 
+  if (input.contactableOnly && pool.withoutPhone > 0 && pool.orders.length === 0) {
+    check.blockers.unshift(
+      "Нет грузов с известным телефоном. Откройте контакт в ATI или добавьте номер в карточку клиента и повторите подбор."
+    )
+    check.ok = false
+  }
+  const contactPhones = input.contactableOnly ? pool.contactPhones : undefined
+
   const summary = {
     ordersInPool: pool.orders.length + pool.skipped.length,
     ordersUsable: usableOrders.length,
@@ -729,12 +789,26 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   }
 
   if (!check.ok || !base) {
-    return { readiness: check, plan: null, summary: { ...summary, elapsedMs: Date.now() - startedAt } }
+    return { contactPhones, readiness: check, plan: null, summary: { ...summary, elapsedMs: Date.now() - startedAt } }
   }
 
+  const baseSettings = settingsFromOrg(settingsRow)
+  const deadlineHours = input.returnBy ? hoursUntilDeadline(input.returnBy, now, baseSettings.preparationHours) : null
+  if (deadlineHours !== null && deadlineHours <= 0) {
+    return {
+      contactPhones,
+      readiness: {
+        ...check,
+        ok: false,
+        blockers: [...check.blockers, "До указанного срока не хватает даже времени на подготовку машины."],
+      },
+      plan: null,
+      summary: { ...summary, elapsedMs: Date.now() - startedAt },
+    }
+  }
   const settings = {
-    ...settingsFromOrg(settingsRow),
-    maxRouteHours: horizonHours,
+    ...baseSettings,
+    maxRouteHours: deadlineHours === null ? horizonHours : Math.min(horizonHours, deadlineHours),
     ...(input.startRadiusKm !== undefined ? { startRadiusKm: input.startRadiusKm } : {}),
     ...(input.detourKm !== undefined ? { pickupDetourKm: input.detourKm } : {}),
     ...(input.allowOneWay !== undefined ? { minContributionPerKm: input.allowOneWay ? 0 : 12 } : {}),
@@ -845,5 +919,5 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   summary.unpriced = [...unpricedById.values()]
 
   summary.elapsedMs = Date.now() - startedAt
-  return { readiness: check, plan, summary }
+  return { contactPhones, readiness: check, plan, summary }
 }

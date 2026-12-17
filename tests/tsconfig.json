@@ -97,6 +97,7 @@
     "../lib/logist-mobile/city-case.ts",
     "../lib/logist-mobile/duty.ts",
     "../lib/logist-mobile/pool.ts",
+    "../lib/ati/cache-contact-identity.ts",
     "../lib/ati/boards-mapping.ts",
     "../lib/ati/search-geo.ts",
     "../lib/ati/exchange-mapping.ts",

@@ -211,6 +211,7 @@ const UNIQUE: Record<string, string[][]> = {
   session: [["id"]],
   auditLog: [["id"]],
   atiScanConfig: [["id"]],
+  assistantDraft: [["id"], ["organizationId", "userId"]],
   atiConnection: [["id"], ["organizationId"]],
   mailConnection: [["id"], ["organizationId"]],
   atiCache: [["id"], ["organizationId", "atiLoadId"]],

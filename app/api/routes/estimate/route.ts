@@ -36,7 +36,9 @@ export async function POST(request: NextRequest) {
       key !== "operations" &&
       key !== "userPoints" &&
       key !== "maxHours" &&
-      key !== "start"
+      key !== "start" &&
+      key !== "destination" &&
+      key !== "returnBy"
   )
   if (unknown.length > 0) {
     return NextResponse.json(
@@ -66,7 +68,9 @@ export async function POST(request: NextRequest) {
       operations: body.operations,
       userPoints: body.userPoints,
       maxHours: body.maxHours as number | undefined,
+      returnBy: body.returnBy as string | undefined,
       start: body.start as { label: string; point: { lat: number; lng: number } } | undefined,
+      destination: body.destination as { label: string; point: { lat: number; lng: number } } | undefined,
     })
 
     if (result.ok) {
@@ -90,6 +94,7 @@ export async function POST(request: NextRequest) {
       result.code === "invalid_operations" ||
       result.code === "invalid_user_points" ||
       result.code === "invalid_max_hours" ||
+      result.code === "invalid_deadline" ||
       result.code === "invalid_start"
     ) {
       return NextResponse.json({ success: false, ...result }, { status: 400 })

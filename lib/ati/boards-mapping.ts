@@ -53,7 +53,10 @@ export function cityWithRegion(city: string, region: string): string {
   if (name.toLowerCase().includes(area.toLowerCase())) return name
   // Регион может дублироваться и внутри себя («Татарстан, Республика
   // Татарстан») — вторую половину не берём.
-  const halves = area.split(",").map((part) => part.trim()).filter(Boolean)
+  const halves = area
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
   const tail = halves[halves.length - 1] ?? area
   if (halves.length > 1 && name.toLowerCase().includes(tail.toLowerCase())) return name
   return `${name}, ${area}`
@@ -65,9 +68,7 @@ export function cityWithRegion(city: string, region: string): string {
  * фильтры профиля, saveToCache и биржа.
  */
 export function mapBoardsLoad(load: any, cities: AtiCityMap): any {
-  const cityInfo = (
-    loc: any
-  ): { city: string | null; region: string } => {
+  const cityInfo = (loc: any): { city: string | null; region: string } => {
     const cityId = Number(loc?.CityId) || 0
     const hit = cityId ? cities.get(cityId) : undefined
     return {
@@ -97,11 +98,7 @@ export function mapBoardsLoad(load: any, cities: AtiCityMap): any {
   const loadingTypeId = Number(transport.LoadingType) || 0
 
   const firstDate = load?.FirstDate || load?.LastDate || null
-  const price =
-    Number(payment.SumWithNDS) ||
-    Number(payment.SumWithoutNDS) ||
-    Number(payment.RateSum) ||
-    0
+  const price = Number(payment.SumWithNDS) || Number(payment.SumWithoutNDS) || Number(payment.RateSum) || 0
 
   return {
     id: String(load?.Id ?? ""),
@@ -111,6 +108,8 @@ export function mapBoardsLoad(load: any, cities: AtiCityMap): any {
       id: load?.FirmId ? String(load.FirmId) : null,
       name: null,
     },
+    // ATI documents ContactId1 as the first contact selected for this load.
+    contactId: Number.isInteger(load?.ContactId1) && load.ContactId1 >= 0 ? load.ContactId1 : null,
     loading: {
       location: { city: from.city, region: from.region },
       firstDate,
@@ -133,9 +132,7 @@ export function mapBoardsLoad(load: any, cities: AtiCityMap): any {
     },
     truck: {
       carTypes: carTypeId ? [CAR_TYPES[carTypeId] || `Кузов #${carTypeId}`] : [],
-      loadingTypes: loadingTypeId
-        ? [LOADING_TYPES[loadingTypeId] || `Погрузка #${loadingTypeId}`]
-        : [],
+      loadingTypes: loadingTypeId ? [LOADING_TYPES[loadingTypeId] || `Погрузка #${loadingTypeId}`] : [],
     },
   }
 }

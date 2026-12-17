@@ -40,6 +40,12 @@ export async function POST(request: NextRequest) {
     if (body && typeof body === "object" && "start" in body && !input.start) {
       return NextResponse.json({ ok: false, message: "Не удалось определить выбранную точку старта" }, { status: 400 })
     }
+    if (body && typeof body === "object" && "destination" in body && !input.destination) {
+      return NextResponse.json({ ok: false, message: "Не удалось определить точку возврата" }, { status: 400 })
+    }
+    if (body && typeof body === "object" && "returnBy" in body && !input.returnBy) {
+      return NextResponse.json({ ok: false, message: "Некорректный срок завершения маршрута" }, { status: 400 })
+    }
     if (body && typeof body === "object" && "selectedIds" in body && !Array.isArray(body.selectedIds)) {
       return NextResponse.json({ ok: false, message: "Некорректный список грузов" }, { status: 400 })
     }
@@ -48,6 +54,7 @@ export async function POST(request: NextRequest) {
       organisationId: org.organizationId,
       poolLimit: input.poolLimit,
       horizonHours: input.horizonHours,
+      returnBy: input.returnBy,
       source: input.source,
       geocodeMissing: true,
       now: input.now,
@@ -56,8 +63,10 @@ export async function POST(request: NextRequest) {
       agreedPrices: input.agreedPrices,
       vehicleId: input.vehicleId,
       selectedIds: input.selectedIds,
+      contactableOnly: input.contactableOnly,
       bodyOverrideIds: input.bodyOverrideIds,
       start: input.start,
+      destination: input.destination,
       startRadiusKm: input.startRadiusKm,
       detourKm: input.detourKm,
       allowOneWay: input.allowOneWay,

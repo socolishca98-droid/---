@@ -21,10 +21,7 @@ import type { Place, Settings } from "./types"
 export interface TimeEngineInput {
   /** Момент выезда (UTC) */
   departAt: Date
-  settings: Pick<
-    Settings,
-    "drivingLimitHours" | "restHours" | "openingHour" | "preparationHours"
-  >
+  settings: Pick<Settings, "drivingLimitHours" | "restHours" | "openingHour" | "preparationHours">
 }
 
 /**
@@ -52,27 +49,11 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
 }
 
 /**
- * Кеш смещений пояса: (пояс, сутки) → минуты.
- *
- * Смещение меняется дважды в год, а не каждый час, поэтому считать его на
- * каждый переход поиска бессмысленно. Замер: на пуле из 12 заказов
- * `zoneOffsetMinutes` занимал 45 % всего времени расчёта — больше, чем сам
- * перебор цепочек. Ключ — сутки: в пределах суток смещение постоянно, а на
- * границе перевода часов погрешность не выходит за минуты и всё равно
- * пересчитывается на следующих сутках.
+ * Смещение хранится по минуте UTC, а не по суткам: в день перевода часов
+ * один и тот же пояс может иметь разные смещения. Минутная точность совпадает
+ * с публичным форматом смещения в этом модуле.
  */
-const offsetCache = new Map<number, number>()
-/** Пояс → номер: числовой ключ кеша дешевле строки на каждом переходе поиска. */
-const zoneIds = new Map<string, number>()
-
-function dayKey(ms: number, timeZone: string): number {
-  let id = zoneIds.get(timeZone)
-  if (id === undefined) {
-    id = zoneIds.size + 1
-    zoneIds.set(timeZone, id)
-  }
-  return id * 1_000_003 + Math.floor(ms / 86_400_000)
-}
+const offsetCache = new Map<string, number>()
 
 /** Смещение часового пояса в минутах для конкретного момента. */
 export function zoneOffsetMinutes(date: Date, timeZone: string | null | undefined): number {
@@ -86,11 +67,12 @@ export function zoneOffsetMinutes(date: Date, timeZone: string | null | undefine
  */
 export function zoneOffsetMinutesAtMs(ms: number, timeZone: string | null | undefined): number {
   if (!timeZone) return 0
-  const key = dayKey(ms, timeZone)
+  const minute = Math.floor(ms / 60_000)
+  const key = `${timeZone}|${minute}`
   const cached = offsetCache.get(key)
   if (cached !== undefined) return cached
-  const computed = computeZoneOffsetMinutes(new Date(ms), timeZone)
-  if (offsetCache.size > 20_000) offsetCache.clear()
+  const computed = computeZoneOffsetMinutes(new Date(minute * 60_000), timeZone)
+  if (offsetCache.size >= 20_000) offsetCache.clear()
   offsetCache.set(key, computed)
   return computed
 }
@@ -99,14 +81,7 @@ function computeZoneOffsetMinutes(date: Date, timeZone: string): number {
   try {
     const parts = formatterFor(timeZone).formatToParts(date)
     const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0)
-    const asUtc = Date.UTC(
-      get("year"),
-      get("month") - 1,
-      get("day"),
-      get("hour") % 24,
-      get("minute"),
-      get("second"),
-    )
+    const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"), get("second"))
     return Math.round((asUtc - date.getTime()) / 60000)
   } catch {
     return 0
@@ -114,10 +89,7 @@ function computeZoneOffsetMinutes(date: Date, timeZone: string): number {
 }
 
 /** Местное время точки: часы и минуты. */
-export function localClock(
-  date: Date,
-  timeZone: string | null | undefined,
-): { hour: number; minute: number } {
+export function localClock(date: Date, timeZone: string | null | undefined): { hour: number; minute: number } {
   const offset = zoneOffsetMinutes(date, timeZone)
   const local = new Date(date.getTime() + offset * 60000)
   return { hour: local.getUTCHours(), minute: local.getUTCMinutes() }
@@ -135,14 +107,61 @@ export function formatLocal(date: Date, place: Place | null): string {
   return `${day}.${month}, ${hh}:${mm}${zone}`
 }
 
-/** Перевести «местные часы точки» в UTC: ближайшее наступление этого часа. */
+/**
+ * Ближайший момент наступления местного часа. Повторяющийся час выбирается
+ * по фактическому моменту: ближайшее наступление после прибытия. Если час
+ * пропущен при переводе часов вперёд, открытие — первый существующий момент
+ * после скачка, а не несуществующее местное время.
+ */
+function atLocalHourMs(startMs: number, timeZone: string | null | undefined, hour: number): number {
+  const offset = zoneOffsetMinutesAtMs(startMs, timeZone)
+  const localStart = startMs + offset * 60_000
+  const dayStart = Math.floor(localStart / 86_400_000) * 86_400_000
+
+  // Сегодня или завтра: обычно достаточно одной итерации. Рассматриваем оба
+  // смещения вокруг даты, чтобы не потерять повторяющееся местное время.
+  for (let day = 0; day <= 2; day += 1) {
+    const target = dayStart + day * 86_400_000 + hour * 3_600_000
+    const guess = target - offset * 60_000
+    const offsets = new Set([
+      offset,
+      zoneOffsetMinutesAtMs(guess - 36 * 3_600_000, timeZone),
+      zoneOffsetMinutesAtMs(guess + 36 * 3_600_000, timeZone),
+      zoneOffsetMinutesAtMs(guess, timeZone),
+    ])
+    const candidates = [...offsets].map((candidateOffset) => {
+      const instant = target - candidateOffset * 60_000
+      return { instant, local: instant + zoneOffsetMinutesAtMs(instant, timeZone) * 60_000 }
+    })
+    const exact = candidates.filter((candidate) => candidate.local === target)
+    const future = exact.filter((candidate) => candidate.instant >= startMs)
+    if (future.length) return Math.min(...future.map((candidate) => candidate.instant))
+
+    // Нет ни одного точного совпадения: местный час попал в пропуск при
+    // переходе. Находим сам момент скачка, а не прибавляем длительность
+    // пропуска: например, на Lord Howe переход составляет 30 минут.
+    if (!exact.length) {
+      const lower = candidates.filter((candidate) => candidate.local < target).sort((a, b) => b.instant - a.instant)[0]
+      const upper = candidates.filter((candidate) => candidate.local > target).sort((a, b) => a.instant - b.instant)[0]
+      if (lower && upper && lower.instant < upper.instant) {
+        let left = lower.instant
+        let right = upper.instant
+        while (right - left > 1) {
+          const middle = Math.floor((left + right) / 2)
+          const local = middle + zoneOffsetMinutesAtMs(middle, timeZone) * 60_000
+          if (local >= target) right = middle
+          else left = middle
+        }
+        if (right >= startMs) return right
+      }
+    }
+  }
+  // Для невалидных настроек/поясов сохраняем прежний нейтральный fallback.
+  return startMs
+}
+
 export function atLocalHour(date: Date, timeZone: string | null | undefined, hour: number): Date {
-  const offset = zoneOffsetMinutes(date, timeZone)
-  const local = new Date(date.getTime() + offset * 60000)
-  const targetLocal = new Date(local)
-  targetLocal.setUTCHours(hour, 0, 0, 0)
-  if (targetLocal.getTime() < local.getTime()) targetLocal.setUTCDate(targetLocal.getUTCDate() + 1)
-  return new Date(targetLocal.getTime() - offset * 60000)
+  return new Date(atLocalHourMs(date.getTime(), timeZone, hour))
 }
 
 export interface DriveState {
@@ -164,7 +183,7 @@ export function driveSegment(
   start: Date,
   hours: number,
   state: DriveState,
-  settings: TimeEngineInput["settings"],
+  settings: TimeEngineInput["settings"]
 ): { arriveAt: Date; state: DriveState; restAdded: number } {
   const limit = Math.max(1, settings.drivingLimitHours)
   const rest = Math.max(0, settings.restHours)
@@ -187,6 +206,20 @@ export function driveSegment(
     clock += rest * 3600000
     restAdded += rest
     sinceRest = 0
+
+    // Не обрывать длинное плечо на защитном лимите цикла. Обычно эта ветка
+    // не нужна: сроки интерфейса намного короче 500 смен. При аномально
+    // большом плече считаем полные смены арифметически, оставляя последнюю
+    // для обычного кода (на точной границе лишний отдых не добавляется).
+    if (guard === 1 && Number.isFinite(remaining) && Number.isFinite(limit) && remaining > 498 * limit) {
+      const fullCycles = Math.max(0, Math.ceil((remaining - 1e-9) / limit) - 1)
+      clock += fullCycles * (limit + rest) * 3600000
+      restAdded += fullCycles * rest
+      remaining -= fullCycles * limit
+    }
+  }
+  if (remaining > 1e-9) {
+    throw new RangeError("Не удалось рассчитать весь участок движения")
   }
   return {
     arriveAt: new Date(clock),
@@ -204,32 +237,24 @@ export function readyFrom(
   arrival: Date,
   place: Place,
   windowFrom: string | null | undefined,
-  openingHour: number,
+  openingHour: number
 ): { startAt: Date; waitingHours: number } {
-  let start = arrival
-  const windowStart = windowFrom ? new Date(windowFrom) : null
-  if (windowStart && !Number.isNaN(windowStart.getTime()) && windowStart > start) {
-    start = windowStart
-  }
-  const clock = localClock(start, place.timeZone)
-  if (openingHour > 0 && clock.hour < openingHour) {
-    start = atLocalHour(start, place.timeZone, openingHour)
-  }
-  return { startAt: start, waitingHours: Math.max(0, (start.getTime() - arrival.getTime()) / 3600000) }
+  const ready = readyFromMs(arrival.getTime(), place.timeZone, windowFrom, openingHour)
+  return { startAt: new Date(ready.startMs), waitingHours: ready.waitingHours }
 }
 
 /**
- * То же, что `readyFrom`, но в миллисекундах и без объектов.
+ * То же, что `readyFrom`, но принимает и возвращает миллисекунды.
  *
  * Зачем: в переборе цепочек эта функция вызывается на каждом переходе (сотни
- * тысяч раз), а `new Date` в горячем цикле — это и время, и сборка мусора.
- * Профиль поиска показывал 15 % в GC и 9 % в расчёте смещения пояса.
+ * тысяч раз). Объекты и поиск возможных смещений нужны только если приходится
+ * ждать открытия; обычный проход остаётся простой арифметикой.
  */
 export function readyFromMs(
   arrivalMs: number,
   timeZone: string | null | undefined,
   windowFrom: string | null | undefined,
-  openingHour: number,
+  openingHour: number
 ): { startMs: number; waitingHours: number } {
   let startMs = arrivalMs
   if (windowFrom) {
@@ -239,10 +264,9 @@ export function readyFromMs(
   if (openingHour > 0) {
     const offset = zoneOffsetMinutesAtMs(startMs, timeZone)
     const localMs = startMs + offset * 60000
-    const localHour = Math.floor((localMs % 86_400_000) / 3_600_000)
+    const localHour = Math.floor((localMs - Math.floor(localMs / 86_400_000) * 86_400_000) / 3_600_000)
     if (localHour < openingHour) {
-      // Начало местных рабочих часов: сдвигаем на (openingHour − localHour).
-      startMs += (openingHour - localHour) * 3_600_000 - (localMs % 3_600_000)
+      startMs = atLocalHourMs(startMs, timeZone, openingHour)
     }
   }
   return { startMs, waitingHours: Math.max(0, (startMs - arrivalMs) / 3_600_000) }

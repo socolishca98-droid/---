@@ -471,3 +471,26 @@ test("одинаковый адрес в разных местах не выби
   }
   assert.equal(chooseRouteGeocode(raw, [row, { ...row, lat: 55.754 }]), null)
 })
+
+test("система различает точные адреса и центр города даже с одинаковым форматом идентификатора", async () => {
+  const raw = "Ярославль"
+  const full = "Ярославль улица свободы 1"
+  const source = {
+    cities: async () => [{ name: "Ярославль", region: "Ярославская область", lat: 57.63, lon: 39.87 }],
+    cache: async () => [],
+  }
+  const found = await loadPlaces([raw, full], source, {
+    preciseAddresses: true,
+    geocode: async () => new Map([[full, { lat: 57.62, lng: 39.88 }]]),
+  })
+  const city = found.places.get(raw.toLowerCase())
+  const address = found.places.get(full.toLowerCase())
+  assert.match(city.id, /^point:/)
+  assert.equal(city.precision, "city")
+  assert.equal(address.precision, "address")
+  const selected = await loadPlaces([raw], source, {
+    preciseAddresses: true,
+    userPoints: new Map([[raw.toLowerCase(), { lat: 57.63, lng: 39.87 }]]),
+  })
+  assert.equal(selected.places.get(raw.toLowerCase()).precision, "address")
+})

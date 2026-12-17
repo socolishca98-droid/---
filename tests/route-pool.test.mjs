@@ -20,9 +20,13 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
-const { cityInBaseArea, loadInBaseArea, baseAreaPool, mergeLoads, regionRootOf } = require(
-  "../.test-build/lib/logist-mobile/pool.js",
-)
+const {
+  cityInBaseArea,
+  loadInBaseArea,
+  baseAreaPool,
+  mergeLoads,
+  regionRootOf,
+} = require("../.test-build/lib/logist-mobile/pool.js")
 
 const BASE = { lat: 57.6508, lng: 39.8718 } // Ярославль
 const MOSCOW = { lat: 55.7558, lng: 37.6173 }
@@ -86,7 +90,7 @@ test("Кострома (64 км) берётся при радиусе 100, Вл�
   const kostroma = load({ fromCity: "Кострома", toCity: "Иваново", fromPoint: KOSTROMA })
   assert.equal(loadInBaseArea(kostroma, { ...AREA, radiusKm: 100 }), true)
   // Владимир — 250 км от Ярославля: ближний радиус его не берёт, широкий берёт
-  const vladimir = load({ fromCity: "Владимир", toCity: "Тверь", fromPoint: { lat: 56.1290, lng: 40.4070 } })
+  const vladimir = load({ fromCity: "Владимир", toCity: "Тверь", fromPoint: { lat: 56.129, lng: 40.407 } })
   assert.equal(loadInBaseArea(vladimir, { ...AREA, radiusKm: 300 }), true)
   assert.equal(loadInBaseArea(vladimir, { ...AREA, radiusKm: 100 }), false)
 })
@@ -107,7 +111,7 @@ test("пул: погрузки и обратки вместе, дальние м
   ]
   assert.deepEqual(
     baseAreaPool(loads, AREA).map((l) => l.id),
-    ["a", "b"],
+    ["a", "b"]
   )
 })
 
@@ -116,6 +120,19 @@ test("склейка двух выборок биржи не даёт дубле
   const wide = [load({ id: "b" }), load({ id: "c" })]
   assert.deepEqual(
     mergeLoads(region, wide).map((l) => l.id),
-    ["a", "b", "c"],
+    ["a", "b", "c"]
+  )
+})
+
+test("обновлённый груз заменяет старый снимок только по времени наблюдения", () => {
+  const { mergeRecentLoads } = require("../.test-build/lib/logist-mobile/pool.js")
+  const old = { id: "a", price: 100, scannedAt: "2026-11-01T10:00:00.000Z" }
+  const fresh = { id: "a", price: 200, scannedAt: "2026-11-01T11:00:00.000Z" }
+  const unknown = { id: "a", price: 300, scannedAt: null }
+  assert.equal(mergeRecentLoads([old], [fresh])[0].price, 200)
+  assert.equal(mergeRecentLoads([fresh], [old, unknown])[0].price, 200)
+  assert.deepEqual(
+    mergeRecentLoads([old], [{ id: "b", scannedAt: null }]).map((row) => row.id),
+    ["a", "b"]
   )
 })

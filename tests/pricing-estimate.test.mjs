@@ -16,6 +16,17 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
+// This file exercises pricing with explicit per-test database stubs. Avoid
+// creating a real Prisma client as a side effect before those stubs are set.
+// Unexpected database use fails loudly rather than opening a connection.
+globalThis.prisma = new Proxy(
+  {},
+  {
+    get: (_target, name) => {
+      throw new Error(`Unexpected Prisma access in unit test: ${String(name)}`)
+    },
+  }
+)
 const S = require("../.test-build/lib/pricing/status.js")
 const E = require("../.test-build/lib/pricing/estimate.js")
 const F = require("../.test-build/lib/pricing/format.js")
@@ -101,15 +112,12 @@ const request = (over = {}) => ({
 })
 
 test("S2: оценка по аналогам того же направления — с диапазоном и числом аналогов", () => {
-  const outcome = E.buildEstimate(
-    request(),
-    [
-      sample({ amountRub: 42000 }),
-      sample({ amountRub: 45000 }),
-      sample({ amountRub: 48000 }),
-      sample({ amountRub: 44000 }),
-    ],
-  )
+  const outcome = E.buildEstimate(request(), [
+    sample({ amountRub: 42000 }),
+    sample({ amountRub: 45000 }),
+    sample({ amountRub: 48000 }),
+    sample({ amountRub: 44000 }),
+  ])
   assert.equal(outcome.ok, true)
   const est = outcome.estimate
   assert.ok(est.amountRub >= 42000 && est.amountRub <= 48000, `медиана внутри диапазона: ${est.amountRub}`)
@@ -138,7 +146,7 @@ test("S2: близкое направление приводится по ₽/к
   assert.equal(outcome.used[0].relation, "same-destination", "общий пункт выгрузки — близкое направление")
   assert.ok(
     Math.abs(outcome.used[0].adjustedRub - 63333) <= 100,
-    `приведение по километрам: ${outcome.used[0].adjustedRub}`,
+    `приведение по километрам: ${outcome.used[0].adjustedRub}`
   )
   assert.notEqual(outcome.used[0].adjustedRub, 30000, "сумма не переносится на другое плечо как есть")
   assert.ok(outcome.estimate.sources.includes("ati-nearby"))
@@ -155,7 +163,9 @@ test("S2: без километров близкое направление не
 
 test("S3: рефрижератор и тент не сравниваются, причина названа", () => {
   const cold = sample({ body: ["Рефрижератор"], temperature: true })
-  const outcome = E.buildEstimate(request({ temperature: true, body: ["Рефрижератор"] }), [sample({ body: ["Тент"], temperature: false })])
+  const outcome = E.buildEstimate(request({ temperature: true, body: ["Рефрижератор"] }), [
+    sample({ body: ["Тент"], temperature: false }),
+  ])
   assert.equal(outcome.ok, false, "тент не заменяет реф")
   assert.ok(outcome.rejected.some((item) => /температур|кузов/i.test(item.reason)))
   // обратный случай: реф как аналог для тента допустим, но с пониженным весом
@@ -193,7 +203,7 @@ test("S4: чужие направления не подставляются вм
 
 test("S5: своя история весит больше чужих объявлений", () => {
   const history = [1, 2, 3].map((index) =>
-    sample({ id: `order:${index}`, origin: "history", amountRub: 60000, organizationId: "org-1" }),
+    sample({ id: `order:${index}`, origin: "history", amountRub: 60000, organizationId: "org-1" })
   )
   const board = [1, 2, 3].map((index) => sample({ id: `ati:${index}`, amountRub: 40000 }))
   const outcome = E.buildEstimate(request(), [...history, ...board])
@@ -206,7 +216,11 @@ test("S5: данные другой организации в расчёт не 
   const foreign = [sample({ id: "order:1", origin: "history", amountRub: 90000, organizationId: "org-2" })]
   const own = [sample({ id: "order:2", origin: "history", amountRub: 50000, organizationId: "org-1" })]
   const kept = SAMPLES.filterByOrganisation([...foreign, ...own], "org-1")
-  assert.deepEqual(kept.map((item) => item.id), ["order:2"], "чужая история отфильтрована")
+  assert.deepEqual(
+    kept.map((item) => item.id),
+    ["order:2"],
+    "чужая история отфильтрована"
+  )
   const outcome = SAMPLES.estimateFromCandidates({
     organizationId: "org-1",
     candidates: [...foreign, ...own],
@@ -225,10 +239,7 @@ test("S6: расчёт ниже себестоимости помечается,
   ])
   assert.equal(outcome.ok, true)
   assert.equal(outcome.belowCost, true)
-  const view = F.describePrice(
-    { status: "NEGOTIATION_REQUIRED", amountRub: 0 },
-    outcome.estimate,
-  )
+  const view = F.describePrice({ status: "NEGOTIATION_REQUIRED", amountRub: 0 }, outcome.estimate)
   assert.ok(view.details.some((line) => /себестоимост/i.test(line)))
   assert.equal(view.confirmed, false)
 })
@@ -271,7 +282,7 @@ test("S7: расчётный доход не смешивается с подт�
   assert.equal(economics.revenueStatus, "unconfirmed")
   assert.ok(
     economics.gaps.some((gap) => gap.article === "доход"),
-    "расчётный доход попадает в пробелы расчёта, а не в прибыль",
+    "расчётный доход попадает в пробелы расчёта, а не в прибыль"
   )
   assert.notEqual(economics.status, "complete", "расчёт не может считаться полным, пока цена не подтверждена")
   assert.equal(economics.profitDependsOnEstimate, economics.netCommittedRub > 0)
@@ -332,7 +343,11 @@ test("S7: ноль в ставке не делает рейс ни убыточ�
     cost,
   })
   assert.equal(economics.revenueStatus, "unconfirmed")
-  assert.equal(economics.profitDependsOnEstimate, false, "убыток не «зависит» от расчётной цены — он просто не посчитан")
+  assert.equal(
+    economics.profitDependsOnEstimate,
+    false,
+    "убыток не «зависит» от расчётной цены — он просто не посчитан"
+  )
 })
 
 // ── Сценарий 8. Расчётная цена подменяется подтверждённой ───────────────────
@@ -508,7 +523,6 @@ test("S10: без предложений на направлении звони�
   assert.notEqual(note, phone, "два разных случая — два разных текста")
 })
 
-
 test("S10: приоритет источников — как в ТЗ: сначала предложения ATI, история после", () => {
   // Порядок поиска в ТЗ: аналоги ATI на этом направлении → близкие
   // направления → собственная история. Вес у истории при этом больше (своя
@@ -558,13 +572,13 @@ const PLACES = new Map(
   [
     { city: "Ярославль", region: "Ярославская область", lat: 57.6261, lng: 39.8845 },
     { city: "Тула", region: "Тульская область", lat: 54.1961, lng: 37.6182 },
-  ].map((row) => [A.cityKey(row.city), A.placeFromCity(row)]),
+  ].map((row) => [A.cityKey(row.city), A.placeFromCity(row)])
 )
 
 test("S12: цена из ATI переносится в заказ вместе со статусом и исходным значением", () => {
   const withPrice = A.orderFromAtiRow(
     { atiLoadId: "a1", organisationId: "org-1", routeFrom: "Ярославль", routeTo: "Тула", price: 42000 },
-    PLACES,
+    PLACES
   )
   assert.equal(withPrice.order.rate.status, "CONFIRMED")
   assert.equal(withPrice.order.rate.amount, 42000)
@@ -572,7 +586,7 @@ test("S12: цена из ATI переносится в заказ вместе �
 
   const zero = A.orderFromAtiRow(
     { atiLoadId: "a2", organisationId: "org-1", routeFrom: "Ярославль", routeTo: "Тула", price: 0 },
-    PLACES,
+    PLACES
   )
   assert.equal(zero.order.rate.status, "NEGOTIATION_REQUIRED")
   assert.equal(zero.order.rate.amount, 0)
@@ -580,7 +594,7 @@ test("S12: цена из ATI переносится в заказ вместе �
 
   const text = A.orderFromAtiRow(
     { atiLoadId: "a3", organisationId: "org-1", routeFrom: "Ярославль", routeTo: "Тула", priceRaw: "договорная" },
-    PLACES,
+    PLACES
   )
   assert.equal(text.order.rate.status, "NEGOTIATION_REQUIRED")
   assert.equal(text.order.rate.raw, "договорная", "«договорная» не теряется")

@@ -87,7 +87,7 @@ export interface DistanceCacheStore {
       source: string
       provider: string | null
       measuredAt: Date
-    }>,
+    }>
   ): Promise<void>
 }
 
@@ -142,8 +142,7 @@ export function straightKm(a: { lat: number; lng: number }, b: { lat: number; ln
   const dLng = toRad(b.lng - a.lng)
   const lat1 = toRad(a.lat)
   const lat2 = toRad(b.lat)
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
+  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(lat1) * Math.cos(lat2)
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
@@ -282,12 +281,7 @@ export class DistanceEngine {
   estimate(a: Place, b: Place, mode: "loaded" | "deadhead", basisKm?: number | null): SegmentInfo {
     const region = this.region(a, b)
     const straight = a.point && b.point ? straightKm(a.point, b.point) : null
-    const km =
-      basisKm && basisKm > 0
-        ? basisKm
-        : straight !== null
-          ? Math.round(straight * region.roadFactor)
-          : 0
+    const km = basisKm && basisKm > 0 ? basisKm : straight !== null ? Math.round(straight * region.roadFactor) : 0
     const speed = mode === "loaded" ? region.speedLoadedKmh : region.speedEmptyKmh
     return {
       km,
@@ -329,7 +323,7 @@ export class DistanceEngine {
    */
   async prefetch(
     pairs: Array<{ a: Place; b: Place; mode: "loaded" | "deadhead" }>,
-    options: { refreshEstimates?: boolean } = {},
+    options: { refreshEstimates?: boolean } = {}
   ): Promise<number> {
     if (pairs.length === 0) return 0
     const missing = pairs.filter((pair) => {
@@ -392,7 +386,7 @@ export class DistanceEngine {
           pair.a,
           pair.b,
           pair.mode,
-          this.osrmInfo(km / 1000, seconds, pair.a, pair.b, pair.mode, matrix.provider),
+          this.osrmInfo(km / 1000, seconds, pair.a, pair.b, pair.mode, matrix.provider)
         )
       }
     }
@@ -414,19 +408,19 @@ export class DistanceEngine {
 
   /** Прочитать измеренное из постоянного кэша; вернуть то, чего там нет. */
   private async loadFromStore(
-    pairs: Array<{ a: Place; b: Place; mode: "loaded" | "deadhead" }>,
+    pairs: Array<{ a: Place; b: Place; mode: "loaded" | "deadhead" }>
   ): Promise<Array<{ a: Place; b: Place; mode: "loaded" | "deadhead" }>> {
     if (!this.store) return pairs
     try {
-      const rows = await this.store.load(
-        pairs.map((pair) => ({ from: pair.a.id, to: pair.b.id, mode: pair.mode })),
-      )
+      const rows = await this.store.load(pairs.map((pair) => ({ from: pair.a.id, to: pair.b.id, mode: pair.mode })))
       if (rows.length === 0) return pairs
       const byKey = new Map(rows.map((row) => [`${row.from}|${row.to}|${row.mode}`, row]))
       const rest: Array<{ a: Place; b: Place; mode: "loaded" | "deadhead" }> = []
       for (const pair of pairs) {
         const row = byKey.get(`${pair.a.id}|${pair.b.id}|${pair.mode}`)
-        if (!row) {
+        // Биржевой километраж принадлежит конкретному объявлению, а не
+        // паре городов. Старые записи с таким источником нельзя переиспользовать.
+        if (!row || row.source === "exchange") {
           rest.push(pair)
           continue
         }
@@ -436,7 +430,7 @@ export class DistanceEngine {
           km: row.km,
           hours: speed > 0 ? row.km / speed : 0,
           osrmHours: null,
-          source: row.source === "exchange" ? "exchange" : "osrm",
+          source: "osrm",
           confidence: "measured",
           tollsRub: null,
           provider: row.provider,
@@ -480,7 +474,7 @@ export class DistanceEngine {
    * Не ответила ни одна — null, и участки останутся оценкой (честно помеченной).
    */
   private async table(
-    places: Place[],
+    places: Place[]
   ): Promise<{ distances?: number[][]; durations?: number[][]; provider: string } | null> {
     if (!this.fetchImpl) return null
     const coords = places.map((place) => `${place.point.lng},${place.point.lat}`).join(";")
@@ -521,11 +515,7 @@ export class DistanceEngine {
   }
 
   /** Один запрос маршрутизатору (или null, если не получилось ни у кого). */
-  private async route(
-    a: Place,
-    b: Place,
-    mode: "loaded" | "deadhead",
-  ): Promise<SegmentInfo | null> {
+  private async route(a: Place, b: Place, mode: "loaded" | "deadhead"): Promise<SegmentInfo | null> {
     if (!this.fetchImpl || !a.point || !b.point) return null
     const query = `/route/v1/driving/${a.point.lng},${a.point.lat};${b.point.lng},${b.point.lat}?overview=false`
     for (const endpoint of this.endpoints) {
@@ -575,7 +565,7 @@ export class DistanceEngine {
     a: Place,
     b: Place,
     mode: "loaded" | "deadhead",
-    provider: string,
+    provider: string
   ): SegmentInfo {
     const km = Math.round(kmRaw * 10) / 10
     const region = this.region(a, b)
@@ -583,8 +573,7 @@ export class DistanceEngine {
     return {
       km,
       hours: speed > 0 ? km / speed : 0,
-      osrmHours:
-        typeof seconds === "number" && seconds > 0 ? Math.round((seconds / 3600) * 100) / 100 : null,
+      osrmHours: typeof seconds === "number" && seconds > 0 ? Math.round((seconds / 3600) * 100) / 100 : null,
       source: "osrm",
       confidence: "measured",
       tollsRub: null,
@@ -627,27 +616,19 @@ export class DistanceEngine {
    * Участок маршрута. Синхронно: всё, что не успели получить из маршрутизатора
    * или из постоянного кэша, считается оценкой региона.
    */
-  segment(
-    a: Place,
-    b: Place,
-    mode: "loaded" | "deadhead",
-    options: { exchangeKm?: number | null } = {},
-  ): SegmentInfo {
+  segment(a: Place, b: Place, mode: "loaded" | "deadhead", options: { exchangeKm?: number | null } = {}): SegmentInfo {
     this.calls += 1
-    const cached = this.cache.get(this.key(a, b, mode))
-    if (cached) {
-      this.hits += 1
-      // Оценка, понадобившаяся поиску, — кандидат на настоящее измерение.
-      if (cached.source === "estimate" && this.estimateMisses.size < ESTIMATE_MISS_LIMIT) {
-        this.estimateMisses.set(this.key(a, b, mode), { a, b, mode })
-      }
-      return cached
-    }
-    // Километраж биржи главнее маршрутизатора для этого плеча: по нему
-    // фрахтователь считает ставку, спорить с ним бессмысленно.
-    if (mode === "loaded" && options.exchangeKm && options.exchangeKm > 0) {
+    // Ставка конкретного груза может опираться на собственный километраж.
+    // Не кладём его в кэш пары точек: у другого объявления те же точки, но
+    // другая дистанция, а для сборного плеча нужна общая дорожная оценка.
+    if (
+      mode === "loaded" &&
+      typeof options.exchangeKm === "number" &&
+      Number.isFinite(options.exchangeKm) &&
+      options.exchangeKm > 0
+    ) {
       const region = this.region(a, b)
-      const info: SegmentInfo = {
+      return {
         km: options.exchangeKm,
         hours: options.exchangeKm / region.speedLoadedKmh,
         osrmHours: null,
@@ -657,8 +638,15 @@ export class DistanceEngine {
         provider: "exchange",
         measuredAt: null,
       }
-      this.store2(a, b, mode, info)
-      return info
+    }
+    const cached = this.cache.get(this.key(a, b, mode))
+    if (cached) {
+      this.hits += 1
+      // Оценка, понадобившаяся поиску, — кандидат на настоящее измерение.
+      if (cached.source === "estimate" && this.estimateMisses.size < ESTIMATE_MISS_LIMIT) {
+        this.estimateMisses.set(this.key(a, b, mode), { a, b, mode })
+      }
+      return cached
     }
     const info = this.estimate(a, b, mode)
     this.store2(a, b, mode, info)

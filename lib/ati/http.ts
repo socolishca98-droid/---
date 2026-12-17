@@ -76,13 +76,17 @@ export async function atiFetch(
   url: string,
   init: RequestInit = {},
   gateKey = "default",
+  options: { retry429?: boolean } = {}
 ): Promise<Response> {
   await pace(gateKey)
   let response = await fetch(url, init)
-  for (let attempt = 0; response.status === 429 && attempt < MAX_429_RETRIES; attempt += 1) {
+  for (
+    let attempt = 0;
+    response.status === 429 && options.retry429 !== false && attempt < MAX_429_RETRIES;
+    attempt += 1
+  ) {
     const retryAfter = Number(response.headers.get("retry-after"))
-    const backoff =
-      Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 100 * 2 ** attempt
+    const backoff = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 100 * 2 ** attempt
     await sleep(backoff)
     await pace(gateKey)
     response = await fetch(url, init)

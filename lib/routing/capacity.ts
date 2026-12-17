@@ -243,7 +243,8 @@ export interface CapacityMove {
  * Профиль пересчитывается после каждого события: это и есть «на любом участке
  * не больше вместимости».
  */
-export function capacityProfile(moves: CapacityMove[], vehicle: Vehicle): CapacityProfile {
+export function capacityProfile(moves: CapacityMove[], vehicle: Vehicle, limits: CapacityLimits = {}): CapacityProfile {
+  const maxConcurrent = limits.maxConcurrent == null ? null : Math.max(1, Math.floor(limits.maxConcurrent))
   const perSegment: CapacityUse[] = []
   const inTruck = new Map<string, LoadOrder>()
   const unknown = new Set<string>()
@@ -295,6 +296,9 @@ export function capacityProfile(moves: CapacityMove[], vehicle: Vehicle): Capaci
         ))
     ) {
       violation = `на участке ${index + 1} совместную загрузку нельзя проверить без веса и объёма всех грузов и вместимости машины`
+    }
+    if (violation === null && maxConcurrent !== null && inTruck.size > maxConcurrent) {
+      violation = `на участке ${index + 1} одновременно ${inTruck.size} грузов при пределе ${maxConcurrent}`
     }
     if (violation === null && use.kg > vehicle.capacityKg + 1e-6) {
       violation =

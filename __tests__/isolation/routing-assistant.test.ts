@@ -114,6 +114,47 @@ describe("автоматический помощник: серверный ко
     expect(plans[0].segments[0].from.point).toMatchObject(start.point)
   })
 
+  it("срок учитывает подготовку и не пропускает опоздавший маршрут", async () => {
+    const selected = order("deadlinePlan")
+    const base = { selectedIds: [selected], vehicleId: world.vehicleA, start, horizonHours: 72 }
+    const deadline = new Date(Date.now() + 72 * 3600000).toISOString()
+    const valid = await call({ ...base, returnBy: deadline })
+    const plan = valid.data.perVehicle[0].recommended
+    expect(plan).toBeTruthy()
+    expect(Date.parse(plan.schedule.endAt)).toBeLessThanOrEqual(Date.parse(deadline))
+    const tooSoon = await call({ ...base, returnBy: new Date(Date.now() + 3 * 3600000).toISOString() })
+    expect(tooSoon.data.perVehicle?.flatMap((entry: any) => entry.variants) ?? []).toHaveLength(0)
+    const past = await call({ ...base, returnBy: new Date(Date.now() - 1000).toISOString() })
+    expect(past.data.ok).toBe(false)
+    expect(past.data.readiness.blockers.join(" ")).toMatch(/срока/)
+    expect((await call({ ...base, returnBy: "2026-02-30T12:00:00Z" })).status).toBe(400)
+    expect((await call({ ...base, returnBy: "2026-12-01T12:00" })).status).toBe(400)
+  })
+
+  it("использует отдельную точку возврата, а некорректную не подменяет стартом", async () => {
+    const selected = order("separateFinish")
+    const destination = { city: "Москва", point: { lat: 55.7558, lng: 37.6173 } }
+    const result = await call({
+      selectedIds: [selected],
+      vehicleId: world.vehicleA,
+      start,
+      destination,
+      horizonHours: 72,
+    })
+    expect(result.status).toBe(200)
+    const plan = result.data.perVehicle[0].recommended
+    expect(plan).toBeTruthy()
+    expect(plan.stops.at(-1).place.point).toEqual(destination.point)
+    expect(plan.returned.kind).toBe("loaded")
+    const invalid = await call({
+      selectedIds: [selected],
+      vehicleId: world.vehicleA,
+      start,
+      destination: { city: "Москва", point: { lat: 900, lng: 37 } },
+    })
+    expect(invalid.status).toBe(400)
+  })
+
   it("пересчитывает круг по согласованной ставке, не меняя исходный заказ", async () => {
     const id = order("draftPrice", world.orgA, { price: 130000, agreedPrice: 130000 })
     const input = {
@@ -137,6 +178,135 @@ describe("автоматический помощник: серверный ко
     const otherPlans = ignored.data.perVehicle.flatMap((entry: any) => entry.variants)
     expect(otherPlans.length).toBeGreaterThan(0)
     expect(otherPlans.every((plan: any) => plan.economics.revenue === 130000)).toBe(true)
+  })
+
+  it("автоподбор использует телефон своего клиента и не предлагает грузы без телефона", async () => {
+    const clientId = cid("phoneClient")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "ООО Контакт",
+      nameKey: "контакт",
+      phone: "+7 (916) 123-45-67",
+      phones: null,
+    })
+    const withPhone = order("withPhone", world.orgA, { clientId, clientName: "ООО Контакт", clientContact: "" })
+    const withoutPhone = order("withoutPhone", world.orgA, {
+      clientName: "ООО Неизвестный",
+      clientContact: "Почта test@example.com",
+    })
+    const result = await call({
+      source: "orders",
+      contactableOnly: true,
+      selectedIds: [withPhone, withoutPhone],
+      vehicleId: world.vehicleA,
+      start,
+      allowOneWay: true,
+    })
+    expect(result.data.ok).toBe(true)
+    const plans = result.data.perVehicle.flatMap((entry: any) => entry.variants)
+    expect(plans.length).toBeGreaterThan(0)
+    expect(plans.every((plan: any) => plan.orderIds.includes(withPhone) && !plan.orderIds.includes(withoutPhone))).toBe(
+      true
+    )
+    expect(result.data.contactPhones).toEqual([{ id: withPhone, phone: "+79161234567" }])
+  })
+
+  it("не использует чужие телефоны и не выдумывает контакт по совпадению правовых форм", async () => {
+    memoryDb.insert("client", {
+      id: cid("foreignPhone"),
+      organizationId: world.orgB,
+      name: "ООО Чужой",
+      nameKey: "чужой",
+      phone: "+79161234567",
+      phones: null,
+    })
+    memoryDb.insert("client", {
+      id: cid("otherLegal"),
+      organizationId: world.orgA,
+      name: "ИП Контакт",
+      nameKey: "контакт",
+      phone: "+79161234567",
+      phones: null,
+    })
+    const first = order("noPhoneForeign", world.orgA, { clientName: "ООО Чужой", clientContact: "" })
+    const second = order("noPhoneLegal", world.orgA, { clientName: "ООО Контакт", clientContact: "" })
+    const result = await call({
+      source: "orders",
+      contactableOnly: true,
+      selectedIds: [first, second],
+      vehicleId: world.vehicleA,
+      start,
+      allowOneWay: true,
+    })
+    expect(result.data.ok).toBe(false)
+    expect(result.data.message).toContain("телефоном")
+    expect(result.data.contactPhones).toEqual([])
+  })
+
+  it("не подставляет телефон другой компании только по совпадению названия", async () => {
+    memoryDb.insert("client", {
+      id: cid("sameNameClient"),
+      organizationId: world.orgA,
+      name: "ООО Ромашка",
+      nameKey: "ромашка",
+      phone: "+79161234567",
+      phones: null,
+    })
+    const id = order("sameNameNoLink", world.orgA, { clientName: "ООО Ромашка", clientContact: "" })
+    const result = await call({
+      source: "orders",
+      contactableOnly: true,
+      selectedIds: [id],
+      vehicleId: world.vehicleA,
+      start,
+      allowOneWay: true,
+    })
+    expect(result.data.ok).toBe(false)
+    expect(result.data.contactPhones).toEqual([])
+  })
+
+  it("находит ранее открытый телефон ATI по коду фирмы и не тянет чужой", async () => {
+    const makeCache = (slug: string, org: string, firmId: string, phone: string | null) => {
+      const id = cid(slug)
+      memoryDb.insert("atiCache", {
+        id,
+        atiLoadId: slug,
+        organizationId: org,
+        firmId,
+        firmName: "Фрахтователь",
+        contactPhone: phone,
+        routeFrom: "Ярославль",
+        routeTo: "Москва",
+        status: "new",
+        rawJson: null,
+        scannedAt: new Date(),
+        expiresAt: new Date(Date.now() + 86400000),
+        weight: 3000,
+        volume: 10,
+        price: 130000,
+        priceStatus: "CONFIRMED",
+        distance: 280,
+      })
+      return id
+    }
+    makeCache("selectedphone", world.orgA, "firm-one", null)
+    makeCache("earlierphone", world.orgA, "firm-one", "+7 (916) 123-45-67")
+    makeCache("selectedforeign", world.orgA, "firm-two", null)
+    makeCache("otherorg", world.orgB, "firm-two", "+7 (999) 123-45-67")
+    const result = await call({
+      source: "ati",
+      contactableOnly: true,
+      selectedIds: ["selectedphone", "selectedforeign"],
+      vehicleId: world.vehicleA,
+      start,
+      allowOneWay: true,
+    })
+    expect(result.data.ok).toBe(true)
+    expect(result.data.contactPhones).toEqual([{ id: "selectedphone", phone: "+79161234567" }])
+    const plans = result.data.perVehicle.flatMap((entry: any) => entry.variants)
+    expect(plans.length).toBeGreaterThan(0)
+    expect(plans.every((plan: any) => !plan.orderIds.includes("selectedforeign"))).toBe(true)
   })
 
   it("включает согласованный заказ до ограничения пула серверного расчёта", async () => {
@@ -219,6 +389,7 @@ describe("автоматический помощник: серверный ко
       distance: 500,
       price: 70000,
       agreedPrice: 70000,
+      clientContact: "+79161234567",
     })
     const b = order("chainKazan", world.orgA, {
       routeTo: "Казань",
@@ -227,6 +398,7 @@ describe("автоматический помощник: серверный ко
       distance: 1100,
       price: 110000,
       agreedPrice: 110000,
+      clientContact: "+79161234567",
     })
     const c = order("chainReturn", world.orgA, {
       routeFrom: "Казань",
@@ -236,11 +408,19 @@ describe("автоматический помощник: серверный ко
       distance: 1100,
       price: 120000,
       agreedPrice: 120000,
+      clientContact: "+79161234567",
+    })
+    const noPhone = order("chainNoPhone", world.orgA, {
+      routeTo: "Казань",
+      price: 900000,
+      agreedPrice: 900000,
+      clientContact: "",
     })
     const result = await call({
-      selectedIds: [a, b, c],
+      selectedIds: [a, b, c, noPhone],
       source: "orders",
-      poolLimit: 3,
+      contactableOnly: true,
+      poolLimit: 4,
       horizonHours: 180,
       vehicleId: world.vehicleA,
       start,
@@ -249,7 +429,9 @@ describe("автоматический помощник: серверный ко
     })
     expect(result.status).toBe(200)
     expect(result.data.ok).toBe(true)
+    expect(result.data.contactPhones).toHaveLength(3)
     const plans = result.data.perVehicle.flatMap((entry: any) => entry.variants)
+    expect(plans.every((p: any) => !p.orderIds.includes(noPhone))).toBe(true)
     const plan = plans.find(
       (p: any) =>
         p.capacity.some((section: any) => section.items.includes(a) && section.items.includes(b)) &&

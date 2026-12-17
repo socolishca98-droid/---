@@ -82,6 +82,8 @@ test(
       (p) => p.orderIds.length === 3 && p.capacity.some((s) => s.items.includes("nn") && s.items.includes("kzn"))
     )
     assert.ok(plan, "fixture route exists")
+    const routeWarnings = Array.from({ length: 12 }, (_, index) => `Тестовое предупреждение маршрута ${index + 1}`)
+    const planWithWarnings = { ...plan, warnings: routeWarnings }
     const replacement = makeOrder("replacement", kazan, base, 8000, 30, 118000)
     const replacementOrders = [orders[0], orders[1], replacement]
     const replacementResult = await R.planVehicle(
@@ -92,7 +94,8 @@ test(
       (p) => p.orderIds.length === 3 && p.orderIds.includes("replacement")
     )
     assert.ok(replacementPlan, "fixture replacement route exists")
-    const allOrders = [...orders, replacement]
+    const anotherOutbound = makeOrder("extra", base, nn, 3000, 10, 60000)
+    const allOrders = [...orders, replacement, anotherOutbound]
     const rows = allOrders.map((o) => ({
       id: o.id,
       atiLoadId: o.id,
@@ -108,6 +111,7 @@ test(
       truckType: o.id === "nn" ? "тент" : null,
       firmName: `Компания ${o.id}`,
       contactPhone: null,
+      scannedAt: "2026-11-20T09:15:00.000Z",
       status: "new",
       fromPoint: o.pickup.point,
       toPoint: o.delivery.point,
@@ -117,8 +121,14 @@ test(
     )
     const patches = []
     const planRequests = []
+    const contactRequests = []
     let replacementAttempts = 0
+    let forceOpen = false
     let dispatched = null
+    let lastEstimate = null
+    let serverDraft = null
+    let serverRevision = null
+    let revisionCounter = 0
     const browser = await chromium.launch({
       executablePath,
       headless: true,
@@ -131,10 +141,11 @@ test(
     await context.addCookies([
       { name: "loginex_staff_session", value: testToken(), domain: parsed.hostname, path: "/", httpOnly: true },
     ])
-    await page.route("**/api/**", async (request) => {
+    await context.route("**/api/**", async (request) => {
       const path = new URL(request.request().url()).pathname
       const method = request.request().method()
       let body = {}
+      let responseStatus = 200
       if (path === "/api/auth/session")
         body = {
           success: true,
@@ -173,21 +184,85 @@ test(
       else if (path === "/api/orders" && method === "GET") body = { orders: [] }
       else if (path === "/api/ati/cities/points")
         body = { points: { ярославль: base.point, "нижний новгород": nn.point, казань: kazan.point } }
-      else if (path === "/api/logist/routing/plan") {
+      else if (path === "/api/logist/routing/draft") {
+        if (method === "GET") body = { draft: serverDraft, revision: serverRevision }
+        else {
+          const payload = request.request().postDataJSON()
+          if (payload.revision !== serverRevision) {
+            responseStatus = 409
+            body = { error: "Черновик изменён в другом окне", code: "draft_conflict" }
+          } else if (method === "DELETE") {
+            serverDraft = null
+            serverRevision = null
+            body = { success: true }
+          } else {
+            serverDraft = payload.draft
+            serverRevision = `revision-${++revisionCounter}`
+            body = { revision: serverRevision }
+          }
+        }
+      } else if (path === "/api/logist/routing/plan") {
         const payload = request.request().postDataJSON()
         planRequests.push(payload)
         if (payload.excludeIds.includes("return")) replacementAttempts++
-        body =
-          payload.excludeIds.includes("return") && replacementAttempts === 1
-            ? { ok: true, perVehicle: [{ ...result, recommended: null, variants: [], rejected: [] }] }
-            : payload.excludeIds.includes("return")
-              ? {
-                  ok: true,
-                  perVehicle: [
-                    { ...replacementResult, recommended: replacementPlan, variants: [replacementPlan], rejected: [] },
-                  ],
-                }
-              : { ok: true, perVehicle: [{ ...result, recommended: plan, variants: [plan], rejected: [] }] }
+        const openPlan = { ...planWithWarnings, returned: { ...planWithWarnings.returned, kind: "none" } }
+        body = forceOpen
+          ? { ok: true, perVehicle: [{ ...result, recommended: openPlan, variants: [openPlan], rejected: [] }] }
+          : payload.contactableOnly && planRequests.length === 1
+            ? { ok: false, message: "Нет грузов с известным телефоном. Откройте контакт в ATI и повторите подбор." }
+            : payload.excludeIds.includes("return") && replacementAttempts === 1
+              ? { ok: true, perVehicle: [{ ...result, recommended: null, variants: [], rejected: [] }] }
+              : payload.excludeIds.includes("return")
+                ? {
+                    ok: true,
+                    perVehicle: [
+                      { ...replacementResult, recommended: replacementPlan, variants: [replacementPlan], rejected: [] },
+                    ],
+                  }
+                : {
+                    ok: true,
+                    perVehicle: [
+                      {
+                        ...result,
+                        recommended: planWithWarnings,
+                        variants: [planWithWarnings, replacementPlan],
+                        rejected: [],
+                      },
+                    ],
+                  }
+        if (body.ok) body.contactPhones = allOrders.map((order) => ({ id: order.id, phone: "+79161234567" }))
+      } else if (path === "/api/logist/routing/draft-loads") {
+        const { ids } = request.request().postDataJSON()
+        body = {
+          loads: rows
+            .filter((row) => ids.includes(row.id))
+            .map((row) => ({
+              id: row.id,
+              loadId: row.atiLoadId,
+              fromCity: row.routeFrom,
+              toCity: row.routeTo,
+              weightKg: row.weight,
+              volumeM3: row.volume,
+              cargoType: row.cargoType,
+              truckType: row.truckType,
+              priceRub: row.price,
+              priceWithNds: null,
+              distanceKm: row.distance,
+              firmName: row.firmName,
+              firmUrl: null,
+              contactPhone: contactRequests.some((item) => item.cacheId === row.id) ? "+79161234567" : null,
+              scannedAt: row.scannedAt,
+              loadingDate: row.loadingDate,
+              status: row.status,
+              fromPoint: row.fromPoint,
+              toPoint: row.toPoint,
+            })),
+        }
+      } else if (path === "/api/ati/loads/contacts") {
+        contactRequests.push(request.request().postDataJSON())
+        const stored = rows.find((row) => row.id === contactRequests.at(-1).cacheId)
+        if (stored) stored.contactPhone = "+79161234567"
+        body = { success: true, phone: "+79161234567", name: "Фрахтователь" }
       } else if (path === "/api/routes/prepare") {
         const { items } = request.request().postDataJSON()
         patches.push(...items)
@@ -195,7 +270,8 @@ test(
           success: true,
           orders: items.map((item) => ({ id: `order-${item.id}`, updatedAt: new Date().toISOString() })),
         }
-      } else if (path === "/api/routes/estimate")
+      } else if (path === "/api/routes/estimate") {
+        lastEstimate = request.request().postDataJSON()
         body = {
           success: true,
           ok: true,
@@ -216,29 +292,210 @@ test(
             },
           },
         }
-      else if (path === "/api/routes" && method === "POST") {
+      } else if (path === "/api/routes" && method === "POST") {
         dispatched = request.request().postDataJSON()
         body = { success: true, route: { id: "new-route" } }
       }
-      await request.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) })
+      await request.fulfill({ status: responseStatus, contentType: "application/json", body: JSON.stringify(body) })
     })
     try {
+      // A deliberately open fixture: an explicit one-way choice survives a
+      // rebuild and remains visibly open. API replies are mocked here.
+      forceOpen = true
+      const open = await context.newPage()
+      await open.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+      await open.getByRole("button", { name: "Построить маршрут" }).waitFor({ timeout: 90000 })
+      await open.waitForFunction(() =>
+        Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
+      )
+      await open.getByRole("button", { name: "Построить маршрут" }).click()
+      await open.getByRole("button", { name: "Рассмотреть рейс без возврата" }).click({ timeout: 30000 })
+      await open.getByText(/Открытый рейс: возврат машины не включён/).waitFor({ timeout: 30000 })
+      assert.equal(planRequests.at(-1).allowOneWay, true)
+      const openRebuild = open.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/logist/routing/plan"
+      )
+      await open.getByRole("button", { name: "Пересобрать маршрут" }).click()
+      await openRebuild
+      await open.getByText(/Открытый рейс: возврат машины не включён/).waitFor({ timeout: 30000 })
+      assert.equal(planRequests.at(-1).allowOneWay, true, "пересборка не отменяет выбор открытого рейса")
+      assert.equal(planRequests.at(-1).horizonHours, 72)
+      await open.close()
+      forceOpen = false
+      planRequests.length = 0
+      // Browser contract: a distinct destination is sent to planning; the
+      // fixture API does not itself prove the destination calculation.
+      const preview = await context.newPage()
+      await preview.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+      await preview.getByRole("button", { name: "Построить маршрут" }).waitFor({ state: "visible", timeout: 90000 })
+      await preview.waitForFunction(() =>
+        Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
+      )
+      await preview.getByLabel("Куда вернуть машину").fill("Казань")
+      await preview.getByRole("button", { name: "Построить маршрут" }).click()
+      await preview.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
+      assert.equal(planRequests.at(-1).start.city, "Ярославль")
+      assert.deepEqual(planRequests.at(-1).destination, { city: "Казань", point: kazan.point })
+      await preview.getByText(/Возврат в Казань ≈/).waitFor()
+      await preview.getByText(/Время приблизительное, показано по часовому поясу вашего устройства/).waitFor()
+      await preview.close()
+      planRequests.length = 0
       await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
       await page.getByRole("button", { name: "Построить маршрут" }).waitFor({ state: "visible", timeout: 90000 })
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
+      )
+      const deadlineLocal = await page.evaluate(() => {
+        const d = new Date(Date.now() + 72 * 3600000)
+        const p = (v) => String(v).padStart(2, "0")
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+      })
+      await page.getByLabel("Вернуть машину не позднее (необязательно)").fill(deadlineLocal)
+      const deadlineIso = await page.evaluate((value) => new Date(value).toISOString(), deadlineLocal)
       await page.getByRole("button", { name: "Построить маршрут" }).click()
       await page.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
+      assert.equal(contactRequests.length, 0, "подбор не открывает контакты автоматически")
+      assert.equal(planRequests[0].returnBy, deadlineIso)
+      assert.equal(planRequests[0].contactableOnly, false, "неизвестные контакты не исключают груз")
+      await page.getByText("Предварительная цепочка", { exact: false }).first().waitFor()
+      await page.getByText(/Телефоны указаны: 0 из 3/).waitFor()
+      await page.getByText(/Ограничения дорог для грузовика и фактическое время отдыха водителя не проверены/).waitFor()
+      assert.equal(
+        await page.getByText(/Получен 20\.11\.2026, 12:15 МСК/).count(),
+        3,
+        "видно время каждого наблюдения, а не обещание наличия"
+      )
+      const reload = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/ati/loads")
+      await page.getByRole("button", { name: "Обновить", exact: true }).click()
+      await reload
+      await page.waitForTimeout(1000)
+      assert.equal(planRequests.length, 1, "обновление списка не пересобирает по таймеру со старыми данными")
+      await page.getByText("Другие варианты этого выезда").waitFor()
+      await page.getByRole("button", { name: /Сборная перевозка/ }).click()
+      await page.getByText("Компания replacement").first().waitFor()
+      await page.getByRole("button", { name: /Рекомендация/ }).click()
+      await page.getByText("Компания return").first().waitFor()
+      const legs = page.locator("section").filter({ hasText: "Маршрут по плечам" })
+      await page.getByRole("button", { name: "Отправить машину" }).click()
+      await page.getByText("Сначала проверьте телефон для каждого груза").waitFor()
+      assert.equal(patches.length, 0, "нельзя отправить цепочку с неизвестными телефонами")
+      for (let i = 0; i < 3; i++) {
+        const response = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
+        await legs.getByRole("button", { name: "Контакты", exact: true }).first().click()
+        await response
+        await page.waitForFunction((n) => document.body.innerText.includes(`Телефоны указаны: ${n} из 3`), i + 1)
+      }
+      assert.equal(contactRequests.length, 3, "каждое нажатие запрашивает один контакт")
+      assert.equal(planRequests.length, 1, "контакты открываются без повторной сборки")
+      const lookup = page.locator("details").filter({ hasText: "Открыть контакты других грузов" })
+      await lookup.locator(":scope > summary").click()
+      const oneContact = page.waitForResponse((response) => response.url().includes("/api/ati/loads/contacts"))
+      await lookup.getByRole("button", { name: "Показать контакт" }).first().click()
+      await oneContact
+      assert.equal(contactRequests.length, 4, "отдельный груз — только по отдельному нажатию")
+      const manual = lookup.locator("details").filter({ hasText: "Ввести номер вручную" }).first()
+      await manual.locator("summary").click()
+      await manual.getByRole("textbox").fill("+7 916 111-22-33")
+      const manualResponse = page.waitForResponse((response) => response.url().includes("/api/ati/loads/contacts"))
+      await manual.getByRole("button", { name: "Сохранить" }).click()
+      await manualResponse
+      assert.equal(contactRequests.at(-1).manualPhone, "+7 916 111-22-33")
+      const warningDetails = page.locator("details").filter({ hasText: "Что проверить" })
+      const summary = warningDetails.locator("summary")
+      await summary.waitFor({ state: "visible" })
+      assert.equal(await summary.innerText(), "Что проверить · 12")
+      assert.equal(await warningDetails.getAttribute("open"), null, "предупреждения свёрнуты по умолчанию")
+      assert.ok((await warningDetails.boundingBox()).height <= 64, "предупреждения не занимают экран")
+      assert.equal(await warningDetails.getByText(routeWarnings[0], { exact: true }).isVisible(), false)
+      await summary.click()
+      for (const warning of routeWarnings)
+        assert.equal(await warningDetails.getByText(warning, { exact: true }).count(), 1)
+      assert.equal(await warningDetails.getByText(routeWarnings[0], { exact: true }).isVisible(), true)
+      await summary.click()
+      assert.equal(await warningDetails.getAttribute("open"), null)
       for (let i = 0; i < 2; i++) {
-        await page.getByRole("button", { name: "Договорились", exact: true }).nth(i).click()
+        await legs.getByRole("button", { name: "Договорились", exact: true }).nth(i).click()
         const dialog = page.getByRole("dialog")
         await dialog.getByLabel("Сумма за рейс, ₽").fill(String([75000, 115000][i]))
         await dialog.getByRole("button", { name: "Подтвердить договорённость" }).click()
       }
+      // A real page reload must not erase the two entered rates. Recovery
+      // re-reads the selected rows and requires explicit reconfirmation.
+      await page.waitForFunction(() => {
+        const key = Object.keys(sessionStorage).find((item) => item.startsWith("assistant-draft-v1:"))
+        if (!key) return false
+        const draft = JSON.parse(sessionStorage.getItem(key))
+        return Object.keys(draft.prices).length === 2
+      })
+      await page.getByText("Черновик сохранён на сервере и в этой вкладке; это не сохранённые заказы.").waitFor()
+      // A new tab starts with no local draft, like another device.
+      const other = await context.newPage()
+      await other.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+      await other.getByRole("button", { name: "Восстановить с сервера" }).click()
+      await other.getByText(/Черновик восстановлен\./).waitFor()
+      await other.getByText("Черновик сохранён на сервере и в этой вкладке; это не сохранённые заказы.").waitFor()
+      await other.close()
+      // The first tab still has an older revision. Its next edit must conflict,
+      // retaining both copies rather than overwriting the other tab.
+      const savedByOther = structuredClone(serverDraft)
+      await legs.getByRole("button", { name: "Договорились", exact: true }).nth(2).click()
+      await page.getByRole("dialog").getByLabel("Сумма за рейс, ₽").fill("120000")
+      await page.getByRole("dialog").getByRole("button", { name: "Подтвердить договорённость" }).click()
+      await page.getByText(/Черновик изменён в другом окне/).waitFor()
+      assert.deepEqual(serverDraft, savedByOther, "конфликт не перезаписывает серверную копию")
+      assert.equal(
+        Object.keys(
+          JSON.parse(
+            await page.evaluate(() =>
+              sessionStorage.getItem(Object.keys(sessionStorage).find((key) => key.startsWith("assistant-draft-v1:")))
+            )
+          ).prices
+        ).length,
+        3
+      )
+      // Discard only this tab's copy; the server copy remains recoverable.
+      await page.evaluate(() => {
+        for (const key of Object.keys(sessionStorage))
+          if (key.startsWith("assistant-draft-v1:")) sessionStorage.removeItem(key)
+      })
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await page.getByRole("button", { name: "Восстановить с сервера" }).click()
+      await page.getByText(/Черновик восстановлен\./).waitFor()
+      await page.getByText("Черновик сохранён на сервере и в этой вкладке; это не сохранённые заказы.").waitFor()
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await page.getByRole("button", { name: "Восстановить черновик" }).click()
+      await page.getByText(/Черновик восстановлен\./).waitFor()
+      assert.equal(await page.getByLabel("Вернуть машину не позднее (необязательно)").inputValue(), deadlineLocal)
+      await page.getByRole("button", { name: "Построить маршрут" }).click()
+      await page.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
+      const recoveredRequest = planRequests.at(-1)
+      assert.deepEqual(new Set(recoveredRequest.keepIds), new Set(["nn", "kzn"]))
+      assert.equal(
+        recoveredRequest.agreedPrices.length,
+        0,
+        "до повторного подтверждения ставки не выдаются за согласованные"
+      )
+      for (let i = 0; i < 2; i++) {
+        await legs.getByRole("button", { name: "Договорились", exact: true }).nth(i).click()
+        const dialog = page.getByRole("dialog")
+        assert.equal(await dialog.getByLabel("Сумма за рейс, ₽").inputValue(), String([75000, 115000][i]))
+        await dialog.getByRole("button", { name: "Подтвердить договорённость" }).click()
+      }
+      await page.getByRole("button", { name: /Сборная перевозка/ }).click()
+      await page.getByText("Компания replacement").first().waitFor()
+      assert.equal(
+        await page.getByText(/груз останется при пересборке/).count(),
+        2,
+        "согласования общих грузов сохраняются при переключении"
+      )
+      await page.getByRole("button", { name: /Рекомендация/ }).click()
+      await page.getByText("Компания return").first().waitFor()
       const rebuildResponse = page.waitForResponse(
         (response) =>
           response.url().includes("/api/logist/routing/plan") &&
           response.request().postDataJSON()?.excludeIds?.includes("return")
       )
-      await page.getByRole("button", { name: "Отказ", exact: true }).nth(2).click()
+      await legs.getByRole("button", { name: "Отказ", exact: true }).nth(2).click()
       await rebuildResponse
       await page
         .getByText(/Не удалось подобрать замену/)
@@ -246,6 +503,9 @@ test(
         .waitFor({ timeout: 15000 })
       assert.equal(dispatched, null)
       assert.equal(await page.getByText(/груз останется при пересборке/).count(), 2)
+      await page.getByRole("button", { name: "Отправить машину" }).click()
+      await page.getByText("Маршрут содержит исключённый груз или ещё пересчитывается").waitFor()
+      assert.equal(patches.length, 0, "старый маршрут после отказа не отправляется")
       const secondResponse = page.waitForResponse(
         (response) =>
           response.url().includes("/api/logist/routing/plan") &&
@@ -255,6 +515,12 @@ test(
       await secondResponse
       await page.getByText("Компания replacement").first().waitFor({ timeout: 15000 })
       const rebuild = planRequests.find((request) => request.excludeIds.includes("return"))
+      assert.equal(
+        rebuild.horizonHours,
+        72,
+        "отказ и пересборка не подменяют выбранный лимит длительностью старого маршрута"
+      )
+      assert.equal(planRequests.filter((request) => request.excludeIds.includes("return")).at(-1).horizonHours, 72)
       assert.deepEqual(new Set(rebuild.keepIds), new Set(["nn", "kzn"]))
       assert.deepEqual(
         new Map(rebuild.agreedPrices.map(({ id, amount }) => [id, amount])),
@@ -263,11 +529,34 @@ test(
           ["kzn", 115000],
         ])
       )
-      await page.getByRole("button", { name: "Договорились", exact: true }).nth(2).click()
+      if (await legs.getByRole("button", { name: "Контакты", exact: true }).count()) {
+        const contact = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
+        await legs.getByRole("button", { name: "Контакты", exact: true }).click()
+        await contact
+      }
+      await page.getByText(/Телефоны указаны: 3 из 3/).waitFor()
+      await legs.getByRole("button", { name: "Договорились", exact: true }).nth(2).click()
       await page.getByRole("dialog").getByLabel("Сумма за рейс, ₽").fill("120000")
       await page.getByRole("dialog").getByRole("button", { name: "Подтвердить договорённость" }).click()
       assert.equal(dispatched, null)
       await page.getByLabel("Водитель рейса").selectOption("driver")
+      await page.clock.setFixedTime(new Date(Date.parse(deadlineIso) + 1000))
+      await page.getByRole("button", { name: "Отправить машину" }).click()
+      await page
+        .getByText(/Срок завершения уже прошёл/)
+        .first()
+        .waitFor()
+      assert.equal(patches.length, 0, "прошедший срок не запускает подготовку заказов")
+      assert.equal(dispatched, null)
+      await page.clock.setFixedTime(new Date())
+      await page.getByRole("button", { name: "Отправить машину" }).click()
+      await page.getByRole("alertdialog").getByText("Подготовить заказы к расчёту?").waitFor()
+      await page.clock.setFixedTime(new Date(Date.parse(deadlineIso) + 1000))
+      await page.getByRole("button", { name: "Сохранить и рассчитать" }).click()
+      await page.waitForFunction(() => !document.querySelector('[role="alertdialog"]'))
+      assert.equal(patches.length, 0, "срок перепроверяется после ожидания подтверждения")
+      assert.equal(dispatched, null)
+      await page.clock.setFixedTime(new Date())
       await page.getByRole("button", { name: "Отправить машину" }).click()
       await page.getByRole("alertdialog").getByText("Подготовить заказы к расчёту?").waitFor()
       await page.getByRole("button", { name: "Назад без сохранения" }).click()
@@ -276,6 +565,10 @@ test(
       await page.getByRole("button", { name: "Отправить машину" }).click()
       await page.getByRole("button", { name: "Сохранить и рассчитать" }).click()
       await page.getByRole("alertdialog").getByText("Подтвердите отправку машины").waitFor({ timeout: 15000 })
+      await page
+        .getByRole("alertdialog")
+        .getByText(/Ограничения дорог для грузовика/)
+        .waitFor()
       assert.equal(dispatched, null, "рейс не создаётся до окончательного подтверждения")
       assert.deepEqual(
         patches.map((p) => p.agreedPrice),
@@ -300,7 +593,7 @@ test(
       }
       await page.getByRole("button", { name: "Проверить ещё раз" }).click()
       assert.equal(dispatched, null, "отмена после подготовки не создаёт рейс")
-      await page.getByRole("button", { name: "Договорились", exact: true }).first().click()
+      await legs.getByRole("button", { name: "Договорились", exact: true }).first().click()
       await page.getByRole("dialog").getByLabel("Сумма за рейс, ₽").fill("76000")
       await page.getByRole("dialog").getByRole("button", { name: "Подтвердить договорённость" }).click()
       await page.getByRole("button", { name: "Отправить машину" }).click()
@@ -312,17 +605,82 @@ test(
       )
       assert.equal(patches[3].previousAgreedPrice, 75000)
       assert.ok(patches[3].expectedOrderId)
-      await page
-        .getByRole("alertdialog")
-        .getByText(/Проверьте требуемый кузов/)
-        .waitFor()
+      for (const warning of [
+        "Предупреждение один.",
+        "Предупреждение два.",
+        "Предупреждение три.",
+        "Проверьте требуемый кузов.",
+      ]) {
+        await page.getByRole("alertdialog").getByText(warning, { exact: false }).waitFor()
+      }
       await page.getByRole("button", { name: "Создать и отправить рейс" }).click()
       await page.waitForFunction(() => location.pathname.includes("new-route"), { timeout: 10000 }).catch(() => {})
+      assert.equal(lastEstimate?.returnBy, deadlineIso)
+      assert.equal(dispatched?.manualRoute?.returnBy, deadlineIso)
       assert.equal(dispatched?.driverId, "driver")
       assert.equal(dispatched?.manualRoute?.expectedQuote?.revenue, 311000)
       assert.equal(dispatched?.manualRoute?.expectedWarnings?.length, 4)
       assert.equal(dispatched?.manualRoute?.expectedPoints?.length, 6)
       assert.deepEqual(errors, [])
+      // A missing required cargo must not silently disappear, and an interrupted
+      // dispatch requires acknowledgement before any recovery request.
+      await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+      await page.evaluate(() => {
+        sessionStorage.setItem(
+          "assistant-draft-v1:org-a:test-user",
+          JSON.stringify({
+            version: 1,
+            savedAt: new Date().toISOString(),
+            startCity: "Ярославль",
+            vehicleId: "truck",
+            maxHours: 72,
+            detourKm: 150,
+            startRadiusKm: 300,
+            keepIds: ["missing"],
+            excludeIds: [],
+            prices: { missing: 50000 },
+            dispatchUncertain: false,
+          })
+        )
+      })
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await page.getByRole("button", { name: "Восстановить черновик" }).click()
+      await page
+        .getByRole("alert")
+        .getByText(/Не найдены или уже недоступны обязательные грузы/)
+        .waitFor()
+      assert.ok(
+        await page.evaluate(() => sessionStorage.getItem("assistant-draft-v1:org-a:test-user")),
+        "ошибка не стирает черновик"
+      )
+      await page.evaluate(() => {
+        const key = "assistant-draft-v1:org-a:test-user"
+        const draft = JSON.parse(sessionStorage.getItem(key))
+        draft.keepIds = ["nn"]
+        draft.prices = { nn: 75000 }
+        draft.excludeIds = ["return"]
+        draft.dispatchUncertain = true
+        sessionStorage.setItem(key, JSON.stringify(draft))
+      })
+      await page.reload({ waitUntil: "domcontentloaded" })
+      await page.getByText(/Предыдущая подготовка или отправка могла завершиться/).waitFor()
+      page.once("dialog", (dialog) => dialog.dismiss())
+      await page.getByRole("button", { name: "Восстановить черновик" }).click()
+      assert.equal(
+        await page.getByRole("button", { name: "Восстановить черновик" }).count(),
+        1,
+        "без проверки рейсов восстановление не начинается"
+      )
+      page.once("dialog", (dialog) => dialog.accept())
+      await page.getByRole("button", { name: "Восстановить черновик" }).click()
+      await page.getByText(/Черновик восстановлен\./).waitFor()
+      await page.getByRole("button", { name: "Построить маршрут" }).click()
+      await page.getByText("Компания replacement").first().waitFor({ timeout: 30000 })
+      assert.deepEqual(
+        planRequests.at(-1).excludeIds,
+        ["return"],
+        "исключённый груз не возвращается после восстановления"
+      )
     } finally {
       await browser.close()
     }

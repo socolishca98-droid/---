@@ -1,30 +1,10 @@
-// app/api/ati/loads/contacts/route.ts
-//
-// POST /api/ati/loads/contacts — «Показать контакты фрахтователя».
-//
-// ТОЛЬКО по нажатию диспетчера. Автоматически контакты не собираются —
-// за это ATI.SU делает замечания (пользовательское соглашение, п. 3.2.1.7:
-// запрещён автоматизированный сбор контактной информации участников).
-//
-// Что делает: официальным методом API ATI
-// (GET /v1.0/firms/{atiId}/contacts/summary) запрашивает контакт фирмы
-// конкретного груза и кладёт его в этот груз в нашей базе. Запрос уходит
-// ровно в тот момент, когда человек нажал кнопку, — как если бы он сам
-// нажал «показать» на сайте ATI.
-//
-// Лимиты: ATI разрешает 1000 запросов реквизитов других фирм в сутки. Мы
-// держим свой лимит — CONTACTS_DAILY_LIMIT на организацию в сутки, чтобы
-// исчерпание лимита ATI не превратилось в отказ по всей бирже.
-//
-// Контакт остаётся в грузе у организации: повторное нажатие тот же груз уже
-// не дёргает ATI.
-
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import { fetchFirmContacts, CONTACTS_DAILY_LIMIT } from "@/lib/ati/contacts"
+import { fetchFirmContacts } from "@/lib/ati/contacts"
+import { extractPhones } from "@/lib/clients/normalize"
 import { getActiveAtiToken } from "@/lib/ati/connection"
 
 export const dynamic = "force-dynamic"
@@ -35,7 +15,7 @@ export async function POST(request: NextRequest) {
   const org = requireOrganization(auth.value)
   if (!org.ok) return org.response
 
-  let body: { cacheId?: unknown }
+  let body: { cacheId?: unknown; manualPhone?: unknown }
   try {
     body = await request.json()
   } catch {
@@ -50,14 +30,31 @@ export async function POST(request: NextRequest) {
   try {
     const cache = await prisma.atiCache.findFirst({
       where: scopedWhere(org.organizationId, { id: cacheId }),
-      select: { id: true, firmId: true, contactPhone: true, contactName: true },
+      select: { id: true, firmId: true, contactPhone: true, contactName: true, rawJson: true },
     })
     if (!cache) {
       return NextResponse.json({ success: false, error: "Груз не найден" }, { status: 404 })
     }
 
+    // A dispatcher may enter a phone obtained independently (for example in ATI).
+    // This never requests ATI and is scoped to the selected load and organisation.
+    if (body.manualPhone !== undefined) {
+      const phones = extractPhones(body.manualPhone)
+      if (phones.length !== 1) {
+        return NextResponse.json(
+          { success: false, code: "invalid_phone", error: "Введите один полный номер телефона с кодом." },
+          { status: 400 }
+        )
+      }
+      await prisma.atiCache.updateMany({
+        where: { id: cache.id, organizationId: org.organizationId },
+        data: { contactPhone: phones[0], contactName: null },
+      })
+      return NextResponse.json({ success: true, phone: phones[0], name: null, manual: true })
+    }
+
     // Контакт уже показан раньше — ATI не дёргаем
-    if (cache.contactPhone) {
+    if (cache.contactPhone && extractPhones(cache.contactPhone).length > 0) {
       return NextResponse.json({
         success: true,
         phone: cache.contactPhone,
@@ -69,64 +66,90 @@ export async function POST(request: NextRequest) {
     if (!cache.firmId) {
       return NextResponse.json(
         { success: false, error: "У этого груза фрахтователь не указан — контакт не узнать" },
-        { status: 422 },
+        { status: 422 }
       )
     }
 
-    // Свой дневной лимит: считаем грузы, у которых контакт уже показан за сутки
-    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000)
-    const shownToday = await prisma.atiCache.count({
-      where: scopedWhere(org.organizationId, {
-        contactPhone: { not: null },
-        scannedAt: { gte: dayAgo },
-      }),
-    })
-    if (shownToday >= CONTACTS_DAILY_LIMIT) {
+    let contactId: unknown = null
+    try {
+      contactId = JSON.parse(cache.rawJson || "{}").contactId
+    } catch {
+      // Old cache entries must be refreshed rather than guessing a contact ID.
+    }
+    if (typeof contactId !== "number" || !Number.isSafeInteger(contactId) || contactId < 0) {
       return NextResponse.json(
         {
           success: false,
-          error: `Сегодня контакты запрошены ${shownToday} раз — это наш дневной лимит. Остальное — завтра.`,
-          code: "daily_limit",
+          code: "contact_id_missing",
+          error: "ATI не передала контакт этого груза. Откройте груз в ATI или обновите грузы площадки.",
         },
-        { status: 429 },
+        { status: 422 }
       )
     }
-
     const ati = await getActiveAtiToken(org.organizationId)
-    const contacts = await fetchFirmContacts(
-      cache.firmId,
-      ati.ok ? ati.token : null,
-      org.organizationId,
-    )
-
-    if (!contacts.shown) {
+    if (!ati.ok || !ati.token) {
+      return NextResponse.json(
+        { success: false, code: "ati_access", error: "Подключите ATI и проверьте доступ к контактам." },
+        { status: 403 }
+      )
+    }
+    const contacts = await fetchFirmContacts(cache.firmId, contactId, ati.token, org.organizationId)
+    const phone = [contacts.phone, contacts.mobile].find((value) => extractPhones(value).length > 0) ?? null
+    if (!phone) {
       return NextResponse.json(
         {
           success: false,
-          error:
-            "ATI не отдала контакт этой фирмы. Она скрыла свои данные или вы не авторизованы на ATI.",
+          code: "phone_unavailable",
+          error: "ATI не вернула телефон указанного в грузе контакта. Откройте груз в ATI или выберите другой груз.",
         },
-        { status: 502 },
+        { status: 422 }
       )
     }
-
-    await prisma.atiCache.updateMany({
-      where: { id: cache.id, organizationId: org.organizationId },
-      data: { contactPhone: contacts.phone ?? contacts.mobile ?? null, contactName: contacts.name },
+    const saved = await prisma.atiCache.updateMany({
+      where: { id: cache.id, organizationId: org.organizationId, firmId: cache.firmId, rawJson: cache.rawJson },
+      data: { contactPhone: phone, contactName: contacts.name },
     })
+    if (saved.count !== 1) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "load_changed",
+          error: "Груз изменился во время запроса. Обновите его и попробуйте снова.",
+        },
+        { status: 409 }
+      )
+    }
 
     return NextResponse.json({
       success: true,
-      phone: contacts.phone ?? contacts.mobile ?? null,
+      phone,
       name: contacts.name ?? null,
-      email: contacts.email,
       cached: false,
     })
   } catch (error) {
+    if (error instanceof Error && error.message === "ATI_CONTACT_RATE_LIMIT") {
+      return NextResponse.json(
+        { success: false, code: "ati_rate_limit", error: "ATI ограничила запросы. Подождите и нажмите ещё раз." },
+        { status: 429 }
+      )
+    }
+    if (error instanceof Error && error.message === "ATI_CONTACT_ACCESS") {
+      return NextResponse.json(
+        { success: false, code: "ati_access", error: "ATI отказала в доступе к контакту. Проверьте токен и права." },
+        { status: 403 }
+      )
+    }
+    if (error instanceof Error && error.message === "ATI_CONTACT_UNAVAILABLE") {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "ati_unavailable",
+          error: "Не удалось получить этот контакт от ATI. Попробуйте позже или откройте груз в ATI.",
+        },
+        { status: 502 }
+      )
+    }
     console.error("[ATI contacts] ошибка:\n", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось получить контакт фрахтователя" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось получить контакт фрахтователя" }, { status: 500 })
   }
 }
