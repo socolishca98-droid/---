@@ -33,7 +33,7 @@ async function planOf(tile, extra = {}) {
       now: NOW,
       ...extra,
     },
-    tile.vehicle,
+    tile.vehicle
   )
 }
 
@@ -54,8 +54,7 @@ function straightKm(a, b) {
   const to = b.point ?? b
   const dLat = rad(to.lat - from.lat)
   const dLng = rad(to.lng - from.lng)
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(rad(from.lat)) * Math.cos(rad(to.lat))
+  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(rad(from.lat)) * Math.cos(rad(to.lat))
   return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 const pavedKm = (a, b) => Math.round(straightKm(a, b) * 1.2)
@@ -124,7 +123,10 @@ test("этап 5: «доказан» по модели значит равенс
   const kinds = ["corridor", "same-origin", "scattered"]
   let provenSequential = 0
   let provenConsolidated = 0
-  for (let seed = 1; seed <= 12; seed += 1) {
+  // Некоторые полные пулы теперь честно помечаются неполными, если после
+  // поиска пришлось обрезать варианты перед детальной оценкой. Расширяем
+  // выборку, не снижая число проверенных «доказанных» случаев.
+  for (let seed = 1; seed <= 24; seed += 1) {
     const kind = kinds[seed % kinds.length]
     const tile = makeConsolidatedCase(seed, kind)
     // Расстояния ИЗМЕРЕНЫ (подставной маршрутизатор отдаёт прямая × 1,2) —
@@ -146,7 +148,7 @@ test("этап 5: «доказан» по модели значит равенс
         assert.ok(
           mine.economics.netCommittedRub >= theirs.economics.netCommittedRub - 1,
           `seed ${seed} (${kind}), модель А: «доказано» ${mine.economics.netCommittedRub} ₽, ` +
-            `перебор нашёл ${theirs.economics.netCommittedRub} ₽`,
+            `перебор нашёл ${theirs.economics.netCommittedRub} ₽`
         )
       }
     }
@@ -159,7 +161,7 @@ test("этап 5: «доказан» по модели значит равенс
         assert.ok(
           mine.economics.netCommittedRub >= theirs.economics.netCommittedRub - 1,
           `seed ${seed} (${kind}), модель Б: «доказано» ${mine.economics.netCommittedRub} ₽, ` +
-            `перебор нашёл ${theirs.economics.netCommittedRub} ₽`,
+            `перебор нашёл ${theirs.economics.netCommittedRub} ₽`
         )
       }
     }
@@ -180,7 +182,7 @@ test("этап 7: без измеренных расстояний оптиму�
       assert.equal(
         plan.exact,
         false,
-        `seed ${seed}: вариант ${plan.orderIds.join(",")} объявлен доказанным без измеренных расстояний`,
+        `seed ${seed}: вариант ${plan.orderIds.join(",")} объявлен доказанным без измеренных расстояний`
       )
     }
     assert.equal(result.stats.exact, false, `seed ${seed}: пул объявлен доказанным без измерений`)
@@ -201,7 +203,7 @@ test("этап 5: усечённый перебор не выдаёт себя �
   assert.equal(limited.recommended?.exact === true, false, "вариант доказан при недоказанном пуле")
   assert.ok(
     limited.stats.truncations.some((text) => text.includes("модель А")),
-    `среди причин неполноты нет модели А: ${limited.stats.truncations.join("; ")}`,
+    `среди причин неполноты нет модели А: ${limited.stats.truncations.join("; ")}`
   )
 })
 
@@ -210,7 +212,7 @@ test("этап 5: пустой поиск не доказывает оптиму
   const picky = { ...tile.vehicle, body: ["tanker"] }
   const result = await R.planVehicle(
     { orders: tile.orders, vehicles: [picky], settings: tile.settings, regions: [], now: NOW },
-    picky,
+    picky
   )
   assert.ok(result.recommended === null || result.recommended === undefined)
   assert.equal(result.variants.length, 0)
@@ -222,15 +224,11 @@ test("этап 5: пустой поиск не доказывает оптиму
 test("этап 5: набор со ставкой за километр не отсекается неверной границей", async () => {
   const tile = makeConsolidatedCase(5, "same-origin")
   const orders = tile.orders.map((order, index) =>
-    index < 2
-      ? { ...order, rate: { amount: 42, basis: "perKm", vatIncluded: true }, id: `perkm-${index}` }
-      : order,
+    index < 2 ? { ...order, rate: { amount: 42, basis: "perKm", vatIncluded: true }, id: `perkm-${index}` } : order
   )
   const result = await planOf({ ...tile, orders }, { exactLimit: 12 })
   assert.ok(result.variants.length > 0, "варианты обязаны найтись")
-  const withPerKm = result.variants.filter((plan) =>
-    plan.orderIds.some((id) => String(id).startsWith("perkm-")),
-  )
+  const withPerKm = result.variants.filter((plan) => plan.orderIds.some((id) => String(id).startsWith("perkm-")))
   assert.ok(withPerKm.length > 0, "набор со ставкой за километр выброшен отсечением")
 })
 
@@ -245,7 +243,7 @@ test("этап 5: при оплате по часам поиск не вытес
   const reference = referenceOf(hourly)
   assert.ok(
     net(result.recommended) >= net(reference.best) - 1,
-    `по часовой оплате движок «доказал» ${net(result.recommended)} ₽, перебор нашёл ${net(reference.best)} ₽`,
+    `по часовой оплате движок «доказал» ${net(result.recommended)} ₽, перебор нашёл ${net(reference.best)} ₽`
   )
 })
 
@@ -257,7 +255,7 @@ test("этап 5: статус варианта согласован с поле
       assert.equal(
         plan.optimality === "proven",
         plan.exact,
-        `${plan.id}: optimality=${plan.optimality} и exact=${plan.exact} расходятся`,
+        `${plan.id}: optimality=${plan.optimality} и exact=${plan.exact} расходятся`
       )
     }
   }
@@ -272,16 +270,14 @@ test("этап 5: «доказан» бывает только у лучшего
     const proven = plans.filter((plan) => plan.optimality === "proven")
     assert.ok(proven.length <= 1, `${model}: доказанных вариантов ${proven.length}, а лучший один`)
     if (proven.length === 1) {
-      const best = plans.reduce((a, b) =>
-        b.economics.netCommittedRub > a.economics.netCommittedRub ? b : a,
-      )
+      const best = plans.reduce((a, b) => (b.economics.netCommittedRub > a.economics.netCommittedRub ? b : a))
       assert.equal(proven[0].id, best.id, `${model}: доказан не лучший вариант`)
     }
     for (const plan of plans) {
       if (plan.optimality === "proven") continue
       assert.ok(
         plan.optimality === "feasible" || plan.optimality === "best-of-checked",
-        `${plan.id}: неожиданная пометка ${plan.optimality}`,
+        `${plan.id}: неожиданная пометка ${plan.optimality}`
       )
     }
   }
@@ -298,14 +294,14 @@ test("этап 5: цена обязательства вернуться учи�
   if (!open) return
   assert.ok(
     open.economics.netCommittedRub <= open.economics.netRub,
-    "открытый рейс не может быть выгоднее себя же после вычета обязательства",
+    "открытый рейс не может быть выгоднее себя же после вычета обязательства"
   )
   const reference = referenceOf(hourly)
   if (reference.best) {
     assert.ok(
       open.economics.netCommittedRub <= reference.best.economics.netCommittedRub + 1,
       `открытый рейс ${open.economics.netCommittedRub} ₽ выигрывает у лучшего полного варианта ` +
-        `${reference.best.economics.netCommittedRub} ₽`,
+        `${reference.best.economics.netCommittedRub} ₽`
     )
   }
 })

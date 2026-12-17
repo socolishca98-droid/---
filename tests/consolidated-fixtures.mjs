@@ -196,9 +196,7 @@ function straightKm(a, b) {
   const rad = (deg) => (deg * Math.PI) / 180
   const dLat = rad(b.lat - a.lat)
   const dLng = rad(b.lng - a.lng)
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.sin(dLng / 2) ** 2 * Math.cos(rad(a.lat)) * Math.cos(rad(b.lat))
+  const h = Math.sin(dLat / 2) ** 2 + Math.sin(dLng / 2) ** 2 * Math.cos(rad(a.lat)) * Math.cos(rad(b.lat))
   return 2 * R0 * Math.asin(Math.min(1, Math.sqrt(h)))
 }
 
@@ -258,7 +256,7 @@ export function bruteConsolidated({ orders, vehicle, settings }) {
   const walk = (state) => {
     const { loaded, delivered, place, km, kg, money, revenue, loadedKm } = state
     if (delivered === state.used) {
-      const backKm = roadKm(place, base)
+      const backKm = roadKm(place, vehicle.returnBase ?? base)
       const totalKm = km + backKm
       const net = revenue - money - legCost(backKm, 0) - driverCost(totalKm)
       if (!best || net > best.net) {
@@ -363,7 +361,7 @@ export function bruteSequential({ orders, vehicle, settings }) {
   const legCost = (km, weightKg) => {
     const baseConsumption = vehicle.consumptionLPer100 ?? 0
     const ratio = vehicle.capacityKg > 0 ? Math.min(1, (weightKg ?? 0) / vehicle.capacityKg) : 0
-    return ((km / 100) * baseConsumption * (1 + 0.15 * ratio)) * cost.fuelPricePerL + km * perKmFixed
+    return (km / 100) * baseConsumption * (1 + 0.15 * ratio) * cost.fuelPricePerL + km * perKmFixed
   }
   const driverCost = (km) => {
     const rule = cost.driverPay
@@ -378,10 +376,9 @@ export function bruteSequential({ orders, vehicle, settings }) {
   let best = null
   const walk = (state) => {
     if (state.done) {
-      const backKm = roadKm(state.place, base)
+      const backKm = roadKm(state.place, vehicle.returnBase ?? base)
       const totalKm = state.km + backKm
-      const net =
-        state.revenue - state.money - legCost(backKm, 0) - driverCost(totalKm)
+      const net = state.revenue - state.money - legCost(backKm, 0) - driverCost(totalKm)
       if (!best || net > best.net) {
         best = {
           net,
@@ -412,6 +409,15 @@ export function bruteSequential({ orders, vehicle, settings }) {
       })
     }
   }
-  walk({ left: orders.slice(0, Math.min(orders.length, limit)), place: base, km: 0, money: 0, revenue: 0, loadedKm: 0, orderIds: [], done: false })
+  walk({
+    left: orders.slice(0, Math.min(orders.length, limit)),
+    place: base,
+    km: 0,
+    money: 0,
+    revenue: 0,
+    loadedKm: 0,
+    orderIds: [],
+    done: false,
+  })
   return best
 }

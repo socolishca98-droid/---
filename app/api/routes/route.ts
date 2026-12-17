@@ -80,7 +80,9 @@ type CreateRouteBody = {
     expectedWarnings?: unknown
     returnToBase: boolean
     maxHours?: number
+    returnBy?: string
     start?: { label: string; point: { lat: number; lng: number } }
+    destination?: { label: string; point: { lat: number; lng: number } }
   }
   totalPrice?: number
   totalDistance?: number
@@ -428,6 +430,7 @@ export async function POST(request: NextRequest) {
     }
 
     let manualEstimate: Awaited<ReturnType<typeof estimateManualRoute>> | null = null
+    let estimateStartedAt = 0
     if (body.manualRoute !== undefined) {
       if (
         !body.manualRoute ||
@@ -442,6 +445,7 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         )
       }
+      estimateStartedAt = Date.now()
       manualEstimate = await estimateManualRoute({
         organizationId: org.organizationId,
         orderIds: linkIds,
@@ -451,7 +455,9 @@ export async function POST(request: NextRequest) {
         operations: body.manualRoute.operations,
         userPoints: body.manualRoute.userPoints,
         maxHours: body.manualRoute.maxHours,
+        returnBy: body.manualRoute.returnBy,
         start: body.manualRoute.start,
+        destination: body.manualRoute.destination,
       })
       if (!manualEstimate.ok) return NextResponse.json({ success: false, ...manualEstimate }, { status: 422 })
       if (
@@ -681,6 +687,18 @@ export async function POST(request: NextRequest) {
         : null
 
     const created = await prisma.$transaction(async (tx: any) => {
+      // Account conservatively for time spent calculating and waiting for the
+      // transaction: a deadline must still hold at actual route creation.
+      const assertDeadline = () => {
+        if (
+          manualEstimate?.ok &&
+          body.manualRoute?.returnBy &&
+          manualEstimate.plan.schedule.endAt.getTime() + (Date.now() - estimateStartedAt) >
+            Date.parse(body.manualRoute.returnBy)
+        )
+          throw new Error("route_deadline_expired")
+      }
+      assertDeadline()
       // Ручной маршрут (включая помощника) рассчитан до транзакции. Сначала
       // блокируем экипаж в порядке водитель → машина, затем проверяем занятость
       // и неизменность параметров, по которым только что считали маршрут.
@@ -787,10 +805,11 @@ export async function POST(request: NextRequest) {
           driverId: driverId || null,
           vehicleId: vehicle!.id,
           start: { ...manualEstimate.start.point, label: manualEstimate.start.label, kind: manualEstimate.start.kind },
+          ...(body.manualRoute?.returnBy ? { returnBy: body.manualRoute.returnBy } : {}),
           returnBase: manualEstimate.endBase
             ? {
                 ...manualEstimate.endBase,
-                label: manualEstimate.start.kind === "selected" ? manualEstimate.start.label : "База",
+                label: manualEstimate.endLabel ?? "База",
               }
             : null,
           legs: manualEstimate.plan.segments.map((segment) => ({
@@ -1031,6 +1050,7 @@ export async function POST(request: NextRequest) {
         },
       })
 
+      assertDeadline()
       return { route: finalRoute, orders: routeOrders, routePush }
     })
 
@@ -1063,6 +1083,15 @@ export async function POST(request: NextRequest) {
           success: false,
           code: "driver_busy",
           error: "Водитель уже назначен на другой рейс или недоступен. Выберите другого водителя.",
+        },
+        { status: 409 }
+      )
+    if (message === "route_deadline_expired")
+      return NextResponse.json(
+        {
+          success: false,
+          code: "route_deadline_expired",
+          error: "Рейс больше не успевает к выбранному сроку. Пересоберите маршрут.",
         },
         { status: 409 }
       )

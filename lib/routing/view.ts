@@ -22,6 +22,7 @@ import type {
   RouteVariant,
 } from "../logist-mobile/route-builder"
 import { loadPrice } from "../logist-mobile/route-builder"
+import { zoneOffsetMinutes } from "./time"
 
 // ---------------------------------------------------------------------------
 // Форма ответа API (даты приходят строками)
@@ -30,10 +31,17 @@ import { loadPrice } from "../logist-mobile/route-builder"
 export interface ServerStop {
   kind: "load" | "unload" | "return"
   orderId: string | null
-  place: { id?: string; city: string; region: string | null; point: { lat: number; lng: number } }
+  place: {
+    id?: string
+    city: string
+    region: string | null
+    point: { lat: number; lng: number }
+    timeZone?: string | null
+  }
   arriveAt: string
   startAt: string
   endAt: string
+  lateByHours?: number | null
   waitingHours: number
   handlingHours: number
 }
@@ -117,6 +125,15 @@ export interface ServerVehiclePlan {
 
 const MS_HOUR = 3600000
 
+/** Календарная дата погрузки в местном поясе точки; без пояса — UTC. */
+function localDay(value: string | null | undefined, timeZone: string | null | undefined): number | null {
+  if (!value) return null
+  const date = new Date(value)
+  const ms = date.getTime()
+  if (!Number.isFinite(ms)) return null
+  return Math.floor((ms + zoneOffsetMinutes(date, timeZone) * 60_000) / 86_400_000)
+}
+
 /**
  * Плечи из плана.
  *
@@ -156,6 +173,15 @@ function legsFromPlan(plan: ServerPlan, loadsById: Map<string, BuilderLoad>): { 
       const hours = unload
         ? Math.max(0, (new Date(unload.endAt).getTime() - new Date(stop.arriveAt).getTime()) / MS_HOUR)
         : 0
+      const parsedLoadingDate = load.loadingDate ? new Date(load.loadingDate) : null
+      const loadsAt = parsedLoadingDate && Number.isFinite(parsedLoadingDate.getTime()) ? parsedLoadingDate : null
+      const advertisedDay = localDay(load.loadingDate, stop.place.timeZone)
+      const pickupDay = localDay(stop.startAt, stop.place.timeZone)
+      // У даты ATI обычно известно только начало, а не крайний срок. Более
+      // поздний день — риск для звонка, а не доказательство отказа заказчика.
+      const lateRisk =
+        (advertisedDay !== null && pickupDay !== null && pickupDay > advertisedDay) ||
+        (stop.lateByHours !== null && stop.lateByHours !== undefined)
       const leg: RouteLeg = {
         load,
         deadheadKm: Math.round(pendingDeadhead),
@@ -170,8 +196,8 @@ function legsFromPlan(plan: ServerPlan, loadsById: Map<string, BuilderLoad>): { 
         returnsHome: false,
         byTheWay: pendingDeadhead > 0,
         etaAt: new Date(stop.arriveAt),
-        loadsAt: load.loadingDate ? new Date(load.loadingDate) : null,
-        lateRisk: false,
+        loadsAt,
+        lateRisk,
       }
       pendingDeadhead = 0
       legs.push(leg)
@@ -225,11 +251,18 @@ function toBuiltRoute(
     vehicle: BuiltRoute["vehicle"]
     startCity: string
     startPoint: { lat: number; lng: number } | null
+    returnCity?: string
+    returnPoint?: { lat: number; lng: number } | null
+    returnBy?: string
     maxHours: number
     rejections: Array<{ orderId: string; reason: string }>
   }
 ): BuiltRoute {
   const { legs, returnKm } = legsFromPlan(plan, params.loadsById)
+  const lateRiskLegs = legs.filter((leg) => leg.lateRisk).length
+  const dateWarning = "По дате загрузки есть риск опоздания: уточните окно и часовой пояс у заказчика."
+  const warnings =
+    lateRiskLegs && !plan.warnings.includes(dateWarning) ? [...plan.warnings, dateWarning] : [...plan.warnings]
   const departAt = new Date(plan.schedule.startAt)
   const homeAt = new Date(plan.schedule.endAt)
   const hours = Math.max(0, (homeAt.getTime() - departAt.getTime()) / MS_HOUR)
@@ -275,6 +308,9 @@ function toBuiltRoute(
     id: plan.id,
     startCity: params.startCity,
     startPoint: params.startPoint,
+    returnCity: params.returnCity ?? params.startCity,
+    returnPoint: params.returnPoint ?? params.startPoint,
+    returnBy: params.returnBy,
     path,
     legs,
     operations: plan.stops.flatMap((stop) => {
@@ -304,8 +340,8 @@ function toBuiltRoute(
     maxHours: params.maxHours,
     departAt,
     homeAt,
-    lateRiskLegs: 0,
-    warnings: [...plan.warnings],
+    lateRiskLegs,
+    warnings,
     totalRevenue: Math.round(plan.economics.revenue),
     totalFuelCostRub: Math.round(plan.economics.fuelRub),
     // «Остаток по рейсу» — выручка минус известные статьи: топливо, водитель,
@@ -426,6 +462,9 @@ export function variantsFromServer(
     vehicles: Array<BuiltRoute["vehicle"]>
     startCity: string
     startPoint: { lat: number; lng: number } | null
+    returnCity?: string
+    returnPoint?: { lat: number; lng: number } | null
+    returnBy?: string
     maxHours: number
   }
 ): RouteVariant[] {
@@ -464,6 +503,9 @@ export function variantsFromServer(
       vehicle,
       startCity: params.startCity,
       startPoint: params.startPoint,
+      returnCity: params.returnCity,
+      returnPoint: params.returnPoint,
+      returnBy: params.returnBy,
       maxHours: params.maxHours,
       rejections: entry.rejected,
     })
@@ -483,7 +525,9 @@ export function variantsFromServer(
         (typeof entry.variantsTotal === "number" && entry.variantsTotal > ordered.length
           ? ` · найдено ${entry.variantsTotal}`
           : ""),
-      hours: route.totalHours,
+      // RouteVariant.hours is the planning limit (also used by the local
+      // builder), not the rounded duration displayed in the hint.
+      hours: params.maxHours,
       route,
     })
   }

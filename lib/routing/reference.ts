@@ -137,8 +137,7 @@ export function referenceSequential(context: BuildContext): ReferenceResult {
       }
       checked += 1
       const result = materialize(context, moves, { model: "sequential", includeReturn, exact: false })
-      if (!result.plan) continue
-      if (better(result.plan, best)) best = result.plan
+      if (result.plan && better(result.plan, best)) best = result.plan
       if (settings.returnMode === "preferred") {
         const open = materialize(context, moves, {
           model: "sequential",
@@ -161,19 +160,14 @@ export function referenceConsolidated(context: BuildContext): ReferenceResult {
       best: null,
       checked: 0,
       skipped: 0,
-      refused:
-        `эталон модели Б считает не больше ${MAX_ORDERS_CONSOLIDATED} грузов, ` +
-        `а их ${orders.length}`,
+      refused: `эталон модели Б считает не больше ${MAX_ORDERS_CONSOLIDATED} грузов, ` + `а их ${orders.length}`,
     }
   }
   const includeReturn = settings.returnMode !== "free"
   let checked = 0
   let skipped = 0
   let best: RoutePlan | null = null
-  for (const group of subsets(
-    orders,
-    Math.min(MAX_ORDERS_CONSOLIDATED, settings.maxConcurrentOrders),
-  )) {
+  for (const group of subsets(orders, Math.min(MAX_ORDERS_CONSOLIDATED, settings.maxLegs))) {
     if (group.length < 2) {
       skipped += 1
       continue
@@ -185,8 +179,7 @@ export function referenceConsolidated(context: BuildContext): ReferenceResult {
         includeReturn,
         exact: false,
       })
-      if (!result.plan) continue
-      if (better(result.plan, best)) best = result.plan
+      if (result.plan && better(result.plan, best)) best = result.plan
       if (settings.returnMode === "preferred") {
         const open = materialize(context, moves, {
           model: "consolidated",

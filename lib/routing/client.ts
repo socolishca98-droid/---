@@ -14,6 +14,7 @@
 
 import { buildRouteVariants, type BuildRouteOptions, type RouteVariant } from "../logist-mobile/route-builder"
 import { parseAddress } from "./geo/address"
+import { extractPhones } from "../clients/normalize"
 import { hasExplicitHouse } from "./geo/house"
 import { serverFailureReason, variantsFromServer, type ServerVehiclePlan } from "./view"
 
@@ -30,6 +31,7 @@ interface ServerPlanResponse {
   message?: string
   readiness?: { ok: boolean; blockers?: string[]; warnings?: string[] }
   perVehicle?: ServerVehiclePlan[]
+  contactPhones?: Array<{ id: string; phone: string }>
 }
 
 const SERVER_NOTE = "план посчитан на сервере по правилам организации; точность поиска указана у варианта"
@@ -45,6 +47,24 @@ export async function requestServerPlan(
   fetchImpl: typeof fetch = fetch
 ): Promise<ServerPlanOutcome> {
   const fallback = (reason: string): ServerPlanOutcome => {
+    // The legacy browser planner only supports returning to the departure point.
+    // Never silently calculate a different destination when the server fails.
+    if (options.returnBy)
+      return {
+        variants: [],
+        origin: "local",
+        note: "Серверный расчёт недоступен. Маршрут с указанным сроком не построен; повторите попытку.",
+      }
+    if (
+      options.returnPoint &&
+      options.startPoint &&
+      (options.returnPoint.lat !== options.startPoint.lat || options.returnPoint.lng !== options.startPoint.lng)
+    )
+      return {
+        variants: [],
+        origin: "local",
+        note: "Серверный расчёт недоступен. Маршрут с другой точкой возврата не построен; повторите попытку.",
+      }
     const validPoint = (point: { lat: number; lng: number } | null | undefined) =>
       !!point &&
       Number.isFinite(point.lat) &&
@@ -55,9 +75,14 @@ export async function requestServerPlan(
     const safeLoads = options.loads
       .map((load) => {
         const price = options.keepIds?.includes(load.id) ? options.agreedPrices?.[load.id] : undefined
-        return Number.isSafeInteger(price) && price! > 0 && price! <= 2147483647
-          ? { ...load, priceRub: price!, priceWithNds: null }
-          : load
+        const phone = options.contactableOnly ? extractPhones(load.contactPhone)[0] : undefined
+        return {
+          ...load,
+          ...(phone ? { contactPhone: phone } : {}),
+          ...(Number.isSafeInteger(price) && price! > 0 && price! <= 2147483647
+            ? { priceRub: price!, priceWithNds: null }
+            : {}),
+        }
       })
       .filter(
         (load) =>
@@ -66,7 +91,8 @@ export async function requestServerPlan(
           !parseAddress(load.toCity).street &&
           !hasExplicitHouse(load.toCity) &&
           validPoint(load.fromPoint) &&
-          validPoint(load.toPoint)
+          validPoint(load.toPoint) &&
+          (!options.contactableOnly || extractPhones(load.contactPhone)[0] !== undefined)
       )
     const built = buildRouteVariants({ ...options, loads: safeLoads }).filter((variant) =>
       (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id))
@@ -74,9 +100,17 @@ export async function requestServerPlan(
     for (const variant of built) {
       variant.route.reasons.unshift(reason)
       if (safeLoads.length < options.loads.length)
-        variant.route.reasons.push(`Без точных координат исключено грузов: ${options.loads.length - safeLoads.length}`)
+        variant.route.reasons.push(
+          `Без точных координат или известного телефона исключено грузов: ${options.loads.length - safeLoads.length}`
+        )
     }
-    return { variants: built, origin: "local", note: reason }
+    const noPhones =
+      options.contactableOnly && !options.loads.some((load) => extractPhones(load.contactPhone).length > 0)
+    return {
+      variants: built,
+      origin: "local",
+      note: noPhones ? `${reason}. Нет грузов с известным телефоном в загруженных данных.` : reason,
+    }
   }
 
   // Идентификаторы грузов на экране — строки нашей базы (cuid), а ядро
@@ -99,10 +133,12 @@ export async function requestServerPlan(
   const orderedLoads = [...options.loads]
     .sort((a, b) => {
       const priority =
-        Number((options.keepIds ?? []).includes(b.id)) * 4 +
+        Number((options.keepIds ?? []).includes(b.id)) * 8 +
+        Number(options.contactableOnly === true && extractPhones(b.contactPhone).length > 0) * 4 +
         Number(preferredRank.has(b.id)) * 2 +
         Number(b.isOwnOrder === true) -
-        (Number((options.keepIds ?? []).includes(a.id)) * 4 +
+        (Number((options.keepIds ?? []).includes(a.id)) * 8 +
+          Number(options.contactableOnly === true && extractPhones(a.contactPhone).length > 0) * 4 +
           Number(preferredRank.has(a.id)) * 2 +
           Number(a.isOwnOrder === true))
       return (
@@ -112,9 +148,14 @@ export async function requestServerPlan(
     })
     .slice(0, 200)
   const body = {
+    contactableOnly: options.contactableOnly === true,
     selectedIds: orderedLoads.map((load) => load.loadId || load.id),
     bodyOverrideIds: orderedLoads.filter((load) => load.bodyOverride).map((load) => load.loadId || load.id),
     start: { city: options.startCity, point: options.startPoint },
+    ...(options.returnCity && options.returnPoint
+      ? { destination: { city: options.returnCity, point: options.returnPoint } }
+      : {}),
+    ...(options.returnBy ? { returnBy: options.returnBy } : {}),
     startRadiusKm: options.startRadiusKm ?? 300,
     detourKm: options.detourKm ?? 150,
     allowOneWay: options.allowOneWay === true,
@@ -168,14 +209,29 @@ export async function requestServerPlan(
     return { variants: [], origin: "server", note: reason }
   }
 
+  const phones = new Map(
+    (payload.contactPhones ?? []).flatMap(({ id, phone }) => {
+      const valid = extractPhones(phone)[0]
+      return valid && typeof id === "string" ? [[id, valid] as const] : []
+    })
+  )
+  const visibleLoads = options.contactableOnly
+    ? options.loads.flatMap((load) => {
+        const phone = phones.get(load.loadId || load.id)
+        return phone ? [{ ...load, contactPhone: phone }] : []
+      })
+    : options.loads
   const vehicles = options.vehicles.map((vehicle) => vehicle)
   const variants = variantsFromServer(
     { perVehicle: payload.perVehicle ?? [] },
     {
-      loads: options.loads,
+      loads: visibleLoads,
       vehicles,
       startCity: options.startCity,
       startPoint: options.startPoint ?? null,
+      returnCity: options.returnCity,
+      returnPoint: options.returnPoint,
+      returnBy: options.returnBy,
       maxHours: options.maxHours ?? 72,
     }
   ).filter((variant) => (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id)))

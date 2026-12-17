@@ -65,6 +65,8 @@ export interface BuilderLoad {
   firmUrl: string | null
   /** Телефон фрахтователя — если логист уже вписал его вручную */
   contactPhone: string | null
+  /** Когда это объявление в последний раз было в полученной выборке. */
+  scannedAt?: string | Date | null
   /** Дата загрузки (ISO) — просроченные грузы не берём */
   loadingDate: string | null
   status: string
@@ -121,6 +123,8 @@ export interface BuildRouteOptions {
   skipGrowthCheck?: boolean
   /** Newly fetched loads, to retain them when the server pool is capped. */
   preferredIds?: readonly string[]
+  /** Предлагать только грузы с известным телефоном. */
+  contactableOnly?: boolean
   /** Ставки, согласованные логистом в текущем подборе, только для keepIds. */
   agreedPrices?: Readonly<Record<string, number>>
   /**
@@ -168,6 +172,9 @@ export interface BuildRouteOptions {
   startRadiusKm?: number
   /** Координаты города старта — для радиуса «по пути» и возврата домой */
   startPoint?: Point | null
+  returnCity?: string
+  returnPoint?: Point | null
+  returnBy?: string
   /**
    * Грузы, которые обязательно оставляем в маршруте: уже согласованы
    * звонком. Пересборка «заменить отказавшего» не должна выкидывать их.
@@ -261,6 +268,9 @@ export interface BuiltRoute {
   startCity: string
   /** Точка базы — с неё начинаем и на карте, и в расчёте возврата */
   startPoint: Point | null
+  returnCity?: string
+  returnPoint?: Point | null
+  returnBy?: string
   /** Города по порядку: старт → точки выгрузки */
   path: string[]
   legs: RouteLeg[]
@@ -1809,10 +1819,11 @@ export function routeMapPoints(route: BuiltRoute): RouteMapPoint[] {
         })
       }
     }
-    if (route.returnToStart && route.startPoint) {
+    const destination = route.returnPoint ?? route.startPoint
+    if (route.returnToStart && destination) {
       const last = points[points.length - 1]
-      if (!last || last.lat !== route.startPoint.lat || last.lng !== route.startPoint.lng)
-        points.push({ ...route.startPoint, label: `Возврат: ${route.path[0]}`, home: true })
+      if (!last || last.lat !== destination.lat || last.lng !== destination.lng)
+        points.push({ ...destination, label: `Возврат: ${route.returnCity ?? route.path[0]}`, home: true })
     }
     return points
   }

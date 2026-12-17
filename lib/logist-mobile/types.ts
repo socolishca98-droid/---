@@ -133,6 +133,7 @@ export interface MobileRoute {
   notes: string | null
   orders: MobileRouteOrder[]
   manualWaypoints?: Array<{ label: string; kind: "start" | "load" | "unload" | "return" }> | null
+  manualReturnBy?: string | null
   stats: {
     totalOrders?: number
     totalDistance?: number

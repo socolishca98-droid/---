@@ -12,6 +12,7 @@
 // расчёта) и сборка ответа (даты строками, ограничение вариантов, честный
 // счётчик `variantsTotal`) живут здесь и проверяются отдельно.
 
+import { parseRouteDeadline } from "./deadline"
 import type { PlanResult, RoutePlan } from "./types"
 import type { OptimizerOutput } from "./service"
 
@@ -34,6 +35,7 @@ export const NOW_PAST_LIMIT_MS = 86_400_000
 export interface PlanRequest {
   poolLimit: number
   horizonHours: number
+  returnBy?: Date
   source: "ati" | "orders" | "both"
   now: Date
   excludeIds?: string[]
@@ -41,8 +43,10 @@ export interface PlanRequest {
   agreedPrices?: Array<{ id: string; amount: number }>
   vehicleId?: string
   selectedIds?: string[]
+  contactableOnly?: boolean
   bodyOverrideIds?: string[]
   start?: { city: string; point: { lat: number; lng: number } }
+  destination?: { city: string; point: { lat: number; lng: number } }
   startRadiusKm?: number
   detourKm?: number
   allowOneWay?: boolean
@@ -101,29 +105,35 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
       })
     : undefined
 
-  const point = raw.start && typeof raw.start === "object" ? (raw.start as Record<string, unknown>) : null
-  const coords = point?.point && typeof point.point === "object" ? (point.point as Record<string, unknown>) : null
-  const lat = coords?.lat,
-    lng = coords?.lng
-  const start =
-    typeof point?.city === "string" &&
-    point.city.trim() &&
-    point.city.length <= 200 &&
-    typeof lat === "number" &&
-    Number.isFinite(lat) &&
-    Math.abs(lat) <= 90 &&
-    typeof lng === "number" &&
-    Number.isFinite(lng) &&
-    Math.abs(lng) <= 180 &&
-    (lat !== 0 || lng !== 0)
-      ? { city: point.city.trim(), point: { lat, lng } }
+  const parsePlace = (value: unknown) => {
+    const place = value && typeof value === "object" ? (value as Record<string, unknown>) : null
+    const coords = place?.point && typeof place.point === "object" ? (place.point as Record<string, unknown>) : null
+    const lat = coords?.lat,
+      lng = coords?.lng
+    return typeof place?.city === "string" &&
+      place.city.trim() &&
+      place.city.length <= 200 &&
+      typeof lat === "number" &&
+      Number.isFinite(lat) &&
+      Math.abs(lat) <= 90 &&
+      typeof lng === "number" &&
+      Number.isFinite(lng) &&
+      Math.abs(lng) <= 180 &&
+      (lat !== 0 || lng !== 0)
+      ? { city: place.city.trim(), point: { lat, lng } }
       : undefined
+  }
+  const start = parsePlace(raw.start)
+  const destination = parsePlace(raw.destination)
   const optionalRadius = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 5000 ? v : undefined
   return {
     selectedIds: idList(raw.selectedIds),
+    contactableOnly: raw.contactableOnly === true,
     bodyOverrideIds: idList(raw.bodyOverrideIds),
     start,
+    destination,
+    returnBy: parseRouteDeadline(raw.returnBy) ?? undefined,
     startRadiusKm: optionalRadius(raw.startRadiusKm),
     detourKm: optionalRadius(raw.detourKm),
     allowOneWay: typeof raw.allowOneWay === "boolean" ? raw.allowOneWay : undefined,
@@ -199,6 +209,7 @@ export function serializeVehiclePlan(item: PlanResult) {
 export function planResponse(result: OptimizerOutput) {
   const base = {
     readiness: result.readiness,
+    ...(result.contactPhones ? { contactPhones: result.contactPhones } : {}),
     summary: result.summary,
   }
   if (!result.plan) {

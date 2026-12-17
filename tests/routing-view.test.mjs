@@ -110,6 +110,8 @@ test("view: километры, деньги и плечи на экране с�
   const route = variants[0].route
   const plan = result.recommended ?? result.variants[0]
 
+  assert.equal(variants[0].hours, 72, "повторная сборка использует выбранный лимит, не длительность найденного рейса")
+  assert.equal(route.maxHours, variants[0].hours)
   assert.equal(route.totalDistanceKm, Math.round(plan.economics.totalKm), "километры не должны расходиться")
   assert.equal(route.totalProfitRub, Math.round(plan.economics.netRub), "прибыль на экране — это netRub сервера")
   assert.equal(route.totalRevenue, Math.round(plan.economics.revenue))
@@ -606,4 +608,133 @@ test("client: при большом пуле сначала новые обра�
   )
   assert.equal(sent.selectedIds.length, 200)
   assert.deepEqual(sent.selectedIds.slice(0, 3), ["external-5", "external-229", "external-228"])
+})
+
+test("client: маршрут с фильтром телефонов принимает только номера сервера", async () => {
+  const { tile, result } = await planFor(3)
+  const selected = serialize(result.recommended ?? result.variants[0])
+  const options = {
+    startCity: tile.vehicle.homeBase.city,
+    startPoint: tile.vehicle.homeBase.point,
+    loads: builderLoads(tile.orders),
+    vehicles: [tile.vehicle],
+    fuelPriceRubPerL: tile.vehicle.cost.fuelPricePerL,
+    contactableOnly: true,
+  }
+  const makeResponse = (contactPhones) => async (_url, init) => {
+    assert.equal(JSON.parse(init.body).contactableOnly, true)
+    return {
+      ok: true,
+      json: async () => ({
+        ok: true,
+        contactPhones,
+        perVehicle: [{ ...result, recommended: selected, variants: [selected] }],
+      }),
+    }
+  }
+  const missing = await CLIENT.requestServerPlan(options, makeResponse([]))
+  assert.equal(missing.variants.length, 0, "нельзя отобразить маршрут без проверенных телефонов")
+  const phones = selected.orderIds.map((id) => ({ id, phone: "+7 (916) 123-45-67" }))
+  const withPhones = await CLIENT.requestServerPlan(options, makeResponse(phones))
+  assert.ok(withPhones.variants.length > 0)
+  assert.ok(withPhones.variants[0].route.legs.every((leg) => leg.load.contactPhone === "+79161234567"))
+})
+
+test("client: при недоступном сервере не обходит фильтр телефонов", async () => {
+  const { tile } = await planFor(3)
+  const result = await CLIENT.requestServerPlan(
+    {
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      loads: builderLoads(tile.orders),
+      vehicles: [tile.vehicle],
+      fuelPriceRubPerL: tile.vehicle.cost.fuelPricePerL,
+      contactableOnly: true,
+    },
+    async () => {
+      throw new Error("offline")
+    }
+  )
+  assert.equal(result.origin, "local")
+  assert.equal(result.variants.length, 0)
+})
+
+test("view: дата загрузки в прошлом относительно планируемой погрузки помечается как риск, но не отказ", async () => {
+  const { tile, result } = await planFor(3)
+  const plan = serialize(result.recommended ?? result.variants[0])
+  const stop = plan.stops.find((item) => item.kind === "load")
+  const loads = builderLoads(tile.orders)
+  const load = loads.find((item) => item.id === stop.orderId)
+  assert.ok(load)
+  stop.place.timeZone = "Europe/Moscow"
+  stop.startAt = "2026-11-03T07:00:00.000Z"
+  load.loadingDate = "2026-11-01T10:00:00.000Z"
+  const variants = VIEW.variantsFromServer(
+    { perVehicle: [{ ...result, variants: [plan], recommended: plan }] },
+    {
+      loads,
+      vehicles: [tile.vehicle],
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      maxHours: 72,
+    }
+  )
+  const route = variants[0].route
+  assert.equal(route.legs.find((leg) => leg.load.id === load.id).lateRisk, true)
+  assert.equal(route.lateRiskLegs, 1)
+  assert.ok(route.warnings.some((warning) => /дат.*загрузк|загрузк.*дат/i.test(warning)))
+
+  // Разные дни UTC могут быть одним календарным днём в точке погрузки.
+  load.loadingDate = "2026-11-01T23:30:00.000Z"
+  stop.startAt = "2026-11-02T00:30:00.000Z"
+  const sameDay = VIEW.variantsFromServer(
+    { perVehicle: [{ ...result, variants: [plan], recommended: plan }] },
+    {
+      loads,
+      vehicles: [tile.vehicle],
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      maxHours: 72,
+    }
+  )[0].route
+  assert.equal(sameDay.legs.find((leg) => leg.load.id === load.id).lateRisk, false)
+})
+
+test("view: нарушение известного конца окна видно как риск даже без даты объявления", async () => {
+  const { tile, result } = await planFor(3)
+  const plan = serialize(result.recommended ?? result.variants[0])
+  const stop = plan.stops.find((item) => item.kind === "load")
+  stop.lateByHours = 0 // Меньше 0,05 часа всё равно поздно.
+  const loads = builderLoads(tile.orders)
+  const route = VIEW.variantsFromServer(
+    { perVehicle: [{ ...result, variants: [plan], recommended: plan }] },
+    {
+      loads,
+      vehicles: [tile.vehicle],
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      maxHours: 72,
+    }
+  )[0].route
+  assert.equal(route.legs.find((leg) => leg.load.id === stop.orderId).lateRisk, true)
+  assert.equal(route.lateRiskLegs, 1)
+})
+
+test("view: нераспознанная дата не превращается в Invalid Date и не ломает экран", async () => {
+  const { tile, result } = await planFor(3)
+  const plan = serialize(result.recommended ?? result.variants[0])
+  const stop = plan.stops.find((item) => item.kind === "load")
+  const loads = builderLoads(tile.orders)
+  loads.find((load) => load.id === stop.orderId).loadingDate = "неизвестная дата"
+  const route = VIEW.variantsFromServer(
+    { perVehicle: [{ ...result, variants: [plan], recommended: plan }] },
+    {
+      loads,
+      vehicles: [tile.vehicle],
+      startCity: tile.vehicle.homeBase.city,
+      startPoint: tile.vehicle.homeBase.point,
+      maxHours: 72,
+    }
+  )[0].route
+  assert.equal(route.legs.find((leg) => leg.load.id === stop.orderId).loadsAt, null)
 })

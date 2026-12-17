@@ -17,7 +17,7 @@
 //   7. режим возврата соблюдён;
 //   8. деньги сходятся: статьи минус выручка равны остатку.
 
-import type { LoadOrder, RoutePlan, Settings, Vehicle } from "./types"
+import type { LoadOrder, Place, RoutePlan, Settings, Vehicle } from "./types"
 
 export interface ValidationIssue {
   rule: string
@@ -30,6 +30,27 @@ export interface ValidationResult {
 }
 
 const MS_HOUR = 3600000
+
+function samePlace(a: Place, b: Place): boolean {
+  return (
+    a.id === b.id ||
+    Boolean(
+      a.point &&
+      b.point &&
+      a.point.lat.toFixed(6) === b.point.lat.toFixed(6) &&
+      a.point.lng.toFixed(6) === b.point.lng.toFixed(6)
+    )
+  )
+}
+
+function cityOnlyLeg(order: LoadOrder): boolean {
+  return (
+    order.pickup.id === order.delivery.id &&
+    (order.pickup.precision === "city" ||
+      order.delivery.precision === "city" ||
+      (!order.pickup.precision && !order.delivery.precision && !order.pickup.id.startsWith("point:")))
+  )
+}
 
 export function validatePlan(
   plan: RoutePlan,
@@ -51,19 +72,60 @@ export function validatePlan(
   // 2. Порядок операций и 3. профиль загрузки
   const loaded = new Set<string>()
   const inTruck = new Map<string, LoadOrder>()
-  for (const stop of plan.stops) {
-    if (stop.kind === "return") continue
+  const maxConcurrent = Math.max(1, Math.floor(settings.maxConcurrentOrders))
+  let previousEnd = plan.schedule.startAt.getTime()
+  for (const [index, stop] of plan.stops.entries()) {
+    const arrival = stop.arriveAt.getTime()
+    const start = stop.startAt.getTime()
+    const end = stop.endAt.getTime()
+    if (
+      ![arrival, start, end].every(Number.isFinite) ||
+      arrival < previousEnd - 1 ||
+      start < arrival - 1 ||
+      end < start - 1 ||
+      end > plan.schedule.endAt.getTime() + 1
+    ) {
+      issues.push({ rule: "календарь", message: `нарушен порядок времени на остановке ${index + 1}` })
+    }
+    previousEnd = end
+    if (stop.kind === "return") {
+      if (index !== plan.stops.length - 1 || inTruck.size > 0) {
+        issues.push({ rule: "возврат", message: "возврат должен быть последней остановкой после выгрузки грузов" })
+      }
+      continue
+    }
     const order = stop.orderId ? byId.get(stop.orderId) : undefined
     if (!order || !seen.has(order.id)) {
       issues.push({ rule: "порядок", message: `остановка относится к неизвестному заказу ${stop.orderId ?? "без id"}` })
       continue
     }
+    const expectedPlace = stop.kind === "load" ? order.pickup : order.delivery
+    if (!samePlace(stop.place, expectedPlace)) {
+      issues.push({
+        rule: "место",
+        message: `${stop.kind === "load" ? "погрузка" : "выгрузка"} ${order.id} не в указанной точке`,
+      })
+    }
     if (stop.kind === "load") {
       if (loaded.has(order.id)) {
         issues.push({ rule: "порядок", message: `заказ ${order.id} погружен дважды` })
       }
+      const cityLegWithDeclaredKm = (item: LoadOrder) =>
+        cityOnlyLeg(item) && Number.isFinite(item.exchangeKm) && (item.exchangeKm ?? 0) > 0
+      if (inTruck.size > 0 && (cityLegWithDeclaredKm(order) || [...inTruck.values()].some(cityLegWithDeclaredKm))) {
+        issues.push({
+          rule: "расстояние",
+          message: `совместная перевозка ${order.id}: городской километраж нельзя разложить без адресов`,
+        })
+      }
       loaded.add(order.id)
       inTruck.set(order.id, order)
+      if (inTruck.size > maxConcurrent) {
+        issues.push({
+          rule: "вместимость",
+          message: `одновременно ${inTruck.size} грузов при пределе ${maxConcurrent}`,
+        })
+      }
       const kg = [...inTruck.values()].reduce((sum, item) => sum + (item.weightKg ?? 0), 0)
       const m3 = [...inTruck.values()].reduce((sum, item) => sum + (item.volumeM3 ?? 0), 0)
       if (
@@ -110,6 +172,15 @@ export function validatePlan(
   for (const id of seen) {
     if (!loaded.has(id)) issues.push({ rule: "порядок", message: `заказ ${id} не погружен` })
     else if (inTruck.has(id)) issues.push({ rule: "порядок", message: `заказ ${id} не выгружен` })
+    const order = byId.get(id)
+    if (
+      order &&
+      cityOnlyLeg(order) &&
+      !(Number.isFinite(order.exchangeKm) && (order.exchangeKm ?? 0) > 0) &&
+      !plan.warnings.some((warning) => warning.startsWith(`расстояние груза ${id} внутри города `))
+    ) {
+      issues.push({ rule: "расстояние", message: `неизвестное внутригородское расстояние ${id} не отмечено` })
+    }
   }
 
   // 4. Окна: погрузка не раньше начала окна
@@ -128,9 +199,8 @@ export function validatePlan(
     }
     if (window.to) {
       const to = new Date(window.to)
-      const noted = plan.warnings.some((warning) =>
-        warning.includes(stop.kind === "load" ? order.pickup.city : order.delivery.city)
-      )
+      const prefix = `${stop.kind === "load" ? "погрузка" : "выгрузка"} заказа ${order.id} в ${stop.place.city} позже окна на `
+      const noted = plan.warnings.some((warning) => warning.startsWith(prefix))
       if (!Number.isNaN(to.getTime()) && stop.startAt.getTime() > to.getTime() + 60_000 && !noted) {
         issues.push({
           rule: "окна",
@@ -171,7 +241,15 @@ export function validatePlan(
 
   // 7. Возврат
   const homeStop = plan.stops[plan.stops.length - 1]
-  const atHome = homeStop ? homeStop.place.id === vehicle.homeBase.id : false
+  const destination = vehicle.returnBase ?? vehicle.homeBase
+  const atHome = Boolean(
+    homeStop &&
+    (homeStop.place.id === destination.id ||
+      (homeStop.place.point &&
+        destination.point &&
+        homeStop.place.point.lat.toFixed(6) === destination.point.lat.toFixed(6) &&
+        homeStop.place.point.lng.toFixed(6) === destination.point.lng.toFixed(6)))
+  )
   if (settings.returnMode === "required" && !atHome) {
     issues.push({ rule: "возврат", message: "режим «обязательно вернуться», а маршрут не на базе" })
   }

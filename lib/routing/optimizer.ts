@@ -112,7 +112,21 @@ export function rankVariants(plans: RoutePlan[], settings: Settings, limit = 5):
   // что бы ни выбрал логист критерием, «сколько можно заработать» он должен
   // видеть, а не догадываться.
   const topByMoney = [...primary].sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub)[0]
-  const variants = sorted.slice(0, limit)
+  // Keep the best first, then prefer genuinely different sets of loads over
+  // permutations of the same set. Only choose among routes already built and
+  // validated later; this does not promise an independent fallback exists.
+  const distinct: RoutePlan[] = []
+  const repeated: RoutePlan[] = []
+  const seenLoads = new Set<string>()
+  for (const plan of sorted) {
+    const key = JSON.stringify([...plan.orderIds].sort())
+    if (seenLoads.has(key)) repeated.push(plan)
+    else {
+      seenLoads.add(key)
+      distinct.push(plan)
+    }
+  }
+  const variants = [...distinct, ...repeated].slice(0, limit)
   if (topByMoney && !variants.some((plan) => signature(plan) === signature(topByMoney))) {
     variants.splice(Math.min(1, variants.length), 0, topByMoney)
   }

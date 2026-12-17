@@ -1,4 +1,5 @@
 import { keepCachePoint } from "./ati/cache-points"
+import { cacheContactIdentity } from "./ati/cache-contact-identity"
 // lib/ati-client.ts
 // ATI.su интеграция — без лишних логов и без создания Order
 
@@ -14,11 +15,9 @@ import { regionFromText } from "./ati/base-region"
 import { loadMatchesGeo, type GeoQuery } from "./ati/search-geo"
 
 // Токен больше не глобальный: каждая организация подключает СВОЙ аккаунт
-// ATI.SU (своя подписка, свои площадки, свои лимиты), токен передаётся
-// в функции из lib/ati/connection.ts. Прежний адрес loads.ati.su/webapi —
-// внутренний недокументированный API сайта: правила ATI (п. 2.9) запрещают
-// недокументированные возможности, поэтому все запросы переведены на
-// официальный https://api.ati.su.
+// ATI.SU (своя подписка, свои площадки, свои лимиты). Площадки используют
+// официальный API; поиск общей биржи обращается к внутреннему поиску сайта.
+// Работоспособность и разрешение на его использование требуют подтверждения ATI.
 
 // CITIES: статический справочник id городов ATI для гео-фильтра профилей
 // расписания. Никаких запросов к ATI не делает — фильтрация идёт по ответу.
@@ -659,7 +658,7 @@ async function saveToCache(
           : item.rate?.price
             ? "unknown"
             : null
-      let oldPoints: { fromPoint?: unknown; toPoint?: unknown; source?: string } = {}
+      let oldPoints: { fromPoint?: unknown; toPoint?: unknown; source?: string; contactId?: number | null } = {}
       try {
         oldPoints = JSON.parse(existing.rawJson || "{}") || {}
       } catch {
@@ -678,7 +677,15 @@ async function saveToCache(
         fromPoint: keepCachePoint(item.loading?.point, oldPoints.fromPoint, routeFrom, existing.routeFrom),
         toPoint: keepCachePoint(item.unloading?.point, oldPoints.toPoint, routeTo, existing.routeTo),
         source: isExchange ? "exchange" : (oldPoints.source ?? "boards"),
+        // Only official boards have a documented contact ID. Never guess one.
+        contactId: isExchange ? null : (item.contactId ?? null),
       })
+      const identity = cacheContactIdentity(
+        existing.firmId,
+        oldPoints.contactId,
+        item.firm?.id,
+        isExchange ? null : item.contactId
+      )
       const date = item.loading?.firstDate ? new Date(item.loading.firstDate) : null
       const loadingDate = date && !Number.isNaN(date.getTime()) ? date : null
       // Отсутствующая или снятая ставка не должна оставаться подтверждённой.
@@ -701,8 +708,9 @@ async function saveToCache(
           priceRaw,
           priceType,
           vatIncluded: parsedRate.vatIncluded,
-          firmId: existing.firmId ?? (item.firm?.id ? String(item.firm.id) : null),
+          firmId: identity.firmId,
           firmName: item.firm?.name ?? existing.firmName,
+          ...(identity.contactChanged ? { contactPhone: null, contactName: null } : {}),
           rawJson,
         },
       })
@@ -783,6 +791,7 @@ async function saveToCache(
         toPoint: item.unloading?.point ?? null,
         // Откуда груз: общая биржа или площадка организации.
         source: isExchange ? "exchange" : "boards",
+        contactId: isExchange ? null : (item.contactId ?? null),
       }),
       scannedAt: now,
       expiresAt,

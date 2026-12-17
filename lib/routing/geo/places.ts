@@ -61,7 +61,8 @@ export interface GeoResult {
 function toPlace(
   raw: string,
   point: { name?: string; region: string | null; lat: number; lon: number },
-  preciseIds = false
+  preciseIds = false,
+  userSelected = false
 ): Place {
   const parsed = parseAddress(raw)
   const city = parsed.city ?? point.name ?? raw
@@ -72,6 +73,9 @@ function toPlace(
     region,
     point: { lat: point.lat, lng: point.lon },
     timeZone: timeZoneForRegion(region) ?? CITY_TIMEZONES[cityKey(city)] ?? null,
+    // Префикс point: — это формат ключа кэша, он сам по себе не доказывает,
+    // что получены адреса погрузки/выгрузки, а не центр населённого пункта.
+    precision: userSelected || parsed.street || hasExplicitHouse(raw) ? "address" : "city",
   }
 }
 
@@ -117,7 +121,7 @@ export async function loadPlaces(rawNames: string[], source: GeoSource, options:
     if (userPoint) {
       places.set(
         cityKey(raw),
-        toPlace(raw, { region: null, lat: userPoint.lat, lon: userPoint.lng }, options.preciseAddresses)
+        toPlace(raw, { region: null, lat: userPoint.lat, lon: userPoint.lng }, options.preciseAddresses, true)
       )
       statuses.set(raw, { status: "user-selected", note: "Точка выбрана на карте логистом" })
       continue

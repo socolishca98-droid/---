@@ -1,4 +1,5 @@
 import type { TripStageInput } from "../eta/trip"
+import { parseRouteDeadline } from "./deadline"
 
 /** The same ordered pickup/dropoff operations are used by estimate and execution. */
 export type ManualOperation = { kind: "load" | "unload"; orderId: string }
@@ -45,6 +46,7 @@ export interface ManualRouteSnapshot {
   vehicleId: string
   start: { lat: number; lng: number; label: string; kind: "driver" | "pickup" | "selected" }
   returnBase: { lat: number; lng: number; label: string } | null
+  returnBy?: string
   legs: Array<{ from: { lat: number; lng: number }; to: { lat: number; lng: number }; km: number; source: string }>
   economics: { revenue: number; knownCostRub: number; netRub: number; totalKm: number; status: string }
   orders: Array<{
@@ -79,6 +81,7 @@ export function parseManualRouteSnapshot(raw: string | null | undefined): Manual
       !Array.isArray(value.orders) ||
       !Array.isArray(value.legs) ||
       !value.economics ||
+      (value.returnBy !== undefined && !parseRouteDeadline(value.returnBy)) ||
       ![value.economics.revenue, value.economics.knownCostRub, value.economics.netRub, value.economics.totalKm].every(
         Number.isFinite
       ) ||

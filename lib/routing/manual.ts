@@ -1,3 +1,4 @@
+import { hoursUntilDeadline, parseRouteDeadline } from "./deadline"
 // lib/routing/manual.ts
 //
 // Серверный расчёт ручного маршрута.
@@ -45,13 +46,16 @@ export interface ManualEstimateRequest {
   operations?: unknown
   userPoints?: unknown
   maxHours?: number
+  returnBy?: string
   start?: { label: string; point: { lat: number; lng: number } }
+  destination?: { label: string; point: { lat: number; lng: number } }
   now?: Date
 }
 
 type FailureCode =
   | "invalid_user_points"
   | "invalid_start"
+  | "invalid_deadline"
   | "invalid_max_hours"
   | "invalid_order_ids"
   | "invalid_operations"
@@ -128,6 +132,7 @@ export type ManualEstimateSuccess = {
     gpsUpdatedAt: string | null
   }
   endBase: { lat: number; lng: number } | null
+  endLabel: string | null
   places: Record<string, { lat: number; lng: number }>
   orderPlaces: Record<string, { fromPoint: { lat: number; lng: number }; toPoint: { lat: number; lng: number } }>
   vehicle: {
@@ -193,6 +198,10 @@ function measuredStats(plan: RoutePlan, engine: DistanceEngine) {
 }
 
 export async function estimateManualRoute(input: ManualEstimateRequest): Promise<ManualEstimateResult> {
+  const now = input.now ?? new Date()
+  const returnBy = input.returnBy === undefined ? null : parseRouteDeadline(input.returnBy)
+  if (input.returnBy !== undefined && !returnBy)
+    return { ok: false, code: "invalid_deadline", error: "Некорректный срок завершения маршрута" }
   if (
     input.maxHours !== undefined &&
     (typeof input.maxHours !== "number" ||
@@ -202,24 +211,25 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   ) {
     return { ok: false, code: "invalid_max_hours", error: "Лимит рейса должен быть от 1 до 336 часов" }
   }
+  const validSelectedPoint = (value: ManualEstimateRequest["start"]) =>
+    value !== undefined &&
+    value !== null &&
+    typeof value.label === "string" &&
+    Boolean(value.label.trim()) &&
+    value.label.length <= 200 &&
+    value.point &&
+    typeof value.point.lat === "number" &&
+    Number.isFinite(value.point.lat) &&
+    Math.abs(value.point.lat) <= 90 &&
+    typeof value.point.lng === "number" &&
+    Number.isFinite(value.point.lng) &&
+    Math.abs(value.point.lng) <= 180 &&
+    (value.point.lat !== 0 || value.point.lng !== 0)
   const selectedStart = input.start
-  if (
-    selectedStart !== undefined &&
-    (!selectedStart ||
-      typeof selectedStart.label !== "string" ||
-      !selectedStart.label.trim() ||
-      selectedStart.label.length > 200 ||
-      !selectedStart.point ||
-      typeof selectedStart.point.lat !== "number" ||
-      !Number.isFinite(selectedStart.point.lat) ||
-      Math.abs(selectedStart.point.lat) > 90 ||
-      typeof selectedStart.point.lng !== "number" ||
-      !Number.isFinite(selectedStart.point.lng) ||
-      Math.abs(selectedStart.point.lng) > 180 ||
-      (selectedStart.point.lat === 0 && selectedStart.point.lng === 0))
-  ) {
+  if (selectedStart !== undefined && !validSelectedPoint(selectedStart))
     return { ok: false, code: "invalid_start", error: "Не удалось определить выбранную точку старта" }
-  }
+  if (input.destination !== undefined && !validSelectedPoint(input.destination))
+    return { ok: false, code: "invalid_start", error: "Не удалось определить выбранную точку возврата" }
   const orderIds = uniqueIds(input.orderIds)
   if (!orderIds || orderIds.length === 0 || orderIds.length > 50) {
     return { ok: false, code: "invalid_order_ids", error: "Передайте от 1 до 50 уникальных заказов" }
@@ -317,7 +327,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
     return { ok: false, code: "vehicle_not_found", error: "Машина не найдена" }
   }
   const vehicleOrg: VehicleRow = { ...vehicleRow, organisationId: input.organizationId }
-  if (input.returnToBase && !base && !selectedStart) {
+  if (input.returnToBase && !base && !selectedStart && !input.destination) {
     return { ok: false, code: "base_required", error: "Для возврата укажите координаты базы в настройках" }
   }
   const driver = input.driverId
@@ -475,7 +485,6 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
 
   // Location belongs to the selected driver only when that driver is
   // actually linked to this vehicle and the GPS fix is recent.
-  const now = input.now ?? new Date()
   const lat = driver?.latitude
   const lng = driver?.longitude
   const hasDriverLocation = Boolean(
@@ -516,12 +525,28 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
         }
       : firstPickup
   const vehicle = vehicleFromRow(vehicleOrg, start, settingsRow, base?.region ?? baseRegionHint)
+  const baseSettings = settingsFromOrg(settingsRow)
+  const deadlineHours = returnBy ? hoursUntilDeadline(returnBy, now, baseSettings.preparationHours) : null
+  if (deadlineHours !== null && deadlineHours <= 0)
+    return { ok: false, code: "infeasible", error: "До указанного срока не хватает времени на подготовку машины." }
   const settings = {
-    ...settingsFromOrg(settingsRow),
+    ...baseSettings,
     returnMode: "free" as const,
-    ...(input.maxHours !== undefined ? { maxRouteHours: input.maxHours } : {}),
+    maxRouteHours: Math.min(input.maxHours ?? baseSettings.maxRouteHours, deadlineHours ?? Infinity),
   }
-  const returnPlace = selectedStart ? start : base
+  let returnPlace: Place | null = selectedStart ? start : base
+  if (input.destination) {
+    const dest = input.destination
+    const destinationLookup = await loadPlacesGeo([dest.label], geoSource)
+    const known = destinationLookup.places.get(cityKey(dest.label))
+    returnPlace = {
+      id: `point:${dest.point.lat.toFixed(6)},${dest.point.lng.toFixed(6)}`,
+      city: dest.label,
+      point: dest.point,
+      region: known?.region ?? null,
+      timeZone: known?.timeZone ?? null,
+    }
+  }
   const includeReturn = Boolean(input.returnToBase && returnPlace)
 
   const regions = regionsFromRows([
@@ -555,7 +580,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
       vehicle,
       settings,
       distance,
-      now: input.now ?? new Date(),
+      now,
       stats: {
         consideredStates: 0,
         prunedStates: 0,
@@ -595,6 +620,8 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
   }
 
   const plan = result.plan
+  if (returnBy && plan.schedule.endAt.getTime() > returnBy.getTime())
+    return { ok: false, code: "infeasible", error: "Маршрут не успевает завершиться к указанному сроку." }
   const economics = {
     ...plan.economics,
     status:
@@ -672,6 +699,7 @@ export async function estimateManualRoute(input: ManualEstimateRequest): Promise
           : null,
     },
     endBase: includeReturn && returnPlace?.point ? returnPlace.point : null,
+    endLabel: includeReturn && returnPlace ? returnPlace.city : null,
     places: Object.fromEntries(
       cities.flatMap((raw) => {
         const place = located.places.get(cityKey(raw))

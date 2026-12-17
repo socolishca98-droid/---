@@ -224,6 +224,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         vehicle: route.vehicle,
         orders: route.orders,
         manualWaypoints,
+        manualReturnBy: plan?.returnBy ?? null,
         stats,
         economics,
         expenses: expenses.map((expense) => ({

@@ -471,6 +471,12 @@ export default function LogistRoutePage() {
                   </span>
                 </div>
 
+                {route.manualReturnBy ? (
+                  <p className="mt-2 rounded-lg bg-amber-500/10 p-2 text-[12px] text-foreground">
+                    Срок при планировании: {formatDateTime(route.manualReturnBy)} (время устройства). После изменений
+                    или задержек проверьте расчёт заново.
+                  </p>
+                ) : null}
                 <ol className="mt-2.5 space-y-2">
                   {flow.waypoints.map((point, index) => {
                     const last = index === flow.waypoints.length - 1

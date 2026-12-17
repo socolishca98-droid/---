@@ -17,7 +17,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
-import { REGIONS, bruteConsolidated, bruteSequential, makeConsolidatedCase } from "./consolidated-fixtures.mjs"
+import { REGIONS, bruteConsolidated, bruteSequential, makeConsolidatedCase, placeOf } from "./consolidated-fixtures.mjs"
 
 const require = createRequire(import.meta.url)
 const R = require("../.test-build/lib/routing/index.js")
@@ -308,5 +308,21 @@ test("сборка: первый и последующие подъезды со
         assert.equal(stop.place.id, previous.id, `погрузка ${stop.orderId} вне нулевого радиуса`)
       previous = stop.place
     }
+  }
+})
+
+test("раздельные старт и возврат: рекомендация совпадает с независимым перебором", async () => {
+  for (let seed = 1; seed <= 6; seed += 1) {
+    const tile = makeConsolidatedCase(seed, "corridor")
+    tile.vehicle.returnBase = placeOf("Москва")
+    const result = await planOf(tile)
+    const best = result.recommended ?? result.variants[0]
+    assert.ok(best, `seed ${seed}: плана нет`)
+    const target = Math.max(bruteConsolidated(tile).net, bruteSequential(tile).net)
+    assert.ok(
+      Math.abs(best.economics.netCommittedRub - target) <= 1,
+      `seed ${seed}: ${best.economics.netCommittedRub} против ${target}`
+    )
+    assert.ok(R.validatePlan(best, tile.orders, tile.vehicle, tile.settings).ok)
   }
 })

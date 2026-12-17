@@ -17,9 +17,7 @@ import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 
 const require = createRequire(import.meta.url)
-const { mapBoardsLoad, collectCityIds } = require(
-  "../.test-build/lib/ati/boards-mapping.js",
-)
+const { mapBoardsLoad, collectCityIds } = require("../.test-build/lib/ati/boards-mapping.js")
 
 /** Города: 1257 Подольск (МО), 3022 Измир (вне справочника РФ). */
 const CITIES = new Map([
@@ -76,10 +74,7 @@ test("тип кузова и погрузки подписями", () => {
 })
 
 test("без цены (торг) — rate пустой", () => {
-  const mapped = mapBoardsLoad(
-    boardsLoad({ Payment: { SumWithNDS: 0, SumWithoutNDS: 0, RateSum: 0 } }),
-    CITIES
-  )
+  const mapped = mapBoardsLoad(boardsLoad({ Payment: { SumWithNDS: 0, SumWithoutNDS: 0, RateSum: 0 } }), CITIES)
   assert.equal(mapped.rate.priceNds, undefined)
   assert.equal(mapped.rate.price, undefined)
 })
@@ -99,4 +94,10 @@ test("FirmId фрахтователя переносится для дозапр
   assert.equal(mapped.firm.id, "2465093")
   // Имя фрахтователя приходит только карточкой фирмы — в грузе его нет
   assert.equal(mapped.firm.name, null)
+})
+
+test("byboards: сохраняет только идентификатор указанного контакта, включая ноль", () => {
+  assert.equal(mapBoardsLoad({ Id: "x", ContactId1: 0 }, new Map()).contactId, 0)
+  assert.equal(mapBoardsLoad({ Id: "x", ContactId1: 17 }, new Map()).contactId, 17)
+  assert.equal(mapBoardsLoad({ Id: "x" }, new Map()).contactId, null)
 })

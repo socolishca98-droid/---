@@ -91,7 +91,6 @@ export function useJsonApi<T>(url: string | null): JsonApiState<T> {
           const body = await res.json().catch(() => ({}))
           const message = (body as { error?: string }).error || `Ошибка ${res.status}`
           if (isTransient(res.status) && attempt < 2) {
-            attempt += 1
             throw new Error(`${message}||retry`)
           }
           throw new Error(message)
@@ -111,14 +110,16 @@ export function useJsonApi<T>(url: string | null): JsonApiState<T> {
           attempt += 1
           if (timerRef.current) clearTimeout(timerRef.current)
           retryScheduled = true
-          timerRef.current = setTimeout(() => {
-            void load()
-          }, 1200 * (attempt + 1))
+          timerRef.current = setTimeout(
+            () => {
+              timerRef.current = null
+              void load()
+            },
+            1200 * (attempt + 1)
+          )
           return
         }
-        setError(
-          networkFailure ? "Нет соединения. Проверьте интернет и повторите." : raw.replace("||retry", ""),
-        )
+        setError(networkFailure ? "Нет соединения. Проверьте интернет и повторите." : raw.replace("||retry", ""))
       } finally {
         // Ошибка уже показана, повтор запланирован — иначе закрываем запрос:
         // скелетон гасим, очередь проверяем.
@@ -130,7 +131,12 @@ export function useJsonApi<T>(url: string | null): JsonApiState<T> {
 
     return () => {
       cancelled = true
-      if (timerRef.current) clearTimeout(timerRef.current)
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+        timerRef.current = null
+        // The cancelled retry will never run its finally block.
+        inFlightRef.current = false
+      }
     }
   }, [url, tick])
 
@@ -151,11 +157,13 @@ export async function apiSend<T = unknown>(
   url: string,
   method: "POST" | "PATCH" | "PUT" | "DELETE",
   body?: unknown,
+  signal?: AbortSignal
 ): Promise<ApiMutationResult<T>> {
   try {
     const res = await fetch(url, {
       method,
       credentials: "include",
+      signal,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     })

@@ -127,7 +127,7 @@ function likelyPairs(orders: LoadOrder[], vehicles: Vehicle[]) {
     for (const order of orders) {
       pairs.push({ a: vehicle.homeBase, b: order.pickup, mode: "deadhead" })
       pairs.push({ a: order.pickup, b: order.delivery, mode: "loaded" })
-      pairs.push({ a: order.delivery, b: vehicle.homeBase, mode: "deadhead" })
+      pairs.push({ a: order.delivery, b: vehicle.returnBase ?? vehicle.homeBase, mode: "deadhead" })
       for (const other of orders) {
         if (other.id === order.id) continue
         pairs.push({ a: order.delivery, b: other.pickup, mode: "deadhead" })

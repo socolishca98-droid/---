@@ -81,9 +81,7 @@ test("расстояния: упавший маршрутизатор пониж
   }
   const engine = new D.DistanceEngine({ osrmUrl: "http://osrm:5000", regions: [], fetchImpl: failing })
   const pairs = [DOMODEDOVO, TULA, VORONEZH, LIPETSK, RYAZAN].flatMap((a) =>
-    [DOMODEDOVO, TULA, VORONEZH, LIPETSK, RYAZAN]
-      .filter((b) => b.id !== a.id)
-      .map((b) => ({ a, b, mode: "loaded" })),
+    [DOMODEDOVO, TULA, VORONEZH, LIPETSK, RYAZAN].filter((b) => b.id !== a.id).map((b) => ({ a, b, mode: "loaded" }))
   )
   await engine.prefetch(pairs)
 
@@ -135,6 +133,59 @@ test("расстояния: регион участка берётся стро�
   // Более строгий из двух регионов: скорость 45, коэффициент 1,35.
   assert.ok(
     Math.abs(forward.hours - forward.km / 45) < 0.001,
-    `скорость участка должна быть 45 км/ч (строже из двух регионов), получено ${forward.hours} ч на ${forward.km} км`,
+    `скорость участка должна быть 45 км/ч (строже из двух регионов), получено ${forward.hours} ч на ${forward.km} км`
   )
+})
+
+test("расстояния: километраж объявления не подменяет соседний груз и кэш дороги", async () => {
+  const store = {
+    load: async () => [
+      {
+        from: DOMODEDOVO.id,
+        to: TULA.id,
+        mode: "loaded",
+        km: 315,
+        source: "osrm",
+        provider: "fixture",
+        measuredAt: new Date(),
+      },
+    ],
+    save: async () => {},
+  }
+  const engine = new D.DistanceEngine({ regions: [], store })
+  await engine.prefetch([{ a: DOMODEDOVO, b: TULA, mode: "loaded" }])
+  assert.equal(engine.segment(DOMODEDOVO, TULA, "loaded").km, 315)
+  assert.equal(engine.segment(DOMODEDOVO, TULA, "loaded", { exchangeKm: 240 }).km, 240)
+  assert.equal(engine.segment(DOMODEDOVO, TULA, "loaded", { exchangeKm: 390 }).km, 390)
+  assert.equal(
+    engine.segment(DOMODEDOVO, TULA, "loaded").km,
+    315,
+    "общая дорога не должна заменяться километражом одного груза"
+  )
+  const fresh = new D.DistanceEngine({ regions: [] })
+  assert.equal(fresh.segment(DOMODEDOVO, TULA, "loaded", { exchangeKm: 240 }).km, 240)
+  assert.equal(fresh.segment(DOMODEDOVO, TULA, "loaded", { exchangeKm: 390 }).km, 390)
+  assert.equal(fresh.segment(DOMODEDOVO, TULA, "loaded").source, "estimate")
+})
+
+test("расстояния: старый кэш объявления не считается общей измеренной дорогой", async () => {
+  const store = {
+    load: async () => [
+      {
+        from: DOMODEDOVO.id,
+        to: TULA.id,
+        mode: "loaded",
+        km: 999,
+        source: "exchange",
+        provider: "exchange",
+        measuredAt: new Date(),
+      },
+    ],
+    save: async () => {},
+  }
+  const engine = new D.DistanceEngine({ regions: [], store })
+  await engine.prefetch([{ a: DOMODEDOVO, b: TULA, mode: "loaded" }])
+  const segment = engine.segment(DOMODEDOVO, TULA, "loaded")
+  assert.equal(segment.source, "estimate")
+  assert.notEqual(segment.km, 999)
 })
