@@ -60,9 +60,13 @@ export function LogistHeader({
   }, [])
 
   return (
-    <header ref={headerRef} className="lm-header sticky top-0 z-30" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+    <header
+      ref={headerRef}
+      className={`lm-header ${pathname?.startsWith("/lm/routes/assistant") ? "relative" : "sticky top-0 z-30"}`}
+      style={{ paddingTop: "env(safe-area-inset-top)" }}
+    >
       <div
-        className={`mx-auto flex max-w-md items-center gap-2 px-4 py-3 lg:px-6 lg:py-3.5 ${panelWidth(pathname)} lg:pl-[calc(250px+24px)]`}
+        className={`mx-auto flex max-w-md items-center py-3 lg:py-3.5 ${panelWidth(pathname)} ${pathname?.startsWith("/lm/routes/assistant") ? "gap-1 px-3 lg:gap-2 lg:px-6" : "gap-2 px-4 lg:px-6 lg:pl-[calc(250px+24px)]"}`}
       >
         {back ? (
           <Link
@@ -75,7 +79,9 @@ export function LogistHeader({
         ) : null}
 
         <div className="min-w-0 flex-1">
-          <h1 className="line-clamp-2 break-words text-[17px] font-semibold leading-tight tracking-tight text-foreground">
+          <h1
+            className={`line-clamp-2 break-words font-semibold leading-tight tracking-tight text-foreground ${pathname?.startsWith("/lm/routes/assistant") ? "text-[16px] lg:text-[17px]" : "text-[17px]"}`}
+          >
             {title}
           </h1>
           {subtitle ? <p className="truncate text-[12px] text-muted-foreground">{subtitle}</p> : null}

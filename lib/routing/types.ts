@@ -402,6 +402,8 @@ export interface RoutePlan {
   vehicleId: string
   model: "sequential" | "consolidated"
   orderIds: string[]
+  /** Выручка каждого заказа, рассчитанная теми же правилами, что и итог. */
+  orderRevenues?: Array<{ orderId: string; amount: number }>
   stops: PlannedStop[]
   segments: PlannedSegment[]
   schedule: Schedule

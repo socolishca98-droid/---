@@ -376,6 +376,7 @@ export function materialize(
   // Подтверждённая часть выручки: только заказы с ценой из источника или с
   // согласованной ценой. Остальное — расчёт Loginex, и это не деньги.
   let confirmedRevenue = 0
+  const orderRevenues: Array<{ orderId: string; amount: number }> = []
   let waitingHours = 0
   let handlingTotal = 0
   const stops: PlannedStop[] = []
@@ -493,6 +494,7 @@ export function materialize(
       const orderKm = carriedDistance.get(order.id) ?? 0
       const orderRevenue = order.rate.basis === "perKm" ? order.rate.amount * Math.max(orderKm, 0) : order.rate.amount
       revenue += orderRevenue
+      orderRevenues.push({ orderId: order.id, amount: orderRevenue })
       if (rateStatus(order.rate) === "CONFIRMED") confirmedRevenue += orderRevenue
     }
   }
@@ -667,6 +669,17 @@ export function materialize(
             ],
           },
   })
+  // Экономика округляется до рубля. Распределяем дробные остатки по грузам,
+  // чтобы сумма показанных плеч точно совпадала с общей выручкой.
+  const rounding = orderRevenues.map((item, index) => ({ index, fraction: item.amount - Math.floor(item.amount) }))
+  for (const item of orderRevenues) item.amount = Math.floor(item.amount)
+  let remainder = economics.revenue - orderRevenues.reduce((sum, item) => sum + item.amount, 0)
+  rounding.sort((a, b) => b.fraction - a.fraction || a.index - b.index)
+  for (const item of rounding) {
+    if (remainder <= 0) break
+    orderRevenues[item.index].amount += 1
+    remainder -= 1
+  }
   for (const gap of economics.gaps) {
     const note = `${gap.article}: ${gap.reason}`
     if (!assumptions.includes(note)) assumptions.push(note)
@@ -724,6 +737,7 @@ export function materialize(
     vehicleId: vehicle.id,
     model: options.model,
     orderIds,
+    orderRevenues,
     stops,
     segments,
     schedule,

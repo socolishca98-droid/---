@@ -32,7 +32,7 @@ export function LogistBottomNav() {
     <nav
       aria-label="Основная навигация"
       data-lm-bottom-nav
-      className="lm-dock fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 z-40 mx-auto max-w-md lg:hidden"
+      className={`lm-dock mx-auto max-w-md lg:hidden ${pathname?.startsWith("/lm/routes/assistant") ? "relative mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))]" : "fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 z-40"}`}
     >
       <div className="relative flex items-stretch justify-between p-1.5">
         {activeIndex >= 0 ? (

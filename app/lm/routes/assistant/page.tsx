@@ -17,6 +17,8 @@
 
 "use client"
 
+import "./assistant.css"
+
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -80,6 +82,7 @@ import {
   routeMapPoints,
   explainVehicleMismatch,
   isFresh as isFreshLoad,
+  loadPrice,
   suggestVehicleFor,
   loadFitsVehicle,
   bodyMismatchText,
@@ -186,6 +189,7 @@ type ApiLoadRow = {
   volume: number | null
   cargoType: string | null
   price: number | null
+  priceStatus?: BuilderLoad["priceStatus"]
   vatIncluded: boolean
   loadingDate: string | null
   firmName: string | null
@@ -313,6 +317,7 @@ export default function RouteAssistantPage() {
       cargoType: string | null
       price: number | null
       agreedPrice: number | null
+      priceStatus?: BuilderLoad["priceStatus"]
       updatedAt: string
       distance: number | null
       clientName: string | null
@@ -905,6 +910,7 @@ export default function RouteAssistantPage() {
           cargoType: row.cargoType,
           truckType: (row as { truckType?: string | null }).truckType ?? null,
           priceRub: row.price,
+          priceStatus: row.priceStatus ?? null,
           priceWithNds: row.vatIncluded ? row.price : null,
           distanceKm: row.distance,
           firmName: row.firmName,
@@ -930,6 +936,7 @@ export default function RouteAssistantPage() {
           volumeM3: order.volume,
           cargoType: order.cargoType,
           priceRub: order.agreedPrice ?? order.price,
+          priceStatus: order.agreedPrice && order.agreedPrice > 0 ? "CONFIRMED" : (order.priceStatus ?? null),
           priceWithNds: null,
           distanceKm: order.distance,
           firmName: order.clientName,
@@ -1176,7 +1183,6 @@ export default function RouteAssistantPage() {
           load.status === "new" &&
           // Прошедшая дата загрузки — не кандидат: ехать некуда
           isFreshLoad(load) &&
-          (load.priceWithNds ?? load.priceRub ?? 0) > 0 &&
           shortCity(load.fromCity) !== "—" &&
           shortCity(load.toCity) !== "—"
       ),
@@ -1706,7 +1712,7 @@ export default function RouteAssistantPage() {
           const nowIds = after.legs.map((leg) => leg.load.id).join(",")
           if (before && wasIds !== nowIds) {
             toast.success(
-              `Маршрут пересобран: ${after.legs.length} плеч, ${formatMoney(after.netProfitRub ?? after.totalRevenue)} прибыли`
+              `Маршрут пересобран: ${after.legs.length} плеч${after.netProfitRub !== null ? `, остаток по расчёту ${formatMoney(after.netProfitRub)}` : ""}`
             )
           }
         }
@@ -1941,6 +1947,7 @@ export default function RouteAssistantPage() {
         cargoType: row.cargoType,
         truckType: row.truckType ?? null,
         priceRub: row.price,
+        priceStatus: row.priceStatus ?? null,
         priceWithNds: row.vatIncluded ? row.price : null,
         distanceKm: row.distance,
         firmName: row.firmName,
@@ -2183,6 +2190,7 @@ export default function RouteAssistantPage() {
           cargoType: row.cargoType,
           truckType: row.truckType ?? null,
           priceRub: row.price,
+          priceStatus: row.priceStatus ?? null,
           priceWithNds: row.vatIncluded ? row.price : null,
           distanceKm: row.distance,
           firmName: row.firmName,
@@ -2316,6 +2324,7 @@ export default function RouteAssistantPage() {
         cargoType: row.cargoType,
         truckType: row.truckType ?? null,
         priceRub: row.price,
+        priceStatus: row.priceStatus ?? null,
         priceWithNds: row.vatIncluded ? row.price : null,
         distanceKm: row.distance,
         firmName: row.firmName,
@@ -2422,7 +2431,7 @@ export default function RouteAssistantPage() {
   }
 
   function confirmRate() {
-    if (!rateLoadId || !route?.legs.some((leg) => leg.load.id === rateLoadId)) return
+    if (!rateLoadId || !loadsForScreen.some((load) => load.id === rateLoadId)) return
     const raw = rateInput.trim().replace(/\s/g, "")
     const rate = Number(raw)
     if (!/^\d+$/.test(raw) || !Number.isSafeInteger(rate) || rate <= 0 || rate > 2147483647) {
@@ -2951,6 +2960,28 @@ export default function RouteAssistantPage() {
                 : "Серверная копия не подтверждена; проверьте сообщение выше."}
           </p>
         ) : null}
+        {!error &&
+        !loading &&
+        !draftToRestore &&
+        !draftCorrupt &&
+        !remoteCandidate &&
+        phase !== "building" &&
+        phase !== "sending" ? (
+          <UnpricedLoads
+            loads={loadsForScreen.filter(
+              (load) =>
+                load.status === "new" && isFreshLoad(load) && loadPrice(load) <= 0 && !excludeIds.includes(load.id)
+            )}
+            agreedPrices={agreedPrices}
+            calls={calls}
+            phones={phones}
+            contactBusy={contactBusy}
+            onFetchPhone={(id) => void fetchPhone(id)}
+            onSavePhone={(id, phone) => void fetchPhone(id, phone)}
+            onAgree={(id) => markCall(id, "agreed")}
+            onBuild={() => runBuild(startCity, keepRef.current, excludeRef.current, maxHours, true)}
+          />
+        ) : null}
         {scope && draftKey && scope !== draftKey ? null : remoteStatus === "loading" && scope ? (
           <ListSkeleton rows={3} />
         ) : draftToRestore || draftCorrupt || remoteCandidate ? null : error ? (
@@ -3130,6 +3161,141 @@ export default function RouteAssistantPage() {
         )}
       </div>
     </>
+  )
+}
+
+/** Грузы без ставки доступны для звонка до построения маршрута. */
+function UnpricedLoads({
+  loads,
+  agreedPrices,
+  calls,
+  phones,
+  contactBusy,
+  onFetchPhone,
+  onSavePhone,
+  onAgree,
+  onBuild,
+}: {
+  loads: BuilderLoad[]
+  agreedPrices: Record<string, number>
+  calls: Record<string, CallStatus>
+  phones: Record<string, string>
+  contactBusy: string | null
+  onFetchPhone: (id: string) => void
+  onSavePhone: (id: string, phone: string) => void
+  onAgree: (id: string) => void
+  onBuild: () => void
+}) {
+  const [visible, setVisible] = useState(6)
+  const [manualPhones, setManualPhones] = useState<Record<string, string>>({})
+  if (loads.length === 0) return null
+  const agreed = loads.some((load) => calls[load.id] === "agreed" && agreedPrices[load.id] > 0)
+  return (
+    <details className="mb-4 rounded-xl border border-amber-500/35 bg-card">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Грузы без ставки · {loads.length}</summary>
+      <div className="space-y-2 border-t border-border p-3">
+        <p className="text-sm text-muted-foreground">
+          Без согласованной цены груз не участвует в расчёте. Уточните сумму у фрахтователя, затем пересоберите маршрут.
+          Подходящая машина и сроки проверяются при сборке.
+        </p>
+        {loads.slice(0, visible).map((load) => {
+          const phone = telHref(phones[load.id] ?? load.contactPhone)
+          return (
+            <div key={load.id} className="min-w-0 rounded-lg border border-border p-3 text-sm [overflow-wrap:anywhere]">
+              <p className="font-medium">
+                {shortCity(load.fromCity)} → {shortCity(load.toCity)}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                {load.firmName || "Фрахтователь не указан"}
+                {load.loadingDate ? ` · загрузка ${formatDateShort(String(load.loadingDate))}` : ""} ·{" "}
+                {agreedPrices[load.id] > 0
+                  ? `${calls[load.id] === "agreed" ? "согласовано" : "сохранено, уточните"} ${formatMoney(agreedPrices[load.id])}`
+                  : load.priceStatus === "ESTIMATED"
+                    ? "ставка оценочная — нужно согласовать"
+                    : "ставка не указана"}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {phone ? (
+                  <a
+                    href={phone}
+                    className="inline-flex min-h-[40px] items-center rounded-lg border border-border px-3"
+                  >
+                    Позвонить
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onFetchPhone(load.id)}
+                    disabled={contactBusy !== null}
+                    className="min-h-[40px] rounded-lg border border-border px-3 disabled:opacity-50"
+                  >
+                    {contactBusy === load.id ? "Получаем…" : "Контакты"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onAgree(load.id)}
+                  className="min-h-[40px] rounded-lg border border-border px-3"
+                >
+                  Ввести согласованную ставку
+                </button>
+              </div>
+              {load.firmUrl ? (
+                <a
+                  href={load.firmUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-block underline"
+                >
+                  Открыть фирму в ATI
+                </a>
+              ) : null}
+              {!phone ? (
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-muted-foreground underline">Ввести телефон вручную</summary>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <input
+                      aria-label={`Телефон ${load.firmName || "фрахтователя"}`}
+                      type="tel"
+                      value={manualPhones[load.id] ?? ""}
+                      onChange={(event) => setManualPhones((prev) => ({ ...prev, [load.id]: event.target.value }))}
+                      placeholder="+7 900 000-00-00"
+                      className="min-h-[40px] min-w-0 flex-1 rounded-lg border border-border bg-background px-3"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => onSavePhone(load.id, manualPhones[load.id] ?? "")}
+                      disabled={contactBusy !== null}
+                      className="min-h-[40px] rounded-lg border border-border px-3 disabled:opacity-50"
+                    >
+                      Сохранить
+                    </button>
+                  </div>
+                </details>
+              ) : null}
+            </div>
+          )
+        })}
+        {visible < loads.length ? (
+          <button
+            type="button"
+            onClick={() => setVisible((count) => count + 6)}
+            className="min-h-[40px] rounded-lg border border-border px-3 text-sm"
+          >
+            Показать ещё
+          </button>
+        ) : null}
+        {agreed ? (
+          <button
+            type="button"
+            onClick={onBuild}
+            className="min-h-[44px] rounded-lg bg-amber-500 px-4 text-sm font-semibold text-zinc-950"
+          >
+            Построить с согласованными ставками
+          </button>
+        ) : null}
+      </div>
+    </details>
   )
 }
 
@@ -3508,386 +3674,421 @@ function SetupPhase({
   const [advancedOpen, setAdvancedOpen] = useState(false)
 
   const body = (
-    <div className="space-y-5 lg:mx-auto lg:max-w-3xl">
-      {/* Откуда едем */}
-      <Card>
-        <label className="block text-[13px] font-medium text-foreground">Откуда едете (база или город машины)</label>
-        <div className="mt-2 flex items-center gap-2 rounded-xl border border-border bg-background px-3">
-          <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <input
-            value={startCity}
-            onChange={(event) => setStartCity(event.target.value)}
-            placeholder="Город, откуда едем"
-            className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground/70"
-          />
-        </div>
-
-        {/* База СВОЕЙ организации. У каждой компании адрес свой, и маршрут
-            обязан начинаться от её стоянки, а не от города по умолчанию. */}
-        {baseCity.trim() ? (
-          <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-snug text-muted-foreground">
-            <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              Ваша база из настроек: <span className="text-foreground">{baseCity.trim()}</span>. Маршрут начинается от
-              выбранной выше точки.
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)] lg:items-start lg:gap-5">
+      <div className="min-w-0 space-y-4">
+        {/* Откуда едем */}
+        <Card className="assistant-panel">
+          <div className="mb-5 flex items-start gap-3">
+            <span className="assistant-section-icon">
+              <MapPin className="h-4 w-4" />
             </span>
-          </p>
-        ) : (
-          <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
-            Адрес базы не указан в настройках автопарка — помощник строит от введённого города.
-          </p>
-        )}
-
-        <label className="mt-4 block text-[13px] font-medium text-foreground" htmlFor="route-return-city">
-          Куда вернуть машину
-        </label>
-        <input
-          id="route-return-city"
-          maxLength={200}
-          value={returnCity}
-          onChange={(event) => setReturnCity(event.target.value)}
-          placeholder={startCity.trim() ? `Как старт: ${startCity}` : "Как точка старта"}
-          className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px]"
-        />
-        <p className="mt-1 text-[12px] text-muted-foreground">
-          Оставьте пустым для возврата к месту старта. Время и расходы на возврат входят в расчёт.
-        </p>
-        {baseCity.trim() ? (
-          <button type="button" onClick={() => setReturnCity(baseCity)} className="mt-2 min-h-[40px] text-sm underline">
-            Вернуть на базу: {baseCity}
-          </button>
-        ) : null}
-
-        {pointsLoading ? (
-          <p className="mt-2 text-[12px] text-muted-foreground">Считаю расстояния между городами биржи…</p>
-        ) : noStartPoint ? (
-          <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
-            Нет координат выбранной точки старта. Укажите город из справочника или полный адрес с номером дома —
-            помощник попробует определить его координаты при построении.
-          </p>
-        ) : null}
-
-        {topFromCities.length > 0 ? (
-          <div className="mt-2.5">
-            <p className="text-[12px] text-muted-foreground">Грузы есть вот в этих городах — ближе к вашей базе:</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {topFromCities.map((row) => (
-                <button
-                  key={row.city}
-                  type="button"
-                  onClick={() => setStartCity(row.city)}
-                  className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
-                    startCity === row.city
-                      ? "border-primary/40 bg-primary/15 text-amber-400"
-                      : "border-border text-foreground/90"
-                  }`}
-                >
-                  {row.city}
-                  {row.km !== null ? ` · ${row.km} км` : ` · ${row.count} груз(а)`}
-                </button>
-              ))}
+            <div>
+              <h2 className="assistant-section-title">Маршрут</h2>
+              <p className="assistant-section-subtitle">Укажите старт и точку возврата</p>
             </div>
           </div>
-        ) : null}
-      </Card>
+          <label htmlFor="route-start-city" className="block text-[13px] font-medium text-foreground">
+            Откуда едете
+          </label>
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-border bg-background px-3">
+            <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <input
+              id="route-start-city"
+              value={startCity}
+              onChange={(event) => setStartCity(event.target.value)}
+              placeholder="Город, откуда едем"
+              className="h-12 min-w-0 flex-1 bg-transparent text-[15px] text-foreground outline-none placeholder:text-muted-foreground/70"
+            />
+          </div>
 
-      {/* Грузы на бирже — те самые «заказы». Без этого списка пользователь
-          видит только названия городов и спрашивает «где заказы?». */}
-      {nearestLoads.length > 0 ? (
+          {/* База СВОЕЙ организации. У каждой компании адрес свой, и маршрут
+            обязан начинаться от её стоянки, а не от города по умолчанию. */}
+          {baseCity.trim() ? (
+            <p className="mt-2 flex items-start gap-1.5 text-[12px] leading-snug text-muted-foreground">
+              <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Ваша база из настроек: <span className="text-foreground">{baseCity.trim()}</span>. Маршрут начинается от
+                выбранной выше точки.
+              </span>
+            </p>
+          ) : (
+            <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
+              Адрес базы не указан в настройках автопарка — помощник строит от введённого города.
+            </p>
+          )}
+
+          <label className="mt-4 block text-[13px] font-medium text-foreground" htmlFor="route-return-city">
+            Куда вернуть машину
+          </label>
+          <input
+            id="route-return-city"
+            maxLength={200}
+            value={returnCity}
+            onChange={(event) => setReturnCity(event.target.value)}
+            placeholder={startCity.trim() ? `Как старт: ${startCity}` : "Как точка старта"}
+            className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px]"
+          />
+          <p className="mt-1 text-[12px] text-muted-foreground">
+            Оставьте пустым для возврата к месту старта. Время и расходы на возврат входят в расчёт.
+          </p>
+          {baseCity.trim() ? (
+            <button
+              type="button"
+              onClick={() => setReturnCity(baseCity)}
+              className="mt-2 min-h-[40px] text-sm underline"
+            >
+              Вернуть на базу: {baseCity}
+            </button>
+          ) : null}
+
+          {pointsLoading ? (
+            <p className="mt-2 text-[12px] text-muted-foreground">Считаю расстояния между городами биржи…</p>
+          ) : noStartPoint ? (
+            <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
+              Нет координат выбранной точки старта. Укажите город из справочника или полный адрес с номером дома —
+              помощник попробует определить его координаты при построении.
+            </p>
+          ) : null}
+
+          {topFromCities.length > 0 ? (
+            <details className="mt-4 border-t border-border/70 pt-3">
+              <summary className="cursor-pointer text-[12px] text-muted-foreground">Города с грузами рядом</summary>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {topFromCities.map((row) => (
+                  <button
+                    key={row.city}
+                    type="button"
+                    onClick={() => setStartCity(row.city)}
+                    className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
+                      startCity === row.city
+                        ? "border-primary/40 bg-primary/15 text-amber-400"
+                        : "border-border text-foreground/90"
+                    }`}
+                  >
+                    {row.city}
+                    {row.km !== null ? ` · ${row.km} км` : ` · ${row.count} груз(а)`}
+                  </button>
+                ))}
+              </div>
+            </details>
+          ) : null}
+        </Card>
+
+        {/* Машина */}
+        <Card className="assistant-panel">
+          <div className="mb-4 flex items-start gap-3">
+            <span className="assistant-section-icon">
+              <Truck className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="assistant-section-title">Машина</h2>
+              <p className="assistant-section-subtitle">Подбор с учётом вместимости</p>
+            </div>
+          </div>
+          {vehicles.length === 0 ? (
+            <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">
+              {allVehiclesBusy
+                ? "Все машины заняты или на ТО. Маршрут всё равно можно построить — машину назначите позже."
+                : "Свободных машин нет. Маршрут всё равно можно построить — машину назначите позже."}
+            </p>
+          ) : (
+            <div className="mt-2 space-y-1.5">
+              {vehicles.map((vehicle) => {
+                const active = (vehicleId || vehicles[0]?.id) === vehicle.id
+                const vehicleDriver = drivers.find((item) => item.vehicleId === vehicle.id) ?? null
+                // Сколько грузов пула влезает именно в эту машину — ДО нажатия.
+                // Иначе логист выбирает пятитонку вслепую и упирается в провал.
+                const fitsCount = fitLoads.filter((load) => loadFitsVehicle(load, vehicle)).length
+                return (
+                  <button
+                    key={vehicle.id}
+                    type="button"
+                    onClick={() => setVehicleId(vehicle.id)}
+                    className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left active:opacity-70 ${
+                      active ? "border-primary/40 bg-primary/10" : "border-border"
+                    }`}
+                  >
+                    <Truck className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-medium text-foreground">{vehicle.plate}</span>
+                      <span className="mt-0.5 block text-[12px] text-muted-foreground">
+                        {vehicle.type ?? "машина"}
+                        {vehicle.capacity ? ` · ${formatWeightKg(vehicle.capacity)}` : ""}
+                        {vehicleDriver ? ` · ${vehicleDriver.name}` : " · водитель не закреплён"}
+                      </span>
+                      {fitsCount === 0 ? (
+                        <span className="mt-0.5 block text-[11.5px] text-warning">
+                          Ни один груз из пула не подходит
+                        </span>
+                      ) : null}
+                    </span>
+                    {active ? <Check className="h-4 w-4 shrink-0 text-amber-400" /> : null}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {selected && !driver ? (
+            <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
+              За {selected.plate} не закреплён водитель — при отправке назначим свободного.
+            </p>
+          ) : null}
+          {selected ? <VehicleFitNote vehicle={selected} loads={fitLoads} /> : null}
+        </Card>
+
+        {/* Насколько едем — главный рычаг, он на виду */}
+        <Card className="assistant-panel">
+          <div className="mb-4 flex items-start gap-3">
+            <span className="assistant-section-icon">
+              <Clock className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="assistant-section-title">Время в рейсе</h2>
+              <p className="assistant-section-subtitle">Лимит с учётом дороги, операций и возврата</p>
+            </div>
+          </div>
+          <label htmlFor="route-deadline" className="mt-3 block text-[13px] font-medium">
+            Вернуть машину не позднее (необязательно)
+          </label>
+          <input
+            id="route-deadline"
+            type="datetime-local"
+            value={deadlineLocalValue(returnBy)}
+            onChange={(event) => {
+              const value = event.target.value
+              if (!value) {
+                setReturnBy("")
+                return
+              }
+              const date = new Date(value)
+              if (!Number.isFinite(date.getTime()) || deadlineLocalValue(date.toISOString()) !== value) {
+                toast.error("Проверьте дату и время с учётом часового пояса устройства.")
+                return
+              }
+              setReturnBy(date.toISOString())
+            }}
+            className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px]"
+          />
+          <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">
+            Время устройства. Для открытого рейса срок относится к его завершению, без возврата.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {HOURS_STEPS.map((hours) => (
+              <button
+                key={hours}
+                type="button"
+                onClick={() => setMaxHours(hours)}
+                className={`min-h-[38px] rounded-md border px-3 text-[13px] active:opacity-70 ${
+                  maxHours === hours
+                    ? "border-primary/40 bg-primary/15 text-amber-400"
+                    : "border-border text-foreground/90"
+                }`}
+              >
+                {hoursLabel(hours)}
+              </button>
+            ))}
+          </div>
+          <details className="mt-3 text-[12px] leading-relaxed text-muted-foreground">
+            <summary className="cursor-pointer text-foreground/80">Как считается время</summary>
+            <p className="mt-2">
+              Учитываются около 55 км/ч с грузом, погрузка и выгрузка, расчётный отдых и ожидание. Действуют и выбранный
+              лимит, и срок возврата; фактическое прибытие может отличаться.
+            </p>
+          </details>
+        </Card>
+
+        {/* Тонкая настройка: логист заходит сюда редко, поэтому свёрнуто */}
         <Card>
-          <p className="text-[13px] font-medium text-foreground">Грузы на бирже — ближе к вашей базе</p>
-          <div className="mt-2 divide-y divide-border">
-            {/* Строка груза — нажимаемая. Логист видел «Ярославль →
+          <button
+            type="button"
+            onClick={() => setAdvancedOpen((value) => !value)}
+            className="flex min-h-[40px] w-full items-center justify-between gap-2 text-left active:opacity-70"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium text-foreground">Тонкая настройка</span>
+              <span className="mt-0.5 block text-[12px] text-muted-foreground">
+                радиус первого груза {startRadiusKm} км · грузы «по пути» {detourKm} км
+              </span>
+            </span>
+            {advancedOpen ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
+          </button>
+
+          {advancedOpen ? (
+            <div className="mt-3 space-y-4 border-t border-border pt-3">
+              <div>
+                <p className="text-[13px] font-medium text-foreground">Радиус поиска от старта</p>
+                <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+                  Насколько километров от начала маршрута ищем первый груз. Грузов из вашего города нет — помощник
+                  возьмёт ближайший в этом радиусе. Порожний выезд уже учтён в прибыли.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {[100, 200, 300, 500, 800, 1200].map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setStartRadiusKm(value)}
+                      className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
+                        startRadiusKm === value
+                          ? "border-primary/40 bg-primary/15 text-amber-400"
+                          : "border-border text-foreground/90"
+                      }`}
+                    >
+                      {value} км
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[13px] font-medium text-foreground">Грузы «по пути»</p>
+                <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+                  Насколько в стороне от маршрута берём следующие грузы — так цепочка не обрывается на одном плече.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {[50, 100, 150, 300].map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setDetourKm(value)}
+                      className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
+                        detourKm === value
+                          ? "border-primary/40 bg-primary/15 text-amber-400"
+                          : "border-border text-foreground/90"
+                      }`}
+                    >
+                      {value} км
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </Card>
+      </div>
+      <aside className="min-w-0 space-y-4">
+        {/* Действие доступно сразу после основных настроек. */}
+        <Card className="assistant-action-panel">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="assistant-section-title">Подбор маршрута</h2>
+              <p className="assistant-section-subtitle">Проверим сроки, вместимость и возврат</p>
+            </div>
+            <span className="assistant-count">{formatCount(usableLoadsCount, ["груз", "груза", "грузов"])}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onBuild}
+            disabled={usableLoadsCount === 0}
+            className="mt-3 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[16px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-40"
+          >
+            <RouteIcon className="h-5 w-5" />
+            Построить маршрут
+          </button>
+          {usableLoadsCount === 0 ? (
+            <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">
+              Свежих грузов на бирже нет. Нажмите «Обновить» в шапке — подтянем новые с ATI.
+            </p>
+          ) : null}
+          <Link
+            href="/lm/search"
+            className="mt-3 flex min-h-[40px] items-center justify-center gap-1.5 text-[13px] font-medium text-amber-400 active:opacity-70"
+          >
+            <Package className="h-4 w-4" />
+            Открыть биржу грузов
+          </Link>
+        </Card>
+        {/* Грузы на бирже — те самые «заказы». Без этого списка пользователь
+          видит только названия городов и спрашивает «где заказы?». */}
+        {nearestLoads.length > 0 ? (
+          <Card>
+            <p className="text-[13px] font-medium text-foreground">Грузы на бирже — ближе к вашей базе</p>
+            <div className="mt-2 divide-y divide-border">
+              {/* Строка груза — нажимаемая. Логист видел «Ярославль →
                 Санкт-Петербург, 59 266 ₽» и не мог узнать, что внутри: ни
                 объёма, ни кузова, ни даты, ни денег после топлива. И не мог
                 ничего сделать сам — только попросить помощника собрать всё
                 сразу. Теперь нажатие открывает карточку груза. */}
-            {nearestLoads.map(({ load, km }) => (
-              <button
-                key={load.id}
-                type="button"
-                onClick={() => setSheetLoad({ load, km })}
-                className="-mx-1 flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left transition-colors active:bg-secondary/60"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium text-foreground">
-                    {shortCity(load.fromCity)} → {shortCity(load.toCity)}
-                  </p>
-                  <p className="truncate text-[11.5px] text-muted-foreground">
-                    {[
-                      km !== null ? `≈ ${Math.round(km)} км от старта по прямой` : null,
-                      load.weightKg ? `${Math.round(load.weightKg / 1000)} т` : null,
-                      load.loadingDate ? `с ${formatDateShort(load.loadingDate)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                <p className="shrink-0 text-[13px] font-semibold text-success">{formatMoney(load.priceRub)}</p>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-              </button>
-            ))}
-          </div>
-          <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
-            Нажмите на груз, чтобы посмотреть объём, кузов, дату и что останется после топлива, — и собрать рейс от
-            него. Кнопка «Построить маршрут» складывает цепочку от указанного старта.
-          </p>
-        </Card>
-      ) : null}
-
-      {/* В своём регионе грузов нет — не тупик, а кнопка «собрать регион» */}
-      {regionEmpty ? (
-        <Card className="border-amber-500/25 bg-amber-500/[0.07]">
-          <p className="text-[13px] font-medium text-foreground">
-            В {baseRegionName ?? "вашем регионе"} грузов в базе пока нет
-          </p>
-          <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
-            В сохранённых данных региона базы грузов не найдено. Можно запросить биржу вокруг указанного места машины.
-          </p>
-          <button
-            type="button"
-            onClick={onHarvestRegion}
-            disabled={harvestBusy}
-            className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-50"
-          >
-            {harvestBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />}
-            {harvestBusy ? "Собираю биржу региона…" : "Собрать биржу вокруг машины"}
-          </button>
-        </Card>
-      ) : null}
-
-      {/* Откуда берём грузы — честно, без преувеличений */}
-      <SourceNoteCard note={sourceNote} loadsCount={usableLoadsCount} />
-
-      {/* Живой поиск по бирже: когда из своего города грузов нет */}
-      <LiveSearchCard
-        from={searchProps.from}
-        setFrom={searchProps.setFrom}
-        to={searchProps.to}
-        setTo={searchProps.setTo}
-        radius={searchProps.radius}
-        setRadius={searchProps.setRadius}
-        busy={searchProps.busy}
-        result={searchProps.result}
-        onSearch={searchProps.onSearch}
-        defaultFrom={startCity}
-        source={searchProps.source}
-        setSource={searchProps.setSource}
-        onHarvest={searchProps.onHarvest}
-        baseCity={searchProps.baseCity}
-      />
-
-      {/* Машина */}
-      <Card>
-        <p className="text-[13px] font-medium text-foreground">Машина</p>
-        {vehicles.length === 0 ? (
-          <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">
-            {allVehiclesBusy
-              ? "Все машины заняты или на ТО. Маршрут всё равно можно построить — машину назначите позже."
-              : "Свободных машин нет. Маршрут всё равно можно построить — машину назначите позже."}
-          </p>
-        ) : (
-          <div className="mt-2 space-y-1.5">
-            {vehicles.map((vehicle) => {
-              const active = (vehicleId || vehicles[0]?.id) === vehicle.id
-              const vehicleDriver = drivers.find((item) => item.vehicleId === vehicle.id) ?? null
-              // Сколько грузов пула влезает именно в эту машину — ДО нажатия.
-              // Иначе логист выбирает пятитонку вслепую и упирается в провал.
-              const fitsCount = fitLoads.filter((load) => loadFitsVehicle(load, vehicle)).length
-              return (
+              {nearestLoads.map(({ load, km }) => (
                 <button
-                  key={vehicle.id}
+                  key={load.id}
                   type="button"
-                  onClick={() => setVehicleId(vehicle.id)}
-                  className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2.5 text-left active:opacity-70 ${
-                    active ? "border-primary/40 bg-primary/10" : "border-border"
-                  }`}
+                  onClick={() => setSheetLoad({ load, km })}
+                  className="-mx-1 flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left transition-colors active:bg-secondary/60"
                 >
-                  <Truck className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-medium text-foreground">{vehicle.plate}</span>
-                    <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                      {vehicle.type ?? "машина"}
-                      {vehicle.capacity ? ` · ${formatWeightKg(vehicle.capacity)}` : ""}
-                      {vehicleDriver ? ` · ${vehicleDriver.name}` : " · водитель не закреплён"}
-                    </span>
-                    <span
-                      className={`mt-0.5 block text-[11.5px] ${
-                        fitsCount === 0 ? "text-warning" : "text-muted-foreground/80"
-                      }`}
-                    >
-                      {fitsCount === 0
-                        ? "ни один груз региона в неё не влезает"
-                        : `подходит ${fitsCount} из ${fitLoads.length} грузов`}
-                    </span>
-                  </span>
-                  {active ? <Check className="h-4 w-4 shrink-0 text-amber-400" /> : null}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium text-foreground">
+                      {shortCity(load.fromCity)} → {shortCity(load.toCity)}
+                    </p>
+                    <p className="truncate text-[11.5px] text-muted-foreground">
+                      {[
+                        km !== null ? `≈ ${Math.round(km)} км от старта по прямой` : null,
+                        load.weightKg ? `${Math.round(load.weightKg / 1000)} т` : null,
+                        load.loadingDate ? `с ${formatDateShort(load.loadingDate)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-[13px] font-semibold text-success">
+                    {loadPrice(load) > 0 ? formatMoney(loadPrice(load)) : "ставка не указана"}
+                  </p>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                 </button>
-              )
-            })}
-          </div>
-        )}
-        {selected && !driver ? (
-          <p className="mt-2 text-[12px] leading-snug text-muted-foreground">
-            За {selected.plate} не закреплён водитель — при отправке назначим свободного.
-          </p>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
+              Нажмите на груз, чтобы посмотреть объём, кузов, дату и что останется после топлива, — и собрать рейс от
+              него. Кнопка «Построить маршрут» складывает цепочку от указанного старта.
+            </p>
+          </Card>
         ) : null}
-        {selected ? <VehicleFitNote vehicle={selected} loads={fitLoads} /> : null}
-      </Card>
 
-      {/* Насколько едем — главный рычаг, он на виду */}
-      <Card>
-        <p className="text-[13px] font-medium text-foreground">Сколько едем</p>
-        <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-          Помощник набирает грузы, пока маршрут укладывается в это время: около 55 км/ч с грузом, от 2 до 5 часов на
-          погрузку-выгрузку по весу груза, расчётный отдых водителя и ожидание дат загрузки. Более долгий рейс не
-          обязательно выгоднее.
-        </p>
-        <label htmlFor="route-deadline" className="mt-3 block text-[13px] font-medium">
-          Вернуть машину не позднее (необязательно)
-        </label>
-        <input
-          id="route-deadline"
-          type="datetime-local"
-          value={deadlineLocalValue(returnBy)}
-          onChange={(event) => {
-            const value = event.target.value
-            if (!value) {
-              setReturnBy("")
-              return
-            }
-            const date = new Date(value)
-            if (!Number.isFinite(date.getTime()) || deadlineLocalValue(date.toISOString()) !== value) {
-              toast.error("Проверьте дату и время с учётом часового пояса устройства.")
-              return
-            }
-            setReturnBy(date.toISOString())
-          }}
-          className="mt-2 h-12 w-full rounded-xl border border-border bg-background px-3 text-[15px]"
-        />
-        <p className="mt-1 text-[12px] text-muted-foreground">
-          Дата и время по часовому поясу устройства. Учитываются и срок, и выбранный ниже лимит часов; фактическое
-          прибытие может отличаться. Для рейса без возврата срок относится только к завершению рейса.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {HOURS_STEPS.map((hours) => (
+        {/* В своём регионе грузов нет — не тупик, а кнопка «собрать регион» */}
+        {regionEmpty ? (
+          <Card className="border-amber-500/25 bg-amber-500/[0.07]">
+            <p className="text-[13px] font-medium text-foreground">
+              В {baseRegionName ?? "вашем регионе"} грузов в базе пока нет
+            </p>
+            <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
+              В сохранённых данных региона базы грузов не найдено. Можно запросить биржу вокруг указанного места машины.
+            </p>
             <button
-              key={hours}
               type="button"
-              onClick={() => setMaxHours(hours)}
-              className={`min-h-[38px] rounded-md border px-3 text-[13px] active:opacity-70 ${
-                maxHours === hours
-                  ? "border-primary/40 bg-primary/15 text-amber-400"
-                  : "border-border text-foreground/90"
-              }`}
+              onClick={onHarvestRegion}
+              disabled={harvestBusy}
+              className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-50"
             >
-              {hoursLabel(hours)}
+              {harvestBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />}
+              {harvestBusy ? "Собираю биржу региона…" : "Собрать биржу вокруг машины"}
             </button>
-          ))}
-        </div>
-      </Card>
-
-      {/* Тонкая настройка: логист заходит сюда редко, поэтому свёрнуто */}
-      <Card>
-        <button
-          type="button"
-          onClick={() => setAdvancedOpen((value) => !value)}
-          className="flex min-h-[40px] w-full items-center justify-between gap-2 text-left active:opacity-70"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-medium text-foreground">Тонкая настройка</span>
-            <span className="mt-0.5 block text-[12px] text-muted-foreground">
-              радиус первого груза {startRadiusKm} км · грузы «по пути» {detourKm} км
-            </span>
-          </span>
-          {advancedOpen ? (
-            <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-          )}
-        </button>
-
-        {advancedOpen ? (
-          <div className="mt-3 space-y-4 border-t border-border pt-3">
-            <div>
-              <p className="text-[13px] font-medium text-foreground">Радиус поиска от старта</p>
-              <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-                Насколько километров от начала маршрута ищем первый груз. Грузов из вашего города нет — помощник возьмёт
-                ближайший в этом радиусе. Порожний выезд уже учтён в прибыли.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {[100, 200, 300, 500, 800, 1200].map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setStartRadiusKm(value)}
-                    className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
-                      startRadiusKm === value
-                        ? "border-primary/40 bg-primary/15 text-amber-400"
-                        : "border-border text-foreground/90"
-                    }`}
-                  >
-                    {value} км
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-[13px] font-medium text-foreground">Грузы «по пути»</p>
-              <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-                Насколько в стороне от маршрута берём следующие грузы — так цепочка не обрывается на одном плече.
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {[50, 100, 150, 300].map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setDetourKm(value)}
-                    className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
-                      detourKm === value
-                        ? "border-primary/40 bg-primary/15 text-amber-400"
-                        : "border-border text-foreground/90"
-                    }`}
-                  >
-                    {value} км
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+          </Card>
         ) : null}
-      </Card>
 
-      {/* Что будет */}
-      <Card className="border-amber-500/25 bg-amber-500/[0.07]">
-        <p className="text-[13px] leading-snug text-muted-foreground">
-          Помощник пройдёт по {usableLoadsCount} грузам биржи и сложит цепочку по датам загрузки: из вашего города — в
-          соседний, оттуда — дальше, и обратно домой с грузом. Убыточные плеча не берёт, а сколько едем — покажет картой
-          и датами. В конце предложит варианты: короче или подольше.
-        </p>
-        <button
-          type="button"
-          onClick={onBuild}
-          disabled={usableLoadsCount === 0}
-          className="mt-3 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[16px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-40"
-        >
-          <RouteIcon className="h-5 w-5" />
-          Построить маршрут
-        </button>
-        {usableLoadsCount === 0 ? (
-          <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">
-            Свежих грузов на бирже нет. Нажмите «Обновить» в шапке — подтянем новые с ATI.
-          </p>
-        ) : null}
-        <Link
-          href="/lm/search"
-          className="mt-3 flex min-h-[40px] items-center justify-center gap-1.5 text-[13px] font-medium text-amber-400 active:opacity-70"
-        >
-          <Package className="h-4 w-4" />
-          Открыть биржу грузов
-        </Link>
-      </Card>
+        {/* Откуда берём грузы — честно, без преувеличений */}
+        <SourceNoteCard note={sourceNote} loadsCount={usableLoadsCount} />
+
+        {/* Живой поиск по бирже: когда из своего города грузов нет */}
+        <LiveSearchCard
+          from={searchProps.from}
+          setFrom={searchProps.setFrom}
+          to={searchProps.to}
+          setTo={searchProps.setTo}
+          radius={searchProps.radius}
+          setRadius={searchProps.setRadius}
+          busy={searchProps.busy}
+          result={searchProps.result}
+          onSearch={searchProps.onSearch}
+          defaultFrom={startCity}
+          source={searchProps.source}
+          setSource={searchProps.setSource}
+          onHarvest={searchProps.onHarvest}
+          baseCity={searchProps.baseCity}
+        />
+      </aside>
     </div>
   )
 
@@ -4540,7 +4741,8 @@ function FailedPhase({
             {fittingLoads.slice(0, 3).map((load) => (
               <li key={load.id} className="text-[12.5px] leading-snug text-muted-foreground">
                 · {shortCity(load.fromCity)} → {shortCity(load.toCity)} · {formatWeightKg(load.weightKg ?? 0)}
-                {load.volumeM3 ? ` · ${load.volumeM3} м³` : ""} · {formatMoney(load.priceWithNds ?? load.priceRub ?? 0)}
+                {load.volumeM3 ? ` · ${load.volumeM3} м³` : ""} ·{" "}
+                {loadPrice(load) > 0 ? formatMoney(loadPrice(load)) : "ставка не указана"}
                 {load.loadingDate ? ` · с ${formatDateShort(load.loadingDate)}` : ""}
               </li>
             ))}
@@ -4783,7 +4985,7 @@ function RoutePhase({
     // звонки и плечи — то, по чему принимают решение; справа остаток биржи и
     // объяснение — то, куда смотрят, если решение не нравится. В одну колонку
     // это девять блоков подряд, и на мониторе они уходят за экран.
-    <div className="space-y-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] lg:items-start lg:gap-6 lg:space-y-0">
+    <div className="assistant-result space-y-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)] lg:items-start lg:gap-5 lg:space-y-0">
       <div className="space-y-5 lg:min-w-0">
         {route.warnings && route.warnings.length > 0 ? (
           <details className="group rounded-xl border border-amber-500/35 bg-card text-foreground">
@@ -4800,9 +5002,10 @@ function RoutePhase({
           </details>
         ) : null}
         {/* Итог: деньги — главное */}
-        <Card className="border-amber-500/25 bg-amber-500/[0.07]">
-          <p className="text-[13px] text-muted-foreground">
-            Предварительная цепочка · {route.path[0]} → {route.path[route.path.length - 1]}
+        <Card className="assistant-result-summary">
+          <p className="assistant-eyebrow">Предварительная цепочка</p>
+          <p className="mt-1.5 text-[17px] font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">
+            {route.path[0]} → {route.path[route.path.length - 1]}
             {route.vehicle?.plate ? ` · ${route.vehicle.plate}` : ""}
           </p>
           <p className="mt-1 text-[12px] text-muted-foreground">
@@ -4863,8 +5066,10 @@ function RoutePhase({
               расчёт неполный — это пока не прибыль
             </p>
           ) : null}
-          <p className="mt-1 text-[30px] font-bold leading-none text-foreground lg:text-[40px]">
-            {route.netProfitRub !== null ? (
+          <p className="mt-3 text-[clamp(1.5rem,7vw,2.25rem)] font-bold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere]">
+            {route.profitStatus === "insufficient" ? (
+              "Прибыль не определена"
+            ) : route.netProfitRub !== null ? (
               <>
                 {route.netProfitRub < 0 ? "−" : "+"}
                 {formatMoney(Math.abs(route.netProfitRub))}
@@ -4873,9 +5078,14 @@ function RoutePhase({
               "Прибыль не посчитана"
             )}
           </p>
-          {route.netProfitRub !== null ? (
+          {route.profitStatus === "insufficient" ? (
+            <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+              {route.netProfitRub !== null ? `После известных расходов: ${formatMoney(route.netProfitRub)}. ` : ""}
+              Часть расходов или расстояний неизвестна; итоговую прибыль определить нельзя.
+            </p>
+          ) : route.netProfitRub !== null ? (
             <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
-              после топлива и работы машины{" "}
+              {route.operatingCostRub === null ? "после топлива и известных расходов" : "после топлива и работы машины"}{" "}
               {route.returnToStart === false ? "без возврата" : `с возвратом в ${route.returnCity ?? route.startCity}`}
               {route.operatingCostRub !== null
                 ? ` (${route.operatingCostPerKm} ₽/км: водитель, износ, ТО, платные дороги)`
@@ -4889,93 +5099,116 @@ function RoutePhase({
               У машины не заполнен расход топлива — прибыль нечем оценить
             </p>
           )}
-          {/*
+          <div className="assistant-metrics mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-primary/15 pt-4 sm:grid-cols-3">
+            <SummaryCell label="Выручка" value={formatMoney(route.totalRevenue)} />
+            <SummaryCell
+              label="Топливо"
+              value={route.totalFuelCostRub !== null ? `≈ ${formatMoney(route.totalFuelCostRub)}` : "—"}
+            />
+            <SummaryCell
+              label="Работа машины"
+              value={route.operatingCostRub !== null ? `≈ ${formatMoney(route.operatingCostRub)}` : "—"}
+            />
+            <SummaryCell label="Плеч" value={String(route.legs.length)} />
+            <SummaryCell label="Расстояние" value={route.totalDistanceKm > 0 ? `≈ ${route.totalDistanceKm} км` : "—"} />
+            <SummaryCell label="В пути" value={`${routeTimeText(route)} из ${route.maxHours} ч`} />
+          </div>
+          {typeof route.estimatedKm === "number" && route.estimatedKm > 0 ? (
+            <p className="mt-3 text-[12px] leading-snug text-muted-foreground">
+              Часть пробега оценена приблизительно — подробности в расчёте.
+            </p>
+          ) : null}
+
+          <details className="assistant-breakdown mt-4">
+            <summary>
+              Доход, расходы и точность расчёта <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
+            </summary>
+            <div className="pb-3">
+              <div className="grid grid-cols-2 gap-4 pb-2">
+                <SummaryCell
+                  label="На км"
+                  value={
+                    route.profitStatus !== "insufficient" && route.profitPerKm !== null
+                      ? formatMoney(route.profitPerKm)
+                      : "—"
+                  }
+                />
+                <SummaryCell
+                  label="В час"
+                  value={
+                    route.profitStatus !== "insufficient" && route.profitPerHour !== null
+                      ? formatMoney(route.profitPerHour)
+                      : "—"
+                  }
+                />
+              </div>
+              <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+                Топливо: {fuelNote}.{" "}
+                {route.operatingCostRub === null
+                  ? "Полная стоимость работы машины не определена."
+                  : `Работа машины: ${route.operatingCostPerKm} ₽/км на весь пробег (водитель, износ, ТО, шины и платные дороги).`}
+              </p>
+              {/*
           Доход раздельно — требование ТЗ §8. Одно число «выручка» скрывало
           главное: часть денег подтверждена заказчиком, а часть — расчёт
           Loginex по аналогам. Пока цена не подтверждена, нижняя цифра — это
           финансовый результат расчёта, а не заработанные деньги.
         */}
-          {typeof route.revenueConfirmed === "number" &&
-          typeof route.revenueEstimated === "number" &&
-          (route.revenueConfirmed > 0 || route.revenueEstimated > 0) ? (
-            <div className="mt-2 rounded-lg border border-border bg-card px-2.5 py-2">
-              <p className="text-[11.5px] leading-snug text-muted-foreground">
-                доход: подтверждено {formatMoney(route.revenueConfirmed)}
-                {route.revenueEstimated > 0 ? ` · расчёт Loginex ${formatMoney(route.revenueEstimated)}` : ""}
-                {route.revenueEstimated === 0 ? " · весь подтверждён" : ""}
-              </p>
-              <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">
-                расходы: известно{" "}
-                {route.operatingCostRub !== null && route.totalFuelCostRub !== null
-                  ? formatMoney(route.operatingCostRub + route.totalFuelCostRub)
-                  : "—"}
-                {(route.profitGaps ?? []).length > 0
-                  ? ` · неизвестно статей: ${(route.profitGaps ?? []).length}`
-                  : " · всё известно"}
-              </p>
-              {route.profitDependsOnEstimate ? (
-                <p className="mt-1 flex items-start gap-1.5 text-[11.5px] font-medium leading-snug text-amber-600 dark:text-amber-400">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  прибыль зависит от неподтверждённой цены — это расчёт, а не заработанные деньги. Позвоните перевозчику
-                  и внесите фактическую стоимость
-                </p>
+              {typeof route.revenueConfirmed === "number" &&
+              typeof route.revenueEstimated === "number" &&
+              (route.revenueConfirmed > 0 || route.revenueEstimated > 0) ? (
+                <div className="mt-2 rounded-lg border border-border bg-card px-2.5 py-2">
+                  <p className="text-[11.5px] leading-snug text-muted-foreground">
+                    доход: ставки из объявлений и согласованные {formatMoney(route.revenueConfirmed)}
+                    {route.revenueEstimated > 0 ? ` · расчёт Loginex ${formatMoney(route.revenueEstimated)}` : ""}
+                    {route.revenueEstimated === 0 ? " · условия объявлений требуют проверки" : ""}
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">
+                    расходы: известно{" "}
+                    {route.operatingCostRub !== null && route.totalFuelCostRub !== null
+                      ? formatMoney(route.operatingCostRub + route.totalFuelCostRub)
+                      : "—"}
+                    {(route.profitGaps ?? []).length > 0
+                      ? ` · неизвестно статей: ${(route.profitGaps ?? []).length}`
+                      : " · всё известно"}
+                  </p>
+                  {route.profitDependsOnEstimate ? (
+                    <p className="mt-1 flex items-start gap-1.5 text-[11.5px] font-medium leading-snug text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      прибыль зависит от неподтверждённой цены — это расчёт, а не заработанные деньги. Позвоните
+                      перевозчику и внесите фактическую стоимость
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
-          ) : null}
-          {/* Откуда километры. Замер этапа 6: оценка «прямая × 1,2» ошибается до
+              {/* Откуда километры. Замер этапа 6: оценка «прямая × 1,2» ошибается до
             −32 % на горных и объездных участках, а экономика рейса считается по
             километрам. Поэтому источник виден рядом с цифрами, а не в логах. */}
-          {typeof route.measuredKm === "number" && typeof route.estimatedKm === "number" ? (
-            <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
-              километры: дорожные {formatMoney(route.measuredKm)} км
-              {route.estimatedKm > 0
-                ? `, оценено ${formatMoney(route.estimatedKm)} км — на этом участке возможна ошибка`
-                : ""}
-              {route.distanceProviders && route.distanceProviders.length > 0
-                ? ` (${route.distanceProviders.join(", ")})`
-                : ""}
-            </p>
-          ) : null}
-          {(route.profitGaps ?? []).length > 0 ? (
-            <ul className="mt-1.5 space-y-0.5 text-[11.5px] leading-snug text-amber-600 dark:text-amber-400">
-              {(route.profitGaps ?? []).map((gap, index) => (
-                <li key={index}>
-                  · {gap.article}: {gap.reason}
-                  {gap.estimateRub !== null
-                    ? ` (не более ${formatMoney(gap.estimateRub)} ₽${gap.inNet ? ", уже вычтено" : ""})`
+              {typeof route.measuredKm === "number" && typeof route.estimatedKm === "number" ? (
+                <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
+                  километры: дорожные {new Intl.NumberFormat("ru-RU").format(route.measuredKm)} км
+                  {route.estimatedKm > 0
+                    ? `, оценено ${new Intl.NumberFormat("ru-RU").format(route.estimatedKm)} км — на этом участке возможна ошибка`
                     : ""}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-primary/15 pt-3 sm:grid-cols-3 lg:grid-cols-4">
-            <SummaryCell label="Выручка" value={formatMoney(route.totalRevenue)} />
-            <SummaryCell
-              label="Топливо"
-              value={route.totalFuelCostRub !== null ? `≈ ${formatMoney(route.totalFuelCostRub)}` : "—"}
-              /* Цена литра — не константа «на глаз»: регион и дата среза видны
-               сразу. Логист должен понимать, на каких ценах посчитана прибыль. */
-              hint={fuelNote}
-            />
-            <SummaryCell
-              label="Работа машины"
-              value={route.operatingCostRub !== null ? `≈ ${formatMoney(route.operatingCostRub)}` : "—"}
-              hint={`${route.operatingCostPerKm} ₽/км на весь пробег: водитель, износ, ТО, шины, платные дороги`}
-            />
-            <SummaryCell label="Плеч" value={String(route.legs.length)} />
-            <SummaryCell label="Расстояние" value={route.totalDistanceKm > 0 ? `≈ ${route.totalDistanceKm} км` : "—"} />
-            {/* «В пути» — единственная ячейка с длинной строкой: «2.8 дня (68 ч)
-              из 72 ч» в узкой колонке рвалась по «ч». Даём ей двойную ширину. */}
-            <div className="col-span-2">
-              <SummaryCell label="В пути" value={`${routeTimeText(route)} из ${route.maxHours} ч`} />
+                  {route.distanceProviders && route.distanceProviders.length > 0
+                    ? ` (${route.distanceProviders.join(", ")})`
+                    : ""}
+                </p>
+              ) : null}
+              {(route.profitGaps ?? []).length > 0 ? (
+                <ul className="mt-1.5 space-y-0.5 text-[11.5px] leading-snug text-amber-600 dark:text-amber-400">
+                  {(route.profitGaps ?? []).map((gap, index) => (
+                    <li key={index}>
+                      · {gap.article}: {gap.reason}
+                      {gap.estimateRub !== null
+                        ? ` (не более ${formatMoney(gap.estimateRub)}${gap.inNet ? ", уже вычтено" : ""})`
+                        : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
-            <SummaryCell label="На км" value={route.profitPerKm !== null ? formatMoney(route.profitPerKm) : "—"} />
-            {/* По чему выбирается машина: маршрут ограничен сроком, значит главный
-              показатель — прибыль за ЧАС времени машины. Показываем рядом с
-              «на км», чтобы выбор был виден, а не только посчитан. */}
-            <SummaryCell label="В час" value={route.profitPerHour !== null ? formatMoney(route.profitPerHour) : "—"} />
-          </div>
+          </details>
 
           {/* Когда выезжаем и когда дома — план поездки, а не только деньги */}
           <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground">
@@ -5108,37 +5341,15 @@ function RoutePhase({
           ) : null}
         </Card>
 
-        {/* Форма поездки: логист принимает решение глазами.
-          Если координат нет ни у одного груза (биржа отдала их без точек), блок
-          не показываем вовсе: строка «точек пока нет» на компьютере занимала
-          полосу под заголовком и выглядела как сломанная карта. О том, что
-          километры считаны по прямой, честно сказано в «Почему собрал так». */}
-        {mapPoints.length > 1 ? (
-          <section>
-            <h2 className="mb-2 px-1 text-[14px] font-semibold text-foreground">Как едем</h2>
-            <Card>
-              <RouteChainMapLazy points={mapPoints} />
-            </Card>
-          </section>
-        ) : null}
-
-        {/* Кому позвонить: рабочий список в порядке плеч */}
-        <CallSheet
-          route={route}
-          variants={variants}
-          calls={calls}
-          phones={phones}
-          contactBusy={contactBusy}
-          onFetchPhone={onFetchPhone}
-          onCall={onCall}
-        />
-
         {/* Плечи: цепочка городов */}
         <section>
           {route.operations?.length ? (
-            <div className="mb-4 rounded-xl border border-border bg-card p-3 text-sm">
-              <p className="font-semibold">Порядок погрузок и выгрузок</p>
-              <ol className="mt-2 space-y-1 text-muted-foreground">
+            <details className="assistant-operations mb-4 rounded-xl border border-border bg-card px-4 text-sm">
+              <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-3 font-semibold [&::-webkit-details-marker]:hidden">
+                Порядок погрузок и выгрузок{" "}
+                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </summary>
+              <ol className="space-y-1 pb-4 text-muted-foreground [overflow-wrap:anywhere]">
                 {route.operations.map((operation, index) => {
                   const load = route.legs.find((leg) => leg.load.id === operation.loadId)?.load
                   return (
@@ -5149,7 +5360,7 @@ function RoutePhase({
                   )
                 })}
               </ol>
-            </div>
+            </details>
           ) : null}
           <h2 className="mb-2 px-1 text-[14px] font-semibold text-foreground">Маршрут по плечам</h2>
           <div className="space-y-3">
@@ -5171,10 +5382,10 @@ function RoutePhase({
 
                     <div className="min-w-0 flex-1">
                       {/* Направление */}
-                      <p className="flex items-center gap-1.5 text-[15px] font-semibold leading-snug text-foreground">
-                        <span className="truncate">{shortCity(leg.load.fromCity)}</span>
+                      <p className="flex flex-wrap items-center gap-1.5 text-[15px] font-semibold leading-snug text-foreground [overflow-wrap:anywhere]">
+                        <span>{shortCity(leg.load.fromCity)}</span>
                         <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{shortCity(leg.load.toCity)}</span>
+                        <span>{shortCity(leg.load.toCity)}</span>
                       </p>
 
                       {/* Обратка: груз везёт машину домой — порожнего возврата нет */}
@@ -5186,7 +5397,7 @@ function RoutePhase({
                       ) : null}
 
                       {/* Компания и груз — отдельными строками, без склеек */}
-                      <p className="mt-1 truncate text-[13px] text-foreground/90">
+                      <p className="mt-1 text-[13px] text-foreground/90 [overflow-wrap:anywhere]">
                         {leg.load.firmName?.trim() || "Фрахтователь не указан"}
                         {leg.load.cargoType ? ` · ${leg.load.cargoType}` : ""}
                       </p>
@@ -5372,7 +5583,8 @@ function RoutePhase({
         />
 
         {/* Отправка машины */}
-        <Card className="border-amber-500/25 bg-amber-500/[0.07]">
+        <Card className="assistant-action-panel">
+          <p className="assistant-eyebrow mb-2">Следующий шаг</p>
           <label htmlFor="dispatch-driver" className="mb-2 block text-sm font-medium">
             Водитель рейса
           </label>
@@ -5411,7 +5623,7 @@ function RoutePhase({
             {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Truck className="h-5 w-5" />}
             {sending ? "Отправляю машину…" : "Отправить машину"}
           </button>
-          <div className="mt-2.5 flex items-center gap-4">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1">
             <button
               type="button"
               onClick={onRebuild}
@@ -5432,7 +5644,32 @@ function RoutePhase({
         </Card>
       </div>
 
-      <aside className="space-y-5">
+      <aside className="min-w-0 space-y-4">
+        {/* Форма поездки: логист принимает решение глазами.
+          Если координат нет ни у одного груза (биржа отдала их без точек), блок
+          не показываем вовсе: строка «точек пока нет» на компьютере занимала
+          полосу под заголовком и выглядела как сломанная карта. О том, что
+          километры считаны по прямой, честно сказано в «Почему собрал так». */}
+        {mapPoints.length > 1 ? (
+          <section>
+            <h2 className="mb-2 px-1 text-[14px] font-semibold text-foreground">Как едем</h2>
+            <Card>
+              <RouteChainMapLazy points={mapPoints} />
+            </Card>
+          </section>
+        ) : null}
+
+        {/* Кому позвонить: рабочий список в порядке плеч */}
+        <CallSheet
+          route={route}
+          variants={variants}
+          calls={calls}
+          phones={phones}
+          contactBusy={contactBusy}
+          onFetchPhone={onFetchPhone}
+          onCall={onCall}
+        />
+
         {/* Подробности: что осталось на бирже */}
         <section>
           <button

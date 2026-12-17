@@ -99,12 +99,25 @@ it("статус и исходная стоимость доходят из БД
   const orders = m.fleet.mock.calls[0][0].orders
   expect(orders.find((o: { id: string }) => o.id === "ati-1").rate.status).toBe("ESTIMATED")
   expect(orders.find((o: { id: string }) => o.id === "order-1").rate.status).toBe("UNKNOWN")
-  expect(m.quote).toHaveBeenCalledWith(
-    "org-a",
-    expect.arrayContaining([
-      expect.objectContaining({ refId: "ati-1" }),
-      expect.objectContaining({ refId: "order-1" }),
-    ]),
-    expect.anything()
-  )
+  expect(m.quote).not.toHaveBeenCalled()
+})
+
+it("явно согласованная ставка заменяет оценку только для закреплённого груза", async () => {
+  await planForOrganisation({
+    organisationId: "org-a",
+    source: "both",
+    keepIds: ["ati-1"],
+    agreedPrices: [
+      { id: "ati-1", amount: 125000 },
+      { id: "order-1", amount: 200000 },
+    ],
+  })
+  const orders = m.fleet.mock.calls[0][0].orders
+  expect(orders.find((o: { id: string }) => o.id === "ati-1").rate).toMatchObject({
+    amount: 125000,
+    status: "CONFIRMED",
+    basis: "perTrip",
+  })
+  expect(orders.find((o: { id: string }) => o.id === "order-1").rate.status).toBe("UNKNOWN")
+  expect(m.quote).not.toHaveBeenCalled()
 })

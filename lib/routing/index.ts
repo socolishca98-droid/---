@@ -144,7 +144,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   const stats = emptyStats(exactLimit)
   const orders = filterOrders(input.orders, vehicle.organisationId, input.now)
 
-  // 0. Цена. Груз без цены и без расчёта НЕ идёт в оптимизацию: ноль в ставке
+  // 0. Цена. Неизвестная или оценочная ставка НЕ идёт в оптимизацию: ноль в ставке
   //    означал бы «бесплатно», и рейс выглядел бы убыточным по причине,
   //    которой нет. Такой груз возвращается отдельным списком — логист видит
   //    его, звонит и вводит цену. Молча выбросить его было бы хуже: груз
@@ -154,7 +154,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   const unpriced: PlanResult["unpriced"] = []
   for (const order of orders) {
     const status = rateStatus(order.rate)
-    if (status === "CONFIRMED" || status === "ESTIMATED") {
+    if (status === "CONFIRMED") {
       priced.push(order)
       continue
     }
@@ -164,7 +164,9 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
       reason:
         status === "UNKNOWN"
           ? "цена в источнике не распознана — нужен звонок перевозчику"
-          : "цена не указана — нужна расчётная оценка или звонок перевозчику",
+          : status === "ESTIMATED"
+            ? "цена оценочная — согласуйте ставку с фрахтователем"
+            : "цена не указана — согласуйте ставку с фрахтователем",
     })
   }
 
