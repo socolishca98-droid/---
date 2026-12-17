@@ -37,8 +37,6 @@ import { loadPlaces as loadPlacesGeo, regionOfCity as regionOfCityFromSource, ty
 import type { DistanceCacheStore } from "./distance"
 import { cityKey, cityLookupKey, parseAddress } from "./geo/address"
 import type { LoadOrder, Place, Vehicle } from "./types"
-import { rateStatus } from "@/lib/pricing/status"
-import { quoteMany } from "@/lib/pricing/service"
 
 export interface OptimizerInput {
   organisationId: string
@@ -703,48 +701,8 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       }
     })
 
-  // Цена: где её нет в источнике — считаем ориентир по аналогам и кладём в
-  // заказ со статусом ESTIMATED. Дальше сборщик работает с этой суммой как с
-  // ожиданием: доход рейса делится на подтверждённый и расчётный, и рейс с
-  // расчётной ценой прибыльным не объявляется.
-  //
-  // Оценка НЕ подменяет исходное значение: rate.raw остаётся тем, что пришло
-  // из ATI, а rate.estimate — расчёт с диапазоном и уверенностью.
-  const quoteTargets = usableOrders.filter((order) => rateStatus(order.rate) !== "CONFIRMED")
-  let ordersWithPrices = usableOrders
-  if (quoteTargets.length > 0) {
-    const quotes = await quoteMany(
-      input.organisationId,
-      quoteTargets.map((order) => ({
-        refKind: "ati" as const,
-        refId: order.id,
-        fromCity: order.pickup.city,
-        toCity: order.delivery.city,
-        km: order.exchangeKm ?? null,
-        weightKg: order.weightKg,
-        volumeM3: order.volumeM3,
-        bodyType: order.bodyRequired?.[0] ?? null,
-        temperature: null,
-        date: new Date(order.window.pickup.from ?? now),
-      })),
-      { persist: false }
-    )
-    ordersWithPrices = usableOrders.map((order) => {
-      const quote = quotes.get(order.id)
-      if (quote && quote.ok) {
-        return {
-          ...order,
-          rate: {
-            ...order.rate,
-            amount: quote.estimate.amountRub,
-            status: "ESTIMATED" as const,
-            estimate: quote.estimate,
-          },
-        }
-      }
-      return order
-    })
-  }
+  // Только ставка из объявления или явно согласованная сумма участвует в подборе.
+  const ordersWithPrices = usableOrders
 
   const orderProblems = pool.skipped.flatMap((item) => item.problems)
   if (pool.missingCoordinates.length > 0) {

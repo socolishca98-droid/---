@@ -52,14 +52,15 @@ export function LogistMobileChrome({ children }: { children: React.ReactNode }) 
   const pathname = usePathname() ?? "/lm"
 
   const hideNav = hidesBottomNav(pathname)
+  const isAssistant = pathname.startsWith("/lm/routes/assistant")
 
   return (
     <div className="lm-workspace min-h-screen text-foreground">
       <div className="theme-canvas lm-canvas-night" aria-hidden="true">
         <span className="lm-ambient lm-ambient--warm" />
         <span className="lm-ambient lm-ambient--cool" />
-        <span className="lm-ambient-grid" />
-        <AmbientNetwork />
+        {!isAssistant ? <span className="lm-ambient-grid" /> : null}
+        {!isAssistant ? <AmbientNetwork /> : null}
       </div>
 
       {/* На компьютере меню переезжает влево: нижняя полоса на мониторе —
@@ -79,7 +80,7 @@ export function LogistMobileChrome({ children }: { children: React.ReactNode }) 
         <main
           key={pathname}
           className={
-            hideNav
+            hideNav || isAssistant
               ? "lm-deep lm-screen pb-[env(safe-area-inset-bottom)] print:pb-0"
               : "lm-deep lm-screen pb-[calc(80px+env(safe-area-inset-bottom))] lg:pb-10 print:pb-0"
           }

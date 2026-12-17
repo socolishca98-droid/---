@@ -63,6 +63,7 @@ export interface ServerPlan {
   vehicleId: string
   model: "sequential" | "consolidated"
   orderIds: string[]
+  orderRevenues?: Array<{ orderId: string; amount: number }>
   stops: ServerStop[]
   segments: ServerSegment[]
   schedule: { startAt: string; endAt: string; shifts: number }
@@ -188,7 +189,7 @@ function legsFromPlan(plan: ServerPlan, loadsById: Map<string, BuilderLoad>): { 
         loadedKm: 0,
         hours: Math.round(hours * 10) / 10,
         waitHours: Math.round(stop.waitingHours * 10) / 10,
-        revenue: loadPrice(load),
+        revenue: plan.orderRevenues?.find((item) => item.orderId === orderId)?.amount ?? loadPrice(load),
         fuelLiters: null,
         fuelCostRub: null,
         profitRub: null,
@@ -480,6 +481,8 @@ export function variantsFromServer(
   const variants: RouteVariant[] = []
   for (let index = 0; index < ordered.length && variants.length < 3; index += 1) {
     const plan = ordered[index]
+    // Do not turn an older server's estimated revenue into a real profit.
+    if (plan.economics.revenueEstimated > 0) continue
     // Never create a route from a partial or unmapped response.
     const ids = new Set(plan.orderIds)
     const loads = plan.stops.filter((s) => s.kind === "load" && s.orderId)
@@ -509,6 +512,10 @@ export function variantsFromServer(
       maxHours: params.maxHours,
       rejections: entry.rejected,
     })
+    // An older or partial response cannot safely supply a route when its
+    // individual amounts do not add up to the server's total.
+    const legRevenue = route.legs.reduce((sum, leg) => sum + leg.revenue, 0)
+    if (!Number.isFinite(legRevenue) || Math.abs(legRevenue - plan.economics.revenue) > 0.01) continue
     variants.push({
       kind: index === 0 && entry.recommended ? "chosen" : index === 1 ? "money" : "fast",
       label:

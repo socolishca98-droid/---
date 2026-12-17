@@ -12,7 +12,12 @@
 // только если сервер недоступен, экран честно пишет «собрано упрощённо».
 // Отказ сервера по данным нельзя обходить локальным расчётом.
 
-import { buildRouteVariants, type BuildRouteOptions, type RouteVariant } from "../logist-mobile/route-builder"
+import {
+  buildRouteVariants,
+  loadPrice,
+  type BuildRouteOptions,
+  type RouteVariant,
+} from "../logist-mobile/route-builder"
 import { parseAddress } from "./geo/address"
 import { extractPhones } from "../clients/normalize"
 import { hasExplicitHouse } from "./geo/house"
@@ -80,7 +85,7 @@ export async function requestServerPlan(
           ...load,
           ...(phone ? { contactPhone: phone } : {}),
           ...(Number.isSafeInteger(price) && price! > 0 && price! <= 2147483647
-            ? { priceRub: price!, priceWithNds: null }
+            ? { priceRub: price!, priceWithNds: null, priceStatus: "CONFIRMED" as const }
             : {}),
         }
       })
@@ -143,6 +148,7 @@ export async function requestServerPlan(
           Number(a.isOwnOrder === true))
       return (
         priority ||
+        Number(loadPrice(b) > 0) - Number(loadPrice(a) > 0) ||
         (preferredRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (preferredRank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
       )
     })

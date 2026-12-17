@@ -54,6 +54,8 @@ export interface BuilderLoad {
   priceRub: number | null
   /** Ставка с НДС, если включена */
   priceWithNds: number | null
+  /** Статус исходной ставки; оценка не является выручкой. */
+  priceStatus?: "CONFIRMED" | "ESTIMATED" | "NEGOTIATION_REQUIRED" | "UNKNOWN" | null
   /** Километры гружёного плеча по данным ATI */
   distanceKm: number | null
   firmName: string | null
@@ -413,6 +415,7 @@ export interface LeftoverCounts {
 
 /** Цена груза: с НДС важнее без. */
 export function loadPrice(load: BuilderLoad): number {
+  if (load.priceStatus && load.priceStatus !== "CONFIRMED") return 0
   return Math.max(0, load.priceWithNds ?? load.priceRub ?? 0)
 }
 

@@ -17,6 +17,54 @@ function testToken() {
   return `${data}.${createHmac("sha256", "local-interface-test-secret-0123456789abcdef").update(data).digest("base64url")}`
 }
 
+async function assertMobileLayout(target) {
+  // Check actual controls in both normal and enlarged layouts, not just
+  // document width. A fixed header/dock must not cover route controls.
+  for (const width of [320, 360, 390]) {
+    await target.setViewportSize({ width, height: 844 })
+    for (const zoom of [1, 1.25]) {
+      await target.evaluate((value) => {
+        document.body.style.zoom = String(value)
+      }, zoom)
+      const problems = await target.evaluate(() => {
+        const elements = [...document.querySelectorAll("button, input, select, textarea, a")].filter((el) => {
+          const style = getComputedStyle(el),
+            r = el.getBoundingClientRect()
+          if (el.closest("details:not([open])")) return false
+          return (
+            style.display !== "none" &&
+            style.visibility !== "hidden" &&
+            r.width > 0 &&
+            r.height > 0 &&
+            el.getClientRects().length > 0
+          )
+        })
+        const overlap = []
+        for (let i = 0; i < elements.length; i++)
+          for (let j = i + 1; j < elements.length; j++) {
+            const a = elements[i],
+              b = elements[j]
+            if (a.contains(b) || b.contains(a)) continue
+            const x = a.getBoundingClientRect(),
+              y = b.getBoundingClientRect()
+            if (
+              Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 &&
+              Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 2
+            )
+              overlap.push(`${a.textContent?.trim().slice(0, 30)} / ${b.textContent?.trim().slice(0, 30)}`)
+          }
+        return { width: document.documentElement.scrollWidth, viewport: window.innerWidth, overlap }
+      })
+      assert.ok(problems.width <= problems.viewport + 1, `${width}/${zoom}: horizontal overflow ${problems.width}`)
+      assert.deepEqual(problems.overlap, [], `${width}/${zoom}: controls overlap`)
+    }
+  }
+  await target.evaluate(() => {
+    document.body.style.zoom = "1"
+  })
+  await target.setViewportSize({ width: 390, height: 844 })
+}
+
 test(
   "экран помощника: реальные согласованные ставки, выбор водителя и подтверждение перед отправкой",
   { skip: !url || !executablePath, timeout: 180000 },
@@ -299,6 +347,38 @@ test(
       await request.fulfill({ status: responseStatus, contentType: "application/json", body: JSON.stringify(body) })
     })
     try {
+      // An unpriced listing stays visible before a route exists. It becomes a
+      // planning input only after an explicit agreement, never an automatic quote.
+      rows.push({
+        ...rows[0],
+        id: "unpriced",
+        atiLoadId: "unpriced",
+        price: 0,
+        loadingDate: null,
+        firmName: "Оченьдлинноеназваниефрахтователя".repeat(4),
+      })
+      const unpriced = await context.newPage()
+      await unpriced.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+      await unpriced.getByRole("button", { name: "Построить маршрут" }).waitFor({ timeout: 90000 })
+      const unpricedPanel = unpriced.locator("details").filter({ hasText: "Грузы без ставки" })
+      await unpricedPanel.locator(":scope > summary").click()
+      await assertMobileLayout(unpriced)
+      await unpricedPanel.getByRole("button", { name: "Ввести согласованную ставку" }).click()
+      const rateDialog = unpriced.getByRole("dialog")
+      await rateDialog.getByLabel("Сумма за рейс, ₽").fill("125000")
+      await rateDialog.getByRole("button", { name: "Подтвердить договорённость" }).click()
+      await unpricedPanel.getByText(/согласовано 125/).waitFor()
+      const unpricedPlan = unpriced.waitForResponse((response) => response.url().includes("/api/logist/routing/plan"))
+      await unpricedPanel.getByRole("button", { name: "Построить с согласованными ставками" }).click()
+      await unpricedPlan
+      assert.deepEqual(planRequests.at(-1).agreedPrices, [{ id: "unpriced", amount: 125000 }])
+      assert.ok(planRequests.at(-1).keepIds.includes("unpriced"))
+      await unpriced.close()
+      rows.pop()
+      serverDraft = null
+      serverRevision = null
+      planRequests.length = 0
+
       // A deliberately open fixture: an explicit one-way choice survives a
       // rebuild and remains visibly open. API replies are mocked here.
       forceOpen = true
@@ -331,6 +411,18 @@ test(
       await preview.waitForFunction(() =>
         Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
       )
+      const deadlineBox = await preview.getByLabel("Вернуть машину не позднее (необязательно)").boundingBox()
+      const actionBox = await preview.getByRole("button", { name: "Построить маршрут" }).boundingBox()
+      const listBox = await preview.getByText("Грузы на бирже — ближе к вашей базе").boundingBox()
+      assert.ok(actionBox.y > deadlineBox.y && listBox.y > actionBox.y, "на телефоне действие следует за настройками")
+      await preview.setViewportSize({ width: 1440, height: 900 })
+      const wideDeadline = await preview.getByLabel("Вернуть машину не позднее (необязательно)").boundingBox()
+      const wideAction = await preview.getByRole("button", { name: "Построить маршрут" }).boundingBox()
+      assert.ok(
+        wideAction.x >= wideDeadline.x + wideDeadline.width,
+        "на компьютере действие расположено рядом с настройками"
+      )
+      await preview.setViewportSize({ width: 390, height: 844 })
       await preview.getByLabel("Куда вернуть машину").fill("Казань")
       await preview.getByRole("button", { name: "Построить маршрут" }).click()
       await preview.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
@@ -338,6 +430,15 @@ test(
       assert.deepEqual(planRequests.at(-1).destination, { city: "Казань", point: kazan.point })
       await preview.getByText(/Возврат в Казань ≈/).waitFor()
       await preview.getByText(/Время приблизительное, показано по часовому поясу вашего устройства/).waitFor()
+      const operations = preview.locator("details.assistant-operations")
+      await operations.locator("summary").click()
+      assert.equal(await operations.locator("li").count(), plan.stops.filter((stop) => stop.kind !== "return").length)
+      await operations.locator("summary").click()
+      const breakdown = preview.locator("details.assistant-breakdown")
+      await breakdown.locator("summary").click()
+      await breakdown.getByText(/километры: дорожные/).waitFor()
+      await breakdown.locator("summary").click()
+      await assertMobileLayout(preview)
       await preview.close()
       planRequests.length = 0
       await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })

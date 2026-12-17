@@ -1,0 +1,115 @@
+/* Route assistant: a quieter work surface, scoped to this screen only. */
+.lm-builder {
+  --assistant-line: rgb(255 255 255 / 0.09);
+}
+
+.lm-builder :is(.assistant-panel, .assistant-action-panel, .assistant-result-summary) {
+  border-color: var(--assistant-line);
+  background: rgb(19 24 32 / 0.92);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.12);
+}
+
+.lm-builder .assistant-action-panel {
+  border-color: rgb(231 185 125 / 0.23);
+  background: linear-gradient(155deg, rgb(37 35 34 / 0.96), rgb(20 25 32 / 0.96));
+}
+
+.lm-builder .assistant-result-summary {
+  border-color: rgb(231 185 125 / 0.2);
+  background: linear-gradient(155deg, rgb(35 33 32 / 0.95), rgb(18 24 32 / 0.97) 50%);
+}
+
+.assistant-section-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border: 1px solid rgb(233 192 142 / 0.16);
+  border-radius: 11px;
+  color: #e7bf8e;
+  background: rgb(233 192 142 / 0.08);
+}
+
+.assistant-section-title {
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.assistant-section-subtitle {
+  margin-top: 3px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.assistant-eyebrow {
+  color: #d7b48d;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.assistant-count {
+  flex: none;
+  border: 1px solid rgb(233 192 142 / 0.18);
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: #ead0ac;
+  background: rgb(233 192 142 / 0.07);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.assistant-breakdown {
+  border-top: 1px solid var(--assistant-line);
+  border-bottom: 1px solid var(--assistant-line);
+}
+
+.assistant-breakdown > summary {
+  display: flex;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.assistant-breakdown > summary::-webkit-details-marker {
+  display: none;
+}
+
+.assistant-breakdown[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.lm-builder :is(button, a, input, select, summary):focus-visible {
+  outline: 2px solid #e7bf8e;
+  outline-offset: 3px;
+}
+
+@media (max-width: 420px) {
+  .lm-builder :is(.assistant-panel, .assistant-action-panel, .assistant-result-summary) {
+    padding: 16px;
+  }
+}
+
+.assistant-operations[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.assistant-metrics > div {
+  min-width: 0;
+}
+
+.assistant-metrics p {
+  overflow-wrap: anywhere;
+}
