@@ -18,6 +18,7 @@ function testToken() {
 }
 
 async function assertMobileLayout(target) {
+  await target.locator(".welcome-splash").waitFor({ state: "hidden", timeout: 10000 })
   // Check actual controls in both normal and enlarged layouts, not just
   // document width. A fixed header/dock must not cover route controls.
   for (const width of [320, 360, 390]) {
@@ -30,7 +31,7 @@ async function assertMobileLayout(target) {
         const elements = [...document.querySelectorAll("button, input, select, textarea, a")].filter((el) => {
           const style = getComputedStyle(el),
             r = el.getBoundingClientRect()
-          if (el.closest("details:not([open])")) return false
+          if (el.closest("details:not([open])") || el.closest("[data-lm-bottom-nav]")) return false
           return (
             style.display !== "none" &&
             style.visibility !== "hidden" &&
@@ -53,9 +54,24 @@ async function assertMobileLayout(target) {
             )
               overlap.push(`${a.textContent?.trim().slice(0, 30)} / ${b.textContent?.trim().slice(0, 30)}`)
           }
-        return { width: document.documentElement.scrollWidth, viewport: window.innerWidth, overlap }
+        return {
+          width: document.documentElement.scrollWidth,
+          viewport: window.innerWidth,
+          overlap,
+          overflow: [...document.querySelectorAll("body *")]
+            .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
+            .slice(0, 12)
+            .map((el) => [
+              el.tagName,
+              el.className?.toString().slice(0, 120),
+              Math.round(el.getBoundingClientRect().right),
+            ]),
+        }
       })
-      assert.ok(problems.width <= problems.viewport + 1, `${width}/${zoom}: horizontal overflow ${problems.width}`)
+      assert.ok(
+        problems.width <= problems.viewport + 1,
+        `${width}/${zoom}: horizontal overflow ${problems.width} ${JSON.stringify(problems.overflow)}`
+      )
       assert.deepEqual(problems.overlap, [], `${width}/${zoom}: controls overlap`)
     }
   }
@@ -172,6 +188,8 @@ test(
     const contactRequests = []
     let replacementAttempts = 0
     let forceOpen = false
+    let fleetStatus = "available"
+    let delayPlan = false
     let dispatched = null
     let lastEstimate = null
     let serverDraft = null
@@ -222,7 +240,7 @@ test(
               type: "тент",
               capacity: 10000,
               volume: 40,
-              status: "available",
+              status: fleetStatus,
               fuelConsumptionPer100: 22,
             },
           ],
@@ -250,6 +268,7 @@ test(
           }
         }
       } else if (path === "/api/logist/routing/plan") {
+        if (delayPlan) await new Promise((resolve) => setTimeout(resolve, 2000))
         const payload = request.request().postDataJSON()
         planRequests.push(payload)
         if (payload.excludeIds.includes("return")) replacementAttempts++
@@ -354,6 +373,14 @@ test(
         id: "unpriced",
         atiLoadId: "unpriced",
         price: 0,
+        priceStatus: "NEGOTIATION_REQUIRED",
+        priceDisplay: {
+          headline: "≈ 95 000 ₽",
+          statusLabel: "Расчёт по аналогам",
+          details: ["основание: 4 аналога"],
+          confirmed: false,
+          hasAmount: true,
+        },
         loadingDate: null,
         firmName: "Оченьдлинноеназваниефрахтователя".repeat(4),
       })
@@ -361,8 +388,15 @@ test(
       await unpriced.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
       await unpriced.getByRole("button", { name: "Построить маршрут" }).waitFor({ timeout: 90000 })
       const unpricedPanel = unpriced.locator("details").filter({ hasText: "Грузы без ставки" })
+      const unpricedActionBox = await unpriced.getByRole("button", { name: "Построить маршрут" }).boundingBox()
+      const unpricedBox = await unpricedPanel.boundingBox()
+      assert.ok(unpricedBox.y > unpricedActionBox.y, "грузы без ставки не перекрывают настройки и основное действие")
       await unpricedPanel.locator(":scope > summary").click()
       await assertMobileLayout(unpriced)
+      await unpricedPanel.getByText(/Ориентир: ≈ 95 000 ₽ — не подтверждён/).waitFor()
+      await unpricedPanel.getByText(/Оценка не входит в подтверждённую выручку/).waitFor()
+      await unpricedPanel.getByText("Основание оценки").click()
+      await unpricedPanel.getByText("основание: 4 аналога").waitFor()
       await unpricedPanel.getByRole("button", { name: "Ввести согласованную ставку" }).click()
       const rateDialog = unpriced.getByRole("dialog")
       await rateDialog.getByLabel("Сумма за рейс, ₽").fill("125000")
@@ -378,6 +412,15 @@ test(
       serverDraft = null
       serverRevision = null
       planRequests.length = 0
+
+      // A busy vehicle is never silently presented as the selected truck.
+      fleetStatus = "in_use"
+      const busyFleet = await context.newPage()
+      await busyFleet.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+      await busyFleet.getByText(/Все машины заняты или на ТО/).waitFor({ timeout: 90000 })
+      assert.equal(await busyFleet.getByRole("button", { name: "Построить маршрут" }).isDisabled(), true)
+      await busyFleet.close()
+      fleetStatus = "available"
 
       // A deliberately open fixture: an explicit one-way choice survives a
       // rebuild and remains visibly open. API replies are mocked here.
@@ -411,9 +454,15 @@ test(
       await preview.waitForFunction(() =>
         Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
       )
+      const nearby = preview.locator(".assistant-setup-loads")
+      await nearby.locator("button").first().click()
+      const loadSheet = preview.getByRole("dialog")
+      await loadSheet.getByText(/Пробег и расходы, включая подъезд/).waitFor()
+      assert.equal(await loadSheet.getByText(/Останется после топлива/).count(), 0)
+      await loadSheet.getByRole("button", { name: "Закрыть", exact: true }).click()
       const deadlineBox = await preview.getByLabel("Вернуть машину не позднее (необязательно)").boundingBox()
       const actionBox = await preview.getByRole("button", { name: "Построить маршрут" }).boundingBox()
-      const listBox = await preview.getByText("Грузы на бирже — ближе к вашей базе").boundingBox()
+      const listBox = await preview.getByText("Грузы рядом со стартом").boundingBox()
       assert.ok(actionBox.y > deadlineBox.y && listBox.y > actionBox.y, "на телефоне действие следует за настройками")
       await preview.setViewportSize({ width: 1440, height: 900 })
       const wideDeadline = await preview.getByLabel("Вернуть машину не позднее (необязательно)").boundingBox()
@@ -424,16 +473,48 @@ test(
       )
       await preview.setViewportSize({ width: 390, height: 844 })
       await preview.getByLabel("Куда вернуть машину").fill("Казань")
+      delayPlan = true
       await preview.getByRole("button", { name: "Построить маршрут" }).click()
-      await preview.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
+      await preview.getByText("Строим маршрут", { exact: true }).waitFor()
+      const dock = preview.locator("[data-lm-bottom-nav]")
+      const firstDock = await dock.boundingBox()
+      await preview.evaluate(() => window.scrollTo(0, 300))
+      await preview.waitForTimeout(600)
+      const nextDock = await dock.boundingBox()
+      assert.ok(
+        Math.abs(firstDock.y - nextDock.y) < 1,
+        `навигация не двигается во время построения и прокрутки: ${JSON.stringify({ firstDock, nextDock })}`
+      )
+      await preview.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
+      delayPlan = false
+      await preview.getByText("Прибыль не определена").waitFor()
+      await preview.getByText(/Часть расходов или расстояний неизвестна/).waitFor()
+      const resultSummaryBox = await preview.locator(".assistant-result-summary").boundingBox()
+      const routeMapBox = await preview.locator(".assistant-result-map").boundingBox()
+      const routeLegsBox = await preview.locator(".assistant-result-legs").boundingBox()
+      assert.ok(
+        resultSummaryBox.y < routeMapBox.y && routeMapBox.y < routeLegsBox.y,
+        "план поездки перед карточками грузов"
+      )
+      await preview.setViewportSize({ width: 1440, height: 900 })
+      const wideSummaryBox = await preview.locator(".assistant-result-summary").boundingBox()
+      const wideMapBox = await preview.locator(".assistant-result-map").boundingBox()
+      assert.ok(
+        wideMapBox.x >= wideSummaryBox.x + wideSummaryBox.width,
+        "карта находится рядом с расчётом на компьютере"
+      )
+      await preview.setViewportSize({ width: 390, height: 844 })
+      const itinerary = preview.getByRole("list", { name: "Последовательность маршрута" })
+      assert.equal(
+        await itinerary.locator("li").count(),
+        plan.stops.filter((stop) => stop.kind !== "return").length + 2
+      )
+      assert.match(await itinerary.locator("li").first().innerText(), /Старт\s+Ярославль/)
+      assert.match(await itinerary.locator("li").last().innerText(), /Возврат\s+Казань/)
       assert.equal(planRequests.at(-1).start.city, "Ярославль")
       assert.deepEqual(planRequests.at(-1).destination, { city: "Казань", point: kazan.point })
       await preview.getByText(/Возврат в Казань ≈/).waitFor()
       await preview.getByText(/Время приблизительное, показано по часовому поясу вашего устройства/).waitFor()
-      const operations = preview.locator("details.assistant-operations")
-      await operations.locator("summary").click()
-      assert.equal(await operations.locator("li").count(), plan.stops.filter((stop) => stop.kind !== "return").length)
-      await operations.locator("summary").click()
       const breakdown = preview.locator("details.assistant-breakdown")
       await breakdown.locator("summary").click()
       await breakdown.getByText(/километры: дорожные/).waitFor()
@@ -454,7 +535,7 @@ test(
       await page.getByLabel("Вернуть машину не позднее (необязательно)").fill(deadlineLocal)
       const deadlineIso = await page.evaluate((value) => new Date(value).toISOString(), deadlineLocal)
       await page.getByRole("button", { name: "Построить маршрут" }).click()
-      await page.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
+      await page.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
       assert.equal(contactRequests.length, 0, "подбор не открывает контакты автоматически")
       assert.equal(planRequests[0].returnBy, deadlineIso)
       assert.equal(planRequests[0].contactableOnly, false, "неизвестные контакты не исключают груз")
@@ -568,7 +649,7 @@ test(
       await page.getByText(/Черновик восстановлен\./).waitFor()
       assert.equal(await page.getByLabel("Вернуть машину не позднее (необязательно)").inputValue(), deadlineLocal)
       await page.getByRole("button", { name: "Построить маршрут" }).click()
-      await page.getByText("Порядок погрузок и выгрузок").waitFor({ timeout: 30000 })
+      await page.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
       const recoveredRequest = planRequests.at(-1)
       assert.deepEqual(new Set(recoveredRequest.keepIds), new Set(["nn", "kzn"]))
       assert.equal(

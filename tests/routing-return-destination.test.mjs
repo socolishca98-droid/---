@@ -109,3 +109,78 @@ test("карта заканчивается в выбранной точке, а
   })
   assert.deepEqual(points.at(-1), { lat: 51, lng: 39, label: "Возврат: Финиш", home: true })
 })
+
+test("карта не выдумывает сокращённый путь через неизвестную точку", () => {
+  const route = {
+    startPoint: { lat: 57, lng: 39 },
+    startCity: "Старт",
+    path: ["Старт"],
+    legs: [{ load: { id: "a", fromPoint: null, toPoint: { lat: 55, lng: 37 } } }],
+    operations: [
+      { kind: "load", loadId: "a" },
+      { kind: "unload", loadId: "a" },
+    ],
+  }
+  assert.deepEqual(routeMapPoints(route), [])
+  assert.deepEqual(routeMapPoints({ ...route, startPoint: null }), [])
+  assert.deepEqual(routeMapPoints({ ...route, operations: undefined }), [])
+})
+
+test("близкие, но различные координаты не исчезают с карты", () => {
+  const points = routeMapPoints({
+    startPoint: { lat: 57, lng: 39 },
+    startCity: "Старт",
+    path: ["Старт"],
+    returnDeadheadKm: 0,
+    legs: [
+      {
+        load: {
+          id: "a",
+          fromCity: "Погрузка",
+          toCity: "Выгрузка",
+          fromPoint: { lat: 57.01, lng: 39 },
+          toPoint: { lat: 57.02, lng: 39 },
+        },
+      },
+    ],
+  })
+  assert.deepEqual(
+    points.map((point) => point.lat),
+    [57, 57.01, 57.02]
+  )
+})
+
+test("старая схема карты не подменяет отдельный пункт возврата стартом", () => {
+  const route = {
+    startPoint: { lat: 57, lng: 39 },
+    startCity: "Старт",
+    path: ["Старт"],
+    returnCity: "Финиш",
+    returnPoint: { lat: 51, lng: 39 },
+    returnDeadheadKm: 100,
+    legs: [
+      { load: { id: "a", fromCity: "А", toCity: "Б", fromPoint: { lat: 56, lng: 38 }, toPoint: { lat: 55, lng: 37 } } },
+    ],
+  }
+  assert.deepEqual(routeMapPoints(route).at(-1), {
+    lat: 51,
+    lng: 39,
+    label: "Возврат: Финиш",
+    home: true,
+    index: undefined,
+    kind: undefined,
+  })
+  assert.deepEqual(routeMapPoints({ ...route, returnPoint: null }), [])
+  assert.deepEqual(
+    routeMapPoints({
+      ...route,
+      returnPoint: null,
+      returnToStart: true,
+      operations: [
+        { kind: "load", loadId: "a" },
+        { kind: "unload", loadId: "a" },
+      ],
+    }),
+    []
+  )
+})

@@ -56,8 +56,7 @@ function haversineKm(a: [number, number], b: [number, number]): number {
   const dLng = ((b[1] - a[1]) * Math.PI) / 180
   const lat1 = (a[0] * Math.PI) / 180
   const lat2 = (b[0] * Math.PI) / 180
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2
   return 2 * R * Math.asin(Math.sqrt(h))
 }
 
@@ -139,6 +138,7 @@ export function RouteChainMap({ points }: { points: RouteMapPoint[] }) {
       return
     }
     let active = true
+    setShape(null)
     void (async () => {
       try {
         const response = await fetch("/api/geo/route-shape", {
@@ -175,7 +175,7 @@ export function RouteChainMap({ points }: { points: RouteMapPoint[] }) {
             ],
             km: 0,
             source: "line" as const,
-          })),
+          }))
         )
       }
     })()
@@ -253,15 +253,21 @@ export function RouteChainMap({ points }: { points: RouteMapPoint[] }) {
       }).addTo(layer)
     }
 
-    // ——— Точки ———
+    // Совпадающие старт/возврат (и другие посещения) объединяются в один
+    // маркер: иначе последний перекрывает первый и скрывает смысл точки.
+    const grouped = new Map<string, RouteMapPoint[]>()
     for (const point of points) {
+      const key = `${point.lat.toFixed(6)},${point.lng.toFixed(6)}`
+      grouped.set(key, [...(grouped.get(key) ?? []), point])
+    }
+    // ——— Точки ———
+    for (const group of grouped.values()) {
+      const point = group[0]
+      const tooltip = document.createElement("span")
+      tooltip.textContent = group.map((item) => item.label).join(" · ")
       const position: [number, number] = [point.lat, point.lng]
       const isHome = Boolean(point.home)
-      const background = isHome
-        ? "#1f6f3f"
-        : point.kind === "unload"
-          ? "#0d9488"
-          : "var(--primary, #2563eb)"
+      const background = isHome ? "#1f6f3f" : point.kind === "unload" ? "#0d9488" : "var(--primary, #2563eb)"
       L.marker(position, {
         icon: L.divIcon({
           className: "",
@@ -274,11 +280,11 @@ export function RouteChainMap({ points }: { points: RouteMapPoint[] }) {
           iconSize: [22, 22],
           iconAnchor: [11, 11],
         }),
-        title: point.label,
+        title: group.map((item) => item.label).join(" · "),
         zIndexOffset: 500,
       })
         .addTo(layer)
-        .bindTooltip(point.label, { direction: "top", offset: [0, -12] })
+        .bindTooltip(tooltip, { direction: "top", offset: [0, -12] })
     }
 
     // ——— Грузовик: превью поездки по нарисованной дороге ———
@@ -366,10 +372,15 @@ export function RouteChainMap({ points }: { points: RouteMapPoint[] }) {
         role="img"
       />
       {shape === null ? (
+        <p className="px-1 text-[11.5px] text-muted-foreground">Прокладываем дорогу по улицам…</p>
+      ) : shape.some((leg) => leg.source === "line") ? (
         <p className="px-1 text-[11.5px] text-muted-foreground">
-          Прокладываем дорогу по улицам…
+          Пунктир — прямая между точками, дорога для этих участков не получена.
         </p>
       ) : null}
+      <p className="px-1 text-[11.5px] text-muted-foreground">
+        Маркеры показывают точки плана; совпадающие точки объединены. Грузовик — анимация, не GPS.
+      </p>
     </div>
   )
 }

@@ -80,7 +80,7 @@ export function LogistMobileChrome({ children }: { children: React.ReactNode }) 
         <main
           key={pathname}
           className={
-            hideNav || isAssistant
+            hideNav
               ? "lm-deep lm-screen pb-[env(safe-area-inset-bottom)] print:pb-0"
               : "lm-deep lm-screen pb-[calc(80px+env(safe-area-inset-bottom))] lg:pb-10 print:pb-0"
           }
