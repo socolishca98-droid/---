@@ -72,13 +72,11 @@ test("сборка: при ставке за километр нельзя ср�
     { pickup: {}, delivery: {} },
     { pickup: { from: "2026-11-03T07:00:00Z" }, delivery: { from: "2026-11-04T01:00:00Z" } },
   ]
-  const orders = tile.orders
-    .slice(0, 3)
-    .map((order, index) => ({
-      ...order,
-      window: windows[index],
-      rate: { amount: [101, 112, 116][index], basis: "perKm", status: "CONFIRMED" },
-    }))
+  const orders = tile.orders.slice(0, 3).map((order, index) => ({
+    ...order,
+    window: windows[index],
+    rate: { amount: [101, 112, 116][index], basis: "perKm", status: "CONFIRMED" },
+  }))
   const settings = {
     ...tile.settings,
     maxLegs: 3,
