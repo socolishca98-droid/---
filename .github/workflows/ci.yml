@@ -92,6 +92,9 @@ jobs:
           TS_NODE_PROJECT: scripts/tsconfig.seed.json
         run: node -r ./scripts/register-path-alias.cjs -r ts-node/register/transpile-only --test tests/postgres/vehicle-expenses.integration.cjs
 
+      - name: Assistant draft migration and real Prisma access
+        run: node --test tests/postgres/assistant-draft.integration.mjs
+
   build:
     runs-on: ubuntu-latest
     needs: [lint, typecheck, test, ledger-postgres]
