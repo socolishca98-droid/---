@@ -190,6 +190,8 @@ test(
     let forceOpen = false
     let fleetStatus = "available"
     let delayPlan = false
+    let delayPoints = false
+    let failContact = false
     let dispatched = null
     let lastEstimate = null
     let serverDraft = null
@@ -248,9 +250,10 @@ test(
       else if (path === "/api/drivers")
         body = { drivers: [{ id: "driver", name: "Иван", status: "available", vehicleId: "truck" }] }
       else if (path === "/api/orders" && method === "GET") body = { orders: [] }
-      else if (path === "/api/ati/cities/points")
+      else if (path === "/api/ati/cities/points") {
+        if (delayPoints) await new Promise((resolve) => setTimeout(resolve, 8000))
         body = { points: { ярославль: base.point, "нижний новгород": nn.point, казань: kazan.point } }
-      else if (path === "/api/logist/routing/draft") {
+      } else if (path === "/api/logist/routing/draft") {
         if (method === "GET") body = { draft: serverDraft, revision: serverRevision }
         else {
           const payload = request.request().postDataJSON()
@@ -328,8 +331,13 @@ test(
       } else if (path === "/api/ati/loads/contacts") {
         contactRequests.push(request.request().postDataJSON())
         const stored = rows.find((row) => row.id === contactRequests.at(-1).cacheId)
-        if (stored) stored.contactPhone = "+79161234567"
-        body = { success: true, phone: "+79161234567", name: "Фрахтователь" }
+        if (failContact) {
+          responseStatus = 422
+          body = { success: false, error: "ATI не передала контакт этого груза." }
+        } else {
+          if (stored) stored.contactPhone = "+79161234567"
+          body = { success: true, phone: "+79161234567", name: "Фрахтователь" }
+        }
       } else if (path === "/api/routes/prepare") {
         const { items } = request.request().postDataJSON()
         patches.push(...items)
@@ -487,8 +495,13 @@ test(
       )
       await preview.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
       delayPlan = false
-      await preview.getByText("Прибыль не определена").waitFor()
-      await preview.getByText(/Часть расходов или расстояний неизвестна/).waitFor()
+      await preview.getByText("Остаток после известных расходов").waitFor()
+      await preview.getByText(/Это не итоговая прибыль/).waitFor()
+      assert.match(
+        await preview.locator(".assistant-result-summary").innerText(),
+        /[+−].*₽/,
+        "сумма видна, но не названа прибылью"
+      )
       const resultSummaryBox = await preview.locator(".assistant-result-summary").boundingBox()
       const routeMapBox = await preview.locator(".assistant-result-map").boundingBox()
       const routeLegsBox = await preview.locator(".assistant-result-legs").boundingBox()
@@ -561,20 +574,41 @@ test(
       await page.getByRole("button", { name: "Отправить машину" }).click()
       await page.getByText("Сначала проверьте телефон для каждого груза").waitFor()
       assert.equal(patches.length, 0, "нельзя отправить цепочку с неизвестными телефонами")
+      const calls = page.locator(".assistant-result-calls")
+      assert.equal(
+        await calls.getByRole("button", { name: "Контакты", exact: true }).count(),
+        3,
+        "кнопка контакта доступна и без ссылки на фирму"
+      )
+      failContact = true
+      const failedContact = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
+      await legs.getByRole("button", { name: "Контакты", exact: true }).first().click()
+      await failedContact
+      await legs.getByRole("alert").filter({ hasText: "ATI не передала контакт этого груза" }).waitFor()
+      await legs
+        .getByText(/Номер можно ввести вручную/)
+        .first()
+        .waitFor()
+      failContact = false
       for (let i = 0; i < 3; i++) {
         const response = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
         await legs.getByRole("button", { name: "Контакты", exact: true }).first().click()
         await response
         await page.waitForFunction((n) => document.body.innerText.includes(`Телефоны указаны: ${n} из 3`), i + 1)
       }
-      assert.equal(contactRequests.length, 3, "каждое нажатие запрашивает один контакт")
+      assert.equal(contactRequests.length, 4, "каждое нажатие запрашивает один контакт")
+      assert.equal(
+        await legs.getByRole("link", { name: "+79161234567" }).count(),
+        3,
+        "полученный номер виден, а не спрятан за кнопкой звонка"
+      )
       assert.equal(planRequests.length, 1, "контакты открываются без повторной сборки")
       const lookup = page.locator("details").filter({ hasText: "Открыть контакты других грузов" })
       await lookup.locator(":scope > summary").click()
       const oneContact = page.waitForResponse((response) => response.url().includes("/api/ati/loads/contacts"))
       await lookup.getByRole("button", { name: "Показать контакт" }).first().click()
       await oneContact
-      assert.equal(contactRequests.length, 4, "отдельный груз — только по отдельному нажатию")
+      assert.equal(contactRequests.length, 5, "отдельный груз — только по отдельному нажатию")
       const manual = lookup.locator("details").filter({ hasText: "Ввести номер вручную" }).first()
       await manual.locator("summary").click()
       await manual.getByRole("textbox").fill("+7 916 111-22-33")
@@ -672,17 +706,36 @@ test(
       )
       await page.getByRole("button", { name: /Рекомендация/ }).click()
       await page.getByText("Компания return").first().waitFor()
+      // A list refresh can still be geocoding when a dispatcher declines.
+      // Rebuilding must use the available points instead of waiting 150 seconds.
+      delayPoints = true
+      const pendingPoints = page.waitForRequest(
+        (request) => new URL(request.url()).pathname === "/api/ati/cities/points"
+      )
+      await page.getByRole("button", { name: "Обновить", exact: true }).click()
+      await pendingPoints
+      delayPoints = false
+      delayPlan = true
+      const rebuildRequest = page.waitForRequest(
+        (request) =>
+          request.url().includes("/api/logist/routing/plan") && request.postDataJSON()?.excludeIds?.includes("return"),
+        { timeout: 4000 }
+      )
       const rebuildResponse = page.waitForResponse(
         (response) =>
           response.url().includes("/api/logist/routing/plan") &&
           response.request().postDataJSON()?.excludeIds?.includes("return")
       )
       await legs.getByRole("button", { name: "Отказ", exact: true }).nth(2).click()
+      await legs.getByText("Отказ отмечен. Ищем замену…").waitFor({ timeout: 1500 })
+      await rebuildRequest
       await rebuildResponse
+      delayPlan = false
       await page
         .getByText(/Не удалось подобрать замену/)
         .first()
         .waitFor({ timeout: 15000 })
+      await legs.getByText(/Не удалось подобрать замену/).waitFor()
       assert.equal(dispatched, null)
       assert.equal(await page.getByText(/груз останется при пересборке/).count(), 2)
       await page.getByRole("button", { name: "Отправить машину" }).click()

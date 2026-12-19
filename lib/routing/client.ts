@@ -184,6 +184,7 @@ export async function requestServerPlan(
     response = await fetchImpl("/api/logist/routing/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(60000),
       body: JSON.stringify(body),
     })
   } catch {
