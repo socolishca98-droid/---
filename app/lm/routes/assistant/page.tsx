@@ -1068,12 +1068,14 @@ export default function RouteAssistantPage() {
   const [phones, setPhones] = useState<Record<string, string>>({})
   const [openedAt, setOpenedAt] = useState<Record<string, string | Date | null>>({})
   const [contactBusy, setContactBusy] = useState<string | null>(null)
+  const [contactErrors, setContactErrors] = useState<Record<string, string>>({})
   const contactBusyRef = useRef(false)
 
   async function fetchPhone(loadId: string, manualPhone?: string) {
     if (contactBusyRef.current) return
     contactBusyRef.current = true
     setContactBusy(loadId)
+    setContactErrors((prev) => ({ ...prev, [loadId]: "" }))
     // Bind the explicit opening to the snapshot visible when the request starts.
     // A scan that arrives later must still be able to invalidate the number.
     const snapshot =
@@ -1081,19 +1083,30 @@ export default function RouteAssistantPage() {
       route?.legs.find((leg) => leg.load.id === loadId)?.load.scannedAt ??
       null
     try {
-      const result = await apiSend<{ phone: string | null; name: string | null }>("/api/ati/loads/contacts", "POST", {
-        cacheId: loadId,
-        ...(manualPhone !== undefined ? { manualPhone } : {}),
-      })
+      const result = await apiSend<{ phone: string | null; name: string | null }>(
+        "/api/ati/loads/contacts",
+        "POST",
+        {
+          cacheId: loadId,
+          ...(manualPhone !== undefined ? { manualPhone } : {}),
+        },
+        AbortSignal.timeout(30000)
+      )
       if (result.ok && result.data?.phone) {
         setPhones((prev) => ({ ...prev, [loadId]: result.data?.phone as string }))
         setOpenedAt((prev) => ({ ...prev, [loadId]: snapshot }))
         loadsState.reload()
         toast.success("Контакт фрахтователя получен")
       } else {
-        toast.error(result.error ?? "ATI не отдала контакт")
+        const message = result.error ?? "ATI не отдала контакт. Откройте груз в ATI или введите номер вручную."
+        setContactErrors((prev) => ({ ...prev, [loadId]: message }))
+        toast.error(message)
       }
     } catch {
+      setContactErrors((prev) => ({
+        ...prev,
+        [loadId]: "Не удалось получить контакт. Попробуйте ещё раз или введите номер вручную.",
+      }))
       toast.error("Не удалось получить контакт")
     } finally {
       contactBusyRef.current = false
@@ -1483,17 +1496,21 @@ export default function RouteAssistantPage() {
     // додобора (instant) не считаем новой сборкой — иначе счётчик обнулялся
     // бы и додобор пошёл бы по кругу.
     if (!instant) autoExtendRef.current = 0
+    const buildError = (message: string) => {
+      if (instant && routeRef.current) setExtendNote({ kind: "empty", text: message })
+      toast.error(message)
+    }
     if (!start.trim()) {
-      toast.error("Укажите город, откуда едете")
+      buildError("Укажите город, откуда едете")
       return
     }
     if (returnBy && Date.parse(returnBy) <= Date.now()) {
-      toast.error("Указанный срок завершения уже прошёл. Измените его перед построением.")
+      buildError("Указанный срок завершения уже прошёл. Измените его перед построением.")
       return
     }
     const selectedVehicleId = vehicleIdRef.current || vehicleId
     if (!selectedVehicleId || !freeVehicles.some((vehicle) => vehicle.id === selectedVehicleId)) {
-      toast.error("Выберите доступную машину перед построением маршрута.")
+      buildError("Выберите доступную машину перед построением маршрута.")
       return
     }
 
@@ -1512,10 +1529,10 @@ export default function RouteAssistantPage() {
       // без точек «по пути» не считается, и маршрут выходит из одного
       // плеча. Живой прогон: нажали через 50 секунд после открытия экрана —
       // одно плечо на 706 км; через две с половиной минуты — три плеча на
-      // 1344 км. Логист нажал кнопку и готов подождать, поэтому ждём
-      // точки, но не бесконечно.
+      // 1344 км. Первичная сборка ждёт точки, но не бесконечно. При отказе
+      // используем уже доступные: иначе пересборка может зависнуть на 150 секунд.
       const startedAt = Date.now()
-      while (pointsLoadingRef.current && Date.now() - startedAt < POINTS_WAIT_MS) {
+      while (!instant && pointsLoadingRef.current && Date.now() - startedAt < POINTS_WAIT_MS) {
         await new Promise((resolve) => window.setTimeout(resolve, 500))
       }
 
@@ -1581,7 +1598,7 @@ export default function RouteAssistantPage() {
           if (!isCurrent()) return
           setRebuilding(false)
           if (!instant) setPhase("setup")
-          toast.error(error instanceof Error ? error.message : "Не удалось определить координаты адреса старта")
+          buildError(error instanceof Error ? error.message : "Не удалось определить координаты адреса старта")
           return
         }
       }
@@ -1629,7 +1646,7 @@ export default function RouteAssistantPage() {
       if (!targetPoint) {
         setRebuilding(false)
         if (!instant) setPhase("setup")
-        toast.error("Не удалось определить точку возврата. Проверьте город или полный адрес с номером дома.")
+        buildError("Не удалось определить точку возврата. Проверьте город или полный адрес с номером дома.")
         return
       }
       const planOptions: Parameters<typeof requestServerPlan>[0] = {
@@ -1685,7 +1702,7 @@ export default function RouteAssistantPage() {
       if (built.length === 0 && instant && routeRef.current && !preservePreviousOnFailure) {
         setRebuilding(false)
         const message = excludeAll.length
-          ? "Не удалось подобрать замену. Согласования сохранены; отказанный груз отправить нельзя. Попробуйте пересобрать ещё раз."
+          ? `Не удалось подобрать замену: ${buildNote}. Согласования сохранены; отказанный груз отправить нельзя. Попробуйте пересобрать ещё раз.`
           : "Не удалось пересобрать маршрут. Предыдущий вариант и согласования сохранены. Попробуйте ещё раз."
         setExtendNote({ kind: "empty", text: message })
         toast.error(message)
@@ -1736,8 +1753,20 @@ export default function RouteAssistantPage() {
       if (!onlyLoadId && stalled && canExtend(stalled)) void extendAlongRoute(stalled, generation)
     }
 
+    const startBuild = () => {
+      void build().catch(() => {
+        if (!isCurrent()) return
+        setRebuilding(false)
+        if (!instant) setPhase("setup")
+        buildError(
+          excludeRef.current.length
+            ? "Не удалось пересчитать маршрут из-за ошибки. Исключённые грузы остаются исключёнными; попробуйте ещё раз."
+            : "Не удалось построить маршрут из-за ошибки. Попробуйте ещё раз."
+        )
+      })
+    }
     if (instant) {
-      void build()
+      startBuild()
       return
     }
 
@@ -1770,7 +1799,7 @@ export default function RouteAssistantPage() {
       window.clearInterval(tick)
       buildTimer.current = null
       setWaitingPoints(false)
-      void build()
+      startBuild()
     }, 420)
     buildTimer.current = tick
   }
@@ -2391,6 +2420,8 @@ export default function RouteAssistantPage() {
 
   /** Отказ фрахтователя: убираем груз и пересобираем, согласованные остаются. */
   function declineLoad(loadId: string) {
+    cancelBuild()
+    setExtendNote(null)
     callsRef.current = { ...callsRef.current, [loadId]: "declined" }
     setCalls(callsRef.current)
     // ref пишем ДО сборки: иначе auto-додобор внутри runBuild пересоберёт
@@ -2407,6 +2438,8 @@ export default function RouteAssistantPage() {
 
   /** Убрать груз из маршрута без статуса отказа. */
   function removeLoad(loadId: string) {
+    cancelBuild()
+    setExtendNote(null)
     const prices = { ...agreedPricesRef.current }
     delete prices[loadId]
     agreedPricesRef.current = prices
@@ -3094,6 +3127,8 @@ export default function RouteAssistantPage() {
               onSelectDriver={setSelectedDriverId}
               phones={effectivePhones}
               contactBusy={contactBusy}
+              contactErrors={contactErrors}
+              rebuilding={rebuilding}
               onFetchPhone={(loadId) => void fetchPhone(loadId)}
               onSavePhone={(loadId, phone) => void fetchPhone(loadId, phone)}
               keepIds={keepIds}
@@ -4275,7 +4310,7 @@ function ContactLookup({
   return (
     <details
       className="group rounded-xl border border-amber-500/35 bg-card text-foreground"
-      open={onRetry ? true : undefined}
+      open={onRetry || routeContacts ? true : undefined}
     >
       <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-4 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
         <Phone aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-500" />
@@ -5000,6 +5035,8 @@ function RoutePhase({
   onSelectDriver,
   phones,
   contactBusy,
+  contactErrors,
+  rebuilding,
   onFetchPhone,
   onSavePhone,
   keepIds,
@@ -5049,6 +5086,8 @@ function RoutePhase({
   /** Контакты фрахтователей, показанные по нажатию диспетчера */
   phones: Record<string, string>
   contactBusy: string | null
+  contactErrors: Record<string, string>
+  rebuilding: boolean
   onFetchPhone: (loadId: string) => void
   onSavePhone: (loadId: string, phone: string) => void
 }) {
@@ -5155,23 +5194,29 @@ function RoutePhase({
               расчёт неполный — это пока не прибыль
             </p>
           ) : null}
-          <p className="mt-3 text-xs font-medium text-muted-foreground">Предварительный финансовый результат</p>
+          <p className="mt-3 text-xs font-medium text-muted-foreground">
+            {incompleteCosts && route.netProfitRub !== null
+              ? "Остаток после известных расходов"
+              : "Предварительный финансовый результат"}
+          </p>
           <p className="mt-1 text-[clamp(1.5rem,7vw,2.25rem)] font-bold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere]">
-            {incompleteCosts ? (
-              "Прибыль не определена"
-            ) : route.netProfitRub !== null ? (
+            {route.netProfitRub !== null ? (
               <>
                 {route.netProfitRub < 0 ? "−" : "+"}
                 {formatMoney(Math.abs(route.netProfitRub))}
               </>
             ) : (
-              "Прибыль не посчитана"
+              "Результат не посчитан"
             )}
           </p>
           {incompleteCosts ? (
             <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-              {route.netProfitRub !== null ? `После известных расходов: ${formatMoney(route.netProfitRub)}. ` : ""}
-              Часть расходов или расстояний неизвестна; итоговую прибыль определить нельзя.
+              Это не итоговая прибыль: часть расходов или расстояний неизвестна, сумма может измениться.
+              {route.revenueEstimated ? " Часть ставок оценочная и не подтверждена заказчиком." : ""}
+              {(route.profitGaps ?? [])
+                .filter((gap) => !gap.inNet)
+                .slice(0, 2)
+                .map((gap) => ` ${gap.article}: ${gap.reason}.`)}
             </p>
           ) : route.netProfitRub !== null ? (
             <p className="mt-1 text-[11.5px] leading-snug text-muted-foreground">
@@ -5550,7 +5595,7 @@ function RoutePhase({
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1f6f3f] px-3 text-[13px] font-medium text-white active:opacity-70"
                           >
                             <Phone className="h-3.5 w-3.5" />
-                            Позвонить
+                            {phone.slice(4)}
                           </a>
                         ) : leg.load.isOwnOrder ? (
                           <Link
@@ -5591,6 +5636,7 @@ function RoutePhase({
                         <button
                           type="button"
                           onClick={() => onCall(leg.load.id, "declined")}
+                          disabled={rebuilding || status === "declined"}
                           className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-border px-2.5 text-[12.5px] text-foreground/90 active:opacity-70"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -5605,6 +5651,20 @@ function RoutePhase({
                         </button>
                       </div>
 
+                      {status === "declined" ? (
+                        <p role="status" className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+                          {rebuilding
+                            ? "Отказ отмечен. Ищем замену…"
+                            : extendNote?.kind === "empty"
+                              ? extendNote.text
+                              : "Отказ отмечен. Груз исключён из пересчёта и не может быть отправлен."}
+                        </p>
+                      ) : null}
+                      {contactErrors[leg.load.id] ? (
+                        <p role="alert" className="mt-2 text-xs text-destructive">
+                          {contactErrors[leg.load.id]} Номер можно ввести вручную в блоке «Проверить контакты цепочки».
+                        </p>
+                      ) : null}
                       {status === "agreed" ? (
                         <p className="mt-1.5 text-[12px] font-medium text-amber-400">
                           Согласовано: {formatMoney(agreedPrices[leg.load.id])} — груз останется при пересборке
@@ -5790,6 +5850,9 @@ function RoutePhase({
             calls={calls}
             phones={phones}
             contactBusy={contactBusy}
+            contactErrors={contactErrors}
+            rebuilding={rebuilding}
+            rebuildMessage={extendNote?.kind === "empty" ? extendNote.text : null}
             onFetchPhone={onFetchPhone}
             onCall={onCall}
           />
@@ -5929,6 +5992,9 @@ function CallSheet({
   calls,
   phones,
   contactBusy,
+  contactErrors,
+  rebuilding,
+  rebuildMessage,
   onFetchPhone,
   onCall,
 }: {
@@ -5939,6 +6005,9 @@ function CallSheet({
   /** Контакты фрахтователей, показанные по нажатию диспетчера */
   phones: Record<string, string>
   contactBusy: string | null
+  contactErrors: Record<string, string>
+  rebuilding: boolean
+  rebuildMessage: string | null
   onFetchPhone: (loadId: string) => void
 }) {
   const agreed = route.legs.filter((leg) => calls[leg.load.id] === "agreed").length
@@ -5978,7 +6047,7 @@ function CallSheet({
                 status === "agreed"
                   ? "border-primary/30 bg-primary/[0.06]"
                   : status === "declined"
-                    ? "border-border opacity-60"
+                    ? "border-amber-500/40 bg-amber-500/5"
                     : "border-border"
               }`}
             >
@@ -6000,9 +6069,9 @@ function CallSheet({
                   className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#1f6f3f] px-2.5 text-[12.5px] font-medium text-white active:opacity-70"
                 >
                   <Phone className="h-3.5 w-3.5" />
-                  {status === "agreed" ? "Ещё раз" : "Звонить"}
+                  {phone.slice(4)}
                 </a>
-              ) : leg.load.firmUrl ? (
+              ) : !leg.load.isOwnOrder ? (
                 <button
                   type="button"
                   onClick={() => onFetchPhone(leg.load.id)}
@@ -6033,6 +6102,7 @@ function CallSheet({
               </button>
               <button
                 type="button"
+                disabled={rebuilding || status === "declined"}
                 onClick={() => onCall(leg.load.id, "declined")}
                 aria-label="Отказ"
                 className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-border px-2 text-xs text-foreground/80 active:opacity-70"
@@ -6040,6 +6110,18 @@ function CallSheet({
                 <X className="h-4 w-4" />
                 Отказ
               </button>
+              {status === "declined" ? (
+                <p role="status" className="w-full text-xs text-amber-600 dark:text-amber-400">
+                  {rebuilding
+                    ? "Отказ отмечен. Ищем замену…"
+                    : (rebuildMessage ?? "Отказ отмечен. Груз исключён из пересчёта и не может быть отправлен.")}
+                </p>
+              ) : null}
+              {contactErrors[leg.load.id] ? (
+                <p role="alert" className="w-full text-xs text-destructive">
+                  {contactErrors[leg.load.id]} Номер можно ввести вручную в блоке «Проверить контакты цепочки».
+                </p>
+              ) : null}
             </div>
           )
         })}
