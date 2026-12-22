@@ -21,6 +21,11 @@ test('delimiter, BOM, case insensitive English headings and multiline quoted fie
   const x=await run(prefix+h+'\r\n'+row+'\r\n');assert.equal(x.accepted.length,1,JSON.stringify(x));assert.equal(x.rejected.length,0);if(sep===',')assert.equal(x.accepted[0].comment,'один, два\r\nтри')
  }
 })
+test('resolver can supply coordinates without a routing Place object',async()=>{
+ const csv=enc.encode(header+'\n'+a)
+ const result=await importOrdersCsv(csv,'synthetic',city=>{const point=locations[city];return point?{lat:point[0],lng:point[1]}:null},now)
+ assert.equal(result.accepted.length,1);assert.equal(result.accepted[0].pickup.city,'Москва');assert.equal(result.accepted[0].pickup.timeZone,null)
+})
 test('required headers and row fields, invalid interval and unknown city are reported',async()=>{
  const h=await run('куда;вес т\nМосква;1');assert.ok(h.rejected.some(x=>x.поле==='from'));assert.ok(h.rejected.some(x=>x.поле==='start'))
  const x=await run(header+'\n'+[';Рязань;2026-10-22;;;20;Тент;;;X;', 'Неизвестно;Рязань;2026-10-22;;;;Тент;;;Y;', 'Москва;Рязань;2026-10-23;2026-10-22;1;;Тент;;;Z;'].join('\n'))
@@ -30,6 +35,7 @@ test('duplicates remain and are flagged; input permutation preserves accepted an
  const a2=a.replace(';X;',';Z;'),first=await run([header,a,b,a2].join('\n')),second=await run([header,a2,b,a].join('\n'))
  assert.equal(first.accepted.length,3);assert.equal(first.accepted.filter(x=>x.duplicate).length,2);assert.deepEqual(first,second)
  const identical=await run([header,a,a].join('\n'));assert.equal(identical.accepted.length,2);assert.notEqual(identical.accepted[0].id,identical.accepted[1].id);assert.ok(identical.accepted.every(x=>x.duplicate))
+ const sameExternal=await run([header,a,b.replace(';Y;',';X;')].join('\n'));assert.ok(sameExternal.accepted.every(x=>x.duplicate))
 })
 test('spreadsheet formula escaping protects exported CSV cells',()=>{
  for(const value of ['=1+1','+cmd','-2','@test',' \t=1'])assert.ok(escapeCsvCell(value).startsWith("'"))

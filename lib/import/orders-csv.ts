@@ -33,7 +33,8 @@ export interface ManualImportLoad {
 export interface CsvIssue { строка: number; поле: string; причина: string }
 export interface CsvWarning { id: string; code: "UNKNOWN_PICKUP_END" | "DUPLICATE"; reason: string }
 export interface OrdersCsvResult { accepted: ManualImportLoad[]; rejected: CsvIssue[]; warnings: CsvWarning[] }
-export type CityResolver = (city: string) => Place | null | Promise<Place | null>
+export type CityResolution = Place | { lat: number; lng: number }
+export type CityResolver = (city: string) => CityResolution | null | Promise<CityResolution | null>
 
 const headings: Record<string, string[]> = {
   from: ["откуда", "from", "origin", "from_city", "pickup city"], to: ["куда", "to", "destination", "to_city", "delivery city"],
@@ -107,9 +108,18 @@ function number(value: string): number | null {
   const result = Number(text)
   return Number.isFinite(result) && result > 0 && result <= 2147483647 ? result : null
 }
-function usablePlace(value: Place | null): value is Place {
-  return !!value && typeof value.id === 'string' && typeof value.city === 'string' && !!value.point &&
-    Number.isFinite(value.point.lat) && Math.abs(value.point.lat) <= 90 && Number.isFinite(value.point.lng) && Math.abs(value.point.lng) <= 180 && (value.point.lat !== 0 || value.point.lng !== 0)
+function resolvedPlace(city: string, value: CityResolution | null): Place | null {
+  if (!value || typeof value !== 'object') return null
+  const place = 'point' in value ? value : null
+  const point = place ? place.point : value as { lat: number; lng: number }
+  if (!point || typeof point.lat !== 'number' || !Number.isFinite(point.lat) || Math.abs(point.lat) > 90 ||
+      typeof point.lng !== 'number' || !Number.isFinite(point.lng) || Math.abs(point.lng) > 180 || (point.lat === 0 && point.lng === 0)) return null
+  const id = place ? place.id : city, name = place ? place.city : city
+  const region = place?.region ?? null, timeZone = place?.timeZone ?? null
+  if (typeof id !== 'string' || !id || id.length > 200 || typeof name !== 'string' || !name || name.length > 200 ||
+      (region !== null && (typeof region !== 'string' || region.length > 200)) || (timeZone !== null && typeof timeZone !== 'string')) return null
+  if (timeZone !== null) { try { new Intl.DateTimeFormat('en', { timeZone }).format() } catch { return null } }
+  return { id, city: name, point: { lat: point.lat, lng: point.lng }, region, timeZone }
 }
 export async function importOrdersCsv(bytes: Uint8Array, organizationId: string, resolver: CityResolver, now = new Date()): Promise<OrdersCsvResult> {
   const result: OrdersCsvResult = { accepted: [], rejected: [], warnings: [] }
@@ -148,8 +158,8 @@ export async function importOrdersCsv(bytes: Uint8Array, organizationId: string,
     if (v && !volume) errors.push(issue(row,'volume','Некорректный объём'))
     if (priceText && (!price || !Number.isSafeInteger(price))) errors.push(issue(row,'price','Некорректная ставка'))
     let pickup: Place | null = null, delivery: Place | null = null
-    if (from) { try { pickup = await resolver(from) } catch { pickup = null }; if (!usablePlace(pickup)) errors.push(issue(row,'from','Город не найден')) }
-    if (to) { try { delivery = await resolver(to) } catch { delivery = null }; if (!usablePlace(delivery)) errors.push(issue(row,'to','Город не найден')) }
+    if (from) { try { pickup = resolvedPlace(from, await resolver(from)) } catch { pickup = null }; if (!pickup) errors.push(issue(row,'from','Город не найден')) }
+    if (to) { try { delivery = resolvedPlace(to, await resolver(to)) } catch { delivery = null }; if (!delivery) errors.push(issue(row,'to','Город не найден')) }
     if (errors.length || !pickup || !delivery || !start) { result.rejected.push(...errors); continue }
     const core = { source:'manual_import' as const, organizationId, routeFrom:from, routeTo:to, pickup, delivery, loadingDate:start, loadingEnd:end,
       weight: weight === null ? null : weight * 1000, volume, truckType:get(cells,'body') || null, price, priceStatus:price === null ? 'UNKNOWN' as const : 'CONFIRMED' as const,
