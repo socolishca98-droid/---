@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
+import { historicalAtiContact, independentOrderContact } from "../ati/contact-policy"
 
 export type PrepareItem = {
   source: "order" | "cache"
@@ -30,6 +31,8 @@ export class PreparationError extends Error {
 
 const selected = {
   id: true,
+  source: true,
+  atiCacheId: true,
   status: true,
   negotiationStatus: true,
   agreedPrice: true,
@@ -73,8 +76,13 @@ export async function prepareOrders(
     if (item.source === "cache") {
       cache = await tx.atiCache.findFirst({ where: { organizationId, id: item.id } })
       if (!cache) throw new PreparationError("load_unavailable", "Груз не найден в базе вашей организации")
-      if (["expired", "archived"].includes(cache.status))
-        throw new PreparationError("load_unavailable", "Груз снят или неактуален — обновите подбор")
+      if (cache.status !== "new")
+        throw new PreparationError("load_unavailable", "Груз недоступен для нового заказа — обновите подбор")
+      // Cache retention is not the shipper's withdrawal. A boundary value
+      // requires rechecking and cannot be turned into a confirmed order.
+      const expiresAt = cache.expiresAt instanceof Date ? cache.expiresAt.getTime() : NaN
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
+        throw new PreparationError("load_refresh_required", "Срок хранения данных груза истёк или требует проверки — обновите подбор")
       const expected = item.expectedCargo
       if (
         !expected ||
@@ -94,6 +102,7 @@ export async function prepareOrders(
           id: cache.id,
           organizationId,
           status: cache.status,
+          expiresAt: { gt: new Date() },
           routeFrom: cache.routeFrom,
           routeTo: cache.routeTo,
           weight: cache.weight,
@@ -157,7 +166,7 @@ export async function prepareOrders(
             priceNegotiable: !cache.price,
             paymentType: cache.paymentType || null,
             clientName: cache.firmName || null,
-            clientContact: cache.contactPhone || "",
+            clientContact: historicalAtiContact() ?? "",
             clientFirmId: cache.firmId || null,
             deadline: null,
             status: "search",
@@ -259,7 +268,7 @@ export async function prepareOrders(
       cacheId: cache?.id ?? null,
       clientId: order.clientId,
       clientName: order.clientName,
-      clientContact: order.clientContact,
+      clientContact: independentOrderContact(order) ?? "",
       paymentType: cache?.paymentType ?? null,
       vatIncluded: cache?.vatIncluded ?? false,
     })

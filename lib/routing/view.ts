@@ -56,6 +56,8 @@ export interface ServerSegment {
   source: "osrm" | "exchange" | "estimate"
   /** Кто дал километры: osrm-own, osrm-public, exchange…; null — оценка */
   provider?: string | null
+  weightKg?: number | null
+  fuelLiters?: number
 }
 
 export interface ServerPlan {
@@ -63,12 +65,21 @@ export interface ServerPlan {
   vehicleId: string
   model: "sequential" | "consolidated"
   orderIds: string[]
-  orderRevenues?: Array<{ orderId: string; amount: number }>
+  orderRevenues?: NonNullable<BuiltRoute["economicsDetails"]>["orderRevenues"]
   stops: ServerStop[]
   segments: ServerSegment[]
-  schedule: { startAt: string; endAt: string; shifts: number }
+  schedule: { startAt: string; endAt: string; shifts: number; drivingHours?: number; waitingHours?: number; restHours?: number }
   economics: {
     revenue: number
+    fuelLiters?: number
+    fuelPricePerL?: number
+    fuelConsumptionPer100?: number | null
+    fuelConsumptionEstimated?: boolean
+    fuelCapacityKg?: number
+    appliedCost?: NonNullable<BuiltRoute["economicsDetails"]>["economics"]["appliedCost"]
+    driverPayKind?: NonNullable<BuiltRoute["economicsDetails"]>["economics"]["driverPayKind"]
+    maintenancePerKm?: number
+    fixedContributionRub?: number
     fuelRub: number
     driverRub: number
     maintenanceRub: number
@@ -267,6 +278,11 @@ function toBuiltRoute(
   const departAt = new Date(plan.schedule.startAt)
   const homeAt = new Date(plan.schedule.endAt)
   const hours = Math.max(0, (homeAt.getTime() - departAt.getTime()) / MS_HOUR)
+  const handling = (kind: "load" | "unload"): number | null => {
+    const stops = plan.stops.filter((stop) => stop.kind === kind)
+    return stops.every((stop) => Number.isFinite(stop.handlingHours))
+      ? stops.reduce((sum, stop) => sum + stop.handlingHours, 0) : null
+  }
 
   // Путь для карты: база → города остановок по порядку.
   const path: string[] = [params.startCity]
@@ -343,6 +359,18 @@ function toBuiltRoute(
     homeAt,
     lateRiskLegs,
     warnings,
+    economicsDetails: {
+      economics: plan.economics,
+      drivingHours: plan.schedule.drivingHours,
+      waitingHours: plan.schedule.waitingHours,
+      restHours: plan.schedule.restHours,
+      loadingHours: handling("load"),
+      unloadingHours: handling("unload"),
+      returned: plan.returned,
+      segments: plan.segments.map((segment) => ({ from: segment.from.city, to: segment.to.city, km: segment.km,
+        kind: segment.kind, source: segment.source, weightKg: segment.weightKg, fuelLiters: segment.fuelLiters })),
+      orderRevenues: plan.orderRevenues ?? [],
+    },
     totalRevenue: Math.round(plan.economics.revenue),
     totalFuelCostRub: Math.round(plan.economics.fuelRub),
     // «Остаток по рейсу» — выручка минус известные статьи: топливо, водитель,

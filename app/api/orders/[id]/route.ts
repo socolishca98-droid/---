@@ -5,6 +5,7 @@ import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
 import { prisma } from "@/lib/prisma"
 import { decideOrderDeletion } from "@/lib/orders/archive-policy"
 import { canAssignToDriver, needsOwnRoute } from "@/lib/orders/route-link"
@@ -117,7 +118,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     const { client, ...rest } = order
-    return NextResponse.json({ success: true, order: { ...rest, clientKind: client?.clientKind ?? null } })
+    return NextResponse.json({ success: true, order: { ...rest, clientContact: independentOrderContact(order) ?? "", clientKind: client?.clientKind ?? null } })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order GET error"
     console.error("[Order API] GET Error:", message)
@@ -606,7 +607,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           orderId: id,
           clientId: row.clientId ?? null,
           clientName: row.clientName ?? null,
-          clientContact: row.clientContact ?? null,
+          // Only a newly entered contact may be propagated from an ATI-linked order.
+          clientContact: Object.prototype.hasOwnProperty.call(otherFields, "clientContact")
+            ? row.clientContact ?? null : independentOrderContact(updatedOrder),
         })
         if (!linked && row.clientName)
           clientWarning = "Заказ сохранён, но клиент не привязан. Проверьте карточку клиента."
@@ -692,7 +695,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({
       success: true,
-      order: updatedOrder,
+      order: { ...updatedOrder, clientContact: independentOrderContact(updatedOrder) ?? "" },
       ...(clientWarning ? { warning: clientWarning } : {}),
     })
   } catch (error) {

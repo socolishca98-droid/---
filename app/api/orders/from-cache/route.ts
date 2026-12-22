@@ -19,6 +19,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { historicalAtiContact, independentOrderContact } from "@/lib/ati/contact-policy"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
@@ -35,6 +36,7 @@ const UNAVAILABLE_CACHE_STATUSES = ["expired", "archived"] as const
 function publicOrder(order: {
   id: string
   status: string
+  source?: string | null
   atiCacheId: string | null
   routeFrom: string
   routeTo: string
@@ -52,6 +54,7 @@ function publicOrder(order: {
   const status = normalizeOrderStatus(order.status) ?? "search"
   return {
     ...order,
+    clientContact: independentOrderContact(order) ?? "",
     status,
     stage: orderStageOf(status),
     statusLabel: orderStatusLabel(status),
@@ -98,6 +101,7 @@ export async function POST(request: NextRequest) {
         select: {
           id: true,
           status: true,
+          source: true,
           atiCacheId: true,
           routeFrom: true,
           routeTo: true,
@@ -136,6 +140,7 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         status: true,
+        source: true,
         atiCacheId: true,
         routeFrom: true,
         routeTo: true,
@@ -168,8 +173,8 @@ export async function POST(request: NextRequest) {
     // 404), а за автоматический сбор контактов ATI.SU делает замечания.
     // Телефон фрахтователя логист смотрит в «Паспорте фирмы» на самом ATI —
     // ссылка на него есть в карточке груза (firmUrl).
-    const contactPhone: string | null = cache.contactPhone || null
-    const contactName: string | null = cache.contactName || null
+    const contactPhone: string | null = historicalAtiContact()
+    const contactName: string | null = null
     const contactEmail: string | null = null
 
     const created = await prisma.order.create({
@@ -207,6 +212,7 @@ export async function POST(request: NextRequest) {
       select: {
         id: true,
         status: true,
+        source: true,
         atiCacheId: true,
         routeFrom: true,
         routeTo: true,

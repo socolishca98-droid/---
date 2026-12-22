@@ -160,4 +160,33 @@ describe("плановый сбор грузов", () => {
     m.search.mockResolvedValue({ loads: [load("a", "Тутаев", "Москва")], pages: 1, requests: 1 })
     expect(await scanAtiLoads(params)).toMatchObject({ success: false })
   })
+  it("повторное наблюдение не продлевает TTL при старом начале загрузки", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-10-22T12:55:00.000Z"))
+      m.rows = [{ id: "db-a", organizationId: "org-a", atiLoadId: "a", status: "new", rawJson: "{}" }]
+      const rediscovered = load("a", "Тутаев", "Москва")
+      Object.assign(rediscovered.loading, { firstDate: "2026-10-19T00:00:00.000Z" })
+      m.search.mockResolvedValue({ loads: [rediscovered], pages: 1, requests: 1 })
+      expect(await scanAtiLoads(params)).toMatchObject({ success: true, updated: 1 })
+      expect(m.rows[0].scannedAt).toEqual(new Date("2026-10-22T12:55:00.000Z"))
+      expect(m.rows[0].expiresAt).toEqual(new Date("2026-10-21T00:00:00.000Z"))
+      expect(m.rows[0].expiresAt.getTime()).toBeLessThan(new Date("2026-10-22T13:00:00.000Z").getTime())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("отсутствие даты источника не должно превращаться в текущую дату загрузки", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-10-22T12:55:00.000Z"))
+      m.search.mockResolvedValue({ loads: [load("unknown", "Тутаев", "Москва")], pages: 1, requests: 1 })
+      expect(await scanAtiLoads(params)).toMatchObject({ success: true, count: 1 })
+      expect(m.rows[0].loadingDate).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
 })

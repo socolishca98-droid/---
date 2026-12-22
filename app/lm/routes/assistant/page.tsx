@@ -65,6 +65,10 @@ import { useStaffSession } from "@/hooks/use-staff-session"
 import { findRegionByNameLocal } from "@/lib/ati/regions"
 import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
+import type { CommercialReport } from "@/lib/routing/commercial"
+import { CommercialOpportunityCard } from "./commercial-card"
+import { mergePreliminaryInputs, preliminaryEligible, preliminaryPool } from "@/lib/routing/preliminary-pool"
+import { rememberCache, rememberOrder, inheritDiagnosticMetadata, diagnosticRecord, runAvailabilityShadow, isAvailabilityShadowEnabled } from "@/lib/routing/availability-diagnostics"
 import { assistantExpectedPoints, assistantOperations } from "@/lib/routing/assistant-send"
 import { mergeExtensionResults } from "@/lib/routing/extension-pool"
 import { phonesForRoute } from "@/lib/routing/fresh-phones"
@@ -81,7 +85,7 @@ import {
   prevHoursStep,
   routeMapPoints,
   explainVehicleMismatch,
-  isFresh as isFreshLoad,
+  isFresh as isFreshLegacy,
   loadPrice,
   suggestVehicleFor,
   loadFitsVehicle,
@@ -178,9 +182,17 @@ function deadlineLocalValue(iso: string): string {
 }
 
 const START_CITY_KEY = "assistant-start-city"
+// Build-time client opt-in; server separately verifies its own switch.
+const PRELIMINARY_MODE = process.env.NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE === "1"
+const COMMERCIAL_MODE = PRELIMINARY_MODE && process.env.NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE === "1"
+const isFreshLoad = (load: BuilderLoad, now = new Date()) =>
+  PRELIMINARY_MODE ? preliminaryEligible(load, now) : isFreshLegacy(load, now)
+const mergeFound = (left: BuilderLoad[], right: BuilderLoad[]): BuilderLoad[] =>
+  PRELIMINARY_MODE ? [...left, ...right] : mergeRecentLoads(left, right)
 
 type ApiLoadRow = {
   id: string
+  organizationId?: string | null
   atiLoadId: string
   routeFrom: string
   routeTo: string
@@ -198,6 +210,7 @@ type ApiLoadRow = {
   firmUrl?: string | null
   contactPhone: string | null
   scannedAt?: string | null
+  expiresAt?: string | null
   status: string
   truckType?: string | null
   fromPoint: { lat: number; lng: number } | null
@@ -234,6 +247,7 @@ type LoadsResponse = {
 export default function RouteAssistantPage() {
   const router = useRouter()
   const { user, organization } = useStaffSession()
+  const preliminarySession = useMemo(() => ({}), [user?.id, organization?.id])
   const [focusOrder, setFocusOrder] = useState<{
     id: string
     routeFrom: string
@@ -308,11 +322,15 @@ export default function RouteAssistantPage() {
   const ownOrdersState = useJsonApi<{
     orders: Array<{
       id: string
+      organizationId?: string | null
       routeFrom: string
       routeTo: string
       status: string
       routeId: string | null
+      archivedAt?: string | null
       atiCacheId?: string | null
+      assignedDriverId?: string | null
+      assignedVehicleId?: string | null
       weight: number | null
       volume: number | null
       cargoType: string | null
@@ -359,6 +377,7 @@ export default function RouteAssistantPage() {
    * Логист выбирает сам — помощник не решает за него.
    */
   const [variants, setVariants] = useState<RouteVariant[]>([])
+  const [commercialResult, setCommercialResult] = useState<CommercialReport | null>(null)
   const [buildFailure, setBuildFailure] = useState<string | null>(null)
   const [variantIndex, setVariantIndex] = useState(0)
   const route = variants[variantIndex]?.route ?? null
@@ -416,6 +435,7 @@ export default function RouteAssistantPage() {
   }, [])
   /** Грузы, которые убираем: отказались или логист исключил */
   const [excludeIds, setExcludeIds] = useState<string[]>([])
+  const [discoveryEnabled, setDiscoveryEnabled] = useState(false)
   /** Телефоны фрахтователей, добытые кнопкой «Узнать телефон» */
 
   // Источник грузов: площадки организации (официальный API ATI), общая биржа
@@ -770,7 +790,7 @@ export default function RouteAssistantPage() {
           loads.flatMap((load) => (load.isOwnOrder && load.updatedAt ? [[load.id, load.updatedAt]] : []))
         )
       )
-      foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, loads)
+      foundLoadsRef.current = mergeFound(foundLoadsRef.current, loads)
       setFoundLoads(foundLoadsRef.current)
       dispatchUncertainRef.current = false
       setDraftToRestore(null)
@@ -899,10 +919,13 @@ export default function RouteAssistantPage() {
 
   const loads = useMemo<BuilderLoad[]>(
     () => [
-      ...mergeLoads(loadsState.data?.items ?? [], wideLoadsState.data?.items ?? [])
+      ...(PRELIMINARY_MODE
+        ? [...(loadsState.data?.items ?? []), ...(wideLoadsState.data?.items ?? [])]
+        : mergeLoads(loadsState.data?.items ?? [], wideLoadsState.data?.items ?? []))
         .filter((row) => !(ownOrdersState.data?.orders ?? []).some((order) => order.atiCacheId === row.id))
-        .map((row) => ({
+        .map((row) => rememberCache({
           id: row.id,
+          organizationId: row.organizationId,
           loadId: row.atiLoadId,
           fromCity: row.routeFrom,
           toCity: row.routeTo,
@@ -919,18 +942,21 @@ export default function RouteAssistantPage() {
           firmUrl: row.firmUrl ?? null,
           contactPhone: row.contactPhone,
           scannedAt: row.scannedAt ?? null,
+          expiresAt: row.expiresAt ?? null,
+          availabilityOrigin: "external" as const,
           loadingDate: row.loadingDate,
           status: row.status,
           // Точные координаты точки погрузки/выгрузки из груза ATI —
           // приоритетнее центра города из геокодера
           fromPoint: row.fromPoint ?? null,
           toPoint: row.toPoint ?? null,
-          source: row.source ?? "boards",
-        })),
+          ...(PRELIMINARY_MODE ? { source: row.source } : { source: row.source ?? "boards" }),
+        }, row)),
       ...(ownOrdersState.data?.orders ?? [])
         .filter((order) => !order.routeId && !["delivered", "cancelled", "rejected", "expired"].includes(order.status))
-        .map((order) => ({
+        .map((order) => rememberOrder({
           id: order.id,
+          organizationId: order.organizationId,
           loadId: order.id,
           fromCity: order.routeFrom,
           toCity: order.routeTo,
@@ -947,7 +973,14 @@ export default function RouteAssistantPage() {
           loadingDate: null,
           status: "new",
           isOwnOrder: true,
-        })),
+          availabilityOrigin: "own" as const,
+          ownOrderStatus: order.status,
+          ownRouteId: order.routeId,
+          ownArchivedAt: order.archivedAt,
+          ownAtiCacheId: order.atiCacheId,
+          ownAssignedDriverId: order.assignedDriverId,
+          ownAssignedVehicleId: order.assignedVehicleId,
+        }, order)),
     ],
     [loadsState.data, wideLoadsState.data, ownOrdersState.data]
   )
@@ -1070,9 +1103,31 @@ export default function RouteAssistantPage() {
   const [contactBusy, setContactBusy] = useState<string | null>(null)
   const [contactErrors, setContactErrors] = useState<Record<string, string>>({})
   const contactBusyRef = useRef(false)
+  const contactScopeRef = useRef({ scope, generation: 0 })
+  if (contactScopeRef.current.scope !== scope) {
+    contactScopeRef.current = { scope, generation: contactScopeRef.current.generation + 1 }
+  }
+  useEffect(() => {
+    setPhones({}); setOpenedAt({}); setContactErrors({}); setContactBusy(null)
+    contactBusyRef.current = false
+  }, [scope])
+  useEffect(() => {
+    const invalidate = () => {
+      contactScopeRef.current = { scope: contactScopeRef.current.scope, generation: contactScopeRef.current.generation + 1 }
+      setPhones({}); setOpenedAt({}); setContactErrors({}); setContactBusy(null); contactBusyRef.current = false
+    }
+    const onVisibility = () => { if (document.visibilityState !== "visible") invalidate() }
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("ati-connection-change") : null
+    if (channel) channel.onmessage = invalidate
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => { channel?.close(); document.removeEventListener("visibilitychange", onVisibility) }
+  }, [])
 
   async function fetchPhone(loadId: string, manualPhone?: string) {
-    if (contactBusyRef.current) return
+    if (route?.legs.some(leg => leg.load.id === loadId && leg.load.serverDiscovered)) { toast.error("Действие с найденным грузом пока недоступно"); return }
+    if (!scope || contactBusyRef.current) return
+    const generation = contactScopeRef.current.generation
+    const isCurrentContact = () => contactScopeRef.current.generation === generation
     contactBusyRef.current = true
     setContactBusy(loadId)
     setContactErrors((prev) => ({ ...prev, [loadId]: "" }))
@@ -1092,6 +1147,7 @@ export default function RouteAssistantPage() {
         },
         AbortSignal.timeout(30000)
       )
+      if (!isCurrentContact()) return
       if (result.ok && result.data?.phone) {
         setPhones((prev) => ({ ...prev, [loadId]: result.data?.phone as string }))
         setOpenedAt((prev) => ({ ...prev, [loadId]: snapshot }))
@@ -1103,14 +1159,17 @@ export default function RouteAssistantPage() {
         toast.error(message)
       }
     } catch {
+      if (!isCurrentContact()) return
       setContactErrors((prev) => ({
         ...prev,
         [loadId]: "Не удалось получить контакт. Попробуйте ещё раз или введите номер вручную.",
       }))
       toast.error("Не удалось получить контакт")
     } finally {
-      contactBusyRef.current = false
-      setContactBusy(null)
+      if (isCurrentContact()) {
+        contactBusyRef.current = false
+        setContactBusy(null)
+      }
     }
   }
 
@@ -1191,17 +1250,32 @@ export default function RouteAssistantPage() {
     [regionLoads]
   )
 
+  // Development-only aggregate shadow over the same `loads` entering usableLoads.
+  // No result feeds the working filter, request, fallback, or React state.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return
+    try {
+      if (window.sessionStorage.getItem("route-availability-shadow") !== "1") return
+      const excluded = new Set(excludeIds)
+      runAvailabilityShadow(true, loads, new Date(), (load) => {
+        const record = diagnosticRecord(load) ?? { kind: "unknown" as const }
+        return { ...record, guards: { access: "unknown", demo: "unknown", excludedLocally: excluded.has(load.id) ? true : "unknown", logistRejected: calls[load.id] === "declined" ? true : "unknown" } }
+      }, (summary) => console.info("[route-availability-shadow]", { stage: "INITIAL_LOADS", legacyComparison: "counterfactual_same_now", workingFreshnessCheck: "initial_short_circuit", summary }))
+    } catch { /* A failure in diagnostics must not affect the working assistant. */ }
+  }, [loads, excludeIds, calls])
+
   const usableLoads = useMemo(
-    () =>
-      loads.filter(
+    () => PRELIMINARY_MODE
+      ? preliminaryPool(loads.filter((load) => !!organization?.id && load.organizationId === organization.id), new Date(), new Set([...excludeIds, ...Object.keys(calls).filter((id) => calls[id] === "declined")]))
+          .filter((load) => shortCity(load.fromCity) !== "—" && shortCity(load.toCity) !== "—")
+      : loads.filter(
         (load) =>
           load.status === "new" &&
-          // Прошедшая дата загрузки — не кандидат: ехать некуда
           isFreshLoad(load) &&
           shortCity(load.fromCity) !== "—" &&
           shortCity(load.toCity) !== "—"
       ),
-    [loads]
+    [loads, excludeIds, calls, organization?.id]
   )
 
   /**
@@ -1214,7 +1288,7 @@ export default function RouteAssistantPage() {
   const loadsWithPoints = useMemo<BuilderLoad[]>(() => {
     const withPoints = (list: BuilderLoad[]): BuilderLoad[] => {
       if (!cityPoints) return list
-      return list.map((load) => ({
+      return list.map((load) => inheritDiagnosticMetadata(load, {
         ...load,
         fromPoint:
           load.fromPoint ??
@@ -1235,6 +1309,12 @@ export default function RouteAssistantPage() {
     // Домодедово и брал груз оттуда, хотя в своём регионе грузы были. Это не
     // «больше вариантов», а нарушение правила: объём сбора — регион базы из
     // настроек организации, а не вся Россия.
+    if (PRELIMINARY_MODE) {
+      const excluded = new Set([...excludeIds, ...Object.keys(calls).filter((id) => calls[id] === "declined")])
+      const linked = new Set((ownOrdersState.data?.orders ?? []).flatMap((order) => order.atiCacheId ? [order.atiCacheId] : []))
+      return withPoints(mergePreliminaryInputs(loads, foundLoads, [], new Date(), excluded, organization?.id)
+        .filter((load) => load.availabilityOrigin !== "external" || !linked.has(load.id)))
+    }
     if (foundLoads.length === 0) return withPoints(usableLoads)
     const merged = mergeRecentLoads(usableLoads, foundLoads)
     // Один и тот же груз приходит из двух мест — из кэша региона и из живой
@@ -1262,7 +1342,7 @@ export default function RouteAssistantPage() {
       unique.push(load)
     }
     return withPoints(unique)
-  }, [usableLoads, foundLoads, cityPoints])
+  }, [usableLoads, loads, foundLoads, cityPoints, excludeIds, calls, ownOrdersState.data, organization?.id])
 
   // A more recent scan may have changed the firm/contact and invalidated its
   // phone. Do not keep showing the old plan's number after that observation.
@@ -1273,7 +1353,7 @@ export default function RouteAssistantPage() {
 
   /** Пул с учётом грузов, которые логист взял, несмотря на чужой кузов. */
   const loadsForScreen = useMemo<BuilderLoad[]>(
-    () => loadsWithPoints.map((load) => (bodyOverrides.includes(load.id) ? { ...load, bodyOverride: true } : load)),
+    () => loadsWithPoints.map((load) => (bodyOverrides.includes(load.id) ? inheritDiagnosticMetadata(load, { ...load, bodyOverride: true }) : load)),
     [loadsWithPoints, bodyOverrides]
   )
 
@@ -1547,9 +1627,13 @@ export default function RouteAssistantPage() {
       // (startPoint), а стыковка идёт по названию города.
       // Живой замер: додобор дважды отвечал 200 и по 39 грузов, а маршрут
       // оставался из одного плеча — пересборка шла по прошлому списку.
-      const basePool = mergeRecentLoads(loadsWithPoints, extraLoads)
+      const basePool = PRELIMINARY_MODE
+        ? mergePreliminaryInputs(loads, [...foundLoadsRef.current, ...loadsWithPoints], extraLoads, new Date(),
+            new Set([...exclude, ...excludeRef.current, ...Object.keys(callsRef.current).filter((id) => callsRef.current[id] === "declined")]), organization?.id)
+            .filter((load) => load.availabilityOrigin !== "external" || !(ownOrdersState.data?.orders ?? []).some((order) => order.atiCacheId === load.id))
+        : mergeRecentLoads(loadsWithPoints, extraLoads)
       const overrides = bodyOverridesRef.current
-      const scoped = basePool.map((load) => (overrides.includes(load.id) ? { ...load, bodyOverride: true } : load))
+      const scoped = basePool.map((load) => (overrides.includes(load.id) ? inheritDiagnosticMetadata(load, { ...load, bodyOverride: true }) : load))
       // «Только этот рейс»: в пул попадает один груз, и помощник не ищет
       // цепочку. Иначе он честно добавит грузы «по пути», и логист получит
       // не то, что просил.
@@ -1651,6 +1735,12 @@ export default function RouteAssistantPage() {
       }
       const planOptions: Parameters<typeof requestServerPlan>[0] = {
         startCity: start.trim(),
+        preliminaryMode: PRELIMINARY_MODE,
+        candidateScope: PRELIMINARY_MODE && discoveryEnabled ? "ORG_CACHE_DISCOVERY" : "SELECTED_ONLY",
+        commercialMode: COMMERCIAL_MODE,
+        preliminaryOrganizationId: organization?.id,
+        preliminaryUserId: user?.id,
+        preliminarySession,
         loads: pool,
         // Unknown contacts are not evidence that a load is unusable.
         contactableOnly: false,
@@ -1679,7 +1769,29 @@ export default function RouteAssistantPage() {
         // получится «в пятитонку положили десять тонн», как было раньше.
         vehicleId: selectedVehicleId,
       }
-      const outcome = await requestServerPlan(planOptions)
+      // Observe the actual pool of this invocation, without changing it. The
+      // per-load legacy result here is counterfactual, not proof of a filter.
+      let selectionShadow: Parameters<typeof requestServerPlan>[2] = undefined
+      try {
+        if (isAvailabilityShadowEnabled()) {
+          const now = new Date()
+          const excluded = new Set(excludeAll)
+          runAvailabilityShadow(true, pool, now, (load) => {
+            const record = diagnosticRecord(load) ?? { kind: "unknown" as const }
+            return { ...record, guards: { access: "unknown", demo: "unknown",
+              excludedLocally: excluded.has(load.id) ? true : "unknown",
+              logistRejected: callsRef.current[load.id] === "declined" ? true : "unknown" } }
+          }, (summary) => console.info("[route-availability-shadow]", {
+            stage: "BUILD_POOL", initialCount: loads.length, foundCount: foundLoads.length,
+            foundRefCount: foundLoadsRef.current.length, extraCount: extraLoads.length, mergedCount: basePool.length,
+            deduplicatedCount: loadsWithPoints.length, buildPoolCount: pool.length,
+            legacyWouldRejectButInPool: summary.legacyRejected,
+            workingFreshnessCheck: "unknown", legacyComparison: "counterfactual_same_now", summary,
+          }))
+          selectionShadow = { now, sink: (summary) => console.info("[route-availability-shadow]", { stage: "SERVER_SELECTION", summary }) }
+        }
+      } catch { /* Diagnostics must never interrupt the working request. */ }
+      const outcome = await requestServerPlan(planOptions, undefined, selectionShadow)
       if (!isCurrent()) return
       // The entire result is a proposal until each load is agreed and has a known phone.
       // Planning itself never opens contacts.
@@ -1721,6 +1833,7 @@ export default function RouteAssistantPage() {
           previous?.kind === "empty" && previous.text.startsWith("Не удалось") ? null : previous
         )
       }
+      setCommercialResult(outcome.commercial ?? null)
       setVariants(built)
       setVariantIndex(0)
       setPhase("route")
@@ -1880,6 +1993,7 @@ export default function RouteAssistantPage() {
 
   /** Взять груз, хотя кузов не совпадает: логист уточнит у фрахтователя. */
   function allowBodyMismatch(loadId: string) {
+    if (route?.legs.some(leg => leg.load.id === loadId && leg.load.serverDiscovered)) { toast.error("Действие с найденным грузом пока недоступно"); return }
     if (!bodyOverridesRef.current.includes(loadId)) {
       bodyOverridesRef.current = [...bodyOverridesRef.current, loadId]
       setBodyOverrides(bodyOverridesRef.current)
@@ -1934,7 +2048,7 @@ export default function RouteAssistantPage() {
     const seen = new Set(foundLoadsRef.current.map((load) => load.id))
     const fresh = added.filter((load) => !seen.has(load.id))
     if (added.length > 0) {
-      foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, added)
+      foundLoadsRef.current = mergeFound(foundLoadsRef.current, added)
       setFoundLoads(foundLoadsRef.current)
     }
 
@@ -1974,6 +2088,7 @@ export default function RouteAssistantPage() {
     return rows.map((row) => {
       const load: BuilderLoad = {
         id: String(row.id),
+        organizationId: row.organizationId,
         loadId: row.atiLoadId ?? null,
         fromCity: row.routeFrom,
         toCity: row.routeTo,
@@ -1990,16 +2105,18 @@ export default function RouteAssistantPage() {
         firmUrl: row.firmUrl ?? null,
         contactPhone: row.contactPhone,
         scannedAt: row.scannedAt ?? null,
+        expiresAt: row.expiresAt ?? null,
+        availabilityOrigin: "external" as const,
         loadingDate: row.loadingDate,
-        status: row.status ?? "new",
+        status: row.status ?? (PRELIMINARY_MODE ? "unknown" : "new"),
         fromPoint: row.fromPoint ?? null,
         toPoint: row.toPoint ?? null,
       }
-      return {
+      return rememberCache({
         ...load,
         fromPoint: load.fromPoint ?? cityPoints?.[normalizeCityKey(shortCity(load.fromCity))] ?? null,
         toPoint: load.toPoint ?? cityPoints?.[normalizeCityKey(shortCity(load.toCity))] ?? null,
-      }
+      }, row)
     })
   }
 
@@ -2101,7 +2218,7 @@ export default function RouteAssistantPage() {
     )
     const observed = scanRowsToLoads([...homeRows, ...nearbyRows])
     const previousById = new Map(foundLoadsRef.current.map((load) => [load.id, load]))
-    const mergedObserved = mergeRecentLoads(foundLoadsRef.current, observed)
+    const mergedObserved = mergeFound(foundLoadsRef.current, observed)
     const changed = mergedObserved.some((load) => {
       const previous = previousById.get(load.id)
       if (!previous || previous === load) return false
@@ -2191,6 +2308,7 @@ export default function RouteAssistantPage() {
         loads?: Array<Record<string, unknown>>
         totalItems?: number
         nextPageStart?: number
+        coverageLimited?: boolean
         error?: string
         partial?: boolean
         errors?: string[]
@@ -2216,8 +2334,9 @@ export default function RouteAssistantPage() {
       // Собранное сразу отдаём сборщику — он строит из накопленного
       const rowsFound = result.data.loads ?? []
       if (rowsFound.length > 0) {
-        const mapped: BuilderLoad[] = rowsFound.map((row: any) => ({
+        const mapped: BuilderLoad[] = rowsFound.map((row: any) => rememberCache({
           id: String(row.id),
+          organizationId: row.organizationId,
           loadId: row.atiLoadId ?? null,
           fromCity: row.routeFrom,
           toCity: row.routeTo,
@@ -2234,13 +2353,15 @@ export default function RouteAssistantPage() {
           firmUrl: row.firmUrl ?? null,
           contactPhone: row.contactPhone,
           scannedAt: row.scannedAt ?? null,
+          expiresAt: row.expiresAt ?? null,
+          availabilityOrigin: "external" as const,
           loadingDate: row.loadingDate,
-          status: row.status ?? "new",
+          status: row.status ?? (PRELIMINARY_MODE ? "unknown" : "new"),
           fromPoint: row.fromPoint ?? null,
           toPoint: row.toPoint ?? null,
-          source: row.source === "exchange" ? "exchange" : "boards",
-        }))
-        foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, mapped)
+          source: PRELIMINARY_MODE ? row.source : (row.source === "exchange" ? "exchange" : "boards"),
+        }, row))
+        foundLoadsRef.current = mergeFound(foundLoadsRef.current, mapped)
         setFoundLoads(foundLoadsRef.current)
       }
 
@@ -2255,6 +2376,8 @@ export default function RouteAssistantPage() {
       const inBuilder = freshStart ? collected : foundLoads.length + collected
       if (result.data.partial)
         toast.warning(`Сбор неполный. ${(result.data.errors ?? []).join(" ") || "ATI вернула частичный результат."}`)
+      else if (result.data.coverageLimited)
+        toast.warning(`Собрано грузов: ${collected}. Достигнут лимит страниц приложения; полнота неизвестна.`)
       else
         toast.success(
           collected > 0
@@ -2314,6 +2437,7 @@ export default function RouteAssistantPage() {
       bySource?: { boards: number; exchange: number }
       totalItems?: number
       geoWarning?: string | null
+      coverageLimited?: boolean
       /** Ошибки отдельных источников: в режиме «Всё» один может не ответить */
       errors?: string[]
       error?: string
@@ -2342,7 +2466,7 @@ export default function RouteAssistantPage() {
       found: foundCount,
       byCity: result.data.matched?.byCity ?? 0,
       byRadius: result.data.matched?.byRadius ?? 0,
-      warning: [result.data.geoWarning, ...sourceErrors].filter(Boolean).join(" ") || null,
+      warning: [result.data.geoWarning, ...sourceErrors, result.data.coverageLimited ? "Достигнут лимит страниц приложения; полнота неизвестна." : null].filter(Boolean).join(" ") || null,
       bySource: result.data.bySource,
       totalItems: result.data.totalItems,
     })
@@ -2351,8 +2475,9 @@ export default function RouteAssistantPage() {
     // списком до 300 строк, а общая биржа отдаёт тысячи.
     const foundRows = result.data.loads ?? []
     if (foundRows.length > 0) {
-      const mapped: BuilderLoad[] = foundRows.map((row: any) => ({
+      const mapped: BuilderLoad[] = foundRows.map((row: any) => rememberCache({
         id: String(row.id),
+        organizationId: row.organizationId,
         loadId: row.atiLoadId ?? null,
         fromCity: row.routeFrom,
         toCity: row.routeTo,
@@ -2369,13 +2494,15 @@ export default function RouteAssistantPage() {
         firmUrl: row.firmUrl ?? null,
         contactPhone: row.contactPhone,
         scannedAt: row.scannedAt ?? null,
+        expiresAt: row.expiresAt ?? null,
+        availabilityOrigin: "external" as const,
         loadingDate: row.loadingDate,
-        status: row.status ?? "new",
+        status: row.status ?? (PRELIMINARY_MODE ? "unknown" : "new"),
         fromPoint: row.fromPoint ?? null,
         toPoint: row.toPoint ?? null,
-        source: row.source === "exchange" ? "exchange" : "boards",
-      }))
-      foundLoadsRef.current = mergeRecentLoads(foundLoadsRef.current, mapped)
+        source: PRELIMINARY_MODE ? row.source : (row.source === "exchange" ? "exchange" : "boards"),
+      }, row))
+      foundLoadsRef.current = mergeFound(foundLoadsRef.current, mapped)
       setFoundLoads(foundLoadsRef.current)
     }
 
@@ -2458,6 +2585,7 @@ export default function RouteAssistantPage() {
   }
 
   function markCall(loadId: string, status: CallStatus) {
+    if (status !== "declined" && route?.legs.some(leg => leg.load.id === loadId && leg.load.serverDiscovered)) { toast.error("Согласование найденного груза пока недоступно"); return }
     if (status === "agreed") {
       setRateLoadId(loadId)
       setRateInput(agreedPrices[loadId] !== undefined ? String(agreedPrices[loadId]) : "")
@@ -2501,6 +2629,10 @@ export default function RouteAssistantPage() {
   /** Отправить машину: грузы → заказы → рейс с экипажем. */
   async function sendRoute() {
     if (!route) return
+    if (route.preliminary || PRELIMINARY_MODE) {
+      toast.error("Предварительный маршрут: необходимо подтвердить возможность погрузки. Подготовка заказов и отправка пока недоступны.")
+      return
+    }
     if (rebuilding || route.legs.some((leg) => excludeRef.current.includes(leg.load.id))) {
       toast.error("Маршрут содержит исключённый груз или ещё пересчитывается")
       return
@@ -2841,6 +2973,8 @@ export default function RouteAssistantPage() {
   // ═══════════════ Экран ═══════════════
   return (
     <>
+      {PRELIMINARY_MODE && process.env.NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY === "1" && <label className="block p-3"><input type="checkbox" checked={discoveryEnabled} onChange={(event) => setDiscoveryEnabled(event.target.checked)} /> Искать продолжение среди подтверждённых наблюдений организации (только тестовая среда)</label>}
+      {PRELIMINARY_MODE && <div role="status" className="p-3 bg-amber-100 text-amber-950">Предварительный маршрут. Необходимо подтвердить возможность погрузки. Для грузов с истёкшим или неизвестным TTL требуется обновление данных. Отправка недоступна.</div>}
       <Dialog
         open={rateLoadId !== null}
         onOpenChange={(open) => {
@@ -3118,6 +3252,8 @@ export default function RouteAssistantPage() {
               </div>
             ) : null}
             <RoutePhase
+              key={`${user?.id ?? ""}:${organization?.id ?? ""}`}
+              accessScope={scope ?? ""}
               route={route}
               unpricedBlock={unpricedBlock}
               calls={calls}
@@ -3213,6 +3349,14 @@ export default function RouteAssistantPage() {
             }}
           />
         )}
+        {!route && phase === "route" && commercialResult ? (
+          <Card className="mt-3 p-4 text-sm">
+            <p className="font-semibold">Возможности улучшить маршрут</p>
+            <p>{commercialResult.reason ?? "Нет допустимого базового варианта для сравнения."}</p>
+            {commercialResult.available.map((item) => <p key={`${item.identity.kind}:${item.identity.internalId}`}>{item.from} → {item.to}: ставка требует уточнения.</p>)}
+            {commercialResult.incomplete ? <p>Проверка неполная: оставшиеся грузы не оценены.</p> : null}
+          </Card>
+        ) : null}
         {!route && phase === "route" ? unpricedBlock : null}
       </div>
     </>
@@ -4488,6 +4632,7 @@ function FailedPhase({
   const reason = useMemo(
     () =>
       explainFailure({
+        preliminaryMode: PRELIMINARY_MODE,
         startCity,
         // Пул отдаём ТОТ ЖЕ, что и сборщику: без грузов с прошедшей датой и
         // без чужих регионов. Иначе экран считает причины по данным, которые
@@ -4726,8 +4871,8 @@ function FailedPhase({
                 ·{" "}
                 {loadsPhrase(
                   expiredCount,
-                  "уже неактуален: дата загрузки прошла — обновите биржу",
-                  "уже неактуальны: дата загрузки прошла — обновите биржу"
+                  PRELIMINARY_MODE ? "требует обновления данных или исключён" : "уже неактуален: дата загрузки прошла — обновите биржу",
+                  PRELIMINARY_MODE ? "требуют обновления данных или исключены" : "уже неактуальны: дата загрузки прошла — обновите биржу"
                 )}
               </li>
             ) : null}
@@ -5025,7 +5170,20 @@ function FailedPhase({
 // Шаг 3. Маршрут собран
 // ---------------------------------------------------------------------------
 
+
+function CommercialOpportunities({ report, accessScope }: { report: CommercialReport; accessScope: string }) {
+  return <Card className="p-4">
+    <p className="font-semibold">Возможности улучшить маршрут</p>
+    <p className="text-sm">Кандидатов {report.candidates}, отобрано {report.shortlisted}, проверено {report.checked}; вставок: {report.attempts}. Базовый расчёт: {report.baseElapsedMs ?? "—"} мс, дополнительная проверка: {report.elapsedMs} мс. Выбран вариант с минимальным пробегом среди проверенных, не глобальный оптимум.</p>
+    {report.clientSelection ? <p className="text-sm">В клиентском пуле допущено {report.clientSelection.eligible}, предварительно без подтверждённой ставки {report.clientSelection.unpriced}; передано {report.clientSelection.selected}, из них без подтверждённой ставки {report.clientSelection.selectedUnpriced}. Не вошли в переданный набор: {report.clientSelection.unpriced - report.clientSelection.selectedUnpriced}; из серверных кандидатов физически не проверено: {Math.max(0, report.candidates - report.checked)}.</p> : null}
+    {report.reason ? <p className="text-sm">{report.reason}</p> : null}
+    {report.incomplete ? <p className="text-sm">Проверка неполная: непроверенные грузы не считаются невыгодными.</p> : null}
+    {report.opportunities.map((item) => <CommercialOpportunityCard key={JSON.stringify(item)} opportunity={item} accessScope={accessScope} />)}
+  </Card>
+}
+
 function RoutePhase({
+  accessScope,
   route,
   unpricedBlock,
   calls,
@@ -5056,6 +5214,7 @@ function RoutePhase({
   onMoreHours,
   fuelNote,
 }: {
+  accessScope: string
   route: BuiltRoute
   unpricedBlock: ReactNode
   calls: Record<string, CallStatus>
@@ -5124,6 +5283,7 @@ function RoutePhase({
             </ul>
           </details>
         ) : null}
+        {route.commercial ? <CommercialOpportunities report={route.commercial} accessScope={accessScope} key={route.id} /> : null}
         {/* Итог: деньги — главное */}
         <Card className="assistant-result-summary">
           <p className="assistant-eyebrow">Предварительная цепочка</p>
@@ -5254,6 +5414,48 @@ function RoutePhase({
             </p>
           ) : null}
 
+          {route.economicsDetails ? (() => {
+            const detail = route.economicsDetails
+            const e = detail.economics
+            const duration = (route.homeAt.getTime() - route.departAt.getTime()) / 3600000
+            const hours = (value: number | null | undefined) =>
+              typeof value === "number" && Number.isFinite(value) ? `${Math.round(value * 10) / 10} ч` : "неизвестно"
+            const dailyValue = Number.isFinite(duration) && duration > 0 ? e.netCommittedRub * 24 / duration : NaN
+            const daily = Number.isFinite(dailyValue) ? Math.round(dailyValue) : null
+            const origin = { advertisement: "из объявления", order: "из заказа", order_agreed: "в заказе указана как согласованная", user_entered: "введена пользователем — требуется подтверждение", estimate: "расчётная оценка" } as const
+            return (
+              <details className="assistant-breakdown mt-4">
+                <summary>Экономика маршрута <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" /></summary>
+                <div className="space-y-2 pb-3 text-sm">
+                  <p>Сумма указанных ставок: {formatMoney(e.revenue)} · известные расходы: {formatMoney(e.knownCostRub)}</p>
+                  <p>Остаток рейса: {formatMoney(e.netRub)} · с обязательством возврата: {formatMoney(e.netCommittedRub)}</p>
+                  <p>Пробег: {e.totalKm} км, гружёный {e.loadedKm} км, порожний {e.emptyKm} км ({Math.round(e.emptyShare * 100)}%).</p>
+                  <details><summary>Участки и источники расстояний</summary>
+                    <ul>{detail.segments.map((segment, index) => <li key={index}>{segment.from} → {segment.to}: {segment.km} км, {segment.kind === "loaded" ? "с грузом" : "порожний"}; источник {segment.source}; масса {segment.kind === "deadhead" ? "порожний" : segment.weightKg == null ? "неизвестна" : `${segment.weightKg} кг`}{segment.fuelLiters == null ? "" : `; ${Math.round(segment.fuelLiters * 100) / 100} л`}.</li>)}</ul>
+                  </details>
+                  <p>Возврат: {detail.returned.kind === "none" ? `не включён; дополнительное обязательство ${formatMoney(e.netRub - e.netCommittedRub)}` : detail.returned.kind === "empty" ? `включён порожним: ${detail.returned.deadheadKm} км` : "включён с грузом"}.</p>
+                  <p>На км: {e.netPerKm === null ? "неизвестно" : formatMoney(e.netPerKm)} · на час: {e.netPerHour === null ? "неизвестно" : formatMoney(e.netPerHour)} · на 24 часа этого маршрута: {daily === null ? "неизвестно" : formatMoney(daily)}.</p>
+                  <p>Продолжительность: {hours(duration)}. Это не прогноз месячной прибыли.</p>
+                  <details><summary>Подробнее о ставках</summary>
+                    <ul>{detail.orderRevenues.map((item) => <li key={item.orderId}>{item.orderId}: {formatMoney(item.amount)}; {item.rateAmount != null ? `${formatMoney(item.rateAmount)} ${item.basis === "perKm" ? "/км" : "/рейс"}` : "единица ставки неизвестна"}; {item.source ? origin[item.source] : "источник неизвестен"}; статус {item.status ?? "неизвестен"}.</li>)}</ul>
+                    <p>Ставка из объявления не означает согласование с заказчиком.</p>
+                  </details>
+                  <details><summary>Подробнее о расходах</summary>
+                    <p>Топливо: {typeof e.fuelLiters === "number" && Number.isFinite(e.fuelLiters) ? `${Math.round(e.fuelLiters * 100) / 100} л` : "литры неизвестны"}{typeof e.fuelPricePerL === "number" ? ` × ${e.fuelPricePerL} ₽/л` : ""} = {formatMoney(e.fuelRub)}.</p>
+                    <p>Применённый базовый расход: {e.fuelConsumptionPer100 != null ? `${e.fuelConsumptionPer100} л/100 км${e.fuelConsumptionEstimated ? " (оценка)" : ""}` : "неизвестен"}; поправка на загрузку — до 15% пропорционально массе относительно грузоподъёмности.</p>
+                    <p>{e.appliedCost?.combinedPerKm ? `Единая ставка работы машины: ${formatMoney(e.maintenanceRub)}; отдельной разбивки на ТО, шины и прочее нет.${e.driverPayKind === "includedInPerKm" ? " Водитель включён в ставку." : e.driverPayKind === "unknown" ? " Оплата водителя неизвестна." : ` Водитель отдельно: ${formatMoney(e.driverRub)}.`}` : `Водитель: ${e.driverPayKind === "unknown" ? "неизвестно" : formatMoney(e.driverRub)}; ТО/работа машины: ${formatMoney(e.maintenanceRub)}; шины: ${formatMoney(e.tiresRub)}; прочее: ${formatMoney(e.otherRub)}.`}</p>
+                    <p>Платные дороги: {e.tollsRub === null ? "нет данных об отдельных участках; отсутствие платы не подтверждено" : formatMoney(e.tollsRub)}. Постоянные расходы: покрытие {e.fixedContributionRub == null ? "неизвестно" : formatMoney(e.fixedContributionRub)}, не вычитается из остатка; незаданные обязательства не учтены.</p>
+                    {e.gaps.map((gap, i) => <p key={`${gap.article}-${i}`}>{gap.article}: {gap.reason}{gap.inNet ? "" : " (не вычтено)"}.</p>)}
+                    <p>Налоги, финансирование и другие незаданные расходы не добавлены.</p>
+                  </details>
+                  <details><summary>Подробнее о времени</summary>
+                    <p>Движение {hours(detail.drivingHours)} · ожидание {hours(detail.waitingHours)} · погрузка {hours(detail.loadingHours)} · выгрузка {hours(detail.unloadingHours)} · отдых {hours(detail.restHours)}.</p>
+                    <p>Часы округлены; общая продолжительность берётся по времени начала и конца, а не суммированием строк.</p>
+                  </details>
+                </div>
+              </details>
+            )
+          })() : <p className="mt-3 text-xs text-amber-700">Локальный упрощённый расчёт: его экономическая модель отличается от серверной, подробной серверной разбивки нет.</p>}
           <details className="assistant-breakdown mt-4">
             <summary>
               Доход, расходы и точность расчёта <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -5270,7 +5472,7 @@ function RoutePhase({
                 />
               </div>
               <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-                Топливо: {fuelNote}.{" "}
+                Топливо: {route.economicsDetails?.economics.fuelPricePerL != null ? `${route.economicsDetails.economics.fuelPricePerL} ₽/л (сервер)` : fuelNote}.{" "}
                 {route.operatingCostRub === null
                   ? "Полная стоимость работы машины не определена."
                   : `Работа машины: ${route.operatingCostPerKm} ₽/км на весь пробег (водитель, износ, ТО, шины и платные дороги).`}
@@ -5297,7 +5499,7 @@ function RoutePhase({
                       : "—"}
                     {(route.profitGaps ?? []).length > 0
                       ? ` · неизвестно статей: ${(route.profitGaps ?? []).length}`
-                      : " · всё известно"}
+                      : " · отдельные неучтённые расходы могут быть неизвестны"}
                   </p>
                   {route.profitDependsOnEstimate ? (
                     <p className="mt-1 flex items-start gap-1.5 text-[11.5px] font-medium leading-snug text-amber-600 dark:text-amber-400">

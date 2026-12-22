@@ -54,6 +54,7 @@ export async function scanForOrganization(organizationId: string): Promise<DutyS
     const result = (await scanAtiLoads({
       ...params,
       token: ati.token,
+      connectionGeneration: ati.connectionId,
       organizationId,
     })) as {
       success?: boolean

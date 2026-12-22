@@ -113,6 +113,8 @@ export interface Rate {
   amount: number
   /** За рейс (по умолчанию) или за километр */
   basis?: "perTrip" | "perKm"
+  /** Происхождение значения, не подтверждение доступности или договора. */
+  source?: "advertisement" | "order" | "order_agreed" | "user_entered" | "estimate"
   vatIncluded?: boolean
   /**
    * Достоверность. Не задана — цена считается подтверждённой только если она
@@ -137,6 +139,10 @@ export interface LoadOrder {
   /** Требуемый тип кузова: tent | reefer | isotherm | flatbed | tanker | any */
   bodyRequired: string[] | null
   window: { pickup: TimeWindow; delivery: TimeWindow }
+  /** Freshness deadline of an external cache observation, if supplied by the server. */
+  availabilityExpiresAt?: Date | null
+  /** Invalid source dates must not disappear when adapting an order. */
+  temporalInputProblems?: string[]
   rate: Rate
   /**
    * Километраж, который заявляет биржа. Для гружёного плеча он главнее
@@ -196,6 +202,8 @@ export interface CostProfile {
   driverPay: PayRule
   /** Износ и ТО, ₽/км */
   maintenancePerKm: number
+  /** Одна агрегированная ставка: её нельзя представлять разбивкой по статьям. */
+  combinedPerKm?: boolean
   /** Шины, ₽/км */
   tiresPerKm: number
   /** Платные участки, ₽/км (если размечены) */
@@ -304,6 +312,9 @@ export interface PlannedSegment {
   hours: number
   source: SegmentSource
   tollsRub: number | null
+  /** Фактическая масса на участке, использованная при расчёте топлива. */
+  weightKg?: number | null
+  fuelLiters?: number
 }
 
 export interface Schedule {
@@ -334,6 +345,15 @@ export interface CapacityUse {
 
 export interface Economics {
   revenue: number
+  /** Неокруглённые литры и применённая цена используются для объяснения суммы. */
+  fuelLiters?: number
+  fuelPricePerL?: number
+  fuelConsumptionPer100?: number | null
+  fuelConsumptionEstimated?: boolean
+  fuelCapacityKg?: number
+  appliedCost?: CostProfile
+  driverPayKind?: PayRule["kind"]
+  maintenancePerKm?: number
   fuelRub: number
   driverRub: number
   maintenanceRub: number
@@ -403,7 +423,7 @@ export interface RoutePlan {
   model: "sequential" | "consolidated"
   orderIds: string[]
   /** Выручка каждого заказа, рассчитанная теми же правилами, что и итог. */
-  orderRevenues?: Array<{ orderId: string; amount: number }>
+  orderRevenues?: Array<{ orderId: string; amount: number; rateAmount?: number; basis?: Rate["basis"]; status?: PriceStatus; source?: Rate["source"] }>
   stops: PlannedStop[]
   segments: PlannedSegment[]
   schedule: Schedule

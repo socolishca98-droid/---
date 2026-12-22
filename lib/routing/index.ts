@@ -14,6 +14,8 @@ import { compatible } from "./compatibility"
 import { DistanceEngine, straightKm, type DistanceCacheStore, type RouterEndpoint } from "./distance"
 import { rankVariants, explainRejections } from "./optimizer"
 import { validatePlan, type ValidationResult } from "./validator"
+import { orderWindowProblem } from "./time"
+import { sharedContinuations, SHARED_SEQUENTIAL_RESULTS } from "./shared-continuations"
 import { rateStatus } from "../pricing/status"
 import type { LoadOrder, Place, PlanResult, PlanStats, RegionParams, RoutePlan, Settings, Vehicle } from "./types"
 
@@ -79,6 +81,8 @@ export interface PlanInput {
   /** Обязательные согласованные заказы в каждом предлагаемом варианте. */
   requiredIds?: readonly string[]
   fetchImpl?: typeof fetch
+  /** Internal, per-calculation handoff. Never serialized or persisted. */
+  onDistanceReady?: (vehicleId: string, distance: DistanceEngine) => void
 }
 
 export interface FleetPlan {
@@ -109,11 +113,7 @@ function emptyStats(exactLimit = 12): PlanStats {
 export function filterOrders(orders: LoadOrder[], organisationId: string, now: Date): LoadOrder[] {
   return orders.filter((order) => {
     if (order.organisationId !== organisationId) return false
-    if (order.window.pickup.to) {
-      const to = new Date(order.window.pickup.to)
-      if (!Number.isNaN(to.getTime()) && to.getTime() < now.getTime() - 12 * 3600000) return false
-    }
-    return true
+    return !orderWindowProblem(order, now)
   })
 }
 
@@ -209,12 +209,16 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // вариантов и пересчитываем. Не больше одного лишнего прохода — расчёт не
   // должен зависеть от того, как долго отвечает сеть.
   const byLikelihood = [...compatibleOrders].sort((a, b) => scoreForConsolidation(b) - scoreForConsolidation(a))
-  const runSearch = () => ({
-    sequential: searchSequential(context, { exactLimit, requiredIds: input.requiredIds }),
-    // Сборная модель считает сначала самые перспективные по деньгам заказы,
-    // а не первые попавшиеся из пула.
-    consolidated: searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds }),
-  })
+  const runSearch = () => {
+    // Keep the combined pre-ranking budget bounded: at most 72 sequential,
+    // 20 consolidated and 8 validated shared continuations (100 total).
+    const sequential = searchSequential(context, {
+      exactLimit, requiredIds: input.requiredIds, maxResults: SHARED_SEQUENTIAL_RESULTS,
+    })
+    const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds })
+    const shared = sharedContinuations(context, sequential)
+    return { sequential, consolidated: [...consolidated, ...shared] }
+  }
   let search = runSearch()
   // Проходов не больше трёх. Измеряем ровно те плечи, которые ПОНАДОБИЛИСЬ
   // ПОИСКУ, а не только попавшие в готовый маршрут: поиск сравнивает варианты
@@ -321,6 +325,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   stats.distanceCalls = distance.calls
   stats.distanceCacheHits = distance.hits
   stats.elapsedMs = Date.now() - startedAt
+  input.onDistanceReady?.(vehicle.id, distance)
 
   return {
     organisationId: vehicle.organisationId,
@@ -328,7 +333,11 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     variants,
     recommended,
     unpriced,
-    rejected: explainRejections(
+    rejected: [...input.orders.flatMap((order) => {
+      if (order.organisationId !== vehicle.organisationId) return []
+      const reason = orderWindowProblem(order, input.now)
+      return reason ? [{ orderId: order.id, reason }] : []
+    }), ...explainRejections(
       priced,
       all,
       new Set(compatibleOrders.map((order) => order.id)),
@@ -380,7 +389,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
           emptyKm: Math.round(single.plan.economics.emptyKm),
         }
       }
-    ),
+    )],
     stats,
   }
 }

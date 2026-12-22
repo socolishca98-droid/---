@@ -82,6 +82,7 @@ export async function POST(request: NextRequest) {
     const result = await scanAtiLoads({
       ...scanBody,
       token: ati.token,
+      connectionGeneration: ati.connectionId,
       organizationId: __org.organizationId,
     })
     // Дополнительные фильтры с экрана сужают профиль: такой сбор не должен

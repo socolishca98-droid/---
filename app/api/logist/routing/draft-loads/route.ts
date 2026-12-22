@@ -3,6 +3,7 @@ import { z } from "zod"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
+import { historicalAtiContact, independentOrderContact } from "@/lib/ati/contact-policy"
 
 export const dynamic = "force-dynamic"
 function point(value: unknown): { lat: number; lng: number } | null {
@@ -80,6 +81,8 @@ export async function POST(request: NextRequest) {
           distance: true,
           clientName: true,
           clientContact: true,
+          source: true,
+          atiCacheId: true,
           updatedAt: true,
         },
       }),
@@ -107,7 +110,7 @@ export async function POST(request: NextRequest) {
           distanceKm: row.distance,
           firmName: row.firmName,
           firmUrl: null,
-          contactPhone: row.contactPhone,
+          contactPhone: historicalAtiContact(),
           scannedAt: row.scannedAt,
           loadingDate: row.loadingDate,
           status: row.status,
@@ -130,7 +133,7 @@ export async function POST(request: NextRequest) {
         distanceKm: row.distance,
         firmName: row.clientName,
         firmUrl: null,
-        contactPhone: row.clientContact,
+        contactPhone: independentOrderContact(row),
         loadingDate: null,
         status: "new",
         isOwnOrder: true,
