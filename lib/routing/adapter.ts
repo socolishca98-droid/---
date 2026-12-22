@@ -13,6 +13,7 @@
 // проблему в `readiness`, чтобы экран сказал «не могу построить, потому что…».
 
 import { bodyClass } from "./compatibility"
+import { windowBoundary } from "./time"
 import { fuelPriceForRegion } from "../fleet/fuel-price"
 import type { CostGap, CostProfile, LoadOrder, PayRule, Place, RegionParams, Settings, Vehicle } from "./types"
 import { CITY_TIMEZONES, timeZoneForRegion } from "./timezones"
@@ -281,6 +282,7 @@ export function costFromSettings(
       // Вся ставка — в «износ и ТО»: это самая крупная из километровых статей,
       // а раздельные строки покажут ноль, о чём сказано в notes.
       maintenancePerKm: perKm ?? 0,
+      combinedPerKm: true,
       tiresPerKm: 0,
       tollsPerKm: 0,
       otherPerKm: 0,
@@ -454,9 +456,15 @@ export function vehicleFromRow(
 // Заказы
 // ---------------------------------------------------------------------------
 
+/** Preserve a source-date error separately, without retaining its raw value. */
+function invalidSourceDate(date: Date | string | null | undefined): boolean {
+  if (date == null || date === "") return false
+  return date instanceof Date ? !Number.isFinite(date.getTime()) : !Number.isFinite(windowBoundary(date) ?? NaN)
+}
+
 /** Окно из одной даты: «не раньше даты» — это всё, что известно из биржи. */
 function windowFrom(date: Date | string | null | undefined) {
-  if (!date) return {}
+  if (!date || invalidSourceDate(date)) return {}
   const value = date instanceof Date ? date : new Date(date)
   if (Number.isNaN(value.getTime())) return {}
   return { from: value.toISOString() }
@@ -469,7 +477,7 @@ function windowFrom(date: Date | string | null | undefined) {
  * горизонта плана, хотя везти его можно хоть завтра.
  */
 function windowTo(date: Date | string | null | undefined) {
-  if (!date) return {}
+  if (!date || invalidSourceDate(date)) return {}
   const value = date instanceof Date ? date : new Date(date)
   if (Number.isNaN(value.getTime())) return {}
   return { to: value.toISOString() }
@@ -539,6 +547,10 @@ export function orderFromAtiRow(
   if (status !== "CONFIRMED") problems.push(parsed.note)
 
   const perKm = row.priceType === "perKm"
+  const temporalInputProblems = [
+    ...(invalidSourceDate(row.loadingDate) ? ["некорректная дата погрузки источника"] : []),
+    ...(invalidSourceDate(row.unloadingDate) ? ["некорректная дата выгрузки источника"] : []),
+  ]
   return {
     order: {
       id: row.atiLoadId,
@@ -552,12 +564,14 @@ export function orderFromAtiRow(
         pickup: windowFrom(row.loadingDate),
         delivery: windowFrom(row.unloadingDate),
       },
+      ...(temporalInputProblems.length ? { temporalInputProblems } : {}),
       rate: {
         // Сумма остаётся честной: при неизвестной цене это 0, а не «бесплатно»,
         // и статус говорит, что деньги неизвестны.
         amount: parsed.amountRub,
         basis: perKm ? "perKm" : "perTrip",
         status,
+        source: status === "ESTIMATED" ? "estimate" : "advertisement",
         raw: parsed.raw,
       },
       exchangeKm: row.distance && row.distance > 0 ? row.distance : null,
@@ -598,7 +612,8 @@ export function orderFromOrderRow(
       volumeM3: row.volume ?? null,
       bodyRequired: row.loadingType ? [bodyClass(row.loadingType)] : null,
       window: { pickup: {}, delivery: windowTo(row.deadline) },
-      rate: { amount: agreed ? amount! : (amount ?? 0), basis: "perTrip", status, raw: row.price ?? null },
+      ...(invalidSourceDate(row.deadline) ? { temporalInputProblems: ["некорректный срок заказа"] } : {}),
+      rate: { amount: agreed ? amount! : (amount ?? 0), basis: "perTrip", status, source: agreed ? "order_agreed" : status === "ESTIMATED" ? "estimate" : "order", raw: row.price ?? null },
       exchangeKm: row.distance && row.distance > 0 ? row.distance : null,
     },
     problems,

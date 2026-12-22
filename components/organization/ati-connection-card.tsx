@@ -12,6 +12,7 @@
 // никогда не возвращается — здесь только статус и название фирмы.
 
 import { useCallback, useEffect, useState } from "react"
+import { notifyAtiConnectionChanged } from "@/lib/ati/connection-events"
 import { CheckCircle2, ExternalLink, Loader2, PlugZap, ShieldAlert, Trash2 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -74,6 +75,7 @@ export function AtiConnectionCard() {
     const params = new URLSearchParams(window.location.search)
     const ati = params.get("ati")
     if (ati === "connected") {
+      notifyAtiConnectionChanged()
       setMessage({ kind: "ok", text: "ATI.SU подключён через OAuth — токен сохранён и активен" })
     } else if (ati?.startsWith("error")) {
       const reason = params.get("reason")
@@ -99,6 +101,7 @@ export function AtiConnectionCard() {
         setMessage({ kind: "error", text: data?.error || "Не удалось сохранить токен" })
         return
       }
+      notifyAtiConnectionChanged()
       setToken("")
       setMessage({ kind: "ok", text: "Токен сохранён. Нажмите «Проверить», чтобы подтвердить подключение." })
       await load()
@@ -144,6 +147,7 @@ export function AtiConnectionCard() {
       if (!response.ok || !data?.success) {
         setMessage({ kind: "error", text: data?.error || "Не удалось отключить" })
       } else {
+        notifyAtiConnectionChanged()
         setMessage({ kind: "ok", text: "ATI.SU отключён" })
       }
       await load()

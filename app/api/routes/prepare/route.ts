@@ -93,6 +93,12 @@ export async function POST(request: NextRequest) {
       )
     keys.add(`${item.source}:${item.id}`)
   }
+  // A client's rate or a planning result is not independently persisted
+  // confirmation that an external announcement can be picked up. Until a
+  // confirmation workflow exists, do not convert cache proposals directly
+  // into agreed orders here. Existing independent orders remain supported.
+  if (body.items.some((item: { source: string }) => item.source === "cache"))
+    return NextResponse.json({ success: false, code: "confirmation_required", error: "Предварительный груз нельзя подготовить автоматически. Сначала оформите и согласуйте самостоятельный заказ." }, { status: 409 })
   try {
     const items = await prisma.$transaction(
       (tx) =>

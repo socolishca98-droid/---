@@ -8,6 +8,7 @@ import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { clientNameKey } from "@/lib/clients/normalize"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -58,7 +59,9 @@ export async function GET(request: NextRequest) {
     // отдельное поле, чтобы не разбирать вложенность в каждом месте.
     const flatOrders = orders.map((order) => {
       const { client, ...rest } = order
-      return { ...rest, clientPhone: client?.phone ?? null }
+      // A linked client may have inherited a legacy ATI phone, even when the
+      // order itself was entered manually. Its provenance is not established.
+      return { ...rest, clientContact: independentOrderContact(order) ?? "", clientPhone: null }
     })
 
     return NextResponse.json({

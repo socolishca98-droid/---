@@ -19,7 +19,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization } from "@/lib/org"
 import { captureRouteError } from "@/lib/sentry"
-import { parsePlanRequest, planResponse } from "@/lib/routing/api"
+import { IDS_MAX, parsePlanRequest, planResponse } from "@/lib/routing/api"
 import { planForOrganisation } from "@/lib/routing/service"
 
 export const dynamic = "force-dynamic"
@@ -36,6 +36,29 @@ export async function POST(request: NextRequest) {
     if (!org.ok) return org.response
 
     const body = await request.json().catch(() => ({}))
+    // Do not infer a wider scope from an omitted or empty selection. The
+    // experimental path is test-only and service checks server-side scope.
+    if (body && typeof body === "object" && "candidateScope" in body &&
+      body.candidateScope !== "SELECTED_ONLY" && body.candidateScope !== "ORG_CACHE_DISCOVERY") {
+      return NextResponse.json({ ok: false, code: "invalid_candidate_scope", message: "Некорректная область поиска" }, { status: 400 })
+    }
+    if (body?.candidateScope === "ORG_CACHE_DISCOVERY") {
+      if (process.env.ROUTE_ORG_CACHE_DISCOVERY !== "1") {
+        return NextResponse.json({ ok: false, code: "candidate_scope_disabled", message: "Расширенный поиск отключён на сервере" }, { status: 409 })
+      }
+      if (process.env.NODE_ENV !== "test" || process.env.ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY !== "1" || body.preliminaryMode !== true || process.env.ROUTE_PRELIMINARY_MODE !== "1" || process.env.ATI_BOARDS_OBSERVATIONS !== "1") {
+        return NextResponse.json({ ok: false, code: "candidate_scope_unverified", message: "Предварительная область поиска не подтверждена" }, { status: 409 })
+      }
+    }
+    // The legacy parser represents an omitted list as undefined, which would
+    // otherwise query the unrestricted tenant pool. Public requests must
+    // provide a list even when no scope field was sent by an older client.
+    if (!body || typeof body !== "object" || !Object.prototype.hasOwnProperty.call(body, "selectedIds")) {
+      return NextResponse.json({ ok: false, code: "selection_required", message: "Для выбранной области необходим список грузов" }, { status: 400 })
+    }
+    if (body?.preliminaryMode === true && process.env.ROUTE_PRELIMINARY_MODE !== "1") {
+      return NextResponse.json({ ok: false, message: "Предварительный режим отключён на сервере" }, { status: 409 })
+    }
     const input = parsePlanRequest(body)
     if (body && typeof body === "object" && "start" in body && !input.start) {
       return NextResponse.json({ ok: false, message: "Не удалось определить выбранную точку старта" }, { status: 400 })
@@ -46,12 +69,17 @@ export async function POST(request: NextRequest) {
     if (body && typeof body === "object" && "returnBy" in body && !input.returnBy) {
       return NextResponse.json({ ok: false, message: "Некорректный срок завершения маршрута" }, { status: 400 })
     }
-    if (body && typeof body === "object" && "selectedIds" in body && !Array.isArray(body.selectedIds)) {
+    if (body && typeof body === "object" && "selectedIds" in body && (
+      !Array.isArray(body.selectedIds) ||
+      body.selectedIds.length > IDS_MAX ||
+      !body.selectedIds.every((id: unknown) => typeof id === "string" && id.trim().length > 0)
+    )) {
       return NextResponse.json({ ok: false, message: "Некорректный список грузов" }, { status: 400 })
     }
 
     const result = await planForOrganisation({
       organisationId: org.organizationId,
+      candidateScope: input.candidateScope,
       poolLimit: input.poolLimit,
       horizonHours: input.horizonHours,
       returnBy: input.returnBy,
@@ -70,11 +98,14 @@ export async function POST(request: NextRequest) {
       startRadiusKm: input.startRadiusKm,
       detourKm: input.detourKm,
       allowOneWay: input.allowOneWay,
+      commercialMode: body?.commercialMode === true && body?.preliminaryMode === true &&
+        process.env.ROUTE_PRELIMINARY_MODE === "1" && process.env.ROUTE_COMMERCIAL_MODE === "1",
     })
 
     // Нет плана — объясняем, почему. Пустой ответ без причины не отдаём.
-    return NextResponse.json(planResponse(result), { status: 200 })
+    return NextResponse.json({ ...planResponse(result), ...(body?.preliminaryMode === true ? { preliminaryMode: true, preliminaryOrganizationId: org.organizationId, preliminaryUserId: org.userId } : {}) }, { status: 200 })
   } catch (error) {
+    if (error instanceof Error && error.name === "DiscoveryError") return NextResponse.json({ ok: false, code: "candidate_scope_unverified", message: "Расширенный поиск недоступен: область доступа не подтверждена." }, { status: 409 })
     captureRouteError("logist/routing/plan", error)
     return NextResponse.json(
       { ok: false, message: "не удалось рассчитать маршрут — ошибка на сервере" },

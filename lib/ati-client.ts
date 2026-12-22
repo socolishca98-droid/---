@@ -1,18 +1,22 @@
+import { parseCacheDate } from "./cache-date"
 import { keepCachePoint } from "./ati/cache-points"
 import { cacheContactIdentity } from "./ati/cache-contact-identity"
+import { historicalAtiContact } from "./ati/contact-policy"
 // lib/ati-client.ts
 // ATI.su интеграция — без лишних логов и без создания Order
 
 import { parseAtiRate } from "./pricing/status"
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@prisma/client"
 import { atiFetch, atiHeaders, atiHttpError, ATI_API_BASE } from "./ati/http"
 import { resolveAtiCities } from "./ati/ati-city-resolver"
 import { cityWithRegion, mapBoardsLoad, collectCityIds } from "./ati/boards-mapping"
+import { saveBoardObservations } from "./ati/boards-observation"
 import { geocodeAddresses } from "./geo/geocode"
 import { searchExchange } from "./ati/exchange-client"
 import { ATI_REGION_NAMES } from "./ati/ati-city-regions"
 import { regionFromText } from "./ati/base-region"
-import { loadMatchesGeo, type GeoQuery } from "./ati/search-geo"
+import { isUsablePoint, loadMatchesGeo, type GeoQuery } from "./ati/search-geo"
 
 // Токен больше не глобальный: каждая организация подключает СВОЙ аккаунт
 // ATI.SU (своя подписка, свои площадки, свои лимиты). Площадки используют
@@ -100,8 +104,10 @@ function pagesForMode(mode: unknown): number {
   return 4
 }
 
-function filterLoad(item: any, filters: ScanFilters): boolean {
-  const distance = item.route?.distance || 0
+function filterLoad(item: any, filters: ScanFilters, implicitDistanceFilter: boolean): boolean {
+  const rawDistance = Number(item.route?.distance)
+  const distanceKnown = Number.isFinite(rawDistance) && rawDistance > 0
+  const distance = distanceKnown ? rawDistance : 0
   const weight = item.load?.weight ? Math.round(item.load.weight * 1000) : 0
 
   // Цена разбирается тем же правилом, что и везде: ноль/пусто/«договорная» —
@@ -113,7 +119,9 @@ function filterLoad(item: any, filters: ScanFilters): boolean {
   const priceKnown = parsed.status === "CONFIRMED"
   const pricePerKm = distance > 0 && price > 0 ? Math.round(price / distance) : 0
 
-  if (filters.minDistance && distance < filters.minDistance) return false
+  // The implicit 50 km preference cannot prove a missing distance is short.
+  // Explicit user filters retain their existing fail-closed semantics.
+  if (filters.minDistance && distance < filters.minDistance && (distanceKnown || !implicitDistanceFilter)) return false
   if (filters.maxDistance && distance > filters.maxDistance) return false
   if (filters.minWeight && weight < filters.minWeight) return false
   if (filters.maxWeight && weight > filters.maxWeight) return false
@@ -140,9 +148,10 @@ function filterLoad(item: any, filters: ScanFilters): boolean {
 }
 
 function addIfNew(load: any, filters: ScanFilters, seenIds: Set<string>): boolean {
-  const id = String(load.id)
-  if (seenIds.has(id)) return false
-  if (!filterLoad(load, filters)) return false
+  const id = typeof load?.id === "string" && load.id.trim() ? load.id : ""
+  // Missing identities must not be merged into a fabricated shared key.
+  if (!id || seenIds.has(id)) return false
+  if (!filterLoad(load, filters, filters === DEFAULT_FILTERS)) return false
   seenIds.add(id)
   return true
 }
@@ -261,6 +270,8 @@ export async function scanAtiLoads(params?: any) {
 
   const customFilters: ScanFilters = params?.filters || DEFAULT_FILTERS
   const seenIds = new Set<string>()
+  // Capture before the provider request; never accept provenance from a load.
+  const boardsContext = { organizationId, connectionGeneration: typeof params?.connectionGeneration === "string" ? params.connectionGeneration : "", startedAt: new Date() }
 
   // Города профиля расписания (ATI id) → ключи имён: официальный поиск по
   // площадкам не фильтрует гео на сервере, поэтому отбираем по ответу.
@@ -290,11 +301,11 @@ export async function scanAtiLoads(params?: any) {
     if (params?.manualMode) {
       if (source === "both") {
         const [boardsResult, exchangeResult] = await Promise.all([
-          manualSearch(params, customFilters, token, organizationId, seenIds).catch((error: any) => ({
+          manualSearch(params, customFilters, token, organizationId, process.env.ATI_BOARDS_OBSERVATIONS === "1" ? new Set<string>() : seenIds, boardsContext).catch((error: any) => ({
             success: false,
             error: error?.message ?? "Площадки не ответили",
           })),
-          exchangeManualSearch(params, customFilters, token, organizationId, seenIds).catch((error: any) => ({
+          exchangeManualSearch(params, customFilters, token, organizationId, process.env.ATI_BOARDS_OBSERVATIONS === "1" ? new Set<string>() : seenIds, boardsContext).catch((error: any) => ({
             success: false,
             error: error?.message ?? "Биржа не ответила",
           })),
@@ -335,12 +346,13 @@ export async function scanAtiLoads(params?: any) {
           pages: (exchangeResult as any)?.pages ?? null,
           nextPageStart: (exchangeResult as any)?.nextPageStart ?? null,
           exhausted: Boolean((exchangeResult as any)?.exhausted),
+          coverageLimited: Boolean((exchangeResult as any)?.coverageLimited),
         }
       }
       if (source === "exchange") {
-        return await exchangeManualSearch(params, customFilters, token, organizationId, seenIds)
+        return await exchangeManualSearch(params, customFilters, token, organizationId, seenIds, boardsContext)
       }
-      return await manualSearch(params, customFilters, token, organizationId, seenIds)
+      return await manualSearch(params, customFilters, token, organizationId, seenIds, boardsContext)
     }
 
     // Источники независимы: отказ площадок не мешает собрать биржу и наоборот.
@@ -350,6 +362,7 @@ export async function scanAtiLoads(params?: any) {
     let boardOk = false
     let exchangeOk = false
     let exchangeFound = 0
+    let exchangePageLimitReached = false
     let exchangeLoads: any[] = []
     if (source === "boards" || source === "both") {
       try {
@@ -379,6 +392,7 @@ export async function scanAtiLoads(params?: any) {
             })
             exchangeOk = true
             exchangeFound += exchange.loads.length
+            exchangePageLimitReached ||= exchange.pageLimitReached === true
             exchangeLoads = exchangeLoads.concat(exchange.loads)
             if (exchange.warnings?.length) errors.push(...exchange.warnings)
           } catch (error) {
@@ -407,12 +421,41 @@ export async function scanAtiLoads(params?: any) {
       }
       return false
     }
-    const picked: any[] = []
-    for (const load of [...boardLoads.filter(matchesBoardRegion), ...exchangeLoads]) {
-      if (addIfNew(load, customFilters, seenIds)) picked.push(load)
+    const boardCandidates = boardLoads.filter(matchesBoardRegion)
+    const funnel = {
+      boardsReceived: boardLoads.length,
+      boardsOutsideProfile: boardLoads.length - boardCandidates.length,
+      exchangeMapped: exchangeLoads.length, // already deduplicated within each query
+      missingIdentity: 0,
+      repeatedIdentity: 0,
+      filtered: 0,
+      selected: 0,
     }
+    const picked: any[] = []
+    const boardPicked: any[] = []
+    const exchangePicked: any[] = []
+    // Source is assigned by the server's response path, not by item fields.
+    // Select each source before the legacy merge/deduplication.
+    for (const [sourceRows, target] of [[boardCandidates, boardPicked], [exchangeLoads, exchangePicked]] as const) {
+      for (const load of sourceRows) {
+        const id = typeof load?.id === "string" && load.id.trim() ? load.id : ""
+        if (!id) { funnel.missingIdentity += 1; continue }
+        if (seenIds.has(id)) { funnel.repeatedIdentity += 1; continue }
+        if (addIfNew(load, customFilters, seenIds)) { picked.push(load); target.push(load) }
+        else funnel.filtered += 1
+      }
+    }
+    funnel.selected = picked.length
 
-    const { created, updated } = await saveToCache(picked, organizationId)
+    let created: number, updated: number
+    if (process.env.ATI_BOARDS_OBSERVATIONS === "1") {
+      const boardsSaved = await saveBoardObservations({ ...boardsContext, loads: boardPicked })
+      const exchangeSaved = await saveUnverifiedCache(exchangePicked, organizationId, boardsContext)
+      created = boardsSaved.created + exchangeSaved.created
+      updated = boardsSaved.updated + exchangeSaved.updated
+    } else {
+      ;({ created, updated } = await saveToCache(picked, organizationId))
+    }
     return {
       success: true,
       partial: errors.length > 0,
@@ -422,6 +465,11 @@ export async function scanAtiLoads(params?: any) {
       errors,
       boards: boards.length,
       exchangeFound,
+      // Counts are scoped to this execution, not a claim about ATI's total.
+      // Updated counts writes, not distinct changed records.
+      funnel: { ...funnel, created, updated },
+      coverageLimited: exchangePageLimitReached,
+      completeness: { boards: boardOk ? "unknown" : "unavailable", exchange: exchangeOk ? "unknown" : "unavailable" },
     }
   } catch (e: any) {
     console.error("[scanAtiLoads] Fatal error:", e)
@@ -456,7 +504,8 @@ async function manualSearch(
   filters: ScanFilters,
   token: string,
   organizationId: string,
-  seenIds: Set<string>
+  seenIds: Set<string>,
+  boardsContext: { organizationId: string; connectionGeneration: string; startedAt: Date }
 ) {
   const fromCityKey = normalizeGeoToCityKey(params.fromGeo)
   const toCityKey = normalizeGeoToCityKey(params.toGeo)
@@ -502,7 +551,9 @@ async function manualSearch(
     if (addIfNew(load, filters, seenIds)) allLoads.push(load)
   }
 
-  const { rows: saved, created, updated } = await saveToCache(allLoads, organizationId)
+  const { rows: saved, created, updated } = process.env.ATI_BOARDS_OBSERVATIONS === "1"
+    ? await saveBoardObservations({ ...boardsContext, loads: allLoads })
+    : await saveToCache(allLoads, organizationId)
   return {
     success: true,
     count: created,
@@ -540,7 +591,8 @@ async function exchangeManualSearch(
   filters: ScanFilters,
   token: string,
   organizationId: string,
-  seenIds: Set<string>
+  seenIds: Set<string>,
+  boardsContext: { connectionGeneration: string }
 ) {
   const fromId = Number(params?.fromCityId ?? params?.fromGeo?.id) || 0
   const toId = Number(params?.toCityId ?? params?.toGeo?.id) || 0
@@ -579,9 +631,9 @@ async function exchangeManualSearch(
   // страницы кончились. Без этого признака экран показывает кнопку
   // «Показать ещё», которая возвращает пустоту, и выдаёт это за результат
   // результатом. Биржа обещает totalItems, но страницы отдаёт не все.
-  const exhausted = pageStartUsed > 1 && exchange.loads.length === 0
+  const exhausted = pageStartUsed > 1 && exchange.loads.length === 0 && !exchange.warnings?.length
 
-  const { rows: saved, created, updated } = await saveToCache(picked, organizationId)
+  const { rows: saved, created, updated } = await saveUnverifiedCache(picked, organizationId, boardsContext)
   return {
     success: true,
     count: created,
@@ -596,6 +648,7 @@ async function exchangeManualSearch(
     // До какой страницы дошли — следующим нажатием идём глубже
     nextPageStart: pageStartUsed + exchange.pages,
     exhausted,
+    coverageLimited: exchange.pageLimitReached,
     flags: exchange.flags,
     errors: exchange.warnings ?? [],
     partial: Boolean(exchange.warnings?.length),
@@ -623,9 +676,25 @@ function findCityIdByName(name: unknown): number | null {
 // СОХРАНЕНИЕ В КЭШ (без rawJson и без контактов)
 // =============================================================================
 
+/** The unverified source never receives boards provenance. When observations
+ * are enabled, reject responses from a replaced/disconnected connection before
+ * they can modify even the legacy cache. No extra provider calls are made. */
+async function saveUnverifiedCache(loads: unknown[], organizationId: string,
+  context: { connectionGeneration: string }) {
+  if (process.env.ATI_BOARDS_OBSERVATIONS !== "1") return saveToCache(loads, organizationId)
+  if (!loads.length) return { rows: [], created: 0, updated: 0 }
+  if (!context.connectionGeneration) throw new Error("unverified_connection_missing")
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const locked = await tx.atiConnection.updateMany({ where: { id: context.connectionGeneration, organizationId, status: "active" }, data: { status: "active" } })
+    if (locked.count !== 1) throw new Error("unverified_connection_changed")
+    return saveToCache(loads, organizationId, tx)
+  })
+}
+
 async function saveToCache(
   rawLoads: any[],
-  organizationId: string
+  organizationId: string,
+  db: Pick<Prisma.TransactionClient, "atiCache"> = prisma
 ): Promise<{ rows: any[]; created: number; updated: number }> {
   const now = new Date()
   if (rawLoads.length === 0) return { rows: [], created: 0, updated: 0 }
@@ -634,7 +703,7 @@ async function saveToCache(
   // грузов, и поштучный findFirst превращал сбор в трехминутное ожидание.
   const ids = rawLoads.map((item) => String(item.id))
   // org-audit: ok — строки ищутся в накопленной базе своей организации
-  const existingRows = await prisma.atiCache.findMany({
+  const existingRows = await db.atiCache.findMany({
     where: { organizationId, atiLoadId: { in: ids } },
   })
   const existingById = new Map(existingRows.map((row: any) => [row.atiLoadId, row]))
@@ -686,8 +755,17 @@ async function saveToCache(
         item.firm?.id,
         isExchange ? null : item.contactId
       )
-      const date = item.loading?.firstDate ? new Date(item.loading.firstDate) : null
-      const loadingDate = date && !Number.isNaN(date.getTime()) ? date : null
+      const loadingDate = parseCacheDate(item.loading?.firstDate)
+      const incomingDistance = Number(item.route?.distance)
+      const distanceKnown = Number.isFinite(incomingDistance) && incomingDistance > 0
+      const previousRoute: { routeFrom?: string | null; routeTo?: string | null } = existing
+      const routeChanged = Boolean((routeFrom && routeFrom !== previousRoute.routeFrom) || (routeTo && routeTo !== previousRoute.routeTo))
+      const samePoint = (a: unknown, b: unknown) => isUsablePoint(a) && isUsablePoint(b) && a.lat === b.lat && a.lng === b.lng
+      // City names alone cannot prove that a route is unchanged. Preserve an
+      // older distance only when both actual endpoint coordinates agree.
+      const sameRoute = !routeChanged && samePoint(item.loading?.point, oldPoints.fromPoint) && samePoint(item.unloading?.point, oldPoints.toPoint)
+      const incomingWeight = Number(item.load?.weight)
+      const weightKnown = Number.isFinite(incomingWeight) && incomingWeight > 0
       // Отсутствующая или снятая ставка не должна оставаться подтверждённой.
       const priceRaw = parsedRate.raw == null ? null : String(parsedRate.raw)
       toUpdate.push({
@@ -696,8 +774,8 @@ async function saveToCache(
           scannedAt: now,
           ...(routeFrom ? { routeFrom, routeFromId: makeCityKey(routeFrom) } : {}),
           ...(routeTo ? { routeTo, routeToId: makeCityKey(routeTo) } : {}),
-          ...(item.route?.distance != null ? { distance: item.route.distance } : {}),
-          ...(item.load?.weight != null ? { weight: Math.round(item.load.weight * 1000) } : {}),
+          ...(distanceKnown ? { distance: Math.round(incomingDistance) } : sameRoute ? {} : { distance: null }),
+          weight: weightKnown ? Math.round(incomingWeight * 1000) : null,
           ...(item.load?.volume != null ? { volume: item.load.volume } : {}),
           ...(item.load?.cargoType ? { cargoType: item.load.cargoType } : {}),
           ...(item.truck?.carTypes?.length ? { truckType: item.truck.carTypes.join(", ") } : {}),
@@ -742,16 +820,14 @@ async function saveToCache(
           ? "unknown"
           : null
 
-    let loadingDate = new Date()
-    if (item.loading?.firstDate) {
-      const d = new Date(item.loading.firstDate)
-      if (!isNaN(d.getTime())) loadingDate = d
-    }
+    const loadingDate = parseCacheDate(item.loading?.firstDate)
 
-    const distance = item.route?.distance || 0
-    const weight = item.load?.weight ? Math.round(item.load.weight * 1000) : 0
-    // TTL: 2 дня от даты загрузки
-    const ttlSource = loadingDate || now
+    const incomingDistance = Number(item.route?.distance)
+    const incomingWeight = Number(item.load?.weight)
+    const distance = Number.isFinite(incomingDistance) && incomingDistance > 0 ? Math.round(incomingDistance) : null
+    const weight = Number.isFinite(incomingWeight) && incomingWeight > 0 ? Math.round(incomingWeight * 1000) : null
+    // TTL: 2 дня от даты загрузки, иначе от времени наблюдения.
+    const ttlSource = loadingDate ?? now
     const expiresAt = new Date(ttlSource.getTime() + 2 * 24 * 60 * 60 * 1000)
 
     toCreate.push({
@@ -812,7 +888,7 @@ async function saveToCache(
   for (let i = 0; i < uniqueCreate.length; i += CHUNK) {
     const chunk = uniqueCreate.slice(i, i + CHUNK)
     try {
-      const inserted = await prisma.atiCache.createMany({ data: chunk })
+      const inserted = await db.atiCache.createMany({ data: chunk })
       createdCount += inserted.count
     } catch (error) {
       // Гонка по уникальному ключу не должна терять остальные грузы. Другие
@@ -820,7 +896,7 @@ async function saveToCache(
       if ((error as { code?: string }).code !== "P2002") throw error
       for (const row of chunk) {
         try {
-          await prisma.atiCache.create({ data: row })
+          await db.atiCache.create({ data: row })
           createdCount += 1
         } catch (rowError) {
           if ((rowError as { code?: string }).code !== "P2002") throw rowError
@@ -829,7 +905,7 @@ async function saveToCache(
     }
   }
   for (const row of toUpdate) {
-    const updated = await prisma.atiCache.updateMany({
+    const updated = await db.atiCache.updateMany({
       where: { id: row.id, organizationId, status: "new" },
       data: row.data,
     })
@@ -846,13 +922,13 @@ async function saveToCache(
   const updatedById = new Map<string, any>()
   if (createdIds.length > 0) {
     // org-audit: ok — только что созданные строки своей организации
-    const created = await prisma.atiCache.findMany({
+    const created = await db.atiCache.findMany({
       where: { organizationId, atiLoadId: { in: createdIds } },
     })
     for (const row of created as any[]) byAtiId.set(row.atiLoadId, row)
   }
   if (updatedIds.length > 0) {
-    const updated = await prisma.atiCache.findMany({ where: { id: { in: updatedIds } } })
+    const updated = await db.atiCache.findMany({ where: { id: { in: updatedIds } } })
     for (const row of updated as any[]) updatedById.set(row.id, row)
   }
 
@@ -872,21 +948,24 @@ async function saveToCache(
  */
 function decorateCacheRow(row: any): any {
   if (!row || typeof row !== "object") return row
-  let fromPoint = null
-  let toPoint = null
-  let source: "boards" | "exchange" = "boards"
-  if (typeof row.rawJson === "string" && row.rawJson.startsWith("{")) {
+  let fromPoint: { lat: number; lng: number } | null = null
+  let toPoint: { lat: number; lng: number } | null = null
+  let source: "boards" | "exchange" | "cargomart" | null = null
+  if (typeof row.rawJson === "string") {
     try {
-      const parsed = JSON.parse(row.rawJson)
-      fromPoint = parsed.fromPoint ?? null
-      toPoint = parsed.toPoint ?? null
-      if (parsed.source === "exchange") source = "exchange"
+      const parsed: unknown = JSON.parse(row.rawJson)
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const data = parsed as Record<string, unknown>
+        if (isUsablePoint(data.fromPoint)) fromPoint = { lat: data.fromPoint.lat, lng: data.fromPoint.lng }
+        if (isUsablePoint(data.toPoint)) toPoint = { lat: data.toPoint.lat, lng: data.toPoint.lng }
+        if (data.source === "boards" || data.source === "exchange" || data.source === "cargomart") source = data.source
+      }
     } catch {
-      /* битый rawJson — отдаём без точек, это не ошибка */
+      /* битый rawJson — отдаём без точек и подтверждённого источника */
     }
   }
   const { rawJson: _rawJson, ...rest } = row
-  return { ...rest, fromPoint, toPoint, source, firmUrl: atiFirmUrl(rest.firmId) }
+  return { ...rest, contactPhone: historicalAtiContact(), contactName: null, fromPoint, toPoint, source, firmUrl: atiFirmUrl(rest.firmId) }
 }
 
 /**
@@ -968,6 +1047,17 @@ export async function getAtiCache(params: any) {
     skip: offset,
     take: limit * 3,
     orderBy,
+    // Preserve the existing AtiCache response fields without exposing future
+    // internal columns; rawJson is consumed by decorateCacheRow, never returned.
+    select: {
+      id: true, organizationId: true, atiLoadId: true, routeFrom: true, routeFromId: true,
+      routeTo: true, routeToId: true, distance: true, weight: true, volume: true,
+      cargoType: true, truckType: true, loadingType: true, price: true, priceType: true,
+      priceStatus: true, priceRaw: true, paymentType: true, vatIncluded: true,
+      loadingDate: true, unloadingDate: true, firmId: true, firmName: true,
+      contactName: true, contactPhone: true, note: true, rawJson: true, status: true,
+      aiScore: true, aiReason: true, scannedAt: true, expiresAt: true,
+    },
   })
 
   if (minPricePerKm) {

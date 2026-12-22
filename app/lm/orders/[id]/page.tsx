@@ -44,6 +44,7 @@ import { LogistHeader } from "@/components/logist-mobile/app-header"
 import { PaymentTermsDialog } from "@/components/payments/payment-terms-dialog"
 import { ExperimentalLedger } from "@/components/payments/experimental-ledger"
 import { DocumentDispatchHistory } from "@/components/orders/document-dispatch-history"
+import { ManualOrderContact } from "./manual-contact"
 import { OrderStatusChip } from "@/components/logist-mobile/order-card"
 import { ConfirmSheet, Sheet } from "@/components/logist-mobile/sheet"
 import { Card, ErrorState, ListSkeleton } from "@/components/logist-mobile/ui"
@@ -79,7 +80,7 @@ import {
 export default function LogistOrderPage() {
   const params = useParams<{ id: string }>()
   const orderId = params?.id
-  const { user } = useStaffSession()
+  const { user, organization } = useStaffSession()
 
   const orderState = useJsonApi<{ order: MobileOrder }>(orderId ? `/api/orders/${orderId}` : null)
   const driversState = useJsonApi<{ drivers: MobileDriver[] }>(user ? "/api/drivers" : null)
@@ -534,6 +535,7 @@ export default function LogistOrderPage() {
                 <OrderStatusChip status={order.status} />
               </div>
 
+              {user?.id && organization?.id && <ManualOrderContact key={`${organization.id}:${user.id}:${order.id}`} orderId={order.id} />}
               {!order.clientId ? (
                 <button
                   type="button"

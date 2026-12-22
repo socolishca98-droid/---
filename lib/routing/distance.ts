@@ -185,6 +185,19 @@ export class DistanceEngine {
     return list
   }
 
+  /**
+   * Snapshot of this calculation's directional/mode-specific cache. The fork
+   * has no router or persistent store and cannot evict base measurements while
+   * bounded commercial insertions are being explored. It never starts requests.
+   */
+  forkLocal(): DistanceEngine {
+    const fork = new DistanceEngine({ regions: [...this.regions.values()], requestBudget: 0,
+      cacheLimit: Number.MAX_SAFE_INTEGER })
+    for (const [id, code] of this.ids) fork.ids.set(id, code)
+    for (const [key, info] of this.cache) fork.cache.set(key, { ...info })
+    return fork
+  }
+
   /** Сколько плеч посчитано оценкой за время расчёта. */
   get estimateMissCount(): number {
     return this.estimateMisses.size
