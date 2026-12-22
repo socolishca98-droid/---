@@ -60,7 +60,16 @@ async function localEligible(scope: DiscoveryScope, rows: Observation[], exclude
   return valid.filter(row => { const cache = cacheById.get(row.cacheId); return cache?.status === "new" && cache.atiLoadId === row.externalId && !linked.has(row.cacheId) && !collisions.has(row.externalId) })
 }
 
-export async function discoverCandidates(scope: DiscoveryScope, selectedIds: string[], excludedIds: string[], now: Date, detourKm: number, horizonEnd: Date) {
+export async function discoverCandidates(scope: DiscoveryScope | null | undefined, selectedIds: string[], excludedIds: string[], now: Date, detourKm: number, horizonEnd: Date) {
+  // A structural caller-supplied scope is not an access grant. Independently
+  // fail closed before the first query and revalidate the current grant.
+  const denied = (reason: string) => ({ observations: [] as Observation[], incomplete: false, read: 0, initial: 0, continuation: 0, keys: [] as string[], reason })
+  if (process.env.NODE_ENV !== "test" || process.env.ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY !== "1" || process.env.ROUTE_ORG_CACHE_DISCOVERY !== "1" || process.env.ATI_BOARDS_OBSERVATIONS !== "1" || process.env.ROUTE_PRELIMINARY_MODE !== "1") return denied("candidate_scope_disabled")
+  if (!scope || [scope.organizationId, scope.generation, scope.scopeId, scope.firmId, scope.contactId].some(value => typeof value !== "string" || value.trim().length === 0)) return denied("candidate_scope_unverified")
+  let verified: DiscoveryScope
+  try { verified = await requireDiscoveryScope(scope.organizationId, new Date()) }
+  catch (error) { if (error instanceof DiscoveryError) return denied(error.code); throw error }
+  if (verified.generation !== scope.generation || verified.scopeId !== scope.scopeId || verified.firmId !== scope.firmId || verified.contactId !== scope.contactId) return denied("candidate_scope_unverified")
   const base = { organizationId: scope.organizationId, connectionGeneration: scope.generation, accessScope: scope.scopeId, source: "ATI_BOARDS" }
   const selectedKeys = [...new Set(selectedIds)].slice(0, BATCH)
   const initialLatest = await latest(scope, selectedKeys)

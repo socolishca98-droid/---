@@ -19,7 +19,7 @@ globalThis.Date=class extends RealDate {constructor(...args){super(...(args.leng
 process.env.OSRM_PUBLIC='off';delete process.env.OSRM_URL;delete process.env.OSRM_FALLBACK_URLS;process.env.ROUTE_PRELIMINARY_MODE='1'
 globalThis.fetch=async()=>{throw Error('external network forbidden')}
 globalThis.__chainPlaces={'Москва':m,'Рязань':r,'Нижний Новгород':n};globalThis.__chainKey=cityKey
-const db=spec.map(([id,from,to,distance,loadingDate])=>({id:'cache-'+id,atiLoadId:id,organizationId:'synthetic',status:'new',routeFrom:from.city,routeTo:to.city,distance,weight:8000,volume:20,truckType:'Тент',price:100000,priceRaw:null,priceStatus:'CONFIRMED',priceType:null,firmId:null,firmName:null,contactPhone:null,rawJson:null,loadingDate:loadingDate?new Date(loadingDate):null,unloadingDate:null,scannedAt:new Date('2026-10-22T12:54:00Z'),expiresAt:new Date('2026-10-23T12:55:00Z')}))
+const db=spec.map(([id,from,to,distance,loadingDate])=>({id:'cache-'+id,atiLoadId:id,organizationId:'synthetic',status:'new',routeFrom:from.city,routeTo:to.city,distance,weight:8000,volume:20,truckType:'Тент',price:100000,priceRaw:null,priceStatus:'CONFIRMED',priceType:null,firmId:null,firmName:null,contactPhone:null,rawJson:null,loadingDate:loadingDate?new Date(loadingDate):null,unloadingDate:null,scannedAt:new Date('2026-10-22T12:54:00Z'),expiresAt:new Date(id==='C'?'2026-10-30T13:55:00Z':'2026-10-23T12:55:00Z')}))
 const ui=db.map(row=>({id:row.id,loadId:row.atiLoadId,organizationId:row.organizationId,availabilityOrigin:'external',fromCity:row.routeFrom,toCity:row.routeTo,fromPoint:globalThis.__chainPlaces[row.routeFrom].point,toPoint:globalThis.__chainPlaces[row.routeTo].point,weightKg:row.weight,volumeM3:row.volume,cargoType:'synthetic',truckType:row.truckType,priceRub:row.price,priceStatus:row.priceStatus,priceWithNds:null,distanceKm:row.distance,firmName:null,firmUrl:null,contactPhone:null,loadingDate:row.loadingDate?.toISOString()??null,scannedAt:row.scannedAt.toISOString(),expiresAt:row.expiresAt.toISOString(),status:row.status}))
 const [A,B,C]=ui
 let queries=[]
@@ -52,6 +52,15 @@ for(const [name,initial,found,extra] of [['initial',[A,B,C],[],[]],['found',[A,C
  const legs=result.variants[0].route.legs.map(l=>l.load.loadId);assert.deepEqual(legs,['A','B','C']);assert.equal(result.variants[0].route.preliminary,true)
  assert.equal(new Set(body.selectedIds).size,3);assert.equal(body.selectedIds.filter(x=>x==='B').length,1)
  console.log('SERVICE-ABC',JSON.stringify({name,pool:pool.map(x=>x.loadId),selected:body.selectedIds,legs,plan:response.body.perVehicle[0].recommended}))
+})
+test('service excludes C when its TTL ends before the planned pickup',async()=>{
+ const original=db[2].expiresAt
+ try {db[2].expiresAt=new Date('2026-10-23T12:55:00Z');let response
+  const result=await requestServerPlan(opts(ui),async(_url,init)=>{response=await POST({json:async()=>JSON.parse(init.body)});return {ok:response.status===200,status:response.status,json:async()=>response.body}})
+  assert.equal(response.status,200);assert.equal(response.body.summary.ordersUsable,3);assert.ok(response.body.validations.every(v=>v.ok));assert.ok(result.variants.length)
+  for(const variant of response.body.perVehicle[0].variants){for(const stop of variant.stops.filter(s=>s.kind==='load'&&s.orderId==='C'))assert.ok(new Date(stop.startAt)<db[2].expiresAt)}
+  assert.ok(!result.variants[0].route.legs.some(l=>l.load.loadId==='C'))
+ }finally{db[2].expiresAt=original}
 })
 test.after(()=>{globalThis.Date=RealDate})
 

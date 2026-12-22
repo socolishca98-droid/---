@@ -162,7 +162,17 @@ export async function requestServerPlan(
           (!options.contactableOnly || extractPhones(load.contactPhone)[0] !== undefined)
       )
     const built = buildRouteVariants({ ...options, loads: safeLoads }).filter((variant) =>
-      (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id))
+      (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id)) &&
+      // In preliminary mode, retention must cover the estimated pickup, not
+      // merely the moment the local pool was assembled. This remains an
+      // estimate and does not confirm that the offer is still available.
+      (!options.preliminaryMode || variant.route.legs.every((leg) => {
+        if (leg.load.availabilityOrigin !== "external") return true
+        const expiry = leg.load.expiresAt == null ? NaN : new Date(leg.load.expiresAt).getTime()
+        const arrival = new Date(leg.etaAt).getTime()
+        const ready = leg.loadsAt == null ? arrival : new Date(leg.loadsAt).getTime()
+        return Number.isFinite(expiry) && Number.isFinite(arrival) && Number.isFinite(ready) && Math.max(arrival, ready) < expiry
+      }))
     )
     for (const variant of built) {
       variant.route.reasons.unshift(reason)

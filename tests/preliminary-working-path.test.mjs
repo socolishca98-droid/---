@@ -85,6 +85,16 @@ test('after handshake, fallback refuses uncertain TTL and an unvalidated pickup 
   assert.ok(out.variants.every(v=>v.route.legs.every(x=>x.load.loadId!=='B')),JSON.stringify(patch))
  }
 })
+test('new-mode offline fallback rejects pickup at or after cache expiry',async()=>{
+ const scoped={...options([A]),preliminarySession:{},allowOneWay:true}
+ await requestServerPlan(scoped,async()=>({ok:true,status:200,json:async()=>({ok:false,preliminaryMode:true,preliminaryOrganizationId:'synthetic',preliminaryUserId:'u',message:'handshake'})}))
+ const pickup='2026-10-23T10:00:00.000Z',offline=async()=>{throw Error('offline')}
+ for(const expiresAt of ['2026-10-23T09:59:59.999Z',pickup]){
+  const out=await requestServerPlan({...scoped,loads:[{...A,loadingDate:pickup,expiresAt}]},offline);assert.equal(out.variants.length,0)
+ }
+ const valid=await requestServerPlan({...scoped,loads:[{...A,loadingDate:pickup,expiresAt:'2026-10-24T10:00:00.000Z'}]},offline)
+ assert.ok(valid.variants.length);assert.ok(valid.variants.every(v=>v.route.legs.every(l=>Math.max(l.etaAt.getTime(),l.loadsAt?.getTime()??0)<new Date(l.load.expiresAt).getTime())))
+})
 test('enabled server or public mode suppresses unattended duty recommendations',()=>{
  const old=process.env.ROUTE_PRELIMINARY_MODE, pub=process.env.NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE
  try {
@@ -118,7 +128,7 @@ test('CONTROL+A–O: operational pool, actual request and fallback across synthe
   assert.deepEqual(body.selectedIds,forbidden.has(name)?[]:['A'],`${name}/${path}/selected`)
   const result=await requestServerPlan(opts,async()=>{throw Error('synthetic offline')})
   const used=result.variants.flatMap(v=>v.route.legs.map(l=>l.load.loadId))
-  if(forbidden.has(name)||name==='L'||name==='N')assert.equal(used.length,0,`${name}/${path}/fallback`)
+  if(forbidden.has(name)||name==='L'||name==='N'||name==='O')assert.equal(used.length,0,`${name}/${path}/fallback`)
   else assert.ok(used.includes('A'),`${name}/${path}/fallback`)
  }
 })

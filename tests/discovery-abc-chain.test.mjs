@@ -91,6 +91,15 @@ function facts(x){const v=x.response.body.perVehicle?.[0],p=v?.recommended;retur
 const oldFuel=FUEL_PRICE_BY_DISTRICT['ЦФО'];FUEL_PRICE_BY_DISTRICT['ЦФО']=70
 // Fixed before optimizer runs: the economic candidates are materialized
 // directly, not selected by searchSequential/planFleet.
+test('direct discovery revalidates grant and rejects forged or revoked scope before observation reads',async()=>{
+ state.generation='gen-a';state.active=true;state.approved=true;const scope=await requireDiscoveryScope('synthetic',new Date());const original=db.externalLoadObservation.groupBy;let reads=0
+ db.externalLoadObservation.groupBy=async args=>{reads++;return original(args)}
+ try{
+  const valid=await discoverCandidates(scope,['missing'],[],new Date(),400,new Date(Date.now()+3600000));assert.equal(valid.reason,undefined);assert.equal(reads,1)
+  reads=0;const forged=await discoverCandidates({...scope,scopeId:'forged'},['missing'],[],new Date(),400,new Date());assert.equal(forged.reason,'candidate_scope_unverified');assert.equal(reads,0)
+  state.approved=false;const revoked=await discoverCandidates(scope,['missing'],[],new Date(),400,new Date());assert.equal(revoked.reason,'candidate_scope_unverified');assert.equal(reads,0)
+ }finally{state.approved=true;db.externalLoadObservation.groupBy=original}
+})
 test('pre-calculation fixed 30000 and 500 markets without optimizer',async()=>{
  for(const fillerPrice of [30000,500]) {
  await saveMarket(competition(fillerPrice))

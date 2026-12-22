@@ -100,14 +100,17 @@ test('each business factor changes only its listed control fields',()=>{assert.e
 test('characterize service status, exclusion, price and contact boundaries',()=>{
  const get=(name,path)=>results.find(r=>r.name===name&&r.path===path)
  for(const path of ['P1','P2','P3']){
-  for(const name of ['F','G','H','I','M','O']){assert.deepEqual(get(name,path).core?.used,['external-1']);assert.deepEqual(get(name,path).fallbackUsed,['external-1'])}
-  for(const name of ['J','K']){const r=get(name,path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.exclude,['external-1']);assert.equal(r.loadPool,1);assert.equal(r.usableServer,0);assert.equal(r.core,null);assert.deepEqual(r.fallbackUsed,[])}
+  // F/G/H: expired, boundary or unknown technical TTL fail closed on the
+  // server. The legacy UI projection in this fixture has no expiresAt.
+  for(const name of ['F','G','H']){const r=get(name,path);assert.deepEqual(r.dbReturned,[]);assert.equal(r.core,null);assert.equal(r.usableServer,0);assert.deepEqual(r.fallbackUsed,['external-1'])}
+  for(const name of ['I','M']){assert.deepEqual(get(name,path).core?.used,['external-1']);assert.deepEqual(get(name,path).fallbackUsed,['external-1'])}
+  for(const name of ['J','K']){const r=get(name,path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.exclude,['external-1']);assert.equal(r.usableServer,0);assert.equal(r.core,null);assert.deepEqual(r.fallbackUsed,[])}
   const l=get('L',path);assert.deepEqual(l.selected,['external-1']);assert.equal(l.loadPool,1);assert.deepEqual(l.core.inSearch,['external-1']);assert.equal(l.core.unpriced[0].status,'UNKNOWN');assert.deepEqual(l.core.used,[]);assert.deepEqual(l.fallbackUsed,[])
-  const n=get('N',path);assert.deepEqual(n.selected,['external-1']);assert.deepEqual(n.dbReturned,['external-1']);assert.equal(n.loadPool,0);assert.equal(n.core,null);assert.deepEqual(n.fallbackUsed,[])
+  for(const name of ['N','O']){const r=get(name,path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.dbReturned,['external-1']);assert.equal(r.loadPool,0);assert.equal(r.core,null);assert.deepEqual(r.fallbackUsed,[])}
  }
  for(const path of ['P2','P3']){
-  for(const name of ['B','C','E']){const r=get(name,path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.dbReturned,[]);assert.equal(r.core,null);assert.deepEqual(r.fallbackUsed,[])}
-  for(const name of ['A','D']){const r=get(name,path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.core.used,['external-1']);assert.deepEqual(r.fallbackUsed,[])}
+  for(const name of ['B','C','D','E']){const r=get(name,path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.dbReturned,[]);assert.equal(r.core,null);assert.deepEqual(r.fallbackUsed,[])}
+  const r=get('A',path);assert.deepEqual(r.selected,['external-1']);assert.deepEqual(r.core.used,['external-1']);assert.deepEqual(r.fallbackUsed,[])
  }
- const query=get('CONTROL','P1').query;assert.deepEqual(query.status.notIn,['rejected','taken','expired']);assert.deepEqual(query.atiLoadId.in,['external-1']);assert.ok(!('expiresAt' in query))
+ const query=get('CONTROL','P1').query;assert.deepEqual(query.status.in,['new']);assert.deepEqual(query.status.notIn,['rejected','taken','expired','imported','archived','withdrawn']);assert.deepEqual(query.atiLoadId.in,['external-1']);assert.equal(new Date(query.expiresAt.gt).getTime(),now.getTime())
 })

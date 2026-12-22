@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
-import {readFileSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
 
@@ -44,10 +44,37 @@ test('source has explicit opt-in for labour and public UI flags',()=>{
  for(const flag of ['NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE','NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE','NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY'])assert.match(ui,new RegExp(`process\\.env\\.${flag} === "1"`))
 })
 
-test('audit: exported discovery primitive assumes caller has already verified scope',async()=>{
- // Not an HTTP entry point: document that a direct internal invocation can
- // reach the observation model even with env gates absent, using a throwing double.
+test('direct discovery fails closed without flags or an authenticated scope',async()=>{
  dbReads=0
- await assert.rejects(discoverCandidates({organizationId:'a',generation:'g',scopeId:'s',firmId:'f',contactId:'c'},['x'],[],new Date(),10,new Date()),/unexpected DB: externalLoadObservation/)
- assert.equal(dbReads,1)
+ const result=await discoverCandidates({organizationId:'a',generation:'g',scopeId:'s',firmId:'f',contactId:'c'},['x'],[],new Date(),10,new Date())
+ assert.equal(result.reason,'candidate_scope_disabled');assert.deepEqual(result.observations,[]);assert.equal(dbReads,0)
+})
+test('missing scope is rejected before DB even when flags are enabled',async()=>{
+ const keys=['NODE_ENV','ROUTE_PRELIMINARY_MODE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ATI_BOARDS_OBSERVATIONS'];const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]))
+ try{Object.assign(process.env,{NODE_ENV:'test',ROUTE_PRELIMINARY_MODE:'1',ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ATI_BOARDS_OBSERVATIONS:'1'});dbReads=0
+ const result=await discoverCandidates(null,['x'],[],new Date(),10,new Date());assert.equal(result.reason,'candidate_scope_unverified');assert.deepEqual(result.observations,[]);assert.equal(dbReads,0)
+ }finally{for(const k of keys)if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k]}
+})
+
+test('all new-table callsites are enumerated with their feature gates',()=>{
+ const found=[];const walk=dir=>{for(const entry of readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,entry.name);if(entry.isDirectory())walk(p);else if(/\.tsx?$/.test(p)){const src=readFileSync(p,'utf8');for(const m of src.matchAll(/\b(?:prisma|tx)\.(externalLoadObservation|atiBoardsAccessScope|manualOrderContact)\.(\w+)/g))found.push(`${p}:${m[1]}.${m[2]}`)}}};walk('app');walk('lib')
+ assert.deepEqual(found.sort(),[
+  'app/api/orders/[id]/manual-contact/route.ts:manualOrderContact.findUnique',
+  'app/api/orders/[id]/manual-contact/route.ts:manualOrderContact.upsert',
+  'lib/ati/boards-observation.ts:atiBoardsAccessScope.findFirst',
+  'lib/ati/boards-observation.ts:atiBoardsAccessScope.findFirst',
+  'lib/ati/boards-observation.ts:atiBoardsAccessScope.updateMany',
+  'lib/ati/boards-observation.ts:externalLoadObservation.createMany',
+  'lib/routing/candidate-discovery.ts:atiBoardsAccessScope.findFirst',
+  'lib/routing/candidate-discovery.ts:externalLoadObservation.findMany',
+  'lib/routing/candidate-discovery.ts:externalLoadObservation.findMany',
+  'lib/routing/candidate-discovery.ts:externalLoadObservation.findMany',
+  'lib/routing/candidate-discovery.ts:externalLoadObservation.groupBy',
+  'lib/routing/contactable.ts:manualOrderContact.findMany',
+ ].sort())
+ const file=p=>readFileSync(p,'utf8')
+ assert.match(file('lib/ati/boards-observation.ts'),/ATI_BOARDS_OBSERVATIONS !== "1"/)
+ assert.match(file('lib/routing/candidate-discovery.ts'),/await requireDiscoveryScope\(scope\.organizationId/)
+ assert.match(file('lib/routing/contactable.ts'),/ROUTE_MANUAL_ORDER_CONTACTS === "1"/)
+ assert.match(file('app/api/orders/[id]/manual-contact/route.ts'),/ROUTE_MANUAL_ORDER_CONTACTS !== "1"/)
 })

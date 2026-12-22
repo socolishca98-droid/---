@@ -385,6 +385,7 @@ async function loadPool(
 
   if (discoveryScope) {
     discovery = await discoverCandidates(discoveryScope, selectedIds ?? [], [...excluded], availabilityNow, discoveryDetourKm, horizonEnd)
+    if ("reason" in discovery && discovery.reason) throw new DiscoveryError(discovery.reason)
     incomplete = discovery.incomplete
     for (const snapshot of discovery.observations) {
       if (!snapshot.routeFrom || !snapshot.routeTo || (snapshot.loadingDate && snapshot.loadingDate > horizonEnd)) continue
