@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T21:58:25.153Z",
+  "generatedAt": "2026-12-22T19:59:40.626Z",
   "endpoints": [
     {
       "method": "GET",
@@ -799,6 +799,16 @@
     {
       "method": "POST",
       "route": "/api/orders/:id/email",
+      "group": "orders"
+    },
+    {
+      "method": "GET",
+      "route": "/api/orders/:id/manual-contact",
+      "group": "orders"
+    },
+    {
+      "method": "PUT",
+      "route": "/api/orders/:id/manual-contact",
       "group": "orders"
     },
     {

@@ -2367,6 +2367,43 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/orders/:id/manual-contact:
+    get:
+      tags: [orders]
+      summary: orders/:id/manual-contact
+      x-source: app/api/orders/[id]/manual-contact/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    put:
+      tags: [orders]
+      summary: orders/:id/manual-contact
+      x-source: app/api/orders/[id]/manual-contact/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/orders/:id/negotiation:
     get:
       tags: [orders]

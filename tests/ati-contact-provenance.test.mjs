@@ -2,7 +2,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { independentOrderContact, historicalAtiContact } from '../lib/ati/contact-policy.ts'
-import { resolveRoutePhones } from '../lib/routing/contactable.ts'
+import {registerHooks} from 'node:module'
+// This test exercises the default-OFF path; accidental DB access is an error.
+registerHooks({resolve(spec,ctx,next){if(spec==='@/lib/prisma')return next('data:text/javascript,'+encodeURIComponent('export const prisma=new Proxy({}, {get(){throw Error("unexpected database access")}})'),ctx);return next(spec,ctx)}})
+const { resolveRoutePhones } = await import('../lib/routing/contactable.ts')
 const synthetic='+70000000001'
 test('legacy ATI cache and editable order source have unknown provenance',async()=>{
  assert.equal(historicalAtiContact(),null)

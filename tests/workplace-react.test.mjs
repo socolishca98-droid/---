@@ -6,8 +6,8 @@ import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import ts from 'typescript'
 import {JSDOM} from 'jsdom'
-registerHooks({load(url,ctx,next){
- if(url.endsWith('/app/lm/routes/assistant/commercial-card.tsx'))return {format:'module',shortCircuit:true,source:ts.transpileModule(readFileSync(fileURLToPath(url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText}
+registerHooks({resolve(spec,ctx,next){if(spec==='./commercial-contact'&&ctx.parentURL?.endsWith('/commercial-card.tsx'))return next('./commercial-contact.tsx',ctx);return next(spec,ctx)},load(url,ctx,next){
+ if(url.endsWith('/app/lm/routes/assistant/commercial-card.tsx')||url.endsWith('/app/lm/routes/assistant/commercial-contact.tsx'))return {format:'module',shortCircuit:true,source:ts.transpileModule(readFileSync(fileURLToPath(url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText}
  return next(url,ctx)
 }})
 const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'https://example.invalid/'})
