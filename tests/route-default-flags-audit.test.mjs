@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url'
 import path from 'node:path'
 import ts from 'typescript'
 
-const flags=['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_MANUAL_ORDER_CONTACTS','ATI_BOARDS_OBSERVATIONS','NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE','NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE','NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY']
+const flags=['ROUTE_MANUAL_IMPORT','ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_MANUAL_ORDER_CONTACTS','ATI_BOARDS_OBSERVATIONS','NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE','NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE','NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY']
 const saved=Object.fromEntries(flags.map(k=>[k,process.env[k]]));for(const k of flags)delete process.env[k]
 test.after(()=>{for(const k of flags)if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k]})
 let dbReads=0;globalThis.__flagAuditDb=new Proxy({}, {get(_target,key){dbReads++;throw Error('unexpected DB: '+String(key))}})

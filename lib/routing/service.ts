@@ -2,6 +2,7 @@ import { hoursUntilDeadline } from "./deadline"
 import type { CandidateScope } from "./api"
 import { discoverCandidates, requireDiscoveryScope, DiscoveryError, type DiscoveryScope } from "./candidate-discovery"
 import type { BuilderLoad } from "../logist-mobile/route-builder"
+import { manualImportPool } from "./manual-import-pool"
 // lib/routing/service.ts
 //
 // Серверный слой: собрать данные организации и посчитать план.
@@ -81,6 +82,8 @@ export interface OptimizerInput {
   /** Считать только под эту машину (выбор логиста). Чужая машина игнорируется. */
   vehicleId?: string
   selectedIds?: string[]
+  /** Internal, transient request-scoped CSV data; not wired to the public API. */
+  manualImportLoads?: unknown
   contactableOnly?: boolean
   bodyOverrideIds?: string[]
   start?: { city: string; point: { lat: number; lng: number } }
@@ -827,6 +830,24 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     discoveryScope,
     input.detourKm ?? 150
   )
+  // Manual data competes in the same selected pool and 120/200 cap; never supplies contacts.
+  const existingIds = new Set(pool.orders.map(order => order.id))
+  const manual = manualImportPool(input.manualImportLoads, input.organisationId, input.selectedIds, new Set(input.excludeIds ?? []), new Date(startedAt), input.contactableOnly === true, existingIds)
+  // A collision is ambiguous under the existing bare-ID selection contract:
+  // reject both rather than silently substituting a different source.
+  if (process.env.ROUTE_MANUAL_IMPORT === "1" && !input.contactableOnly && Array.isArray(input.manualImportLoads) && input.manualImportLoads.length <= 200 && input.selectedIds) {
+    const selected = new Set(input.selectedIds)
+    const conflicts = new Set(input.manualImportLoads.flatMap((value: unknown) => {
+      if (!value || typeof value !== "object") return []
+      const x = value as { id?: unknown; source?: unknown; organizationId?: unknown }
+      return typeof x.id === "string" && x.source === "manual_import" && x.organizationId === input.organisationId && selected.has(x.id) && existingIds.has(x.id) ? [x.id] : []
+    }))
+    if (conflicts.size) {
+      pool.orders = pool.orders.filter(order => !conflicts.has(order.id))
+      for (const id of conflicts) { pool.identities.delete(id); pool.skipped.push({ id, problems: ["неоднозначный идентификатор источника — требуется уточнение"] }) }
+    }
+  }
+  pool.orders.push(...manual)
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
   if (input.destination) {
     const lookup = await loadPlacesGeo([input.destination.city], geoSource)
