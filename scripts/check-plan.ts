@@ -20,6 +20,7 @@
 
 import { planForOrganisation } from "@/lib/routing/service"
 import { prisma } from "@/lib/prisma"
+import { selectedScriptIds } from "./route-script-selection"
 
 const argv = process.argv.slice(2)
 const flag = (name: string): string | undefined => {
@@ -41,7 +42,13 @@ async function main(): Promise<void> {
   // Горизонт и размер пула — как у эндпоинта по умолчанию (72 ч, 120 грузов),
   // иначе проверка меряет не то, что увидит логист.
   const poolLimit = Number(flag("--pool") ?? 120) || 120
+  const [ati, orders] = await Promise.all([
+    prisma.atiCache.findMany({ where: { organizationId: organisationId }, select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true }, orderBy: { scannedAt: "desc" }, take: 400 }),
+    prisma.order.findMany({ where: { organizationId: organisationId }, select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true }, orderBy: { createdAt: "desc" }, take: 200 }),
+  ])
+  const selectedIds = selectedScriptIds(ati, orders)
   const result = await planForOrganisation({
+    selectedIds,
     organisationId,
     vehicleId: flag("--vehicle"),
     poolLimit,

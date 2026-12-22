@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
   if (!org.ok) return org.response
 
   const status = await connectionStatus(org.organizationId)
-  return NextResponse.json({ success: true, ...status })
+  return NextResponse.json({ success: true, ...status }, { headers: { "Cache-Control": "private, no-store" } })
 }
 
 export async function POST(request: NextRequest) {

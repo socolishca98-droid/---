@@ -12,6 +12,7 @@ import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
 import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
 import { normalizeCity } from "@/lib/routes/optimizer"
 import { factFuelLiters, fuelAuditDiffPct, fuelAuditFlag } from "@/lib/fleet/fuel-audit"
@@ -100,7 +101,7 @@ type RouteListRow = Parameters<typeof serializeRoute>[0] & {
     status: string
     fuelConsumptionPer100: number | null
   } | null
-  orders: RouteOrderLike[]
+  orders: (RouteOrderLike & { source?: string | null; atiCacheId?: string | null; clientContact?: string | null })[]
   /** Расходы рейса для сверки топлива: только тип и литры */
   expenses: Array<{ type: string; liters: number | null; amount: number | null }>
   /** Последняя точка позиции — для оценки порожнего обратного плеча */
@@ -193,7 +194,7 @@ export async function GET(request: NextRequest) {
         select: { baseAddress: true, baseLat: true, baseLng: true },
       }),
       prisma.atiCache.findMany({
-        where: { status: "new" },
+        where: scopedWhere(org.organizationId, { status: "new" }),
         select: {
           id: true,
           routeFrom: true,
@@ -360,7 +361,7 @@ export async function GET(request: NextRequest) {
         ...serializeRoute(route),
         driver: route.driver,
         vehicle: route.vehicle,
-        orders: route.orders,
+        orders: route.orders.map((order) => ({ ...order, clientContact: independentOrderContact(order) ?? "" })),
         stats,
         backhaul,
         fuelAudit,
@@ -559,6 +560,9 @@ export async function POST(request: NextRequest) {
               id: true,
               status: true,
               routeId: true,
+              archivedAt: true,
+              assignedDriverId: true,
+              assignedVehicleId: true,
               routeFrom: true,
               routeTo: true,
               distance: true,
@@ -595,7 +599,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const alreadyInRoute = linked.filter((order) => order.routeId)
+    const alreadyInRoute = linked.filter((order) => order.routeId || order.archivedAt || order.assignedDriverId || order.assignedVehicleId)
     if (alreadyInRoute.length > 0) {
       return NextResponse.json(
         {
@@ -628,6 +632,9 @@ export async function POST(request: NextRequest) {
               atiCacheId: true,
               status: true,
               routeId: true,
+              archivedAt: true,
+              assignedDriverId: true,
+              assignedVehicleId: true,
               routeFrom: true,
               routeTo: true,
               distance: true,
@@ -639,7 +646,23 @@ export async function POST(request: NextRequest) {
           })
         : []
 
-    const conflicting = existingByCache.filter((order) => order.routeId)
+    // Existing orders are already scoped and may outlive their cache rows.
+    // New references, however, must point to a cache row of this organisation.
+    const newCacheIds = payloadCacheIds.filter((id) => !existingByCache.some((order) => order.atiCacheId === id))
+    if (newCacheIds.length > 0) {
+      const caches = await prisma.atiCache.findMany({
+        where: scopedWhere(org.organizationId, { id: { in: newCacheIds } }),
+        select: { id: true },
+      })
+      if (newCacheIds.some((id) => !caches.some((cache) => cache.id === id))) {
+        return NextResponse.json({ success: false, error: "Груз не найден" }, { status: 404 })
+      }
+      // A cache row is a proposal, not a confirmed order. Creating a route
+      // directly from it would let clients drop the preliminary marker.
+      return NextResponse.json({ success: false, code: "confirmation_required", error: "Предварительный груз нельзя сразу включить в рейс. Сначала оформите и согласуйте заказ." }, { status: 409 })
+    }
+
+    const conflicting = existingByCache.filter((order) => order.routeId || order.archivedAt || order.assignedDriverId || order.assignedVehicleId || !isOrderRouteable(order.status))
     if (conflicting.length > 0) {
       return NextResponse.json(
         {
@@ -895,6 +918,9 @@ export async function POST(request: NextRequest) {
           where: scopedWhere(org.organizationId, {
             id: order.id,
             routeId: null,
+            archivedAt: null,
+            assignedDriverId: null,
+            assignedVehicleId: null,
             status: estimatedOrder?.status ?? order.status,
             ...(estimatedOrder
               ? {
@@ -946,8 +972,8 @@ export async function POST(request: NextRequest) {
           const current = normalizeOrderStatus(existing.status)
           const next = canChangeOrderStatus(existing.status, "in_route") ? "in_route" : current
 
-          await tx.order.updateMany({
-            where: scopedWhere(org.organizationId, { id: existing.id, routeId: null }),
+          const claimed = await tx.order.updateMany({
+            where: scopedWhere(org.organizationId, { id: existing.id, routeId: null, archivedAt: null, assignedDriverId: null, assignedVehicleId: null, status: existing.status }),
             data: {
               routeId: route.id,
               routeSequence: sequence,
@@ -958,6 +984,7 @@ export async function POST(request: NextRequest) {
             },
           })
 
+          if (claimed.count !== 1) throw new Error("route_order_changed")
           if (next && current && next !== current) {
             await logStatusChange(existing.id, existing.status, next, "включён в рейс")
           }

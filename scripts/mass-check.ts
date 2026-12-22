@@ -30,6 +30,7 @@
 import { prisma } from "@/lib/prisma"
 import { settingsFromOrg, type FleetSettingsRow } from "@/lib/routing/adapter"
 import { planForOrganisation } from "@/lib/routing/service"
+import { selectedScriptIds } from "./route-script-selection"
 import type { RoutePlan, Settings } from "@/lib/routing/types"
 
 const argv = process.argv.slice(2)
@@ -122,12 +123,12 @@ function checkPlan(where: string, plan: RoutePlan, settings: Settings) {
 }
 
 /** Идентификаторы заказов, которые принадлежат организации (по её пулу). */
-async function ownOrderIds(organisationId: string): Promise<Set<string>> {
+async function ownOrderIds(organisationId: string): Promise<{ own: Set<string>; selectedIds: string[] }> {
   const [ati, orders] = await Promise.all([
-    prisma.atiCache.findMany({ where: { organizationId: organisationId }, select: { atiLoadId: true } }),
-    prisma.order.findMany({ where: { organizationId: organisationId }, select: { id: true } }),
+    prisma.atiCache.findMany({ where: { organizationId: organisationId }, select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true } }),
+    prisma.order.findMany({ where: { organizationId: organisationId }, select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true } }),
   ])
-  return new Set([...ati.map((row) => row.atiLoadId), ...orders.map((row) => row.id)])
+  return { own: new Set([...ati.map((row: { atiLoadId: string }) => row.atiLoadId), ...orders.map((row: { id: string }) => row.id)]), selectedIds: selectedScriptIds(ati, orders) }
 }
 
 async function main(): Promise<void> {
@@ -157,12 +158,12 @@ async function main(): Promise<void> {
       where: { organizationId: organisation.id },
     })) as unknown as FleetSettingsRow | null
     const settings = settingsFromOrg(settingsRow)
-    const own = await ownOrderIds(organisation.id)
+    const { own, selectedIds } = await ownOrderIds(organisation.id)
 
     for (const poolLimit of POOL_LIMITS) {
       for (const horizonHours of HORIZONS) {
         const where = `${organisation.name.slice(0, 18)} / пул ${poolLimit} / ${horizonHours} ч`
-        const one = { organisationId: organisation.id, poolLimit, horizonHours, geocodeMissing: false }
+        const one = { organisationId: organisation.id, poolLimit, horizonHours, geocodeMissing: false, selectedIds }
         const started = Date.now()
         const result = await planForOrganisation(one)
         const elapsed = Date.now() - started
@@ -273,13 +274,15 @@ async function main(): Promise<void> {
   // Отдельно: по каждой машине своей организации, на среднем пуле.
   const main = organisations[0]
   if (main) {
-    const base = await planForOrganisation({ organisationId: main.id, poolLimit: 120, geocodeMissing: false })
+    const { selectedIds } = await ownOrderIds(main.id)
+    const base = await planForOrganisation({ organisationId: main.id, poolLimit: 120, geocodeMissing: false, selectedIds })
     const vehicles = base.plan?.perVehicle.map((item) => item.vehicleId) ?? []
     console.log(`\nпо машинам (${main.name.slice(0, 20)}): ${vehicles.length}`)
     for (const vehicleId of vehicles) {
       const where = `${vehicleId}`
       const one = await planForOrganisation({
         organisationId: main.id,
+        selectedIds,
         poolLimit: 120,
         vehicleId,
         geocodeMissing: false,

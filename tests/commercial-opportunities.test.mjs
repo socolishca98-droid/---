@@ -1,0 +1,142 @@
+// Synthetic offline tests: real materialize/validator/economics, no React,
+// network HTTP, SQL, Prisma or live exchange.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {m,r,n,spec,vehicle as row,fleet,nowIso} from './support/economics-abc-fixture.mjs'
+import {orderFromAtiRow,vehicleFromRow,settingsFromOrg,regionsFromRows} from '../lib/routing/adapter.ts'
+import {planVehicle,materialize,DistanceEngine} from '../lib/routing/index.ts'
+import {commercialOpportunities,minimumRate} from '../lib/routing/commercial.ts'
+import {simulateCommercialRate} from '../lib/routing/commercial-scenario.ts'
+const now=new Date(nowIso),point={...m,id:`point:${m.point.lat.toFixed(6)},${m.point.lng.toFixed(6)}`}
+const vehicle=vehicleFromRow({...row,organisationId:'synthetic'},point,fleet,'Москва');vehicle.returnBase=point;vehicle.cost.fuelPricePerL=70
+const settings={...settingsFromOrg(fleet),maxRouteHours:168,startRadiusKm:300,pickupDetourKm:400,minContributionPerKm:12}
+const regions=regionsFromRows(['Москва','Рязанская','Нижегородская'])
+const orders=spec.map(([id,from,to,distance,loadingDate])=>orderFromAtiRow({id:'cache-'+id,atiLoadId:id,organisationId:'synthetic',routeFrom:from.city,routeTo:to.city,distance,weight:8000,volume:20,truckType:'Тент',price:id==='B'?null:100000,priceStatus:id==='B'?null:'CONFIRMED',loadingDate,unloadingDate:null},new Map(),undefined,{pickup:from,delivery:to}).order)
+const [A,B,C]=orders
+const candidate=(order=B,patch={})=>({order,identity:{kind:'cache',internalId:'cache-'+order.id},expiresAt:new Date('2026-10-23T12:55:00Z'),...patch})
+const input={orders,vehicle,settings,regions,now,availabilityNow:()=>now.getTime()}
+const baseline=async(list=[A,C])=>(await planVehicle({orders:list,vehicles:[vehicle],settings,regions,now,osrmUrl:null,fallbackEndpoints:[],requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}},vehicle)).recommended
+const run=(base,candidates,patch={})=>commercialOpportunities({...input,base,candidates,maxMs:500,...patch})
+const stats=()=>({consideredStates:0,prunedStates:0,distanceCalls:0,distanceCacheHits:0,elapsedMs:0,exact:false,exactSequential:false,exactConsolidated:false,exactLimit:0,truncations:[]})
+
+test('ABC opportunity, exact ruble thresholds, five local simulations and fixed physical materialization',async()=>{
+ const base=await baseline();const report=run(base,[candidate()]);const o=report.opportunities[0]
+ assert.ok(o,JSON.stringify(report));assert.deepEqual(o.thresholds,{trip:828,perKm:2260,perHour:99324})
+ assert.deepEqual([o.base.netCommitted,o.base.distanceKm,o.base.durationHours],[162450,1021,39+35/60]);assert.deepEqual([o.potential.netCommitted,o.potential.distanceKm,o.potential.durationHours],[161622,1030,63+35/60])
+ const lines=[]
+ for(const rate of [30000,50000,80000,100000,120000]){
+  const simulated=simulateCommercialRate(o,rate);assert.equal(simulated.revenue,200000+rate);assert.equal(simulated.knownCost,38378);assert.equal(simulated.net,161622+rate)
+  const pricedB={...B,rate:{amount:rate,basis:'perTrip',status:'CONFIRMED'}}
+  const ctx={orders:[A,pricedB,C],vehicle,settings,regions,now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()}
+  const moves=[{kind:'load',order:A},{kind:'unload',order:A},{kind:'load',order:pricedB},{kind:'unload',order:pricedB},{kind:'load',order:C},{kind:'unload',order:C}]
+  const p=materialize(ctx,moves,{model:'sequential',includeReturn:true,exact:false}).plan;assert.ok(p);assert.equal(p.economics.netCommittedRub,simulated.net)
+  lines.push({rate,...simulated,trip:simulated.net>=o.base.netCommitted,km:simulated.perKm>=simulated.baselinePerKm,hour:simulated.perHour>=simulated.baselinePerHour})
+ }
+ assert.equal(simulateCommercialRate(o,0),null);assert.equal(simulateCommercialRate(o,NaN),null)
+ console.log('COMMERCIAL-PRICES',JSON.stringify(lines))
+})
+
+test('threshold integer edge cases and unsafe denominators fail closed',()=>{
+ assert.equal(minimumRate(162450,161622,1021,1030),2260)
+ assert.equal(minimumRate(100,130),-30);assert.equal(minimumRate(10,5,0,1),null);assert.equal(minimumRate(NaN,5),null);assert.equal(minimumRate(1e308,1,1,1e308),null)
+ for(const v of [0.1,1,9.000000000001,20.25,100000.00001]){const threshold=minimumRate(v,0);assert.ok(threshold>=v);assert.ok(threshold-1<v)}
+})
+
+test('tenant, used id, TTL, missing base and incompatible candidates do not become opportunities',async()=>{
+ const base=await baseline()
+ assert.equal(run(null,[candidate()]).opportunities.length,0);assert.match(run(null,[candidate()]).reason,/базового/)
+ assert.equal(run(base,[candidate(B,{expiresAt:new Date(now)})]).opportunities.length,0)
+ assert.equal(run(base,[candidate({...B,organisationId:'foreign'})]).opportunities.length,0)
+ assert.equal(run(base,[candidate({...B,id:'A'})]).opportunities.length,0)
+ assert.equal(run(base,[candidate({...B,weightKg:30000})]).opportunities.length,0)
+ const unknownTime={...B,window:{pickup:{},delivery:{}}};const report=run(base,[candidate(unknownTime)]);assert.ok(report.opportunities[0].requirements.some(x=>x.includes('Время погрузки')))
+})
+
+test('a confirmed next pickup window rejects an insertion which would make it late',async()=>{
+ const base=await baseline();const deadline=base.stops.find(s=>s.orderId==='C'&&s.kind==='load').startAt
+ const c={...C,window:{...C.window,pickup:{to:deadline.toISOString()}}};const lockedBase=await baseline([A,c]);assert.ok(lockedBase)
+ // B must start before the locked C pickup; after C is therefore unavailable.
+ const constrainedB={...B,window:{...B.window,pickup:{...B.window.pickup,to:deadline.toISOString()}}}
+ const result=run(lockedBase,[candidate(constrainedB)],{orders:[A,constrainedB,c],settings:{...settings,pickupDetourKm:0}})
+ assert.equal(result.opportunities.length,0,JSON.stringify(result))
+})
+
+test('large pools are bounded and report incomplete without claiming unexamined loads are unprofitable',async()=>{
+ const base=await baseline()
+ for(const size of [50,100,200]){
+  const rows=Array.from({length:size},(_,i)=>candidate({...B,id:`U${i}`},{identity:{kind:'cache',internalId:`cache-${i}`}}))
+  const result=run(base,rows,{candidateLimit:12,attemptLimit:30,maxMs:500})
+  assert.equal(result.candidates,size);assert.equal(result.shortlisted,12);assert.ok(result.checked<=12);assert.ok(result.attempts<=30);assert.equal(result.incomplete,true)
+  console.log('COMMERCIAL-LOAD',JSON.stringify({size,candidates:result.candidates,shortlisted:result.shortlisted,checked:result.checked,attempts:result.attempts,offers:result.opportunities.length,elapsedMs:result.elapsedMs,incomplete:result.incomplete}))
+ }
+})
+
+test('detour comparison includes approach, following movements and total return',async()=>{
+ const base=await baseline();const t={id:'Тула',city:'Тула',region:'Тульская',point:{lat:54.2,lng:37.62},timeZone:'Europe/Moscow'}
+ const detour={...B,id:'detour',delivery:t,exchangeKm:250,window:{pickup:{},delivery:{}}}
+ const result=run(base,[candidate(detour)],{orders:[A,detour,C],settings:{...settings,pickupDetourKm:1000}})
+ const offer=result.opportunities[0];assert.ok(offer,JSON.stringify(result))
+ assert.ok(offer.potential.distanceKm>offer.base.distanceKm);assert.ok(offer.potential.knownCost>offer.base.knownCost)
+ assert.notEqual(offer.potential.distanceKm-offer.base.distanceKm,detour.exchangeKm)
+ assert.ok(offer.potential.durationHours>offer.base.durationHours)
+ console.log('COMMERCIAL-DETOUR',JSON.stringify(offer))
+})
+
+test('return cargo replaces empty return without double charge; open ratios are unavailable',async()=>{
+ const required={...settings,returnMode:'required'}
+ const base=(await planVehicle({orders:[A],vehicles:[vehicle],settings:required,regions,now,osrmUrl:null,fallbackEndpoints:[],requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}},vehicle)).recommended
+ assert.ok(base);assert.equal(base.returned.kind,'empty')
+ const back={...B,id:'back',pickup:r,delivery:m,exchangeKm:250,window:{pickup:{},delivery:{}}}
+ const result=run(base,[candidate(back)],{orders:[A,back],settings:required});const offer=result.opportunities[0];assert.ok(offer,JSON.stringify(result))
+ assert.ok(offer.potential.emptyKm<offer.base.emptyKm);assert.equal(offer.base.commitment,0);assert.equal(offer.potential.commitment,0)
+ assert.equal(offer.thresholds.trip,offer.potential.knownCost-offer.base.knownCost)
+ const ctx={orders:[A],vehicle,settings,regions,now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()}
+ const open=materialize(ctx,[{kind:'load',order:A},{kind:'unload',order:A}],{model:'sequential',includeReturn:false,exact:false}).plan
+ assert.ok(open);assert.equal(open.returned.kind,'none')
+ const openResult=run(open,[candidate(back)],{orders:[A,back]});const openOffer=openResult.opportunities[0];assert.ok(openOffer,JSON.stringify(openResult))
+ assert.equal(openOffer.thresholds.perKm,null);assert.equal(openOffer.thresholds.perHour,null);assert.ok(openOffer.base.commitment>0)
+ console.log('COMMERCIAL-RETURN',JSON.stringify({closed:offer,open:openOffer}))
+})
+
+test('synthetic mixed 50/100/200 pools report baseline and bounded additional time',async()=>{
+ for(const [size,unpricedCount] of [[50,10],[100,50],[200,160]]){
+  const unknowns=Array.from({length:unpricedCount},(_,i)=>({...B,id:`unpriced-${i}`}))
+  const unusablePriced=Array.from({length:size-2-unpricedCount},(_,i)=>({...A,id:`priced-${i}`,weightKg:30000}))
+  const pool=[A,C,...unknowns,...unusablePriced]
+  const start=performance.now();const planned=await planVehicle({orders:pool,vehicles:[vehicle],settings,regions,now,osrmUrl:null,fallbackEndpoints:[],requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}},vehicle);const baselineMs=performance.now()-start
+  assert.ok(planned.recommended);const candidates=unknowns.map(order=>candidate(order))
+  const report=run(planned.recommended,candidates,{orders:pool,maxMs:500})
+  assert.equal(report.candidates,unpricedCount);assert.ok(report.shortlisted<=24);assert.ok(report.attempts<=160)
+  if(unpricedCount>24)assert.equal(report.incomplete,true)
+  console.log('COMMERCIAL-MIXED-LOAD',JSON.stringify({pool:size,unpriced:unpricedCount,shortlisted:report.shortlisted,checked:report.checked,attempts:report.attempts,offers:report.opportunities.length,baselineMs:Math.round(baselineMs*10)/10,extraMs:report.elapsedMs,incomplete:report.incomplete}))
+ }
+})
+
+test('estimated rate is conditional, never committed; inconsistent positive unknown is excluded',async()=>{
+ const base=await baseline();const estimated={...B,rate:{amount:80000,basis:'perTrip',status:'ESTIMATED',source:'estimate'}}
+ const report=run(base,[candidate(estimated)]);const offer=report.opportunities[0]
+ assert.ok(offer,JSON.stringify(report));assert.match(offer.reason,/оценочная/);assert.equal(offer.potential.revenue,200000)
+ assert.deepEqual(offer.thresholds,{trip:828,perKm:2260,perHour:99324})
+ const inconsistent={...B,rate:{amount:80000,basis:'perTrip',status:'NEGOTIATION_REQUIRED'}}
+ assert.equal(run(base,[candidate(inconsistent)]).opportunities.length,0)
+})
+
+test('planner distance context preserves directed OSRM/store measurements without per-candidate requests',async()=>{
+ for(const mode of ['osrm','cache','mixed']){
+  let engine,requests=0,loads=0
+  const store={load:async(keys)=>{loads++;return keys.filter(k=>mode==='cache'||(mode==='mixed'&&k.from===r.id&&k.to===n.id)).map(k=>({from:k.from,to:k.to,mode:k.mode,km:k.from===r.id&&k.to===n.id?333:k.from===n.id&&k.to===r.id?555:275,source:'osrm',provider:'synthetic-cache',measuredAt:'2026-01-01T00:00:00Z'}))},save:async()=>{}}
+  const mock=async(url)=>{requests++;const query=String(url);assert.match(query,/\/route\//);const km=query.includes(`${r.point.lng},${r.point.lat};${n.point.lng},${n.point.lat}`)?333:query.includes(`${n.point.lng},${n.point.lat};${r.point.lng},${r.point.lat}`)?555:275;return {ok:true,json:async()=>({routes:[{distance:km*1000,duration:km*60}]})}}
+  const p=await planVehicle({orders:[A,C],vehicles:[vehicle],settings,regions,now,osrmUrl:mode==='cache'?null:'https://offline.invalid',requestBudget:100,store:mode==='osrm'?null:store,fetchImpl:mock,onDistanceReady:(_,d)=>{engine=d}},vehicle)
+  assert.ok(p.recommended);assert.ok(engine);assert.ok(p.recommended.segments.some(s=>s.source==='osrm'))
+  const without=run(p.recommended,[candidate()],{orders, maxMs:500});assert.equal(without.opportunities.length,0);assert.ok(without.incomplete)
+  await engine.prefetch([{a:n,b:r,mode:'deadhead'}]) // controlled shared budget, before comparisons
+  const before=[requests,loads];const result=run(p.recommended,[candidate()],{orders,distance:engine,maxMs:500})
+  assert.ok(result.opportunities.length,JSON.stringify(result));assert.deepEqual([requests,loads],before)
+  const forward=engine.segment(r,n,'deadhead'), reverse=engine.segment(n,r,'deadhead')
+  assert.equal(forward.km,333);assert.notEqual(reverse.km,forward.km);assert.equal(forward.source,'osrm')
+  if (mode!=='cache') assert.equal(reverse.km,555)
+  else { const fresh=new DistanceEngine({regions,store,requestBudget:0});await fresh.prefetch([{a:r,b:n,mode:'deadhead'},{a:n,b:r,mode:'deadhead'}]);assert.equal(fresh.segment(r,n,'deadhead').km,333);assert.equal(fresh.segment(n,r,'deadhead').km,555) }
+  assert.equal(result.opportunities[0].base.distanceKm,p.recommended.segments.reduce((s,x)=>s+x.km,0))
+  console.log('WORKPLACE-DISTANCE',JSON.stringify({mode,before,base:p.recommended.segments.map(x=>({from:x.from.city,to:x.to.city,kind:x.kind,km:x.km,hours:x.hours,source:x.source})),potential:result.opportunities[0].potential,requirements:result.opportunities[0].requirements,thresholds:result.opportunities[0].thresholds,offers:result.opportunities.length,attempts:result.attempts,incomplete:result.incomplete}))
+ }
+})

@@ -102,6 +102,8 @@ export function mapBoardsLoad(load: any, cities: AtiCityMap): any {
 
   return {
     id: String(load?.Id ?? ""),
+    // Only an actual field in this response; never infer a board from the query.
+    boardId: typeof load?.BoardId === "string" || typeof load?.BoardId === "number" ? load.BoardId : null,
     // Фрахтователь: в грузе приходит только FirmId — имя и телефон фрахтователя
     // дотягиваем отдельным запросом карточки фирмы (POST /api/ati/loads/contacts)
     firm: {

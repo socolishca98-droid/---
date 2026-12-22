@@ -18,6 +18,7 @@
 //   8. деньги сходятся: статьи минус выручка равны остатку.
 
 import type { LoadOrder, Place, RoutePlan, Settings, Vehicle } from "./types"
+import { localClock, windowBoundary, windowProblem } from "./time"
 
 export interface ValidationIssue {
   rule: string
@@ -188,25 +189,26 @@ export function validatePlan(
     const order = stop.orderId ? byId.get(stop.orderId) : undefined
     if (!order) continue
     const window = stop.kind === "load" ? order.window.pickup : order.window.delivery
-    if (window.from) {
-      const from = new Date(window.from)
-      if (!Number.isNaN(from.getTime()) && stop.startAt.getTime() < from.getTime() - 60_000) {
-        issues.push({
-          rule: "окна",
-          message: `${stop.kind === "load" ? "погрузка" : "выгрузка"} ${order.id} раньше окна`,
-        })
-      }
+    const label = stop.kind === "load" ? "погрузки" : "выгрузки"
+    const problem = order.temporalInputProblems?.join("; ") || windowProblem(window, label)
+    if (problem) {
+      issues.push({ rule: "окна", message: `заказ ${order.id}: ${problem}` })
+      continue
     }
-    if (window.to) {
-      const to = new Date(window.to)
-      const prefix = `${stop.kind === "load" ? "погрузка" : "выгрузка"} заказа ${order.id} в ${stop.place.city} позже окна на `
-      const noted = plan.warnings.some((warning) => warning.startsWith(prefix))
-      if (!Number.isNaN(to.getTime()) && stop.startAt.getTime() > to.getTime() + 60_000 && !noted) {
-        issues.push({
-          rule: "окна",
-          message: `${stop.kind === "load" ? "погрузка" : "выгрузка"} ${order.id} позже окна без предупреждения`,
-        })
-      }
+    const from = windowBoundary(window.from), to = windowBoundary(window.to)
+    const start = stop.startAt.getTime()
+    if (Number.isFinite(start) && localClock(stop.startAt, stop.place.timeZone).hour < settings.openingHour) {
+      issues.push({ rule: "окна", message: `${label} ${order.id} до открытия склада` })
+    }
+    const requiredHours = Math.max(settings.minHandlingHours, Math.max(0, (order.weightKg ?? 0) / 1000) * settings.handlingHoursPerTon)
+    if (stop.endAt.getTime() - start + 1 < requiredHours * MS_HOUR) {
+      issues.push({ rule: "календарь", message: `${label} ${order.id}: недостаточная продолжительность операции` })
+    }
+    if (from !== null && start < from) {
+      issues.push({ rule: "окна", message: `${label} ${order.id} раньше окна` })
+    }
+    if (to !== null && start > to) {
+      issues.push({ rule: "окна", message: `${label} ${order.id} позже окна` })
     }
   }
 
@@ -232,7 +234,7 @@ export function validatePlan(
   if (!Number.isFinite(elapsed) || elapsed + 0.21 < accounted) {
     issues.push({ rule: "календарь", message: `длительность ${elapsed} ч меньше учтённых ${accounted} ч` })
   }
-  if (elapsed > settings.maxRouteHours + 0.06) {
+  if (elapsed > settings.maxRouteHours) {
     issues.push({
       rule: "лимит времени",
       message: `${Math.round(elapsed * 10) / 10} ч при лимите ${settings.maxRouteHours} ч`,

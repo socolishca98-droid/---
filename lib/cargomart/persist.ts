@@ -1,3 +1,4 @@
+import { parseCacheDate } from "../cache-date"
 // lib/cargomart/persist.ts
 //
 // Запись грузов Cargomart в накопленную базу заявок (AtiCache).
@@ -64,19 +65,11 @@ export async function saveCargomartLoads(
       priceNoNds: load.rate.priceNoNds,
     })
 
-    let loadingDate = new Date()
-    if (load.loading.firstDate) {
-      const d = new Date(load.loading.firstDate)
-      if (!Number.isNaN(d.getTime())) loadingDate = d
-    }
-    let unloadingDate: Date | null = null
-    if (load.unloading.firstDate) {
-      const d = new Date(load.unloading.firstDate)
-      if (!Number.isNaN(d.getTime())) unloadingDate = d
-    }
+    const loadingDate = parseCacheDate(load.loading.firstDate)
+    const unloadingDate = parseCacheDate(load.unloading.firstDate)
 
-    // TTL: 2 дня от даты погрузки — как у грузов ATI
-    const expiresAt = new Date(loadingDate.getTime() + 2 * 24 * 60 * 60 * 1000)
+    // TTL: 2 дня от даты погрузки, иначе от времени наблюдения — как у ATI
+    const expiresAt = new Date((loadingDate ?? now).getTime() + 2 * 24 * 60 * 60 * 1000)
 
     toCreate.push({
       organizationId,

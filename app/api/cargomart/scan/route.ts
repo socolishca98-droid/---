@@ -68,7 +68,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const saved = await saveCargomartLoads(__org.organizationId, search.loads)
+    // Demo data must never enter the organisation's working AtiCache.
+    // Real Cargomart results still use the normal persistence path.
+    const saved = search.mock
+      ? { created: 0, updated: 0 }
+      : await saveCargomartLoads(__org.organizationId, search.loads)
 
     return NextResponse.json({
       success: true,

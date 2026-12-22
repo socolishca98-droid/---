@@ -47,6 +47,9 @@ export interface EconomicsInput {
   loadedKm: number
   /** Литры по участкам: гружёные и порожние считаются по-разному */
   fuelLiters: number
+  fuelConsumptionPer100?: number | null
+  fuelConsumptionEstimated?: boolean
+  fuelCapacityKg?: number
   /** Сколько потрачено на платных участках; null — данных нет */
   tollsRub: number | null
   /**
@@ -166,9 +169,22 @@ export function costStatus(gaps: CostGap[]): Economics["status"] {
 
 export function computeEconomics(input: EconomicsInput): Economics {
   const cost = input.cost
+  // Invalid numeric inputs are not a zero-cost route. Fail closed rather than
+  // serializing NaN/Infinity as null and presenting a plausible-looking total.
+  const numeric = [input.revenue, input.totalKm, input.loadedKm, input.fuelLiters,
+    cost.fuelPricePerL, cost.maintenancePerKm, cost.tiresPerKm, cost.otherPerKm,
+    cost.tollsPerKm, cost.fixedPerDay, input.schedule.drivingHours,
+    input.schedule.waitingHours, input.schedule.handlingHours, input.schedule.shifts,
+    input.schedule.startAt.getTime(), input.schedule.endAt.getTime(),
+    ...(input.tollsRub === null ? [] : [input.tollsRub]),
+    ...(input.revenueConfirmed === undefined ? [] : [input.revenueConfirmed]),
+    ...(input.returnCommitmentRub === undefined ? [] : [input.returnCommitmentRub])]
+  if (numeric.some((value) => !Number.isFinite(value)) || input.totalKm < 0 || input.loadedKm < 0)
+    throw new RangeError("Некорректные данные для расчёта экономики маршрута")
   const emptyKm = Math.max(0, input.totalKm - input.loadedKm)
   const fuelRub = Math.round(input.fuelLiters * cost.fuelPricePerL)
   const driverRub = driverPay(cost.driverPay, input)
+  if (!Number.isFinite(driverRub)) throw new RangeError("Некорректная ставка оплаты водителя")
   const maintenanceRub = Math.round(cost.maintenancePerKm * input.totalKm)
   const tiresRub = Math.round(cost.tiresPerKm * input.totalKm)
   const otherRub = Math.round(cost.otherPerKm * input.totalKm)
@@ -203,9 +219,25 @@ export function computeEconomics(input: EconomicsInput): Economics {
           : "unconfirmed"
   const returnCommitmentRub = Math.max(0, Math.round(input.returnCommitmentRub ?? 0))
   const netCommittedRub = netRub - returnCommitmentRub
+  if ([fuelRub, driverRub, maintenanceRub, tiresRub, otherRub, fixedContributionRub,
+    knownCostRub, netRub, netCommittedRub, revenueWhole, revenueConfirmed, revenueEstimated].some((value) => !Number.isFinite(value)))
+    throw new RangeError("Переполнение при расчёте экономики маршрута")
+  const per = (value: number, denominator: number): number | null => {
+    if (!(denominator > 0)) return null
+    const result = value / denominator
+    return Number.isFinite(result) ? Math.round(result) : null
+  }
 
   return {
     revenue: Math.round(input.revenue),
+    fuelLiters: input.fuelLiters,
+    fuelPricePerL: cost.fuelPricePerL,
+    fuelConsumptionPer100: input.fuelConsumptionPer100,
+    fuelConsumptionEstimated: input.fuelConsumptionEstimated,
+    fuelCapacityKg: input.fuelCapacityKg,
+    appliedCost: cost,
+    driverPayKind: cost.driverPay.kind,
+    maintenancePerKm: cost.maintenancePerKm,
     fuelRub,
     driverRub,
     maintenanceRub,
@@ -217,14 +249,8 @@ export function computeEconomics(input: EconomicsInput): Economics {
     netCommittedRub,
     // ₽/км и ₽/ч — по тому же числу, по которому выбирается вариант. Иначе
     // «лучший по ₽/км» и «лучший по остатку» оказываются разными рейсами.
-    netPerKm: input.totalKm > 0 ? Math.round(netCommittedRub / input.totalKm) : null,
-    netPerHour:
-      input.schedule.endAt.getTime() > input.schedule.startAt.getTime()
-        ? Math.round(
-            netCommittedRub /
-              ((input.schedule.endAt.getTime() - input.schedule.startAt.getTime()) / 3600000),
-          )
-        : null,
+    netPerKm: per(netCommittedRub, input.totalKm),
+    netPerHour: per(netCommittedRub, (input.schedule.endAt.getTime() - input.schedule.startAt.getTime()) / 3600000),
     // Пробег складывается ровно: порожний — это остаток после гружёного, а не
     // независимо округлённая величина. Иначе на длинном рейсе сумма частей
     // расходится с целым на километр — и независимая проверка справедливо

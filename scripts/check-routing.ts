@@ -15,6 +15,7 @@
 // Без идентификатора берётся первая организация в базе.
 
 import { prisma } from "@/lib/prisma"
+import { selectedScriptIds } from "./route-script-selection"
 import { planForOrganisation } from "@/lib/routing/service"
 
 async function main() {
@@ -25,7 +26,12 @@ async function main() {
   }
   console.log(`организация: ${orgId}\n`)
 
-  const result = await planForOrganisation({ organisationId: orgId, source: "both" })
+  const [ati, orders] = await Promise.all([
+    prisma.atiCache.findMany({ where: { organizationId: orgId }, select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true }, orderBy: { scannedAt: "desc" }, take: 400 }),
+    prisma.order.findMany({ where: { organizationId: orgId }, select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true }, orderBy: { createdAt: "desc" }, take: 200 }),
+  ])
+  const selectedIds = selectedScriptIds(ati, orders)
+  const result = await planForOrganisation({ organisationId: orgId, source: "both", selectedIds })
 
   console.log("готовность:", result.readiness.ok ? "можно строить" : "строить нельзя")
   for (const blocker of result.readiness.blockers) console.log("  ✖", blocker)
