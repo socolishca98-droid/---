@@ -648,13 +648,13 @@ export async function POST(request: NextRequest) {
 
     // Existing orders are already scoped and may outlive their cache rows.
     // New references, however, must point to a cache row of this organisation.
-    const newCacheIds = payloadCacheIds.filter((id) => !existingByCache.some((order) => order.atiCacheId === id))
+    const newCacheIds = payloadCacheIds.filter((id) => !existingByCache.some((order: { atiCacheId: string | null }) => order.atiCacheId === id))
     if (newCacheIds.length > 0) {
       const caches = await prisma.atiCache.findMany({
         where: scopedWhere(org.organizationId, { id: { in: newCacheIds } }),
         select: { id: true },
       })
-      if (newCacheIds.some((id) => !caches.some((cache) => cache.id === id))) {
+      if (newCacheIds.some((id) => !caches.some((cache: { id: string }) => cache.id === id))) {
         return NextResponse.json({ success: false, error: "Груз не найден" }, { status: 404 })
       }
       // A cache row is a proposal, not a confirmed order. Creating a route

@@ -33,12 +33,17 @@ const state={row:null,queries:[],orderQueries:[],returned:[]}
 globalThis.__matrixPrisma={
  fleetSettings:{findFirst:async()=>({baseAddress:'Москва',baseLat:m.point.lat,baseLng:m.point.lng,baseRegion:'Москва',operatingCostPerKm:15})},
  vehicle:{findMany:async()=>[{id:'truck',organizationId:'synthetic',plate:'TEST',type:'Тент',capacity:20000,volume:86,fuelConsumptionPer100:30,operatingCostPerKm:15,status:'available'}]},
- atiCache:{findMany:async args=>{state.queries.push(args);const row=state.row,w=args.where;const yes=row&&row.organizationId===w.organizationId&&!w.status.notIn.includes(row.status)&&(!w.atiLoadId||w.atiLoadId.in.includes(row.atiLoadId))&&(!row.loadingDate||new Date(row.loadingDate)<=w.OR[1].loadingDate.lte);const rows=yes?[row]:[];state.returned=rows.map(x=>x.atiLoadId);return rows.map(row=>Object.fromEntries(Object.entries(args.select??{}).filter(([,v])=>v===true).map(([k])=>[k,row[k]])))}},
+ atiCache:{findMany:async args=>{state.queries.push(args);const row=state.row,w=args.where
+  const expires=row?.expiresAt==null?null:new Date(row.expiresAt).getTime()
+  const yes=row&&row.organizationId===w.organizationId&&(!w.status?.in||w.status.in.includes(row.status))&&(!w.status?.notIn||!w.status.notIn.includes(row.status))&&(!w.atiLoadId?.in||w.atiLoadId.in.includes(row.atiLoadId))&&(!w.atiLoadId?.notIn||!w.atiLoadId.notIn.includes(row.atiLoadId))&&(!w.OR||!row.loadingDate||new Date(row.loadingDate)<=w.OR[1].loadingDate.lte)&&(!w.expiresAt?.gt||(expires!==null&&expires>new Date(w.expiresAt.gt).getTime()))&&(!w.expiresAt?.lte||(expires!==null&&expires<=new Date(w.expiresAt.lte).getTime()))
+  const rows=yes?[row]:[];if(w.status)state.returned=rows.map(x=>x.atiLoadId);return rows.map(row=>Object.fromEntries(Object.entries(args.select??{}).filter(([,v])=>v===true).map(([k])=>[k,['expiresAt','loadingDate','scannedAt'].includes(k)&&row[k]!=null?new Date(row[k]):row[k]])))}},
  order:{findMany:async args=>{state.orderQueries.push(args);return []}},client:{findMany:async()=>[]},
 }
 const {planForOrganisation}=await import('../lib/routing/service.ts')
 process.env.NODE_ENV='development';globalThis.window={sessionStorage:{getItem:()=> '1'}}
 const now=new Date('2026-10-22T12:55:00.000Z')
+// Both the query TTL and the fixture clock must use the same instant.
+const realDateNow=Date.now;Date.now=()=>now.getTime();test.after(()=>{Date.now=realDateNow})
 // Deliberately non-dialable synthetic placeholder accepted by the current parser.
 const PHONE='+7 000 000 00 00'
 assert.equal(extractPhones(PHONE).length,1)
