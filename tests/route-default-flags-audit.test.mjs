@@ -5,6 +5,7 @@ import {registerHooks} from 'node:module'
 import {readFileSync,readdirSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
+import ts from 'typescript'
 
 const flags=['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_MANUAL_ORDER_CONTACTS','ATI_BOARDS_OBSERVATIONS','NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE','NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE','NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY']
 const saved=Object.fromEntries(flags.map(k=>[k,process.env[k]]));for(const k of flags)delete process.env[k]
@@ -57,7 +58,17 @@ test('missing scope is rejected before DB even when flags are enabled',async()=>
 })
 
 test('all new-table callsites are enumerated with their feature gates',()=>{
- const found=[];const walk=dir=>{for(const entry of readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,entry.name);if(entry.isDirectory())walk(p);else if(/\.tsx?$/.test(p)){const src=readFileSync(p,'utf8');for(const m of src.matchAll(/\b(?:prisma|tx)\.(externalLoadObservation|atiBoardsAccessScope|manualOrderContact)\.(\w+)/g))found.push(`${p}:${m[1]}.${m[2]}`)}}};walk('app');walk('lib')
+ const names=new Set(['externalLoadObservation','atiBoardsAccessScope','manualOrderContact']),found=[]
+ const walk=dir=>{for(const entry of readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,entry.name);if(entry.isDirectory())walk(p);else if(/\.(?:tsx?|[cm]?js)$/.test(p)){
+  const source=ts.createSourceFile(p,readFileSync(p,'utf8'),ts.ScriptTarget.Latest,true,p.endsWith('.tsx')?ts.ScriptKind.TSX:ts.ScriptKind.TS)
+  const visit=node=>{let model=null
+   if(ts.isPropertyAccessExpression(node)&&names.has(node.name.text))model=node.name.text
+   if(ts.isElementAccessExpression(node)&&ts.isStringLiteralLike(node.argumentExpression)&&names.has(node.argumentExpression.text))model=node.argumentExpression.text
+   if(ts.isBindingElement(node)&&names.has((node.propertyName??node.name).getText(source)))found.push(`${p}:destructured-model`)
+   if(model){const parent=node.parent;const operation=ts.isPropertyAccessExpression(parent)?parent.name.text:ts.isElementAccessExpression(parent)&&ts.isStringLiteralLike(parent.argumentExpression)?parent.argumentExpression.text:'unlisted-alias';found.push(`${p}:${model}.${operation}`)}
+   ts.forEachChild(node,visit)
+  };visit(source)
+ }}};walk('app');walk('lib');walk('scripts')
  assert.deepEqual(found.sort(),[
   'app/api/orders/[id]/manual-contact/route.ts:manualOrderContact.findUnique',
   'app/api/orders/[id]/manual-contact/route.ts:manualOrderContact.upsert',

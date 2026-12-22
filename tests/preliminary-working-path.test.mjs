@@ -79,6 +79,12 @@ test('foreign organisation and unknown organisation cannot enter a local pool',(
  assert.deepEqual(preliminaryPool([A,{...B,organizationId:'foreign'}],now),[])
  assert.deepEqual(preliminaryPool([{...A,organizationId:null}],now),[])
 })
+test('contactableOnly fallback refuses even a supplied phone after a preliminary handshake',async()=>{
+ const scoped={...options([{...A,contactPhone:'+7 000 000 00 00'}]),preliminarySession:{},contactableOnly:true}
+ await requestServerPlan(scoped,async()=>({ok:true,status:200,json:async()=>({ok:false,preliminaryMode:true,preliminaryOrganizationId:'synthetic',preliminaryUserId:'u'})}))
+ const result=await requestServerPlan(scoped,async()=>{throw Error('synthetic offline')})
+ assert.equal(result.origin,'local');assert.deepEqual(result.variants,[]);assert.match(result.note,/Нельзя подтвердить доступность контактов локально/)
+})
 test('after handshake, fallback refuses uncertain TTL and an unvalidated pickup end',async()=>{
  for(const patch of [{expiresAt:null},{expiresAt:'2026-10-22T12:54:59.999Z'},{expiresAt:now.toISOString()},{pickupWindow:{to:'2026-10-23T00:00:00Z'}}]){
   const out=await requestServerPlan(options([A,{...B,...patch},C]),async()=>{throw Error('offline')})
