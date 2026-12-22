@@ -1,6 +1,6 @@
 # Node-регрессии: архив и рабочая версия
 
-Последовательный процесс на каждый файл. Архив: `git archive 2f8e6ee`; рабочий прогон выполнялся во время последнего удаления дублирующего capacity pruning, поэтому для финального дерева это не единый неподвижный snapshot. После изменения F-TTL и свойства радиуса/вместимости повторены отдельно. DB/SQL тесты не запускались по ограничению. Fail обозначает файл с одним или более падениями, не число отдельных тестов.
+Последовательный отдельный процесс на файл; архив `git archive 2f8e6ee`, текущий код `8858e8d`. Запуск Node без build с TS loader и отключённой сетью; семь DB/SQL файлов исключены по запрету. 128 baseline: 118 pass, 3 fail, 7 пропущено. 189 сейчас: 174 pass, 8 fail, 7 пропущено. Ни один файл, прошедший в baseline, не упал сейчас. Пять упавших отсутствуют в baseline — называть их прежними падениями нельзя. Fail означает файл, не число под-тестов.
 
 | Тест | HEAD 2f8e6ee | Сейчас |
 |---|---|---|
@@ -140,6 +140,7 @@
 | `route-builder-audit.test.mjs` | pass | pass |
 | `route-complete-policy.test.mjs` | pass | pass |
 | `route-crew-postgres.test.mjs` | не запускался: SQL/БД | не запускался: SQL/БД |
+| `route-default-flags-audit.test.mjs` | отсутствует | pass |
 | `route-geocoder.test.mjs` | pass | pass |
 | `route-link.test.mjs` | pass | pass |
 | `route-load-date-regression.test.mjs` | отсутствует | fail |
@@ -193,4 +194,19 @@
 | `workplace-contacts.test.mjs` | отсутствует | pass |
 | `workplace-react.test.mjs` | отсутствует | pass |
 
-Vitest (без DB/SQL/migration): архив 75 файлов pass / 1 fail и 792 теста pass; сейчас 75 pass / 1 fail и 794 теста pass. Общее падение — не сгенерирован Prisma Client. Настоящие SQL/HTTP/ATI не проверялись.
+## Пять красных файлов, отсутствующих в baseline
+
+| Файл / тест | Ошибка | Причина, состояние |
+|---|---|---|
+| `availability-api-projection-13a1`: `real getAtiCache and GET preserve...` | `null !== 'synthetic'` | `historicalAtiContact()` всегда возвращает null. Тест ожидает исторический телефон; политика контактов запрещена к изменению, assertion не подменяли. Не доказано падение в baseline: теста там нет. |
+| `availability-isolated-load-matrix-13b`: `characterize service status...` | `undefined` вместо `['external-1']` | Исправлен query-double, чтобы различать новый `expiresAt.lte` запрос, возвращать даты как Prisma и пользоваться временем fixture. После этого 17/18: тест по-прежнему ожидает допуск F/G/H с истёкшим/неизвестным TTL и O с неподтверждённым контактом. Отдельно обнаружено: legacy local fallback не применяет технический TTL. Нельзя менять TTL/контакты по заданию; незакрыто. |
+| `preliminary-service-chain`: ABC initial/found/extra/repeat, сравнение direct/service, экономика и commercial | `[A,B]` вместо `[A,B,C]`, разные economics | У cache TTL C `2026-10-23T12:55Z`; direct fixture не передаёт TTL, ставит C `2026-10-24T06:30Z` и получает 257964 ₽. Сервис применяет TTL, выбирает A/B 156782 ₽. Старые денежные assertions нарушают TTL; fixture/цифры не подгоняли, файл остаётся fail. |
+| `preliminary-working-path`: `CONTROL+A–O...` | `O/initial/fallback`, ожидалось true, фактически false | O включает `contactableOnly`; fallback fail-closed при неподтверждённой доступности контакта. Менять контактную политику запрещено; тест не меняли. |
+| `route-load-date-regression`: `known pickup start 13 hours ago...` и др. | `false !== true`; далее отсутствует B и нет TTL-фильтра в legacy fallback | Существующий `isFresh` интерпретирует начало старше 12 ч как устаревшее и не проверяет `expiresAt`; отдельная проблема по смыслу не эквивалентна серверному концу окна. TTL-проверку запрещено менять; отсутствие теста в архиве не доказывает прежнее падение. |
+
+### Три общих прежних падения
+
+- `payment-ledger-overview.test.mjs`, `payment-ledger.test.mjs`: в обоих деревьях `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`, Node strip-only не поддерживает parameter property; build запрещён.
+- `pricing-estimate.test.mjs`: в обоих деревьях `@prisma/client` без export `PrismaClient`, поскольку Prisma Client не сгенерирован; получение engines/generate не выполнялось.
+
+Vitest с одинаковыми исключениями DB/SQL/migration: baseline и сейчас 75 файлов pass / 1 fail, один и тот же `__tests__/client-import-transaction.test.ts`: `Cannot find module '.prisma/client/default'`. Тестов pass соответственно 792/794. Это не тест реального Prisma Client.

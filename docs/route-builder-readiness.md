@@ -28,3 +28,163 @@
 7. **`ROUTE_MANUAL_ORDER_CONTACTS=1`.** Только после отдельной проверки разрешённых источников, безопасности и приватности, миграции таблицы и развёртывания совместимого Prisma Client. Сам ручной ввод не доказывает права на контакт.
 
 Никаких миграций, build и доступа к production в рамках этого задания не выполнялось.
+
+## Аудит слияния: гейт НЕ ПРОЙДЕН
+
+Данные только из репозитория и offline doubles; это не тест SQL, сети, настоящей авторизации или production. На `origin/main` при аудите — `2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c`.
+
+### Флаги при отсутствии переменных окружения
+
+| Переменная | По умолчанию | Роль |
+|---|---|---|
+| `ROUTE_PRELIMINARY_MODE` | off | публичный серверный preliminary opt-in отклоняется |
+| `ROUTE_COMMERCIAL_MODE` | off | коммерческое сравнение требует также предварительного режима и явного запроса |
+| `ROUTE_ORG_CACHE_DISCOVERY`, `ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY` | оба off | discovery требует оба, предварительный режим, наблюдения и `NODE_ENV=test` |
+| `ATI_BOARDS_OBSERVATIONS` | off | запись наблюдений и генерация новой идентичности соединения |
+| `ROUTE_LABOUR_ADVISORY`, `ROUTE_LABOUR_ENFORCE` | оба off | оценка и отдельное исключение по оценке вождения |
+| `ROUTE_MANUAL_ORDER_CONTACTS` | off | отдельные контакты собственного заказа |
+| `NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE`, `NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE`, `NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY` | все off | показ возможностей клиенту; серверные проверки не заменяются |
+| sessionStorage `route-availability-shadow` | не задано/off | только диагностика; `NODE_ENV=production` её отключает |
+
+`tests/route-default-flags-audit.test.mjs` с очищенными переменными проверяет public-путь, ручной контакт, запись и выдачу scope на double, 3/3; проверки UI/labour там статические. Внешнее окружение Vercel, сборочные и runtime переменные не читались: именно они могут включить флаги.
+
+### Доступы к трём таблицам и важное исключение
+
+| Место | Доступ | Условие публичного пути |
+|---|---|---|
+| `lib/ati/boards-observation.ts:54–102` | scope read/update; observation create | `ATI_BOARDS_OBSERVATIONS === '1'` до транзакции, затем проверка identity/scope |
+| `lib/routing/candidate-discovery.ts:23–27` | scope read | `NODE_ENV=test`, discovery/test-only, preliminary и observations все должны быть включены |
+| `lib/routing/candidate-discovery.ts:42–104` | observation groupBy/findMany | единственный production-каллсайт `service.ts` передаёт scope после `requireDiscoveryScope` |
+| `lib/routing/contactable.ts:29–31` | manual contacts findMany | `ROUTE_MANUAL_ORDER_CONTACTS === '1'` и непустые заказы |
+| `app/api/orders/[id]/manual-contact/route.ts:18,33,59` | manual contacts findUnique/upsert | auth/tenant и `ROUTE_MANUAL_ORDER_CONTACTS === '1'` |
+
+**Не доказано «ни один путь»**: `discoverCandidates` экспортирован, принимает структурный объект `DiscoveryScope` и сам не проверяет флаги; прямой внутренний вызов с подставным scope обращается к observation даже при пустом окружении. Тест аудита воспроизводит только попытку обращения на бросающем double; найденный публичный сервисный путь закрыт. Это не доказательство внешнего эксплойта, но буквальное условие C2 не выполнено; C — только чтение/тесты, код функции не менялся.
+
+### Схема и deploy
+
+Полный `git diff 2f8e6ee -- prisma/schema.prisma` ниже. Три модели новые; обязательные поля принадлежат новым таблицам, существующие столбцы не удаляются и не меняют типы. `ManualOrderContact.organizationId` и `orderId` — String к `Organization.id` и `Order.id`, обратные массивы добавлены; индексы используют определённые поля, `@@unique([organizationId, orderId])` соответствует составному ключу API. Это ручная проверка, не проверка движком Prisma. `prisma validate` не запускался: schema-engine отсутствует после `npm ci --ignore-scripts`, а скачивать engine запрещено; схема фактически не валидирована, миграций трёх таблиц здесь нет.
+
+`vercel.json` указывает `npm run build`. Build выполняет `prisma generate` и четыре deploy-скрипта; каждый запускает `prisma db execute` для SQL при `VERCEL_ENV=production` и PostgreSQL URL (ledger также при специальном локальном CI). Это миграционные SQL-изменения, хотя команда не называется `prisma migrate` или `db push`. Условие гейта «миграции при сборке не запускаются» **не пройдено**. `postinstall` тоже делает generate; `start` (`scripts/start.mjs`) явно миграции/db push не вызывает. `dev:db` отдельно вызывает db push. Docker использует `npm ci` с postinstall, generate и `build:safe`; его `CMD` — `node server.js`, а не deploy-скрипты. Workflow `ci.yml` срабатывает на main/arena и PR в main, содержит изолированную Postgres CI-подготовку и docker job только для main; `duty-cron.yml` обращается к существующему Vercel endpoint по расписанию. Эти команды здесь не выполнялись.
+
+Файлы подтверждают возможность Vercel deployment и build command, но **не доказывают**, подключён ли этот репозиторий к проекту Vercel, какая production-ветка и какие данные используются. Нет оснований считать автоматический deploy main выключенным или безопасным для production-данных. Не производить merge до отдельного подтверждения конфигурации и устранения SQL-миграций из автоматической сборки/старта.
+
+| Гейт | Статус |
+|---|---|
+| A3: pass baseline → fail сейчас | Да на запущенных файлах: 0 переходов; семь DB-файлов не запускались, пять новых файлов красные |
+| C1: default off | На проверенных исходниках и doubles; фактические настройки окружения не проверены |
+| C2: все пути без обращений | **Нет**: прямой exported `discoverCandidates` обходит gate |
+| C3: additive diff | Да по ручному diff; Prisma validate не выполнен |
+| Миграций при сборке/старте нет | **Нет**: `npm run build` запускает условный `prisma db execute` |
+| main не деплоится автоматически или данные не production | **Не проверено**, файлы не дают ответа |
+
+### Изменения по умолчанию при слиянии
+
+| Изменение | Внутренние потребители и результат для внешнего клиента |
+|---|---|
+| `POST /api/logist/routing/plan`: отсутствующий `selectedIds` | `app/lm/routes/assistant/page.tsx` → `requestServerPlan` формирует список; внешние старые клиенты без списка получают 400 `selection_required`, `[]` остаётся пустой выборкой. Скрипты `check-plan`, `check-routing`, `mass-check` сами собирают выбранные ID перед прямым вызовом сервиса. Иных внутренних HTTP-вызовов по поиску в репозитории не найдено. |
+| Tenant и неоднозначности ID | Планировщик ограничивает организацию, не выбирает конфликтующие bare ID/связанные cache дважды; исчезнувшие/чужие/исключённые ID не расширяют пул. Внешний клиент получает пропуски/пустой результат вместо чужого груза. |
+| TTL и окна | `loadPool` берёт cache со статусом `new` и `expiresAt > now`; погрузка должна начинаться строго до TTL и не позднее конца окна. Вместо старого допуска `pickup.to < now−12ч`, ядро отбрасывает уже закрытое окно (`orderWindowProblem`); потребители — `planForOrganisation` → `planFleet` → `planVehicle`. Внешний клиент может получить меньше вариантов и причины отказа. **Отдельно** legacy browser `isFresh` по-прежнему отсекает `loadingDate` старше 12 ч и не проверяет TTL, что не эквивалентно концу окна; это не исправлено. |
+| Порядок отбора | На клиенте `requestServerPlan` из assistant перед ограничением 200 ID приоритизирует `keep`, контакт при выбранном фильтре, preferred, собственные и priced. На сервере keyset-страницы cache идут по `scannedAt desc, id desc`, собственные по `createdAt desc, id desc`; перед ограничением пула (по умолчанию 120) приоритет `keep`, затем сохраняется порядок пула. Cap до ранжирования — 100. Внешний API принимает явно переданный набор. При неполном просмотре сервис сообщает `incomplete`. |
+| Fallback и контакты | `requestServerPlan` при `contactableOnly` не строит офлайн план: недоступность контакта нельзя опровергнуть локально. ATI и order projections больше не выдают неоднозначный исторический телефон как подтверждённый; свежий контакт запрашивается явно. Клиент может увидеть null/пустой контакт или отказ. Это реальное изменение без флага, а не действие данного аудита. |
+| Подготовка/создание рейса | `/api/routes/prepare` и `/api/routes` не превращают предварительное cache-объявление в согласованный заказ: 409 `confirmation_required`. Создание требует актуальные принадлежащие tenant незанятые заказы; конфликт возвращает отказ. Вызывают экран assistant и внешние API-клиенты. |
+| Поиск маршрута | Общая проверка погрузки, bounded beam и сборные продолжения могут изменить выбранный маршрут без feature flag. Внешний клиент получает варианты с прежними формулами/ранжированием, но иные возможные остатки; тестовые данные не доказывают работоспособность БД/браузера. |
+
+## Полный diff schema.prisma относительно 2f8e6ee
+
+```diff
+diff --git a/prisma/schema.prisma b/prisma/schema.prisma
+index 62f467f..6fa57db 100644
+--- a/prisma/schema.prisma
++++ b/prisma/schema.prisma
+@@ -114,6 +114,73 @@ model AtiCity {
+ /// Собственный аккаунт ATI.SU организации: токен (постоянный или OAuth),
+ /// фирма и контакт. Токен хранится зашифрованным (AES-256-GCM, ключ из
+ /// AUTH_SECRET) и наружу — ни в UI, ни в логи — никогда не отдаётся.
++/// Server-authored provenance for a *specific observation*, never backfilled
++/// from organizationId, scannedAt or legacy rawJson. Not an access grant.
++/// No relation to AtiConnection: that row's opaque id rotates on replacement,
++/// and revocation must not erase the historical observation.
++model ExternalLoadObservation {
++  id                   String   @id @default(cuid())
++  organizationId       String
++  cacheId              String
++  source               String
++  externalId           String
++  connectionGeneration String
++  accessScope          String
++  observedAt           DateTime
++  state                String
++  boardId              String?
++  routeFrom            String?
++  routeFromKey         String?
++  routeTo              String?
++  routeToKey           String?
++  fromLat              Float?
++  fromLng              Float?
++  toLat                Float?
++  toLng                Float?
++  distance             Int?
++  weight               Int?
++  volume               Float?
++  cargoType            String?
++  truckType            String?
++  price                Int?
++  priceStatus          String?
++  loadingDate          DateTime?
++  expiresAt            DateTime?
++  @@index([organizationId, connectionGeneration, accessScope, state, observedAt])
++  @@index([organizationId, cacheId])
++  @@index([organizationId, connectionGeneration, accessScope, routeFromKey, observedAt])
++}
++
++/// Server-provisioned grant. Creating it requires verification outside the API;
++/// a successful request or a token does not establish permission to store data.
++model AtiBoardsAccessScope {
++  id                   String   @id @default(cuid())
++  organizationId       String
++  connectionGeneration String
++  /// Verified server-side account/contact identity for this grant.
++  firmId               String
++  contactId            String
++  status               String
++  validUntil           DateTime
++  createdAt            DateTime @default(now())
++  @@index([organizationId, connectionGeneration, status, validUntil])
++}
++
++/// Explicitly entered by staff, independent of the legacy ambiguous phone.
++model ManualOrderContact {
++  id             String   @id @default(cuid())
++  organizationId String
++  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
++  orderId        String
++  order          Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
++  phone          String
++  enteredById    String
++  createdAt      DateTime @default(now())
++  updatedAt      DateTime @updatedAt
++  @@unique([organizationId, orderId])
++  @@index([organizationId])
++}
++
+ model AtiConnection {
+   id            String   @id @default(cuid())
+   /// Одно подключение на организацию
+@@ -524,6 +591,7 @@ model Order {
+   negotiationStatus String    @default("new")
+   nextFollowUpAt    DateTime?
+   negotiations      OrderNegotiation[]
++  manualContacts    ManualOrderContact[]
+
+   // Догруз
+   isAdditionalLoad  Boolean   @default(false)
+@@ -1216,6 +1284,7 @@ model Organization {
+   vehicleExpenses  VehicleExpense[]
+   clients           Client[]
+   orderNegotiations OrderNegotiation[]
++  manualOrderContacts ManualOrderContact[]
+   routes            Route[]
+   routeStages       RouteStage[]
+   routeEvents       RouteEvent[]
+
+```
