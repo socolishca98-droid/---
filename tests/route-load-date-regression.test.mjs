@@ -8,9 +8,11 @@ process.env.TZ = "UTC"
 const require = createRequire(import.meta.url)
 const { isFresh } = require("../.test-build/lib/logist-mobile/route-builder.js")
 const { orderFromAtiRow, placeFromCity, cityKey } = require("../.test-build/lib/routing/adapter.js")
+const { preliminaryEligible, preliminaryPool } = require("../.test-build/lib/routing/preliminary-pool.js")
 
 const now = new Date("2026-10-22T13:00:00.000Z")
 const from = "2026-10-22T00:00:00.000Z"
+const preliminaryRow = (patch = {}) => ({ id: "cache-B", loadId: "B", organizationId: "test", availabilityOrigin: "external", status: "new", scannedAt: "2026-10-22T12:55:00Z", expiresAt: "2026-10-24T00:00:00Z", ...patch })
 const places = new Map([
   ["Москва", 55.7558, 37.6173],
   ["Рязань", 54.6269, 39.6916],
@@ -23,15 +25,20 @@ test("a known pickup start 13 hours ago is not proof that pickup ended", () => {
   }, places)
   assert.ok(order)
   assert.deepEqual(order.window.pickup, { from })
-  assert.equal(isFresh({ loadingDate: from }, now), true)
+  assert.equal(isFresh({ loadingDate: from }, now), false) // legacy mode only
+  assert.equal(preliminaryEligible(preliminaryRow({ loadingDate: from }), now), true)
 })
 
 test("a pickup start exactly 12 hours ago is not an expiry boundary", () => {
-  assert.equal(isFresh({ loadingDate: "2026-10-22T01:00:00.000Z" }, now), true)
+  const loadingDate = "2026-10-22T01:00:00.000Z"
+  assert.equal(isFresh({ loadingDate }, now), false) // legacy mode only
+  assert.equal(preliminaryEligible(preliminaryRow({ loadingDate }), now), true)
 })
 
 test("a pickup start 23 hours 59 minutes ago is not an expiry boundary", () => {
-  assert.equal(isFresh({ loadingDate: from }, new Date("2026-10-22T23:59:00.000Z")), true)
+  const at = new Date("2026-10-22T23:59:00.000Z")
+  assert.equal(isFresh({ loadingDate: from }, at), false) // legacy mode only
+  assert.equal(preliminaryEligible(preliminaryRow({ loadingDate: from }), at), true)
 })
 
 const { requestServerPlan } = require("../.test-build/lib/routing/client.js")
@@ -48,7 +55,7 @@ const chain = [
   ["B", "Рязань", "Нижний Новгород", 400],
   ["C", "Нижний Новгород", "Москва", 430],
 ].map(([id, fromCity, toCity, distanceKm]) => ({
-  id, loadId: id, fromCity, toCity, distanceKm, fromPoint: point(fromCity), toPoint: point(toCity),
+  id, loadId: id, organizationId: "test", availabilityOrigin: "external", fromCity, toCity, distanceKm, fromPoint: point(fromCity), toPoint: point(toCity),
   weightKg: 5000, volumeM3: 20, cargoType: "Палеты", truckType: "Тент", priceRub: 100000,
   priceWithNds: null, firmName: "test", firmUrl: null, contactPhone: null, status: "new",
   scannedAt: "2026-10-22T12:55:00.000Z", expiresAt: "2026-10-23T00:00:00.000Z",
@@ -85,9 +92,9 @@ test("server adapter and offline search can build the complete three-load chain"
 })
 
 test("client filter forwards recently observed B to server", async () => {
-  const filtered = chain.filter((load) => load.status === "new" && isFresh(load, now))
+  const filtered = preliminaryPool(chain, now)
   let sent
-  await requestServerPlan({ ...options, loads: filtered }, async (_url, init) => {
+  await requestServerPlan({ ...options, preliminaryMode: true, preliminaryOrganizationId: "test", preliminaryUserId: "u", preliminarySession: {}, loads: filtered }, async (_url, init) => {
     sent = JSON.parse(init.body)
     return { ok: false, status: 400, json: async () => ({ message: "test" }) }
   })
@@ -95,8 +102,10 @@ test("client filter forwards recently observed B to server", async () => {
 })
 
 test("offline fallback can use recently observed B", async () => {
-  const filtered = chain.filter((load) => load.status === "new" && isFresh(load, now))
-  const result = await requestServerPlan({ ...options, loads: filtered }, async () => { throw new Error("offline") })
+  const filtered = preliminaryPool(chain, now)
+  const scoped = { ...options, startCity: "Рязань", startPoint: point("Рязань"), allowOneWay: true, preliminaryMode: true, preliminaryOrganizationId: "test", preliminaryUserId: "u", preliminarySession: {}, loads: filtered.filter(load => load.loadId === "B") }
+  await requestServerPlan(scoped, async () => ({ ok: true, status: 200, json: async () => ({ ok: false, preliminaryMode: true, preliminaryOrganizationId: "test", preliminaryUserId: "u" }) }))
+  const result = await requestServerPlan(scoped, async () => { throw new Error("offline") })
   assert.equal(result.origin, "local")
   assert.ok(result.variants.some((variant) => variant.route.legs.some((leg) => leg.load.id === "B")),
     JSON.stringify(result.variants.map((variant) => variant.route.legs.map((leg) => leg.load.id))))
@@ -104,9 +113,10 @@ test("offline fallback can use recently observed B", async () => {
 
 test("technical cache expiry is separate and inclusive at the boundary", () => {
   const row = { loadingDate: null, expiresAt: now.toISOString() }
-  assert.equal(isFresh(row, now), true)
-  assert.equal(isFresh(row, new Date(now.getTime() + 1)), false)
-  assert.equal(isFresh({ ...row, expiresAt: "invalid" }, now), false)
+  assert.equal(isFresh(row, now), true) // legacy isFresh does not inspect retention
+  assert.equal(preliminaryEligible(preliminaryRow({ ...row, expiresAt: new Date(now.getTime() + 1).toISOString() }), now), true)
+  assert.equal(preliminaryEligible(preliminaryRow(row), now), false) // equality is expired
+  assert.equal(preliminaryEligible(preliminaryRow({ ...row, expiresAt: "invalid" }), now), false)
 })
 
 test("missing and invalid dates do not become a confirmed start in the adapter", () => {
@@ -141,7 +151,9 @@ test("fallback respects rejected status and explicit exclusions", async () => {
 
 test("fallback does not plan a cache record past its technical expiry", async () => {
   const expired = { ...chain[0], expiresAt: "2026-10-22T12:59:00Z" }
-  const result = await requestServerPlan({ ...options, loads: [expired] }, async () => { throw new Error("offline") })
+  const scoped = { ...options, preliminaryMode: true, preliminaryOrganizationId: "test", preliminaryUserId: "u", preliminarySession: {}, loads: [expired] }
+  await requestServerPlan(scoped, async () => ({ ok: true, status: 200, json: async () => ({ ok: false, preliminaryMode: true, preliminaryOrganizationId: "test", preliminaryUserId: "u" }) }))
+  const result = await requestServerPlan(scoped, async () => { throw new Error("offline") })
   assert.equal(result.variants.length, 0)
 })
 

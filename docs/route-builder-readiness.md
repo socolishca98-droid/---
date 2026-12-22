@@ -1,5 +1,7 @@
 # Готовность сборщика к проверке в реальной среде
 
+> Исторические разделы ниже описывают прежние ревизии. При расхождении актуальна последняя секция «Актуализация» / «Уточнение».
+
 ## Статус
 
 Имеются синтетические проверки выбора кандидатов, TTL/окон, загрузки и вместимости, ограниченного поиска с совместной перевозкой и отдельного advisory по восстановленной хронологии. Они не доказывают корректность или производительность SQL, Prisma, HTTP, браузера или ATI. Независимый ограниченный поиск — нижняя оценка, не доказательство оптимума. До устранения красных регрессий и отдельного допуска владельца применять результаты как производственный маршрут нельзя.
@@ -188,3 +190,35 @@ index 62f467f..6fa57db 100644
    routeEvents       RouteEvent[]
 
 ```
+
+## Актуальное решение владельца: merge запрещён
+
+Исторические статусы выше относятся к предыдущим ревизиям; при расхождении приоритет у этого раздела. Ветка остаётся draft PR; автоматический deploy из main и из preview, связь с production, секреты и условия запуска сборки **не установлены**. Хозяин проверяет это в интерфейсе хостинга. Нельзя считать эту проверку разрешением на merge.
+
+### Чек-лист владельца перед отдельным решением
+
+- [ ] Проверить привязку main/preview к автодеплою, секретам и базам, отключить возможность доступа preview к production БД. Убедиться, что существующие production-условные build SQL безопасны, либо не выполнять build.
+- [ ] Выключить все флаги: `ROUTE_PRELIMINARY_MODE`, `ROUTE_COMMERCIAL_MODE`, `ROUTE_ORG_CACHE_DISCOVERY`, `ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY`, `ATI_BOARDS_OBSERVATIONS`, `ROUTE_LABOUR_ADVISORY`, `ROUTE_LABOUR_ENFORCE`, `ROUTE_MANUAL_ORDER_CONTACTS`, `NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE`, `NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE`, `NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY`.
+- [ ] Сначала изолированный preview с флагами off и smoke по `route-builder-smoke-checklist.md`, устранение открытых A/B/C и typecheck; затем отдельное решение владельца о merge. Текущий discovery требует test-only gate и `NODE_ENV=test`: обычный preview не подтверждает реальный discovery.
+- [ ] Согласовать миграцию и резервное копирование для трёх моделей, доказать восстановление тестовой БД; черновик `draft-new-tables.sql` не запускался и не является миграцией.
+- [ ] Откат: выключить все включённые флаги, затем обычный `git revert` конкретного merge-коммита после решения владельца; это создаёт новый коммит, не переписывает историю. Локальный `pre-route-builder-merge` указывает на `2f8e6ee` и не отправлен: владелец может использовать его как ориентир для отдельного развёртывания baseline по стандартной процедуре хостинга. Переключение версии приложения не откатывает изменения БД; их отдельный восстановительный план обязателен.
+
+Даже off не означает прежний контракт: `selectedIds` обязателен, отсутствие даёт 400 `selection_required`; применяются правила TTL и подтверждённых интервалов погрузки, исторические телефоны скрыты. Ошибки и предупреждения проверять для текущей версии и используемого режима. Ограниченный beam/совместные погрузки не доказывают оптимальности.
+
+### Diff сборки и таблиц относительно `2f8e6ee`
+
+`git diff --name-only 2f8e6ee -- package.json package-lock.json pnpm-lock.yaml yarn.lock npm-shrinkwrap.json vercel.json 'Dockerfile*' 'next.config*' .github/workflows/ 'scripts/*migrat*' scripts/prisma-schema.mjs scripts/make-postgres-schema.mjs 'scripts/deploy-*' prisma/migrations/ prisma/sql/ prisma/deploy-migrations/` вернул пусто. `git diff --stat 2f8e6ee -- prisma/schema.prisma`: 69 вставок, удалений нет, включая три модели и обратные relations. Этого недостаточно для доказательства фактических настроек хостинга.
+
+На baseline `vercel.json` вызывает `npm run build`, а `package.json` содержит scripts `deploy-payment-ledger`, `deploy-vehicle-expenses`, `deploy-route-crew-uniqueness`, `deploy-assistant-draft`: в production PostgreSQL они могут вызвать `prisma db execute` с существующим SQL. По статическому поиску в этих скриптах и `prisma/deploy-migrations` имён новых трёх моделей нет; это не проверка исполняемого SQL или базы. Новый черновик `docs/draft-new-tables.sql` намеренно не подключён к build или migrations.
+
+### Доступ к новым моделям (статический перечень)
+
+| Файл / операции | Guard и оставшиеся ограничения |
+|---|---|
+| `candidate-discovery.ts` — `atiBoardsAccessScope.findFirst` | `requireDiscoveryScope`: режим test, оба discovery-флага, непустая организация; active connection и совпадающие firm/contact, approved/unexpired scope. Без scope обращение к scope-таблице необходимо для его проверки, но к observations его нет. |
+| `candidate-discovery.ts` — `externalLoadObservation.groupBy`, три `findMany` | Только через `discoverCandidates`, повторная верификация идентичности scope и флагов до чтения; приватный `latest` вызывается из него. При отключённых флагах/отсутствующем scope — пустой результат с причиной без DB; поддельный/отозванный scope даёт отказ до observation reads, но требует запросов для проверки. |
+| `boards-observation.ts` — `atiBoardsAccessScope.findFirst` дважды, `updateMany`; `externalLoadObservation.createMany` | `saveBoardObservations`: флаг, непустой контекст, active connection, approved/unexpired scope, совпадение firm/contact, повтор scope внутри транзакции. При отсутствии реального scope нужна DB-проверка; реальную изоляцию транзакций не проверяли. |
+| `contactable.ts` — `manualOrderContact.findMany` | `ROUTE_MANUAL_ORDER_CONTACTS=1`, непустые входные заказы; запрос ограничен `organizationId`/списком заказов. Экспортированная функция доверяет вызывающему коду, что организация и ID заказов получены из tenant-scoped пула; отдельной авторизации внутри неё нет. |
+| `app/api/orders/[id]/manual-contact/route.ts` — `findUnique`, `upsert` | Флаг в `authorize`, staff auth, проверка tenant-заказа; синтетические тесты не проверяют настоящий HTTP/DB. |
+
+Статический тест перечисления callsites и direct gate 5/5; отдельный test включённого/поддельного/отозванного scope 1/1, полный discovery-набор до последнего добавленного isolated-теста 38/38. Тест не устанавливает безопасность реальной БД и не доказывает, что все экспортированные entrypoints возвращают пустой результат с причиной: writer выбрасывает ошибки, contact resolver полагается на серверный caller; B не закрыт полностью.

@@ -1,0 +1,67 @@
+-- ЧЕРНОВИК PostgreSQL, НЕ ПРИМЕНЯЛСЯ.
+-- Сверить с prisma migrate diff на изолированной тестовой БД; не подключён
+-- к сборке и не является миграцией. Имена индексов намеренно короткие и
+-- могут отличаться от имён, которые выберет Prisma. Не применять до ревью.
+-- Prisma cuid() и @updatedAt управляются клиентом: DB-default для них нет.
+
+CREATE TABLE "ExternalLoadObservation" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "organizationId" TEXT NOT NULL,
+  "cacheId" TEXT NOT NULL,
+  "source" TEXT NOT NULL,
+  "externalId" TEXT NOT NULL,
+  "connectionGeneration" TEXT NOT NULL,
+  "accessScope" TEXT NOT NULL,
+  "observedAt" TIMESTAMP(3) NOT NULL,
+  "state" TEXT NOT NULL,
+  "boardId" TEXT,
+  "routeFrom" TEXT,
+  "routeFromKey" TEXT,
+  "routeTo" TEXT,
+  "routeToKey" TEXT,
+  "fromLat" DOUBLE PRECISION,
+  "fromLng" DOUBLE PRECISION,
+  "toLat" DOUBLE PRECISION,
+  "toLng" DOUBLE PRECISION,
+  "distance" INTEGER,
+  "weight" INTEGER,
+  "volume" DOUBLE PRECISION,
+  "cargoType" TEXT,
+  "truckType" TEXT,
+  "price" INTEGER,
+  "priceStatus" TEXT,
+  "loadingDate" TIMESTAMP(3),
+  "expiresAt" TIMESTAMP(3)
+);
+CREATE INDEX "elo_scope_state_observed_idx" ON "ExternalLoadObservation" ("organizationId", "connectionGeneration", "accessScope", "state", "observedAt");
+CREATE INDEX "elo_org_cache_idx" ON "ExternalLoadObservation" ("organizationId", "cacheId");
+CREATE INDEX "elo_scope_route_observed_idx" ON "ExternalLoadObservation" ("organizationId", "connectionGeneration", "accessScope", "routeFromKey", "observedAt");
+
+CREATE TABLE "AtiBoardsAccessScope" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "organizationId" TEXT NOT NULL,
+  "connectionGeneration" TEXT NOT NULL,
+  "firmId" TEXT NOT NULL,
+  "contactId" TEXT NOT NULL,
+  "status" TEXT NOT NULL,
+  "validUntil" TIMESTAMP(3) NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX "ati_scope_org_generation_status_until_idx" ON "AtiBoardsAccessScope" ("organizationId", "connectionGeneration", "status", "validUntil");
+
+CREATE TABLE "ManualOrderContact" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "organizationId" TEXT NOT NULL,
+  "orderId" TEXT NOT NULL,
+  "phone" TEXT NOT NULL,
+  "enteredById" TEXT NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "manual_contact_org_fk" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "manual_contact_order_fk" FOREIGN KEY ("orderId") REFERENCES "Order"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE UNIQUE INDEX "manual_contact_org_order_key" ON "ManualOrderContact" ("organizationId", "orderId");
+CREATE INDEX "manual_contact_org_idx" ON "ManualOrderContact" ("organizationId");
+-- Два отдельных FK не доказывают, что заказ принадлежит организации:
+-- tenant-проверка приложения и реальная политика ограничений требуют ревью.
+-- Никаких FK от observations/scope к cache/connection schema.prisma не задаёт.
