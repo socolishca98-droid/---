@@ -1702,7 +1702,6 @@ function bestConsolidatedOrder(
   const n = group.length
   const { vehicle, settings, distance } = context
   const allDone = (1 << n) - 1
-  const maxConcurrent = Math.max(1, settings.maxConcurrentOrders)
 
   // ── Матрица участков ─────────────────────────────────────────────────────
   //
@@ -1925,19 +1924,6 @@ function bestConsolidatedOrder(
           const countAfter = node.count + (kind === "load" ? 1 : -1)
           context.stats.consideredStates += 1
           budget.left -= 1
-
-          // Профиль загрузки: и то, что уже едет, и то, что будет после операции.
-          if (weightAfter > vehicle.capacityKg + 1e-6 || volumeAfter > vehicle.capacityM3 + 1e-6) {
-            context.stats.prunedStates += 1
-            continue
-          }
-          // Сколько грузов едет одновременно — настройка организации, а не
-          // следствие массы: три паллеты в фуре остаются тремя грузами, даже
-          // если по весу влезло бы пять.
-          if (countAfter > maxConcurrent) {
-            context.stats.prunedStates += 1
-            continue
-          }
 
           const target = pointOf(index, kind)
           // Неизвестные вес и объём не означают пустой кузов.
