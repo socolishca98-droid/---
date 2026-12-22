@@ -417,6 +417,8 @@ export interface ReturnOption {
 }
 
 export interface RoutePlan {
+  /** Optional reconstructed driving/rest advisory; never a validation result. */
+  advisory?: import("./labour-advisory").LabourAdvisory
   id: string
   organisationId: string
   vehicleId: string

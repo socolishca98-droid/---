@@ -23,6 +23,7 @@ import { atiOrderPlaces } from "./geo/ati-points"
 import { resolveRoutePhones } from "./contactable"
 import { preliminaryCache } from "./preliminary-availability"
 import { rateStatus } from "../pricing/status"
+import { labourAdvisory } from "./labour-advisory"
 import { commercialOpportunities, type CommercialCandidate, type CommercialReport } from "./commercial"
 
 import {
@@ -1031,6 +1032,16 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     )
     if (!item.recommended || !item.variants.some((variant) => variant.id === item.recommended?.id)) {
       item.recommended = item.variants.find((variant) => variant.economics.netCommittedRub > 0) ?? null
+    }
+  }
+
+  // Optional explanatory projection only: selection and validation have already
+  // finished. Never treat reconstruction as a legal or scheduling verdict.
+  if (process.env.ROUTE_LABOUR_ADVISORY === "1") {
+    for (const item of plan.perVehicle) {
+      const zone = vehicles.find(vehicle => vehicle.id === item.vehicleId)?.homeBase.timeZone ?? "UTC"
+      for (const variant of item.variants) variant.advisory = labourAdvisory(variant, settings, zone)
+      if (item.recommended && !item.recommended.advisory) item.recommended.advisory = labourAdvisory(item.recommended, settings, zone)
     }
   }
 

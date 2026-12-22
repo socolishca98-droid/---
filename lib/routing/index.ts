@@ -15,7 +15,7 @@ import { DistanceEngine, straightKm, type DistanceCacheStore, type RouterEndpoin
 import { rankVariants, explainRejections } from "./optimizer"
 import { validatePlan, type ValidationResult } from "./validator"
 import { orderWindowProblem } from "./time"
-import { sharedContinuations, SHARED_SEQUENTIAL_RESULTS } from "./shared-continuations"
+import { sharedContinuations } from "./shared-continuations"
 import { rateStatus } from "../pricing/status"
 import type { LoadOrder, Place, PlanResult, PlanStats, RegionParams, RoutePlan, Settings, Vehicle } from "./types"
 
@@ -210,10 +210,10 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // должен зависеть от того, как долго отвечает сеть.
   const byLikelihood = [...compatibleOrders].sort((a, b) => scoreForConsolidation(b) - scoreForConsolidation(a))
   const runSearch = () => {
-    // Keep the combined pre-ranking budget bounded: at most 72 sequential,
-    // 20 consolidated and 8 validated shared continuations (100 total).
+    // Preserve the original 40 candidates per return mode; the combined
+    // pre-ranking budget is applied only after shared candidates are added.
     const sequential = searchSequential(context, {
-      exactLimit, requiredIds: input.requiredIds, maxResults: SHARED_SEQUENTIAL_RESULTS,
+      exactLimit, requiredIds: input.requiredIds, maxResults: 40,
     })
     const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds })
     const shared = sharedContinuations(context, sequential)
@@ -245,8 +245,17 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
       }
     }
   }
-  const { sequential, consolidated } = search
-  const all = [...sequential, ...consolidated]
+  const candidates = [...search.sequential, ...search.consolidated]
+  // Same committed-net criterion used to shortlist sequential materializations.
+  // Stable ties preserve search order. No candidate type receives reserved slots.
+  const all = candidates.length <= 100 ? candidates : [...candidates]
+    .sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub)
+    .slice(0, 100)
+  if (all.length < candidates.length) {
+    stats.truncations.push(`до ранжирования: оставлено ${all.length} из ${candidates.length} по остатка с возвратом`)
+  }
+  const sequential = all.filter(plan => plan.model === "sequential")
+  const consolidated = all.filter(plan => plan.model === "consolidated")
 
   // 5. Сравнение моделей — ДО ранжирования, чтобы рекомендация могла сказать,
   // почему выбрана именно эта модель, а не «так вышло».

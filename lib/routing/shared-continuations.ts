@@ -8,10 +8,6 @@ import type { LoadOrder, Place, RoutePlan } from "./types"
 
 export const SHARED_BASE_LIMIT = 8
 export const SHARED_ATTEMPT_LIMIT = 96
-// Sequential emits at most twice this many sequences, with up to two return
-// variants each. Together with <=20 consolidated + <=8 shared = <=100.
-export const SHARED_SEQUENTIAL_RESULTS = 18
-
 function samePoint(a: Place, b: Place): boolean {
   return a.id === b.id || Boolean(a.point && b.point &&
     a.point.lat.toFixed(6) === b.point.lat.toFixed(6) &&
@@ -63,7 +59,16 @@ export function sharedContinuations(context: BuildContext, bases: RoutePlan[]): 
         break
       }
     }
-    if (best) results.push(best)
+    if (best) {
+      results.push(best)
+      // A shorter shared itinerary may make the return feasible even when the
+      // original sequential base could only be materialized as an open route.
+      if (best.returned.kind === "none" && context.settings.returnMode === "preferred" && attempts < SHARED_ATTEMPT_LIMIT) {
+        attempts += 1
+        const closed = materialize(context, moves, { model: "consolidated", includeReturn: true, exact: false })
+        if (closed.plan && validatePlan(closed.plan, context.orders, context.vehicle, context.settings).ok) results.push(closed.plan)
+      }
+    }
   }
   if (inspected > 0 && (attempts > 0 || attempts >= SHARED_ATTEMPT_LIMIT)) {
     context.stats.truncations.push(`совместные продолжения: основ ${inspected}/${SHARED_BASE_LIMIT}, попыток ${attempts}/${SHARED_ATTEMPT_LIMIT}, создано ${results.length}; перебор неполный`)
