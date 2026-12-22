@@ -972,6 +972,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
 
   const commercialDistances = new Map<string, DistanceEngine>()
   const planInput: PlanInput = {
+    ...(process.env.ROUTE_LABOUR_ENFORCE === "1" ? { labourEnforce: true } : {}),
     ...(input.commercialMode ? { onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
       commercialDistances.set(vehicleId, distance)
     } } : {}),

@@ -459,6 +459,8 @@ export interface Rejection {
 }
 
 export interface PlanStats {
+  /** Optional reconstructed estimates; reasons overlap, not a legal verdict. */
+  labourFilter?: { excluded: number; daily: number; weekly: number; twoWeeks: number; unavailable: number }
   consideredStates: number
   prunedStates: number
   /** Сколько наборов заказов проверено в сборной модели (для отчёта о скорости) */

@@ -118,3 +118,19 @@ export function labourAdvisory(plan: RoutePlan, settings: Settings, timeZone = "
     return { status: "estimated", notice: NOTICE, timeZone, daily, maxDaily: daily.reduce<LabourAdvisory["maxDaily"]>((best, x) => !best || x.drivingHours > best.drivingHours ? x : best, null), calendarWeeks, rolling7Hours: round(rolling(168)), longestContinuousHours: round(longest), rests, violations }
   } catch { return unavailable() }
 }
+
+/** Optional pre-ranking estimate. Unknown reconstruction is reported, not
+ * presented as compliance; only the three specified exceeded values exclude. */
+export function filterLabourPlans<T extends RoutePlan>(plans: readonly T[], settings: Settings, zone: string) {
+  const counts = { excluded: 0, daily: 0, weekly: 0, twoWeeks: 0, unavailable: 0 }
+  const accepted = plans.filter(plan => {
+    const advisory = labourAdvisory(plan, settings, zone)
+    if (advisory.status === "unavailable") { counts.unavailable++; return true }
+    const refs = new Set(advisory.violations.map(item => item.reference))
+    const daily = refs.has("daily_extended_hours"), weekly = refs.has("calendar_week_hours"), twoWeeks = refs.has("rolling_14_days_observed")
+    if (!(daily || weekly || twoWeeks)) return true
+    counts.excluded++; counts.daily += Number(daily); counts.weekly += Number(weekly); counts.twoWeeks += Number(twoWeeks)
+    return false
+  })
+  return { accepted, counts }
+}

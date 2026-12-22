@@ -50,6 +50,26 @@ export interface BuildContext {
 
 const MS_HOUR = 3600000
 
+/** One pickup gate shared by all searches and materialization.  `legKm` is
+ * the actual approach from the immediately preceding operation (not a
+ * straight-line approximation). The full completed route still passes the
+ * normal materializer and validator, including delivery and return checks. */
+export function pickupFeasibility(context: BuildContext, input: {
+  order: LoadOrder; first: boolean; legKm: number; startAt: Date; onboard: LoadOrder[]
+}): string | null {
+  const { settings, vehicle, now } = context
+  const radius = input.first ? settings.startRadiusKm : settings.pickupDetourKm
+  if (radius !== undefined && input.legKm > radius + 1e-6) return "превышен радиус подъезда к погрузке"
+  const problem = pickupTimeProblem(input.order, input.startAt)
+  if (problem) return problem
+  const depart = now.getTime() + settings.preparationHours * MS_HOUR
+  if (input.startAt.getTime() - depart > settings.maxRouteHours * MS_HOUR + 1e-6)
+    return "погрузка за пределами горизонта рейса"
+  const moves: CapacityMove[] = [...input.onboard, input.order].map(order => ({ kind: "load", order }))
+  const capacity = capacityProfile(moves, vehicle, { maxConcurrent: settings.maxConcurrentOrders })
+  return capacity.feasible ? null : capacity.violation ?? "превышение вместимости"
+}
+
 /** Часы на погрузку/выгрузку по массе — настраиваемая функция организации. */
 export function handlingHours(weightKg: number | null, settings: Settings): number {
   const tons = Math.max(0, (weightKg ?? 0) / 1000)
@@ -151,20 +171,11 @@ function takeOrder(context: BuildContext, label: Label, orderIndex: number, mask
     ? { km: 0, hours: 0, source: "estimate" as const }
     : distance.segment(fromPlace, order.pickup, "deadhead")
 
-  // Радиус относится только к НАЧАЛУ маршрута: первый груз ищется от базы.
-  // Дальше порожний подъезд не отсекается — «отклонение ради следующего груза»
-  // оценивается деньгами в поиске, а не запрещается коэффициентом. Именно
-  // жёсткий порог «дальше N км не смотреть» и стоил старому сборщику целых
-  // цепочек: следующий груз в 400 км бывает выгоднее, чем отсутствие груза.
-  if (label.last < 0 && deadhead.km > settings.startRadiusKm + 1e-6) return null
-  if (label.last >= 0 && settings.pickupDetourKm !== undefined && deadhead.km > settings.pickupDetourKm + 1e-6)
-    return null
-
   // Приезд на погрузку
   const driveToPickup = driveSegment(new Date(label.time), deadhead.hours, label.state, settings)
   const ready = readyFrom(driveToPickup.arriveAt, order.pickup, order.window.pickup.from, settings.openingHour)
   const lateWarnings: string[] = []
-  if (pickupTimeProblem(order, ready.startAt)) return null
+  if (pickupFeasibility(context, { order, first: label.last < 0, legKm: deadhead.km, startAt: ready.startAt, onboard: [] })) return null
 
   const handle = handlingHours(order.weightKg, settings)
   const afterLoad = new Date(ready.startAt.getTime() + handle * MS_HOUR)
@@ -383,6 +394,7 @@ export function materialize(
   const timeZoneBreaks: string[] = []
   let previousZone = vehicle.homeBase.timeZone ?? null
   let measured = true
+  let pickedCount = 0
 
   /** Что едет в кузове прямо сейчас. Именно это, а не тип операции, решает,
    *  порожний участок или гружёный, и сколько топлива он съел. */
@@ -465,7 +477,7 @@ export function materialize(
     waitingHours += ready.waitingHours
     const late = lateBy(ready.startAt, window.to)
     if (move.kind === "load") {
-      const problem = pickupTimeProblem(order, ready.startAt)
+      const problem = pickupFeasibility(context, { order, first: pickedCount === 0, legKm: info.km, startAt: ready.startAt, onboard: [...carried.values()] })
       if (problem) return { plan: null, infeasible: `погрузка заказа ${order.id}: ${problem}` }
     }
     if (late !== null) {
@@ -489,6 +501,7 @@ export function materialize(
     place = target
 
     if (move.kind === "load") {
+      pickedCount += 1
       carried.set(order.id, order)
     } else {
       carried.delete(order.id)
@@ -1906,20 +1919,6 @@ function bestConsolidatedOrder(
               context.stats.prunedStates += 1
               continue
             }
-            if (
-              !(vehicle.capacityKg > 0) ||
-              !(vehicle.capacityM3 > 0) ||
-              [...onboard, order].some(
-                (item) =>
-                  item.weightKg == null ||
-                  item.weightKg <= 0 ||
-                  item.volumeM3 == null ||
-                  item.volumeM3 <= 0 ||
-                  !Number.isFinite(item.weightKg) ||
-                  !Number.isFinite(item.volumeM3)
-              )
-            )
-              continue
           }
           const weightAfter = node.kg + (kind === "load" ? (order.weightKg ?? 0) : -(order.weightKg ?? 0))
           const volumeAfter = node.m3 + (kind === "load" ? (order.volumeM3 ?? 0) : -(order.volumeM3 ?? 0))
@@ -1961,13 +1960,6 @@ function bestConsolidatedOrder(
             legKm = direct.km
             legHours = direct.hours
           }
-          if (kind === "load") {
-            const radius = node.pickedMask === 0 ? settings.startRadiusKm : settings.pickupDetourKm
-            if (radius !== undefined && legKm > radius + 1e-6) {
-              context.stats.prunedStates += 1
-              continue
-            }
-          }
 
           // Отсечение по границе: если даже при самом коротком продолжении
           // путь выйдет не короче уже найденного — ветку не развиваем.
@@ -1995,7 +1987,11 @@ function bestConsolidatedOrder(
                 window.from, settings.openingHour).startMs
             : arrivalMs
           const latestStart = windowBoundary(window.to)
-          if (latestStart !== null && (!Number.isFinite(latestStart) || startMs > latestStart)) {
+          const pickupProblem = kind === "load" ? pickupFeasibility(context, {
+            order, first: node.pickedMask === 0, legKm, startAt: new Date(startMs),
+            onboard: group.filter((_, i) => Boolean(node.pickedMask & (1 << i)) && !(node.doneMask & (1 << i))),
+          }) : null
+          if (pickupProblem || (kind === "unload" && latestStart !== null && (!Number.isFinite(latestStart) || startMs > latestStart))) {
             context.stats.prunedStates += 1
             continue
           }

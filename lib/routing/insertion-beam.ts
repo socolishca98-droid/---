@@ -1,4 +1,3 @@
-// EXPERIMENTAL / DISCONNECTED: pickup radius regression; do not use in routing.
 // Deterministic bounded candidate generation; this does not rank recommendations.
 import { materialize, type BuildContext } from "./builder"
 import { validatePlan } from "./validator"

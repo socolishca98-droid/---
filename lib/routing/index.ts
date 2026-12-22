@@ -16,6 +16,8 @@ import { rankVariants, explainRejections } from "./optimizer"
 import { validatePlan, type ValidationResult } from "./validator"
 import { orderWindowProblem } from "./time"
 import { sharedContinuations } from "./shared-continuations"
+import { insertionBeam } from "./insertion-beam"
+import { filterLabourPlans } from "./labour-advisory"
 import { rateStatus } from "../pricing/status"
 import type { LoadOrder, Place, PlanResult, PlanStats, RegionParams, RoutePlan, Settings, Vehicle } from "./types"
 
@@ -80,6 +82,8 @@ export interface PlanInput {
   exactLimit?: number
   /** Обязательные согласованные заказы в каждом предлагаемом варианте. */
   requiredIds?: readonly string[]
+  /** Internal opt-in; this estimate is not a legal compliance judgement. */
+  labourEnforce?: boolean
   fetchImpl?: typeof fetch
   /** Internal, per-calculation handoff. Never serialized or persisted. */
   onDistanceReady?: (vehicleId: string, distance: DistanceEngine) => void
@@ -217,7 +221,8 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     })
     const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds })
     const shared = sharedContinuations(context, sequential)
-    return { sequential, consolidated: [...consolidated, ...shared] }
+    const inserted = insertionBeam(context, [sequential, consolidated, shared], byLikelihood)
+    return { sequential, consolidated: [...consolidated, ...shared, ...inserted] }
   }
   let search = runSearch()
   // Проходов не больше трёх. Измеряем ровно те плечи, которые ПОНАДОБИЛИСЬ
@@ -248,11 +253,18 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   const candidates = [...search.sequential, ...search.consolidated]
   // Same committed-net criterion used to shortlist sequential materializations.
   // Stable ties preserve search order. No candidate type receives reserved slots.
-  const all = candidates.length <= 100 ? candidates : [...candidates]
+  let all = candidates.length <= 100 ? candidates : [...candidates]
     .sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub)
     .slice(0, 100)
   if (all.length < candidates.length) {
     stats.truncations.push(`до ранжирования: оставлено ${all.length} из ${candidates.length} по остатка с возвратом`)
+  }
+  if (input.labourEnforce) {
+    const filtered = filterLabourPlans(all, input.settings, vehicle.homeBase.timeZone ?? "UTC")
+    all = filtered.accepted
+    const counts = filtered.counts
+    stats.labourFilter = counts
+    stats.truncations.push(`оценка вождения: исключено ${counts.excluded}; сутки ${counts.daily}, неделя ${counts.weekly}, 14 дней ${counts.twoWeeks}; не восстановлено ${counts.unavailable}; не юридическая проверка`)
   }
   const sequential = all.filter(plan => plan.model === "sequential")
   const consolidated = all.filter(plan => plan.model === "consolidated")
