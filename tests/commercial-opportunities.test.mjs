@@ -175,3 +175,15 @@ test('commercial shortlist is deterministic, examines useful backhauls beyond ol
  }
  console.log('SHORTLIST-SYNTHETIC',JSON.stringify(counts))
 })
+
+test('existing insertion can place unpriced cargo first without making it a generator seed',async()=>{
+ const wide={...settings,startRadiusKm:1000,pickupDetourKm:1000}
+ const base=(await planVehicle({orders:[C],vehicles:[vehicle],settings:wide,regions,now,requestBudget:0},vehicle)).recommended;assert.ok(base)
+ const result=run(base,[candidate()],{orders:[B,C],settings:wide});const offer=result.opportunities.find(x=>x.loadId==='B')
+ assert.ok(offer,JSON.stringify(result));assert.equal(offer.insertionAfter,'до первого груза')
+ assert.equal(offer.thresholds.trip,minimumRate(offer.base.netCommitted,offer.potential.netCommitted))
+ assert.equal(offer.thresholds.perKm,minimumRate(offer.base.netCommitted,offer.potential.netCommitted,offer.base.distanceKm,offer.potential.distanceKm))
+ assert.equal(offer.thresholds.perHour,minimumRate(offer.base.netCommitted,offer.potential.netCommitted,offer.base.durationHours,offer.potential.durationHours))
+ assert.equal(offer.potential.revenue,offer.base.revenue)
+ console.log('UNPRICED-FIRST-INSERTION',JSON.stringify({before:offer.base.netCommitted,afterWithoutRate:offer.potential.netCommitted,thresholds:offer.thresholds,placement:offer.insertionAfter}))
+})
