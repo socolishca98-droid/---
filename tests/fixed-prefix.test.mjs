@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {m,spec,vehicle as row,fleet,nowIso} from './support/economics-abc-fixture.mjs'
 import {orderFromAtiRow,vehicleFromRow,settingsFromOrg,regionsFromRows} from '../lib/routing/adapter.ts'
 import {planVehicle,DistanceEngine,validatePlan} from '../lib/routing/index.ts'
-import {stitchPlan,PREFIX_RESET_ASSUMPTION} from '../lib/routing/fixed-prefix.ts'
+import {stitchPlan,PREFIX_RESTORED_ASSUMPTION} from '../lib/routing/fixed-prefix.ts'
 const now=new Date(nowIso),point={...m,id:`point:${m.point.lat.toFixed(6)},${m.point.lng.toFixed(6)}`}
 const vehicle=vehicleFromRow({...row,organisationId:'synthetic'},point,fleet,'Москва');vehicle.returnBase=point;vehicle.cost.fuelPricePerL=70
 const settings={...settingsFromOrg(fleet),maxRouteHours:168,startRadiusKm:300,pickupDetourKm:400,minContributionPerKm:0}
@@ -22,7 +22,7 @@ const setup=async(shortBackhaul=false)=>{
 test('stitch preserves prefix and excludes rejected loads; economics and same validator run',async()=>{
  const {original,remainder,ctx}=await setup(true),prefix=original.stops.slice(0,2)
  const result=stitchPlan(original,[1],['C'],remainder,ctx);assert.equal(result.ok,true,JSON.stringify(result))
- assert.equal(JSON.stringify(result.plan.stops.slice(0,2)),JSON.stringify(prefix));assert.deepEqual(result.plan.orderIds,['A','B']);assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(result.plan.assumptions.includes(PREFIX_RESET_ASSUMPTION));assert.ok(result.plan.advisory);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
+ assert.equal(JSON.stringify(result.plan.stops.slice(0,2)),JSON.stringify(prefix));assert.deepEqual(result.plan.orderIds,['A','B']);assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(result.plan.assumptions.includes(PREFIX_RESTORED_ASSUMPTION));assert.ok(result.plan.advisory);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
  console.log('PREFIX-SYNTHETIC',JSON.stringify({before:original.economics.netCommittedRub,after:result.plan.economics.netCommittedRub,emptyBefore:original.economics.emptyKm,emptyAfter:result.plan.economics.emptyKm,advisory:result.plan.advisory.status}))
 })
 test('stitch reports conflicts, nonprefix, TTL and foreign tenant',async()=>{
@@ -34,13 +34,31 @@ test('stitch reports conflicts, nonprefix, TTL and foreign tenant',async()=>{
 
 test('validator rejects reset when total-rest rule still requires more rest',async()=>{
  const {original,remainder,ctx}=await setup();const result=stitchPlan(original,[1],['C'],remainder,ctx)
- assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.some(x=>x.includes('отдых')))
+ assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.some(x=>x.toLowerCase().includes('отдых')))
 })
-test('orchestration calls existing planner from prefix and retains prefix if nothing remains',async()=>{
+test('orchestration refuses unsupported nonzero counters and retains prefix if nothing remains',async()=>{
  const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
  const {original,ctx}=await setup(true),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
- const result=await recalculatePrefix(original,[1],['C'],input,vehicle);assert.equal(result.ok,true,JSON.stringify(result))
- assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.equal(JSON.stringify(result.plan.stops.slice(0,2)),JSON.stringify(original.stops.slice(0,2)))
- assert.equal(result.before.net,162450);assert.equal(result.after.net,185096)
+ const result=await recalculatePrefix(original,[1],['C'],input,vehicle);assert.equal(result.code,'prefix_infeasible',JSON.stringify(result))
+ assert.ok(result.issues.some(x=>x.includes('ненулевые счётчики')));assert.ok(result.driveState.drivingHours>0)
  const missing=await recalculatePrefix(original,[1],['B','C'],input,vehicle);assert.equal(missing.code,'no_valid_remainder');assert.equal(JSON.stringify(missing.preservedStops),JSON.stringify(original.stops.slice(0,2)))
+})
+test('server-side materialization compares claimed times and recovers nonzero driving counters',async()=>{
+ const {materializeTrustedPrefix}=await import('../lib/routing/trusted-prefix.ts')
+ const {original,ctx}=await setup(true)
+ const claims=original.stops.slice(0,2).map(x=>({kind:x.kind,orderId:x.orderId,startAt:x.startAt.toISOString(),endAt:x.endAt.toISOString()}))
+ const trusted=materializeTrustedPrefix(claims,[],ctx);assert.equal(trusted.ok,true,JSON.stringify(trusted));assert.ok(trusted.driveState.drivingHours>0);assert.equal(trusted.driveState.restHours,0)
+ assert.deepEqual(trusted.plan.stops.map(x=>[x.kind,x.orderId,x.startAt.toISOString(),x.endAt.toISOString()]),claims.map(x=>[x.kind,x.orderId,x.startAt,x.endAt]))
+ const altered=claims.map(x=>({...x}));altered[0].startAt=new Date(Date.parse(altered[0].startAt)+60000).toISOString()
+ const shifted=materializeTrustedPrefix(altered,[],ctx);assert.equal(shifted.code,'confirmed_leg_time_shifted');assert.equal(shifted.shifts[0].deltaMs,-60000)
+ assert.equal(materializeTrustedPrefix(claims,['A'],ctx).code,'confirmed_and_rejected_conflict')
+ assert.equal(materializeTrustedPrefix(claims.slice(0,1),[],ctx).code,'prefix_ends_loaded')
+ assert.equal(materializeTrustedPrefix([...claims].reverse(),[],ctx).code,'confirmed_legs_not_prefix')
+ assert.equal(materializeTrustedPrefix(claims,[],{...ctx,vehicle:{...vehicle,organisationId:'foreign'}}).code,'prefix_infeasible')
+ console.log('RESTORED-COUNTERS',JSON.stringify(trusted.driveState))
+})
+test('planner fails closed for nonzero start counters instead of silently resetting them',async()=>{
+ const {original,ctx}=await setup(true),unload=original.stops[1]
+ const input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0,startState:{place:unload.place,availableAt:unload.endAt,driveState:{sinceRest:3,restHours:0,drivingHours:3}}}
+ await assert.rejects(planVehicle(input,vehicle),/start_drive_state_unsupported/)
 })

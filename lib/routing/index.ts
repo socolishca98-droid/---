@@ -69,7 +69,7 @@ export interface PlanInput {
   now: Date
   /** Optional empty-vehicle start for a continuation. The caller must bound
    * the remaining horizon and validate the combined route separately. */
-  startState?: { place: Place; availableAt: Date }
+  startState?: { place: Place; availableAt: Date; driveState?: import("./time").DriveState }
   /** Адрес СВОЕГО OSRM; пусто — своего сервера нет */
   osrmUrl?: string | null
   /**
@@ -147,8 +147,13 @@ function likelyPairs(orders: LoadOrder[], vehicles: Vehicle[]) {
 /** План для одной машины. */
 export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<PlanResult> {
   if (input.startState) {
-    const { place, availableAt } = input.startState
+    const { place, availableAt, driveState } = input.startState
     if (!place || !(availableAt instanceof Date) || !Number.isFinite(availableAt.getTime())) throw new Error("invalid_start_state")
+    // The current builders initialize their own counters. Reject, rather than
+    // silently resetting, any nonzero history until all search/materialization
+    // paths can consume it consistently.
+    if (driveState && (![driveState.sinceRest, driveState.restHours, driveState.drivingHours].every(Number.isFinite) ||
+      driveState.sinceRest !== 0 || driveState.restHours !== 0 || driveState.drivingHours !== 0)) throw new Error("start_drive_state_unsupported")
     // Preserve the actual destination when the continuation starts elsewhere.
     vehicle = { ...vehicle, homeBase: place, returnBase: vehicle.returnBase ?? vehicle.homeBase }
     input = { ...input, now: availableAt, settings: { ...input.settings, preparationHours: 0 } }

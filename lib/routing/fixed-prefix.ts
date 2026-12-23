@@ -1,6 +1,7 @@
 /** Fixed chronology stitching. Internal only: callers must resolve tenant data
  * and the original plan before calling; this is not an authorization boundary. */
 import { confirmedPrefix } from './confirmed-prefix'
+import { reconstructDriveState } from './prefix-chronology'
 import { capacityProfile, type CapacityMove } from './capacity'
 import { fuelLiters, pickupFeasibility, shiftCount, type BuildContext } from './builder'
 import { computeEconomics } from './economics'
@@ -9,7 +10,7 @@ import { validatePlan } from './validator'
 import { rateStatus } from '../pricing/status'
 import type { LoadOrder, PlannedStop, RoutePlan } from './types'
 
-export const PREFIX_RESET_ASSUMPTION = 'После подтверждённого префикса счётчики вождения и отдыха условно сброшены; история до рейса неизвестна.'
+export const PREFIX_RESTORED_ASSUMPTION = 'Счётчики восстановлены из хронологии префикса алгоритмом; это не фактические события водителя.'
 type Failure = {ok:false;code:'confirmed_legs_not_prefix'|'prefix_ends_loaded'|'confirmed_and_rejected_conflict'|'prefix_infeasible';issues:string[]}
 type Success = {ok:true;plan:RoutePlan;preserved:string[];rebuilt:string[]}
 const failed=(issues:string[]):Failure=>({ok:false,code:'prefix_infeasible',issues})
@@ -37,7 +38,7 @@ export function stitchPlan(original:RoutePlan, confirmed:readonly number[], reje
  // Associate each saved segment with its destination stop; reject incomplete,
  // ambiguous or disconnected chains instead of silently guessing distances.
  const prefixSegments:RoutePlan['segments']=[]
- let place=vehicle.homeBase,segIndex=0,previous=original.schedule.startAt.getTime(),prefixRest=0,first=true
+ let place=vehicle.homeBase,segIndex=0,previous=original.schedule.startAt.getTime(),first=true
  const aboard=new Map<string,LoadOrder>(),distanceByOrder=new Map<string,number>()
  const process=(stops:readonly PlannedStop[],segments:RoutePlan['segments'],prefix:boolean):string|null=>{
   let i=prefix?segIndex:0
@@ -56,7 +57,6 @@ export function stitchPlan(original:RoutePlan, confirmed:readonly number[], reje
    const elapsed=(stop.arriveAt.getTime()-previous)/3600000
    const rest=settings.restHours>0?Math.round((elapsed-hours)/settings.restHours):0
    if(!Number.isFinite(elapsed)||rest<0||Math.abs(elapsed-hours-rest*settings.restHours)>0.03)return 'Движение не соответствует сохранённой хронологии'
-   if(prefix)prefixRest+=rest*settings.restHours
    if(stop.kind==='load'){
     if(!order)return 'Неизвестный груз'
     const reason=pickupFeasibility(context,{order,first,legKm:km,startAt:stop.startAt,onboard:[...aboard.values()]})
@@ -75,6 +75,9 @@ export function stitchPlan(original:RoutePlan, confirmed:readonly number[], reje
  issue=process(remainder.stops,remainder.segments,false);if(issue)return failed([issue])
  if(aboard.size)return failed(['Кузов не пуст в конце маршрута'])
  const stops=[...pre.stops,...remainder.stops],segments=[...prefixSegments,...remainder.segments]
+ // Never allow the continuation to silently start a new driving history.
+ const recovered=reconstructDriveState({startAt:original.schedule.startAt,startPlace:vehicle.homeBase,stops,segments},settings)
+ if(!recovered.ok)return failed([recovered.issue])
  const moves:CapacityMove[]=stops.flatMap(stop=>{const o=stop.orderId?byId.get(stop.orderId):undefined;return o&&stop.kind!=='return'?[{kind:stop.kind,order:o}]:[]})
  const capacity=capacityProfile(moves,vehicle,{maxConcurrent:settings.maxConcurrentOrders})
  if(!capacity.feasible)return failed([capacity.violation??'Нарушена вместимость'])
@@ -89,7 +92,7 @@ export function stitchPlan(original:RoutePlan, confirmed:readonly number[], reje
  const driving=segments.reduce((s,x)=>s+x.hours,0),wait=stops.reduce((s,x)=>s+(x.startAt.getTime()-x.arriveAt.getTime())/3600000,0)
  const handling=stops.reduce((s,x)=>s+(x.endAt.getTime()-x.startAt.getTime())/3600000,0)
  const schedule={...original.schedule,events:[...original.schedule.events.filter(e=>e.at.getTime()<=pre.boundary.endAt.getTime()),...remainder.schedule.events.filter(e=>e.kind!=='depart')],
-  endAt:remainder.schedule.endAt,drivingHours:round(driving),restHours:round(prefixRest+remainder.schedule.restHours),waitingHours:round(wait),handlingHours:round(handling),
+  endAt:remainder.schedule.endAt,drivingHours:round(driving),restHours:round(recovered.state.restHours),waitingHours:round(wait),handlingHours:round(handling),
   shifts:shiftCount(driving,settings.drivingLimitHours),timeZoneBreaks:[...original.schedule.timeZoneBreaks,...remainder.schedule.timeZoneBreaks]}
  const liters=segments.reduce((s,x)=>s+fuelLiters(x.km,x.weightKg??null,vehicle),0)
  let economics:RoutePlan['economics']
@@ -104,7 +107,7 @@ export function stitchPlan(original:RoutePlan, confirmed:readonly number[], reje
  const plan:RoutePlan={...original,id:`${original.id}:continuation`,orderIds,orderRevenues,stops,segments,schedule,capacity:capacity.perSegment,economics,
   returned:remainder.returned,model:original.model==='consolidated'||remainder.model==='consolidated'?'consolidated':'sequential',exact:false,optimality:'feasible',
   confidence:original.confidence==='measured'&&remainder.confidence==='measured'?'measured':'estimated',
-  assumptions:[...new Set([...original.assumptions,...remainder.assumptions,PREFIX_RESET_ASSUMPTION])],warnings:[...new Set([...original.warnings,...remainder.warnings])],
+  assumptions:[...new Set([...original.assumptions,...remainder.assumptions,PREFIX_RESTORED_ASSUMPTION])],warnings:[...new Set([...original.warnings,...remainder.warnings])],
   reasons:['Подтверждённый префикс сохранён; продолжение рассчитано заново.']}
  const validation=validatePlan(plan,orders,vehicle,settings)
  if(!validation.ok)return failed(validation.issues.map(x=>`${x.rule}: ${x.message}`))

@@ -2,6 +2,7 @@
  * server and bind the original plan to the authenticated organisation first. */
 import { confirmedPrefix } from './confirmed-prefix'
 import { stitchPlan } from './fixed-prefix'
+import { reconstructDriveState } from './prefix-chronology'
 import { planVehicle, type PlanInput } from './index'
 import { DistanceEngine } from './distance'
 import type { PlanStats, RoutePlan, Vehicle } from './types'
@@ -16,8 +17,18 @@ export async function recalculatePrefix(original:RoutePlan,confirmed:readonly nu
  if(!(remainingHours>0))return {ok:false as const,code:'prefix_infeasible' as const,issues:['Горизонт после префикса исчерпан']}
  const excluded=new Set([...rejected,...pre.completedIds])
  const pool=input.orders.filter(order=>!excluded.has(order.id))
+ if(!pool.length)return {ok:false as const,code:'no_valid_remainder' as const,issues:[],preservedStops:pre.stops,preserved:pre.completedIds}
+ let segmentCount=0
+ for(const stop of pre.stops){
+  const seg=original.segments[segmentCount]
+  if(seg&&seg.orderId===stop.orderId&&seg.to.point.lat===stop.place.point.lat&&seg.to.point.lng===stop.place.point.lng)segmentCount++
+ }
+ const state=reconstructDriveState({startAt:original.schedule.startAt,startPlace:vehicle.homeBase,stops:pre.stops,segments:original.segments.slice(0,segmentCount)},input.settings)
+ if(!state.ok)return {ok:false as const,code:'prefix_infeasible' as const,issues:[state.issue]}
+ if(state.state.sinceRest!==0||state.state.restHours!==0||state.state.drivingHours!==0)
+  return {ok:false as const,code:'prefix_infeasible' as const,issues:['planVehicle пока не принимает ненулевые счётчики: поиск продолжения не выполнялся'],driveState:state.state}
  const result=await planVehicle({...input,orders:pool,requiredIds:(input.requiredIds??[]).filter(id=>!excluded.has(id)),
-  settings:{...input.settings,maxRouteHours:remainingHours},startState:{place:pre.boundary.place,availableAt:pre.boundary.endAt}},vehicle)
+  settings:{...input.settings,maxRouteHours:remainingHours},startState:{place:pre.boundary.place,availableAt:pre.boundary.endAt,driveState:state.state}},vehicle)
  if(!result.variants.length)return {ok:false as const,code:'no_valid_remainder' as const,issues:result.rejected.map(x=>x.reason),preservedStops:pre.stops,preserved:pre.completedIds}
  const distance=new DistanceEngine({regions:input.regions,requestBudget:0})
  const context={orders:input.orders,vehicle,settings:input.settings,now:input.now,distance,stats:emptyStats()}
