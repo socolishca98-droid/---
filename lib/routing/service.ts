@@ -52,6 +52,8 @@ import { districtForRegion, FUEL_PRICE_DATE } from "../fleet/fuel-price"
 
 import { emptyReasons, type EmptyReasons } from "./empty-reasons"
 
+import { estimateRate, type RateSample } from "./rate-estimate"
+
 export interface OptimizerInput {
   organisationId: string
   /** Discovery is test-only until its end-to-end and security checks pass. */
@@ -301,6 +303,7 @@ interface LoadedPool {
   contactPhones: Array<{ id: string; phone: string }>
   withoutPhone: number
   withoutPhoneIds: string[]
+  observedAtById: Map<string, Date>
   incomplete: boolean
   orders: LoadOrder[]
   identities: Map<string, { identity: CommercialCandidate["identity"]; expiresAt: Date | null }>
@@ -345,6 +348,7 @@ async function loadPool(
 ): Promise<LoadedPool> {
   const orders: LoadOrder[] = []
   const identities = new Map<string, { identity: CommercialCandidate["identity"]; expiresAt: Date | null }>()
+  const observedAtById = new Map<string, Date>()
   const skipped: Array<{ id: string; problems: string[] }> = []
   const cities: string[] = []
   const horizonEnd = new Date(now.getTime() + horizonHours * 3600000)
@@ -631,6 +635,7 @@ async function loadPool(
       built.order.availabilityExpiresAt = row.expiresAt
       orders.push(built.order)
       identities.set(built.order.id, { identity: { kind: "cache", internalId: row.id }, expiresAt: row.expiresAt })
+      if(row.scannedAt instanceof Date && Number.isFinite(row.scannedAt.getTime())) observedAtById.set(built.order.id,row.scannedAt)
       const snapshot = discovery?.observations.find(item => item.externalId === row.atiLoadId)
       if (snapshot) discoveredLoads.push({ id: row.id, loadId: row.atiLoadId, organizationId: organisationId, availabilityOrigin: "external",
         fromCity: row.routeFrom, toCity: row.routeTo, fromPoint: specific.pickup?.point ?? null, toPoint: specific.delivery?.point ?? null,
@@ -667,6 +672,7 @@ async function loadPool(
     contactPhones: [...phones].map(([id, phone]) => ({ id, phone })),
     withoutPhone,
     withoutPhoneIds,
+    observedAtById,
     incomplete,
     orders,
     identities,
@@ -874,6 +880,13 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   }
   pool.orders.push(...manual)
   for (const order of manual) pool.identities.set(order.id, { identity:{kind:"manual_import",internalId:order.id}, expiresAt:order.availabilityExpiresAt ?? null })
+  if (process.env.ROUTE_RATE_ESTIMATE === "1" && Array.isArray(input.manualImportLoads)) {
+    for (const order of manual) {
+      const source = input.manualImportLoads.find((value:unknown) => !!value && typeof value === "object" && (value as {id?:unknown}).id === order.id) as {scannedAt?:unknown} | undefined
+      const time=typeof source?.scannedAt === "string" ? new Date(source.scannedAt) : null
+      if(time && Number.isFinite(time.getTime())) pool.observedAtById.set(order.id,time)
+    }
+  }
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
   if (input.destination) {
     const lookup = await loadPlacesGeo([input.destination.city], geoSource)
@@ -1148,6 +1161,18 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
             candidates: commercialCandidates, vehicle: chosenVehicle, settings, regions, now,
             distance: commercialDistances.get(chosenVehicle.id), availabilityNow: () => Date.now() })
           : unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.")
+      if (commercial && process.env.ROUTE_RATE_ESTIMATE === "1") {
+        const samples: RateSample[] = pool.orders.flatMap(order => {
+          const source=pool.identities.get(order.id)?.identity.kind, observedAt=pool.observedAtById.get(order.id)
+          return observedAt && (source === "cache" || source === "manual_import") ? [{order,observedAt,source}] : []
+        })
+        const byId=new Map(usableOrders.map(order=>[order.id,order]))
+        commercial.opportunities = commercial.opportunities.map(item => {
+          const target=byId.get(item.loadId)
+          return target && ["UNKNOWN", "NEGOTIATION_REQUIRED"].includes(rateStatus(target.rate))
+            ? {...item,rateEstimate:estimateRate(target,samples,new Date(startedAt))} : item
+        })
+      }
       if (commercial) {
         commercial.baseElapsedMs = Math.round(baseElapsedMs * 10) / 10
         if (pool.incomplete || (input.selectedIds?.length ?? 0) >= 200) commercial.incomplete = true

@@ -340,3 +340,17 @@ test('economic strategy is the actual per-vehicle server and UI projection',asyn
  assert.equal(strategy.operating.source,'настройка машины')
  assert.deepEqual(mapped.variants[0].route.economicStrategy,strategy)
 })
+
+test('rate estimate flag is informational, absent by default and never alters economics',async()=>{
+ const oldMode=process.env.ROUTE_COMMERCIAL_MODE,oldFlag=process.env.ROUTE_RATE_ESTIMATE,old={...db[1]}
+ try {
+  process.env.ROUTE_COMMERCIAL_MODE='1';Object.assign(db[1],{price:null,priceRaw:null,priceStatus:null})
+  const loads=[A,{...B,priceRub:null,priceStatus:'UNKNOWN'},C]
+  const call=async()=>{let response;await requestServerPlan({...opts(loads),commercialMode:true},async(_url,init)=>{
+   response=await POST({json:async()=>JSON.parse(init.body)});return {ok:response.status===200,status:response.status,json:async()=>response.body}
+  });return response.body}
+  delete process.env.ROUTE_RATE_ESTIMATE;const off=await call();const before=off.commercial.opportunities.find(x=>x.loadId==='B');assert.ok(before);assert.equal('rateEstimate' in before,false)
+  process.env.ROUTE_RATE_ESTIMATE='1';const on=await call();const after=on.commercial.opportunities.find(x=>x.loadId==='B');assert.ok(after);assert.equal(after.rateEstimate.status,'insufficient')
+  const {rateEstimate,...otherwise}=after;assert.deepEqual(otherwise,before);assert.deepEqual(on.perVehicle[0].recommended.economics,off.perVehicle[0].recommended.economics);assert.deepEqual(on.perVehicle[0].recommended.orderIds,off.perVehicle[0].recommended.orderIds)
+ }finally{Object.assign(db[1],old);if(oldMode===undefined)delete process.env.ROUTE_COMMERCIAL_MODE;else process.env.ROUTE_COMMERCIAL_MODE=oldMode;if(oldFlag===undefined)delete process.env.ROUTE_RATE_ESTIMATE;else process.env.ROUTE_RATE_ESTIMATE=oldFlag}
+})

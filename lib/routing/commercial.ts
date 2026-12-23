@@ -30,6 +30,7 @@ export interface CommercialSnapshot {
   segmentSources: { osrm: number; exchange: number; estimate: number }
 }
 export interface CommercialOpportunity {
+  rateEstimate?: import("./rate-estimate").RateEstimate
   identity: CommercialCandidate["identity"]
   loadId: string
   basePlanId: string

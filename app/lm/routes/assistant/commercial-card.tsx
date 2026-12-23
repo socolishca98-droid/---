@@ -5,6 +5,7 @@ import { formatMoney } from "@/lib/logist-mobile/format"
 import { simulateCommercialRate } from "@/lib/routing/commercial-scenario"
 import type { CommercialOpportunity } from "@/lib/routing/commercial"
 import { CommercialContact } from "./commercial-contact"
+import { RateEstimateLine } from "./rate-estimate"
 
 export function CommercialOpportunityCard({ opportunity, accessScope = "" }: { opportunity: CommercialOpportunity; accessScope?: string }) {
   const [value, setValue] = useState("")
@@ -28,6 +29,7 @@ export function CommercialOpportunityCard({ opportunity, accessScope = "" }: { o
     <p>На километр: {threshold(opportunity.thresholds.perKm)}.</p>
     <p>На час: {threshold(opportunity.thresholds.perHour)}.</p>
     {opportunity.thresholdReason ? <p>{opportunity.thresholdReason}</p> : null}
+    {opportunity.rateEstimate && <RateEstimateLine estimate={opportunity.rateEstimate} />}
     <ul className="mt-1 list-disc pl-5">{opportunity.requirements.map((reason) => <li key={reason}>{reason}</li>)}</ul>
     <CommercialContact identity={opportunity.identity} accessScope={accessScope} />
     <label className="mt-3 block">Предложенная ставка за груз, ₽/рейс
