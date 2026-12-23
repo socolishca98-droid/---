@@ -56,3 +56,9 @@ test('ambiguous manual and cache ID drops both, not a silent source substitution
  globalThis.__manualPipelineDb.atiCache.findMany=async args=>args.where.expiresAt?.gt?[row]:[]
  try{const result=await planForOrganisation(input);assert.equal(result.summary.ordersUsable,0);assert.ok(result.summary.skipped.some(x=>x.id===load.id&&x.problems.some(p=>p.includes('неоднозначный'))));assert.equal(result.plan,null)}finally{globalThis.__manualPipelineDb.atiCache.findMany=original}
 })
+
+test('contact-filtered manual load is counted without changing the pool or revealing contacts',async()=>{
+ process.env.ROUTE_MANUAL_IMPORT='1'
+ const result=await planForOrganisation({...input,contactableOnly:true})
+ assert.equal(result.plan,null);assert.equal(result.reasons.counts.noContact,1);assert.equal(result.reasons.total,1);assert.deepEqual(result.contactPhones,[])
+})

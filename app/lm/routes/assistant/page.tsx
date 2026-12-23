@@ -70,6 +70,8 @@ import type { LogistAction } from "@/lib/routing/logist-actions"
 import { CommercialOpportunityCard } from "./commercial-card"
 import { ManualImportPanel } from "./manual-import"
 import { EconomicStrategyLine } from "./economic-strategy"
+import { EmptyReasonsPanel } from "./empty-reasons"
+import type { EmptyReasons } from "@/lib/routing/empty-reasons"
 import type { ManualImportLoad } from "@/lib/import/orders-csv"
 import { mergePreliminaryInputs, preliminaryEligible, preliminaryPool } from "@/lib/routing/preliminary-pool"
 import { rememberCache, rememberOrder, inheritDiagnosticMetadata, diagnosticRecord, runAvailabilityShadow, isAvailabilityShadowEnabled } from "@/lib/routing/availability-diagnostics"
@@ -384,6 +386,8 @@ export default function RouteAssistantPage() {
   const [variants, setVariants] = useState<RouteVariant[]>([])
   const [logistActions, setLogistActions] = useState<LogistAction[]>([])
   const [commercialResult, setCommercialResult] = useState<CommercialReport | null>(null)
+  const [contactableFilter, setContactableFilter] = useState(false)
+  const [emptyReasons, setEmptyReasons] = useState<EmptyReasons | null>(null)
   const [buildFailure, setBuildFailure] = useState<string | null>(null)
   const [variantIndex, setVariantIndex] = useState(0)
   const route = variants[variantIndex]?.route ?? null
@@ -1760,7 +1764,7 @@ export default function RouteAssistantPage() {
         loads: pool,
         manualImportLoads: manualImports.filter(load => pool.some(item => item.id === load.id)),
         // Unknown contacts are not evidence that a load is unusable.
-        contactableOnly: false,
+        contactableOnly: contactableFilter && !discoveryEnabled,
         preferredIds: extraLoads.map((load) => load.id),
         vehicles: buildVehicles,
         // Цена дизеля — по региону базы: там машина заправляется перед
@@ -1811,6 +1815,7 @@ export default function RouteAssistantPage() {
       const outcome = await requestServerPlan(planOptions, undefined, selectionShadow)
       if (!isCurrent()) return
       setLogistActions(outcome.actions ?? [])
+      setEmptyReasons(outcome.variants.length === 0 ? outcome.reasons ?? null : null)
       // The entire result is a proposal until each load is agreed and has a known phone.
       // Planning itself never opens contacts.
       setSuggestedContacts([])
@@ -2992,6 +2997,8 @@ export default function RouteAssistantPage() {
   return (
     <>
       <ManualImportPanel scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""} onChange={setManualImports} />
+      {!discoveryEnabled && <label className="m-3 block text-sm"><input type="checkbox" checked={contactableFilter} onChange={event=>setContactableFilter(event.target.checked)} /> Только грузы с подтверждённым доступным контактом</label>}
+      {emptyReasons && <EmptyReasonsPanel reasons={emptyReasons} contactFilter={contactableFilter && !discoveryEnabled} onClear={()=>{setContactableFilter(false);setEmptyReasons(null)}} />}
       {route && logistActions.some(action => action.planId === route.id) && <section className="m-3 rounded-lg border p-3" aria-label="Действия логиста"><h2 className="font-semibold">Действия логиста</h2><ol>{logistActions.filter(action => action.planId === route.id).map((action,index)=><li key={`${action.kind}:${action.orderId}:${index}`} className="mt-2 text-sm">{action.what}{action.orderId ? ` · ${action.orderId}` : ""}. Остаток: {action.netIfDone === null ? "неизвестен" : `${action.netIfDone} ₽`}; при отказе: {action.netIfRefused === null ? "альтернатива не найдена" : `${action.netIfRefused} ₽`}.{action.alternativeOrderIds.length > 0 ? ` Замена: ${action.alternativeOrderIds.join(", ")}.` : ""}{action.confirmedLegsRemaining.length > 0 ? ` Сохраняются подтверждённые плечи: ${action.confirmedLegsRemaining.join(", ")}.` : ""}{action.states.length > 0 ? ` Состояния: ${action.states.map(state => ({economic:"экономически интересный",contactable:"контактный",agreed:"согласованный",pickup_confirmed:"подтверждённый погрузкой"})[state]).join(", ")}.` : ""}</li>)}</ol><p className="text-xs">Сравнение только уже построенных вариантов, не прогноз сделки.</p></section>}
       {PRELIMINARY_MODE && process.env.NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY === "1" && <label className="block p-3"><input type="checkbox" checked={discoveryEnabled} onChange={(event) => setDiscoveryEnabled(event.target.checked)} /> Искать продолжение среди подтверждённых наблюдений организации (только тестовая среда)</label>}
       {PRELIMINARY_MODE && <div role="status" className="p-3 bg-amber-100 text-amber-950">Предварительный маршрут. Необходимо подтвердить возможность погрузки. Для грузов с истёкшим или неизвестным TTL требуется обновление данных. Отправка недоступна.</div>}

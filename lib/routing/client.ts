@@ -39,6 +39,7 @@ export interface ServerPlanOutcome {
   note: string
   commercial?: CommercialReport
   actions?: import("./logist-actions").LogistAction[]
+  reasons?: import("./empty-reasons").EmptyReasons
 }
 
 interface ServerPlanResponse {
@@ -53,6 +54,7 @@ interface ServerPlanResponse {
   commercial?: CommercialReport
   discoveredLoads?: BuilderLoad[]
   actions?: import("./logist-actions").LogistAction[]
+  reasons?: import("./empty-reasons").EmptyReasons
 }
 
 // A network outage cannot establish that the server has enabled this mode.
@@ -342,7 +344,7 @@ export async function requestServerPlan(
     const reason = blockers[0] ?? payload.message ?? "сервер не смог построить план по данным организации"
     // A server refusal is not a network outage. Falling back here could
     // silently bypass a missing vehicle, address, or a failed validation.
-    return { variants: [], origin: "server", note: reason, ...(commercial ? { commercial } : {}) }
+    return { variants: [], origin: "server", note: reason, ...(payload.reasons ? {reasons:payload.reasons} : {}), ...(commercial ? { commercial } : {}) }
   }
 
   const phones = new Map(
@@ -385,6 +387,7 @@ export async function requestServerPlan(
       origin: "server",
       note: `На сервере цепочка не собралась${reason ? ` (${reason})` : ""}. Проверьте согласованные грузы и ограничения.`,
       ...(commercial ? { commercial } : {}),
+      ...(payload.reasons ? {reasons:payload.reasons} : {}),
     }
   }
 

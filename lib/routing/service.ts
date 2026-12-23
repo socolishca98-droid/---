@@ -50,6 +50,8 @@ import type { LoadOrder, Place, RoutePlan, Vehicle } from "./types"
 import { serverEconomicStrategy, type EconomicStrategy } from "./economic-strategy"
 import { districtForRegion, FUEL_PRICE_DATE } from "../fleet/fuel-price"
 
+import { emptyReasons, type EmptyReasons } from "./empty-reasons"
+
 export interface OptimizerInput {
   organisationId: string
   /** Discovery is test-only until its end-to-end and security checks pass. */
@@ -101,6 +103,7 @@ export interface OptimizerInput {
 }
 
 export interface OptimizerOutput {
+  reasons?: EmptyReasons
   economicStrategies?: Record<string, EconomicStrategy>
   actions?: LogistAction[]
   discoveredLoads?: BuilderLoad[]
@@ -297,6 +300,7 @@ interface LoadedPool {
   discovery?: { read: number; initial: number; continuation: number }
   contactPhones: Array<{ id: string; phone: string }>
   withoutPhone: number
+  withoutPhoneIds: string[]
   incomplete: boolean
   orders: LoadOrder[]
   identities: Map<string, { identity: CommercialCandidate["identity"]; expiresAt: Date | null }>
@@ -573,6 +577,8 @@ async function loadPool(
       atiRows.filter((row) => phones.has(row.atiLoadId)).length -
       orderRows.filter((row) => phones.has(row.id)).length
     : 0
+  const withoutPhoneIds = contactableOnly ? [...atiRows.filter(row => !phones.has(row.atiLoadId)).map(row=>row.atiLoadId),
+    ...orderRows.filter(row => !phones.has(row.id)).map(row=>row.id)] : []
   if (contactableOnly) {
     atiRows = atiRows.filter((row) => phones.has(row.atiLoadId))
     orderRows = orderRows.filter((row) => phones.has(row.id))
@@ -660,6 +666,7 @@ async function loadPool(
     ...(discovery ? { discovery: { read: discovery.read, initial: discovery.initial, continuation: discovery.continuation } } : {}),
     contactPhones: [...phones].map(([id, phone]) => ({ id, phone })),
     withoutPhone,
+    withoutPhoneIds,
     incomplete,
     orders,
     identities,
@@ -844,6 +851,13 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   // Manual data competes in the same selected pool and 120/200 cap; never supplies contacts.
   const existingIds = new Set(pool.orders.map(order => order.id))
   const manual = manualImportPool(input.manualImportLoads, input.organisationId, input.selectedIds, new Set(input.excludeIds ?? []), new Date(startedAt), input.contactableOnly === true, existingIds)
+  if (input.contactableOnly && process.env.ROUTE_MANUAL_IMPORT === "1") {
+    // Count only otherwise-valid imported rows; imported contacts are never trusted.
+    const noContactManual = manualImportPool(input.manualImportLoads, input.organisationId, input.selectedIds,
+      new Set(input.excludeIds ?? []), new Date(startedAt), false, existingIds)
+    pool.withoutPhoneIds.push(...noContactManual.map(order => order.id))
+    pool.withoutPhone += noContactManual.length
+  }
   // A collision is ambiguous under the existing bare-ID selection contract:
   // reject both rather than silently substituting a different source.
   if (process.env.ROUTE_MANUAL_IMPORT === "1" && !input.contactableOnly && Array.isArray(input.manualImportLoads) && input.manualImportLoads.length <= 200 && input.selectedIds) {
@@ -973,7 +987,9 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   }
 
   if (!check.ok || !base) {
-    return { contactPhones, readiness: check, plan: null, summary: { ...summary, elapsedMs: Date.now() - startedAt },
+    return { contactPhones, readiness: check, plan: null,
+      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:pool.incomplete}),
+      summary: { ...summary, elapsedMs: Date.now() - startedAt },
       ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}) }
   }
 
@@ -988,6 +1004,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         blockers: [...check.blockers, "До указанного срока не хватает даже времени на подготовку машины."],
       },
       plan: null,
+      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:pool.incomplete}),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
       ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}),
     }
@@ -1153,9 +1170,12 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       agreedIds:[...keepIds], confirmedPickupIds:input.confirmedPickupIds, contactableIds:pool.contactPhones.map(value=>value.id),
       unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], now}))
   }) : undefined
+  const noPlan = !plan.perVehicle.some(item => item.variants.length > 0)
+  const reasons = noPlan ? emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,
+    rejected:plan.perVehicle.flatMap(item => [...item.rejected,...item.unpriced.map(x=>({orderId:x.orderId,reason:x.reason}))]), incomplete:pool.incomplete}) : undefined
   const economicStrategies = Object.fromEntries(vehicles.map(vehicle => [vehicle.id,
     serverEconomicStrategy(vehicle.cost, settings.minContributionPerKm,
       input.allowOneWay === undefined ? "умолчание сервера" : "выбор логиста (allowOneWay)",
       vehicle.strategySources ?? {operating:"источник неизвестен",fuel:"источник неизвестен",driver:"источник неизвестен"})]))
-  return { contactPhones, readiness: check, plan, summary, economicStrategies, ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
+  return { contactPhones, readiness: check, plan, summary, economicStrategies, ...(reasons ? {reasons} : {}), ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
 }

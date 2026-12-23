@@ -223,6 +223,7 @@ export function serializeVehiclePlan(item: PlanResult, strategy?: import("./econ
 export function planResponse(result: OptimizerOutput) {
   const base = {
     readiness: result.readiness,
+    ...(result.reasons ? {reasons:result.reasons} : {}),
     ...(result.contactPhones ? { contactPhones: result.contactPhones } : {}),
     ...(result.commercial ? { commercial: result.commercial } : {}),
     ...(process.env.ROUTE_LOGIST_ACTIONS === "1" ? { actions: result.actions ?? [] } : {}),
