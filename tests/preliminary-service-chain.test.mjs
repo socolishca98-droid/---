@@ -352,6 +352,7 @@ test('rate estimate flag is informational, absent by default and never alters ec
   delete process.env.ROUTE_RATE_ESTIMATE;const off=await call();const before=off.commercial.opportunities.find(x=>x.loadId==='B');assert.ok(before);assert.equal('rateEstimate' in before,false)
   process.env.ROUTE_RATE_ESTIMATE='1';const on=await call();const after=on.commercial.opportunities.find(x=>x.loadId==='B');assert.ok(after);assert.equal(after.rateEstimate.status,'insufficient')
   const {rateEstimate,...otherwise}=after;assert.deepEqual(otherwise,before);assert.deepEqual(on.perVehicle[0].recommended.economics,off.perVehicle[0].recommended.economics);assert.deepEqual(on.perVehicle[0].recommended.orderIds,off.perVehicle[0].recommended.orderIds)
+  assert.deepEqual(on.perVehicle.map(v=>v.variants.map(p=>p.orderIds)),off.perVehicle.map(v=>v.variants.map(p=>p.orderIds)))
  }finally{Object.assign(db[1],old);if(oldMode===undefined)delete process.env.ROUTE_COMMERCIAL_MODE;else process.env.ROUTE_COMMERCIAL_MODE=oldMode;if(oldFlag===undefined)delete process.env.ROUTE_RATE_ESTIMATE;else process.env.ROUTE_RATE_ESTIMATE=oldFlag}
 })
 

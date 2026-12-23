@@ -29,3 +29,11 @@ test('React card renders ABC, validates and models four amounts, and remount res
  await render(opportunity,'org2');assert.equal(container.querySelector('input').value,'')
  await React.act(()=>root.unmount())
 })
+test('informational estimate is displayed next to the commercial thresholds',async()=>{
+ const container=document.getElementById('root'),root=createRoot(container)
+ const rateEstimate={status:'estimated',lowPerKm:20,highPerKm:40,count:5,message:'оценка по 5 похожим грузам вашей организации, не рыночная ставка, не гарантия'}
+ await React.act(()=>root.render(React.createElement(CommercialOpportunityCard,{opportunity:{...opportunity,rateEstimate}})))
+ const text=container.textContent,threshold=text.indexOf('На час:'),estimate=text.indexOf('Ориентир: 20–40 ₽/км')
+ assert.ok(threshold>=0&&estimate>threshold);assert.match(text,/оценка по 5 похожим грузам вашей организации, не рыночная ставка, не гарантия/)
+ await React.act(()=>root.unmount())
+})
