@@ -117,6 +117,7 @@ export interface ServerPlan {
 }
 
 export interface ServerVehiclePlan {
+  economicStrategy?: import("./economic-strategy").EconomicStrategy
   vehicleId: string
   organisationId: string
   recommended: ServerPlan | null

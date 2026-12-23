@@ -69,6 +69,7 @@ import type { CommercialReport } from "@/lib/routing/commercial"
 import type { LogistAction } from "@/lib/routing/logist-actions"
 import { CommercialOpportunityCard } from "./commercial-card"
 import { ManualImportPanel } from "./manual-import"
+import { EconomicStrategyLine } from "./economic-strategy"
 import type { ManualImportLoad } from "@/lib/import/orders-csv"
 import { mergePreliminaryInputs, preliminaryEligible, preliminaryPool } from "@/lib/routing/preliminary-pool"
 import { rememberCache, rememberOrder, inheritDiagnosticMetadata, diagnosticRecord, runAvailabilityShadow, isAvailabilityShadowEnabled } from "@/lib/routing/availability-diagnostics"
@@ -5433,6 +5434,7 @@ function RoutePhase({
             </p>
           ) : null}
 
+          {route.economicStrategy && <EconomicStrategyLine strategy={route.economicStrategy} />}
           {route.economicsDetails ? (() => {
             const detail = route.economicsDetails
             const e = detail.economics

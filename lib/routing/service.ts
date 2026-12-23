@@ -47,6 +47,9 @@ import type { DistanceCacheStore, DistanceEngine } from "./distance"
 import { cityKey, cityLookupKey, parseAddress } from "./geo/address"
 import type { LoadOrder, Place, RoutePlan, Vehicle } from "./types"
 
+import { serverEconomicStrategy, type EconomicStrategy } from "./economic-strategy"
+import { districtForRegion, FUEL_PRICE_DATE } from "../fleet/fuel-price"
+
 export interface OptimizerInput {
   organisationId: string
   /** Discovery is test-only until its end-to-end and security checks pass. */
@@ -98,6 +101,7 @@ export interface OptimizerInput {
 }
 
 export interface OptimizerOutput {
+  economicStrategies?: Record<string, EconomicStrategy>
   actions?: LogistAction[]
   discoveredLoads?: BuilderLoad[]
   commercial?: CommercialReport
@@ -260,8 +264,8 @@ async function loadVehicles(
   }
   return (rows as VehicleQueryRow[])
     .filter((row) => row.organizationId)
-    .map((row) =>
-      vehicleFromRow(
+    .map((row) => {
+      const vehicle = vehicleFromRow(
         {
           id: row.id,
           organisationId: row.organizationId as string,
@@ -281,7 +285,11 @@ async function loadVehicles(
         settingsRow,
         base.region
       )
-    )
+      const district = districtForRegion(base.region)
+      vehicle.strategySources = { driver: settingsRow?.driverPayKind ? "правило организации" : "умолчание: водитель в единой ставке", operating: row.operatingCostPerKm != null ? "настройка машины" : settingsRow?.operatingCostPerKm != null ? "настройка организации" : "не задано; в остатке ноль",
+        fuel: `${district ? `региональная цена ${district}` : "средняя по РФ (регион не распознан)"}, срез ${FUEL_PRICE_DATE}` }
+      return vehicle
+    })
 }
 
 interface LoadedPool {
@@ -1145,5 +1153,9 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       agreedIds:[...keepIds], confirmedPickupIds:input.confirmedPickupIds, contactableIds:pool.contactPhones.map(value=>value.id),
       unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], now}))
   }) : undefined
-  return { contactPhones, readiness: check, plan, summary, ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
+  const economicStrategies = Object.fromEntries(vehicles.map(vehicle => [vehicle.id,
+    serverEconomicStrategy(vehicle.cost, settings.minContributionPerKm,
+      input.allowOneWay === undefined ? "умолчание сервера" : "выбор логиста (allowOneWay)",
+      vehicle.strategySources ?? {operating:"источник неизвестен",fuel:"источник неизвестен",driver:"источник неизвестен"})]))
+  return { contactPhones, readiness: check, plan, summary, economicStrategies, ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
 }

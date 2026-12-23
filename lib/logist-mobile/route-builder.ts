@@ -296,6 +296,7 @@ export interface ExcludedLoad {
 }
 
 export interface BuiltRoute {
+  economicStrategy?: import("../routing/economic-strategy").EconomicStrategy
   /** Read-only opportunities for this exact server plan, never a dispatchable plan. */
   commercial?: CommercialReport
   /** Серверная детализация; отсутствует у локальной упрощённой модели. */

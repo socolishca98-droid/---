@@ -220,6 +220,8 @@ export interface CostProfile {
 }
 
 export interface Vehicle {
+  /** Explanatory provenance; never used in optimizer scoring. */
+  strategySources?: import("./economic-strategy").StrategySources
   id: string
   organisationId: string
   plate: string

@@ -190,9 +190,10 @@ export function serializePlan(plan: RoutePlan) {
 }
 
 /** Одна машина в ответе: рекомендация, варианты для экрана и счёт найденного. */
-export function serializeVehiclePlan(item: PlanResult) {
+export function serializeVehiclePlan(item: PlanResult, strategy?: import("./economic-strategy").EconomicStrategy) {
   return {
     vehicleId: item.vehicleId,
+    ...(strategy ? { economicStrategy: strategy } : {}),
     organisationId: item.organisationId,
     recommended: item.recommended ? serializePlan(item.recommended) : null,
     variants: item.variants.slice(0, VARIANTS_PER_VEHICLE).map(serializePlan),
@@ -240,7 +241,7 @@ export function planResponse(result: OptimizerOutput) {
     ok: true as const,
     organisationId: result.plan.organisationId,
     stats: result.plan.stats,
-    perVehicle: result.plan.perVehicle.map(serializeVehiclePlan),
+    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, result.economicStrategies?.[item.vehicleId])),
     // Проверка независимым валидатором — в ответе, а не «в логах»: если правило
     // нарушено, это видно и API, и экрану.
     validations: result.plan.validations.map((entry) => ({

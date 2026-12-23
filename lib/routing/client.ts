@@ -1,3 +1,5 @@
+import { fallbackEconomicStrategy } from "./economic-strategy"
+import { DEFAULT_OPERATING_COST_PER_KM } from "../logist-mobile/route-builder"
 // lib/routing/client.ts
 //
 // Вызов серверного расчёта из экрана помощника.
@@ -178,6 +180,11 @@ export async function requestServerPlan(
       }))
     )
     for (const variant of built) {
+      const vehicle = options.vehicles.find(item => item.id === variant.route.vehicle?.id)
+      variant.route.economicStrategy = fallbackEconomicStrategy({fuelPrice:options.fuelPriceRubPerL,
+        rate:vehicle?.operatingCostPerKm ?? options.operatingCostPerKmRub ?? DEFAULT_OPERATING_COST_PER_KM,
+        rateSource:vehicle?.operatingCostPerKm != null ? "настройка машины" : options.operatingCostPerKmRub != null ? "настройка организации" : "умолчание fallback",
+        threshold:options.minProfitPerKm ?? 25, thresholdSource:options.minProfitPerKm != null ? "опция клиента" : "умолчание fallback"})
       variant.route.reasons.unshift(reason)
       if (safeLoads.length < options.loads.length)
         variant.route.reasons.push(
@@ -383,6 +390,7 @@ export async function requestServerPlan(
 
   // Происхождение цифр — на видном месте в «Почему собрал так».
   for (const variant of variants) {
+    variant.route.economicStrategy = payload.perVehicle?.find(item => item.vehicleId === variant.route.vehicle?.id)?.economicStrategy
     if (commercial) variant.route.commercial = { ...commercial,
       opportunities: commercial.opportunities.filter((item) => item.basePlanId === variant.route.id) }
     if (options.preliminaryMode) {

@@ -326,3 +326,17 @@ test('explicit selected-only empty selection stays empty through actual handler 
  const order=queries.find(([kind,q])=>kind==='order' && q.where?.id)?.[1]
  assert.deepEqual(cache.where.atiLoadId.in,[]);assert.deepEqual(order.where.id.in,[])
 })
+
+test('economic strategy is the actual per-vehicle server and UI projection',async()=>{
+ let response
+ const mapped=await requestServerPlan(opts(ui),async(_url,init)=>{
+  response=await POST({json:async()=>JSON.parse(init.body)})
+  return {ok:response.status===200,status:response.status,json:async()=>response.body}
+ })
+ const strategy=response.body.perVehicle[0].economicStrategy
+ assert.ok(strategy);assert.equal(strategy.name,'server');assert.equal(strategy.threshold.rubPerKm,12)
+ assert.equal(strategy.fuel.rubPerL,81.17);assert.match(strategy.fuel.source,/ЦФО/)
+ assert.equal(strategy.operating.rubPerKm,15);assert.equal(strategy.operating.articles,null)
+ assert.equal(strategy.operating.source,'настройка машины')
+ assert.deepEqual(mapped.variants[0].route.economicStrategy,strategy)
+})
