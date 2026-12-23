@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T19:59:40.626Z",
+  "generatedAt": "2026-12-23T09:20:27.240Z",
   "endpoints": [
     {
       "method": "GET",
@@ -529,6 +529,21 @@
     {
       "method": "POST",
       "route": "/api/logist/routing/draft-loads",
+      "group": "logist"
+    },
+    {
+      "method": "GET",
+      "route": "/api/logist/routing/manual-import",
+      "group": "logist"
+    },
+    {
+      "method": "POST",
+      "route": "/api/logist/routing/manual-import",
+      "group": "logist"
+    },
+    {
+      "method": "DELETE",
+      "route": "/api/logist/routing/manual-import",
       "group": "logist"
     },
     {
@@ -1130,8 +1145,8 @@
   "openApi": {
     "title": "Loginex TMS API",
     "version": "1.0.0",
-    "routes": 157,
-    "methods": 223,
-    "covered": 157
+    "routes": 159,
+    "methods": 228,
+    "covered": 159
   }
 }

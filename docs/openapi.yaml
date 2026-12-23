@@ -1573,6 +1573,46 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/logist/routing/manual-import:
+    get:
+      tags: [logist]
+      summary: logist/routing/manual-import
+      x-source: app/api/logist/routing/manual-import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [logist]
+      summary: logist/routing/manual-import
+      x-source: app/api/logist/routing/manual-import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [logist]
+      summary: logist/routing/manual-import
+      x-source: app/api/logist/routing/manual-import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/logist/routing/plan:
     post:
       tags: [logist]

@@ -1138,7 +1138,7 @@ export default function RouteAssistantPage() {
   }, [])
 
   async function fetchPhone(loadId: string, manualPhone?: string) {
-    if (manualImports.some(load => load.id === loadId)) { toast.error("Контакт импортированной заявки не подтверждён"); return }
+    if (manualImports.some(load => load.id === loadId) || route?.legs.some(leg => leg.load.id === loadId && leg.load.manualImport)) { toast.error("Контакт импортированной заявки не подтверждён"); return }
     if (route?.legs.some(leg => leg.load.id === loadId && leg.load.serverDiscovered)) { toast.error("Действие с найденным грузом пока недоступно"); return }
     if (!scope || contactBusyRef.current) return
     const generation = contactScopeRef.current.generation

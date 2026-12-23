@@ -24,3 +24,15 @@ test('flag off hides block; enabled upload reports, labels own order and deletes
  await React.act(async()=>{[...div.querySelectorAll('button')].find(b=>b.textContent.includes('Удалить')).click();await Promise.resolve();await Promise.resolve()});assert.equal(changes.at(-1).length,0);assert.ok(calls.includes('DELETE'))
  await React.act(async()=>root.unmount())
 })
+
+test('stored repeat upload refreshes the whole tenant set instead of replacing it',async()=>{
+ const first={...item,id:'first'},second={...item,id:'second'};let saved=[first]
+ globalThis.fetch=async (_url,opts)=>{
+  if(opts.method==='POST'){saved=[first,second];return {ok:true,json:async()=>({ok:true,stored:true,accepted:[second],rejected:[],warnings:[]})}}
+  return {ok:true,json:async()=>({enabled:true,stored:true,accepted:saved,maxBytes:1000})}
+ }
+ const root=createRoot(div);await React.act(async()=>{root.render(React.createElement(ManualImportPanel,{scope:'a',onChange}));await Promise.resolve()})
+ await React.act(async()=>{const input=div.querySelector('input');Object.defineProperty(input,'files',{configurable:true,value:[{size:2,arrayBuffer:async()=>new Uint8Array([1,2]).buffer}]});input.dispatchEvent(new window.Event('change',{bubbles:true}));for(let i=0;i<8;i++)await Promise.resolve()})
+ assert.deepEqual(changes.at(-1).map(x=>x.id),['first','second']);assert.match(div.textContent,/Принято: 1 · В наборе: 2/)
+ await React.act(async()=>root.unmount())
+})

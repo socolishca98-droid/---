@@ -21,7 +21,6 @@ import { requireStaffOrganization } from "@/lib/org"
 import { captureRouteError } from "@/lib/sentry"
 import { IDS_MAX, parsePlanRequest, planResponse } from "@/lib/routing/api"
 import { planForOrganisation } from "@/lib/routing/service"
-import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
 // Расчёт на боевом пуле (120 грузов × весь парк) занимает 1–3 с. Запас нужен
@@ -95,6 +94,7 @@ export async function POST(request: NextRequest) {
       manualImportLoads = submitted
       if (process.env.ROUTE_MANUAL_IMPORT_STORE === "1" && input.selectedIds?.length) {
         try {
+          const { prisma } = await import("@/lib/prisma")
           const rows = await prisma.manualImportedLoad.findMany({ where:{organizationId:org.organizationId, source:"manual_import", loadId:{in:input.selectedIds}, expiresAt:{gt:new Date()}}, select:{loadId:true,payload:true}, take:200 })
           const stored = rows.flatMap((row:{loadId:string;payload:string})=>{try { const value:unknown=JSON.parse(row.payload); return value && typeof value === "object" && (value as {organizationId?:unknown}).organizationId===org.organizationId ? [value] : [] } catch { return [] }})
           const storedIds = new Set(rows.map((row:{loadId:string})=>row.loadId))
