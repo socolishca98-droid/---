@@ -15,3 +15,22 @@ test('classifies actual capacity, pickup, retention and body diagnostic strings'
  const {exclusionKind}=await import('../lib/routing/empty-reasons.ts')
  for(const [message,expected] of [['на участке 1 в кузове 21 т при вместимости 20 т','weight'],['на участке 1 в кузове 90 м³ при вместимости 86 м³','volume'],['превышен радиус подъезда к погрузке','radius'],['окно погрузки закрыто','window'],['срок хранения кеша истёк или на границе — требуется обновление','ttl'],['не подходит тип кузова','body']])assert.equal(exclusionKind(message),expected,message)
 })
+test('bounded pre-accounted identities are exclusive with later observed rejection',()=>{
+ const reasons=emptyReasons({beforeAccounting:['pre1','pre2','contact','pre1'],withoutContact:['contact'],skipped:[{id:'known',problems:['окно']}],rejected:[],incomplete:true})
+ assert.equal(reasons.counts.beforeAccounting,2);assert.equal(reasons.counts.noContact,1);assert.equal(reasons.counts.window,1);assert.equal(reasons.total,4)
+ assert.equal(Object.values(reasons.counts).reduce((a,b)=>a+b,0),reasons.total)
+ const html=renderToStaticMarkup(React.createElement(EmptyReasonsPanel,{reasons,contactFilter:false,onClear:()=>{}}));assert.match(html,/2 — отсеяно до учёта/);assert.match(html,/Выборка неполная/)
+})
+test('aggregation converges on explicitly supplied 1000 and 20000 synthetic identities, not unread storage rows',()=>{
+ for (const size of [1000,20000]) {
+  const beforeAccounting=[],withoutContact=[],skipped=[],rejected=[]
+  for (let i=0;i<size;i++) { const id=`synthetic-${i}`; switch(i%4) {
+   case 0:beforeAccounting.push(id);break
+   case 1:withoutContact.push(id);break
+   case 2:skipped.push({id,problems:['срок хранения кеша истёк']});break
+   default:rejected.push({orderId:id,reason:'окно погрузки закрыто'})
+  }}
+  const result=emptyReasons({beforeAccounting,withoutContact,skipped,rejected,incomplete:true})
+  assert.equal(result.total,size);assert.equal(Object.values(result.counts).reduce((a,b)=>a+b,0),size);assert.equal(result.counts.beforeAccounting,size/4)
+ }
+})

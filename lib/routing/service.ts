@@ -303,6 +303,7 @@ interface LoadedPool {
   contactPhones: Array<{ id: string; phone: string }>
   withoutPhone: number
   withoutPhoneIds: string[]
+  beforeAccountingIds: string[]
   observedAtById: Map<string, Date>
   incomplete: boolean
   orders: LoadOrder[]
@@ -672,6 +673,7 @@ async function loadPool(
     contactPhones: [...phones].map(([id, phone]) => ({ id, phone })),
     withoutPhone,
     withoutPhoneIds,
+    beforeAccountingIds: discovery?.beforeAccountingIds ?? [],
     observedAtById,
     incomplete,
     orders,
@@ -914,6 +916,9 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       .filter(({ id, amount }) => keepIds.has(id) && Number.isSafeInteger(amount) && amount > 0 && amount <= 2147483647)
       .map(({ id, amount }) => [id, amount])
   )
+  // A pre-filtered discovery identity may also have a usable own/manual row.
+  // Do not report it as excluded if that later source remained in the pool.
+  const beforeAccountingIds = pool.beforeAccountingIds.filter(id => !pool.orders.some(order => order.id === id))
   const usableOrders = pool.orders
     .filter((order) => !excludeIds.has(order.id))
     .map((order) => {
@@ -1001,7 +1006,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
 
   if (!check.ok || !base) {
     return { contactPhones, readiness: check, plan: null,
-      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
+      reasons: emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
       ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}) }
   }
@@ -1017,7 +1022,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         blockers: [...check.blockers, "До указанного срока не хватает даже времени на подготовку машины."],
       },
       plan: null,
-      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
+      reasons: emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
       ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}),
     }
@@ -1196,7 +1201,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], now}))
   }) : undefined
   const noPlan = !plan.perVehicle.some(item => item.variants.length > 0)
-  const reasons = noPlan ? emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,
+  const reasons = noPlan ? emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,
     rejected:plan.perVehicle.flatMap(item => [...item.rejected,...item.unpriced.map(x=>({orderId:x.orderId,reason:x.reason}))]), incomplete:true}) : undefined
   const economicStrategies = Object.fromEntries(vehicles.map(vehicle => [vehicle.id,
     serverEconomicStrategy(vehicle.cost, settings.minContributionPerKm,

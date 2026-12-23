@@ -63,7 +63,7 @@ async function localEligible(scope: DiscoveryScope, rows: Observation[], exclude
 export async function discoverCandidates(scope: DiscoveryScope | null | undefined, selectedIds: string[], excludedIds: string[], now: Date, detourKm: number, horizonEnd: Date) {
   // A structural caller-supplied scope is not an access grant. Independently
   // fail closed before the first query and revalidate the current grant.
-  const denied = (reason: string) => ({ observations: [] as Observation[], incomplete: false, read: 0, initial: 0, continuation: 0, keys: [] as string[], reason })
+  const denied = (reason: string) => ({ observations: [] as Observation[], incomplete: false, read: 0, initial: 0, continuation: 0, keys: [] as string[], beforeAccountingIds: [] as string[], reason })
   if (process.env.NODE_ENV !== "test" || process.env.ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY !== "1" || process.env.ROUTE_ORG_CACHE_DISCOVERY !== "1" || process.env.ATI_BOARDS_OBSERVATIONS !== "1" || process.env.ROUTE_PRELIMINARY_MODE !== "1") return denied("candidate_scope_disabled")
   if (!scope || [scope.organizationId, scope.generation, scope.scopeId, scope.firmId, scope.contactId].some(value => typeof value !== "string" || value.trim().length === 0)) return denied("candidate_scope_unverified")
   let verified: DiscoveryScope
@@ -126,6 +126,13 @@ export async function discoverCandidates(scope: DiscoveryScope | null | undefine
   })
   const combined = new Map<string, Observation>()
   for (const row of [...initial, ...follow]) if (!combined.has(row.externalId)) combined.set(row.externalId, row)
-  return { observations: [...combined.values()].slice(0, BATCH), incomplete: missingNeeds || new Set(selectedIds).size > BATCH || pages.some(page => page.length > perKey) || initialLatest.incomplete || followLatest.incomplete || needs.size > keys.length || combined.size > BATCH,
+  const observations = [...combined.values()].slice(0, BATCH)
+  // Count only identities actually returned by bounded latest queries. An
+  // unseen SQL-filtered or unread row cannot be assigned a fabricated count.
+  const accepted = new Set(observations.map(row => row.externalId))
+  const beforeAccountingIds = [...new Set([...initialLatest.rows, ...followLatest.rows]
+    .filter(row => !accepted.has(row.externalId) && !excluded.has(row.externalId) && !excluded.has(row.cacheId))
+    .map(row => row.externalId))]
+  return { observations, beforeAccountingIds, incomplete: missingNeeds || new Set(selectedIds).size > BATCH || pages.some(page => page.length > perKey) || initialLatest.incomplete || followLatest.incomplete || needs.size > keys.length || combined.size > BATCH,
     read: initialLatest.read + pages.reduce((sum, page) => sum + page.length, 0) + followLatest.read, initial: initial.length, continuation: follow.length, keys }
 }
