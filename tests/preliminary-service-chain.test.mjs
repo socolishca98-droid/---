@@ -354,3 +354,16 @@ test('rate estimate flag is informational, absent by default and never alters ec
   const {rateEstimate,...otherwise}=after;assert.deepEqual(otherwise,before);assert.deepEqual(on.perVehicle[0].recommended.economics,off.perVehicle[0].recommended.economics);assert.deepEqual(on.perVehicle[0].recommended.orderIds,off.perVehicle[0].recommended.orderIds)
  }finally{Object.assign(db[1],old);if(oldMode===undefined)delete process.env.ROUTE_COMMERCIAL_MODE;else process.env.ROUTE_COMMERCIAL_MODE=oldMode;if(oldFlag===undefined)delete process.env.ROUTE_RATE_ESTIMATE;else process.env.ROUTE_RATE_ESTIMATE=oldFlag}
 })
+
+test('malformed optional estimate cannot break or replace a valid commercial result',async()=>{
+ const old=process.env.ROUTE_COMMERCIAL_MODE,dbOld={...db[1]}
+ try{
+  process.env.ROUTE_COMMERCIAL_MODE='1';Object.assign(db[1],{price:null,priceRaw:null,priceStatus:null})
+  const loads=[A,{...B,priceRub:null,priceStatus:'UNKNOWN'},C]
+  const result=await requestServerPlan({...opts(loads),commercialMode:true},async(_url,init)=>{
+   const response=await POST({json:async()=>JSON.parse(init.body)});response.body.commercial.opportunities[0].rateEstimate={status:'estimated',count:5,lowPerKm:{bad:true},highPerKm:20,message:{bad:true}}
+   return {ok:response.status===200,status:response.status,json:async()=>response.body}
+  })
+  assert.ok(result.variants.length);assert.equal(result.commercial.opportunities.length,1);assert.equal(result.commercial.opportunities[0].rateEstimate,undefined)
+ }finally{Object.assign(db[1],dbOld);if(old===undefined)delete process.env.ROUTE_COMMERCIAL_MODE;else process.env.ROUTE_COMMERCIAL_MODE=old}
+})

@@ -7,8 +7,8 @@ export function exclusionKind(text:string):ExclusionKind {
  if(/контакт|телефон/.test(s))return 'noContact'
  if(/актуальност|срок хранения|ttl|ист[её]к|просроч/.test(s))return 'ttl'
  if(/окн|дата|время погруз|срок погруз/.test(s))return 'window'
- if(/масс|вес|грузоподъ[её]мн/.test(s))return 'weight'
- if(/объ[её]м|кубатур/.test(s))return 'volume'
+ if(/масс|вес|грузоподъ[её]мн|в кузове\s+[\d.,]+\s*т(?:\s|$)/.test(s))return 'weight'
+ if(/объ[её]м|кубатур|в кузове\s+[\d.,]+\s*м[³3]/.test(s))return 'volume'
  if(/радиус|подъезд.*км|дальше.*км/.test(s))return 'radius'
  if(/кузов|тип транспорта/.test(s))return 'body'
  return 'other'
@@ -24,5 +24,5 @@ export function emptyReasons(input:{withoutContact:readonly string[];skipped:rea
 export function formatEmptyReasons(reasons:EmptyReasons):string {
  const labels:Record<ExclusionKind,string>={noContact:'без подтверждённого контакта',window:'окно',ttl:'истёкший или неизвестный срок',weight:'масса',volume:'объём',radius:'радиус',body:'кузов',other:'другие причины'}
  const parts=(Object.keys(labels) as ExclusionKind[]).filter(k=>reasons.counts[k]>0).map(k=>`${reasons.counts[k]} — ${labels[k]}`)
- return reasons.total?`Не показано ${reasons.total} грузов по учтённым причинам: ${parts.join(', ')}.${reasons.incomplete?' Выборка неполная.':''}`:'Учтённых исключений нет; причина отсутствия маршрута может быть в других ограничениях.'
+ return reasons.total?`Не показано ${reasons.total} грузов по учтённым причинам: ${parts.join(', ')}.${reasons.incomplete?' Выборка неполная.':''}`:`Учтённых исключений нет; причина отсутствия маршрута может быть в других ограничениях.${reasons.incomplete?' Выборка неполная.':''}`
 }

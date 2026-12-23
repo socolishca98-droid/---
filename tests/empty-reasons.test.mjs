@@ -10,3 +10,8 @@ test('reason projection does not alter available response data',()=>{
  const input={readiness:{blockers:['нет']},plan:null,summary:{},reasons:emptyReasons({withoutContact:['a'],skipped:[],rejected:[],incomplete:false})}
  const a=planResponse(input),b=planResponse({...input,reasons:undefined});const {reasons,...rest}=a;assert.deepEqual(rest,b);assert.equal(reasons.total,1)
 })
+
+test('classifies actual capacity, pickup, retention and body diagnostic strings',async()=>{
+ const {exclusionKind}=await import('../lib/routing/empty-reasons.ts')
+ for(const [message,expected] of [['на участке 1 в кузове 21 т при вместимости 20 т','weight'],['на участке 1 в кузове 90 м³ при вместимости 86 м³','volume'],['превышен радиус подъезда к погрузке','radius'],['окно погрузки закрыто','window'],['срок хранения кеша истёк или на границе — требуется обновление','ttl'],['не подходит тип кузова','body']])assert.equal(exclusionKind(message),expected,message)
+})

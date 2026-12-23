@@ -83,6 +83,18 @@ function safeCommercial(value: CommercialReport | undefined): CommercialReport |
     Number.isSafeInteger(item.thresholds.trip) && (item.thresholds.perKm === null || Number.isSafeInteger(item.thresholds.perKm)) &&
     (item.thresholds.perHour === null || Number.isSafeInteger(item.thresholds.perHour)) &&
     Array.isArray(item.requirements) && item.requirements.every((reason) => typeof reason === "string"))
+  const safeOpportunities = opportunities.map((item) => {
+    const estimate = item.rateEstimate
+    if (estimate === undefined) return item
+    const valid = estimate && typeof estimate.message === "string" &&
+      Number.isSafeInteger(estimate.count) && estimate.count >= 0 &&
+      (estimate.status === "insufficient" ||
+       (estimate.status === "estimated" && Number.isFinite(estimate.lowPerKm) && Number.isFinite(estimate.highPerKm) &&
+        estimate.lowPerKm >= 0 && estimate.highPerKm >= estimate.lowPerKm))
+    if (valid) return item
+    const { rateEstimate: _discard, ...rest } = item
+    return rest
+  })
   const available = value.available.filter((item) => item && item.identity &&
     (item.identity.kind === "cache" || item.identity.kind === "order" || item.identity.kind === "manual_import") && typeof item.identity.internalId === "string" &&
     typeof item.loadId === "string" && typeof item.from === "string" && typeof item.to === "string")
@@ -91,7 +103,7 @@ function safeCommercial(value: CommercialReport | undefined): CommercialReport |
     attempts: count(value.attempts), elapsedMs: count(value.elapsedMs),
     ...(typeof value.baseElapsedMs === "number" && Number.isFinite(value.baseElapsedMs) ? { baseElapsedMs: value.baseElapsedMs } : {}),
     incomplete: value.incomplete === true || opportunities.length !== value.opportunities.length || available.length !== value.available.length,
-    reason: typeof value.reason === "string" ? value.reason : null, opportunities, available }
+    reason: typeof value.reason === "string" ? value.reason : null, opportunities: safeOpportunities, available }
 }
 
 /**

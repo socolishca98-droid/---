@@ -1001,7 +1001,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
 
   if (!check.ok || !base) {
     return { contactPhones, readiness: check, plan: null,
-      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:pool.incomplete}),
+      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
       ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}) }
   }
@@ -1017,7 +1017,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         blockers: [...check.blockers, "До указанного срока не хватает даже времени на подготовку машины."],
       },
       plan: null,
-      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:pool.incomplete}),
+      reasons: emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
       ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}),
     }
@@ -1197,7 +1197,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   }) : undefined
   const noPlan = !plan.perVehicle.some(item => item.variants.length > 0)
   const reasons = noPlan ? emptyReasons({withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,
-    rejected:plan.perVehicle.flatMap(item => [...item.rejected,...item.unpriced.map(x=>({orderId:x.orderId,reason:x.reason}))]), incomplete:pool.incomplete}) : undefined
+    rejected:plan.perVehicle.flatMap(item => [...item.rejected,...item.unpriced.map(x=>({orderId:x.orderId,reason:x.reason}))]), incomplete:true}) : undefined
   const economicStrategies = Object.fromEntries(vehicles.map(vehicle => [vehicle.id,
     serverEconomicStrategy(vehicle.cost, settings.minContributionPerKm,
       input.allowOneWay === undefined ? "умолчание сервера" : "выбор логиста (allowOneWay)",
