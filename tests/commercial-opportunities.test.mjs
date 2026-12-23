@@ -140,3 +140,38 @@ test('planner distance context preserves directed OSRM/store measurements withou
   console.log('WORKPLACE-DISTANCE',JSON.stringify({mode,before,base:p.recommended.segments.map(x=>({from:x.from.city,to:x.to.city,kind:x.kind,km:x.km,hours:x.hours,source:x.source})),potential:result.opportunities[0].potential,requirements:result.opportunities[0].requirements,thresholds:result.opportunities[0].thresholds,offers:result.opportunities.length,attempts:result.attempts,incomplete:result.incomplete}))
  }
 })
+
+test('commercial shortlist is deterministic, examines useful backhauls beyond old 24, and reports synthetic market counts',async()=>{
+ const {rankCommercialCandidates}=await import('../lib/routing/commercial-shortlist.ts')
+ const {straightKm}=await import('../lib/routing/distance.ts')
+ const required={...settings,returnMode:'required'}, base=(await planVehicle({orders:[A],vehicles:[vehicle],settings:required,regions,now,requestBudget:0},vehicle)).recommended
+ assert.ok(base);assert.equal(base.returned.kind,'empty')
+ const pickup={...r,id:'near-ryazan',point:{lat:r.point.lat+.05,lng:r.point.lng+.05}}
+ const local={...m,id:'local',point:{lat:m.point.lat+.001,lng:m.point.lng+.001}}
+ const localEnd={...m,id:'local-end',point:{lat:m.point.lat+.02,lng:m.point.lng+.02}}
+ const legacy=(all)=>[...all].sort((a,b)=>{
+  const proximity=c=>Math.min(...[vehicle.homeBase,...base.stops.map(s=>s.place)].map(p=>straightKm(p.point,c.order.pickup.point)))
+  return proximity(a)-proximity(b)||a.order.id.localeCompare(b.order.id)
+ })
+ const counts=[]
+ for(const [market,useful] of [[200,50],[300,90],[600,180]]){
+  const rows=Array.from({length:market},(_,i)=>{
+   const isUseful=Math.floor((i+1)*useful/market)>Math.floor(i*useful/market)
+   const id=`${isUseful?'useful':'local'}-${String(i).padStart(4,'0')}`
+   return candidate({...B,id,pickup:isUseful?pickup:local,delivery:isUseful?m:localEnd,exchangeKm:isUseful?220:5,window:{pickup:{},delivery:{}}},{identity:{kind:'cache',internalId:'cache-'+id}})
+  })
+  // Simulate the established 200-item client boundary, without increasing it.
+  const pool=Array.from({length:Math.min(200,market)},(_,i)=>rows[Math.floor(i*market/Math.min(200,market))])
+  const engine=new DistanceEngine({regions,requestBudget:0})
+  const a=rankCommercialCandidates(pool,base,vehicle,required,engine).slice(0,24).map(x=>x.order.id)
+  const b=rankCommercialCandidates([...pool].reverse(),base,vehicle,required,new DistanceEngine({regions,requestBudget:0})).slice(0,24).map(x=>x.order.id)
+  assert.deepEqual(a,b);assert.ok(legacy(pool).slice(0,24).every(x=>x.order.id.startsWith('local-')))
+  assert.ok(a.some(id=>id.startsWith('useful-')))
+  const check=(list)=>commercialOpportunities({...input,orders:[A,...pool.map(x=>x.order)],settings:required,base,candidates:list,maxMs:500,attemptLimit:160})
+  const before=check(legacy(pool).slice(0,24)),after=check(pool)
+  const usefulFound=report=>report.opportunities.filter(o=>o.loadId.startsWith('useful-')&&o.potential.emptyKm<o.base.emptyKm).length
+  counts.push({market,useful,pool:pool.length,before:usefulFound(before),after:usefulFound(after),checkedBefore:before.checked,checkedAfter:after.checked})
+  assert.ok(usefulFound(after)>=usefulFound(before))
+ }
+ console.log('SHORTLIST-SYNTHETIC',JSON.stringify(counts))
+})

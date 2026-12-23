@@ -1,8 +1,9 @@
 // Bounded, read-only comparison of a validated base plan with one unpriced
 // insertion. No network, persistence, price prediction or execution authority.
 import { materialize, type BuildContext } from "./builder"
+import { rankCommercialCandidates } from "./commercial-shortlist"
 import { compatible } from "./compatibility"
-import { DistanceEngine, straightKm } from "./distance"
+import { DistanceEngine } from "./distance"
 import { orderWindowProblem } from "./time"
 import { validatePlan } from "./validator"
 import type { CapacityMove } from "./capacity"
@@ -190,7 +191,7 @@ export function commercialOpportunities(input: {
     report.incomplete = true
     report.reason = "Часть грузов исключена: одинаковый идентификатор точки имеет разные координаты или регионы."
   }
-  const ranked = input.candidates.filter(({order, identity, expiresAt}) =>
+  const eligible = input.candidates.filter(({order, identity, expiresAt}) =>
     !conflicting.has(order.pickup.id) && !conflicting.has(order.delivery.id) &&
     validPoint(order.pickup.point) && validPoint(order.delivery.point) &&
     order.organisationId === input.vehicle.organisationId && !base.orderIds.includes(order.id) &&
@@ -198,13 +199,12 @@ export function commercialOpportunities(input: {
       (rateStatus(order.rate) === "UNKNOWN" || rateStatus(order.rate) === "NEGOTIATION_REQUIRED"))) &&
     !orderWindowProblem(order, input.now) && compatible(order, input.vehicle).fits &&
     (identity.kind === "order" || (expiresAt !== null && expiresAt.getTime() > input.availabilityNow()))
-  ).map((candidate) => ({ candidate, proximity: Math.min(...[input.vehicle.homeBase, ...base.stops.map((s) => s.place)]
-    .map((place) => straightKm(place.point, candidate.order.pickup.point))) }))
-    .sort((a,b) => a.proximity - b.proximity || a.candidate.order.id.localeCompare(b.candidate.order.id))
+  )
+  const ranked = rankCommercialCandidates(eligible, base, input.vehicle, input.settings, distance)
   const selected = ranked.slice(0, limit)
   report.shortlisted = selected.length
   if (selected.length < ranked.length) report.incomplete = true
-  for (const {candidate} of selected) {
+  for (const candidate of selected) {
     if (report.attempts >= budget || performance.now() - start >= maxMs) { report.incomplete = true; break }
     // UNKNOWN zero is used only in this private fixed-sequence materialization;
     // the candidate never enters the ordinary optimizer or the returned revenue.
