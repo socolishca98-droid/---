@@ -67,6 +67,9 @@ export interface PlanInput {
   settings: Settings
   regions: RegionParams[]
   now: Date
+  /** Optional empty-vehicle start for a continuation. The caller must bound
+   * the remaining horizon and validate the combined route separately. */
+  startState?: { place: Place; availableAt: Date }
   /** Адрес СВОЕГО OSRM; пусто — своего сервера нет */
   osrmUrl?: string | null
   /**
@@ -143,6 +146,13 @@ function likelyPairs(orders: LoadOrder[], vehicles: Vehicle[]) {
 
 /** План для одной машины. */
 export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<PlanResult> {
+  if (input.startState) {
+    const { place, availableAt } = input.startState
+    if (!place || !(availableAt instanceof Date) || !Number.isFinite(availableAt.getTime())) throw new Error("invalid_start_state")
+    // Preserve the actual destination when the continuation starts elsewhere.
+    vehicle = { ...vehicle, homeBase: place, returnBase: vehicle.returnBase ?? vehicle.homeBase }
+    input = { ...input, now: availableAt, settings: { ...input.settings, preparationHours: 0 } }
+  }
   const startedAt = Date.now()
   const exactLimit = Math.min(20, Math.max(1, Math.floor(input.exactLimit ?? 12)))
   const stats = emptyStats(exactLimit)
