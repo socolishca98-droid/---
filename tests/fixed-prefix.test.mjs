@@ -35,6 +35,7 @@ test('stitch reports conflicts, nonprefix, TTL and foreign tenant',async()=>{
 test('validator rejects reset when total-rest rule still requires more rest',async()=>{
  const {original,remainder,ctx}=await setup();const result=stitchPlan(original,[1],['C'],remainder,ctx)
  assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.some(x=>x.toLowerCase().includes('отдых')))
+ console.log('LONG-RESET-REJECTED',JSON.stringify({originalHours:original.schedule.drivingHours,originalRest:original.schedule.restHours,remainderHours:remainder.schedule.drivingHours,remainderRest:remainder.schedule.restHours,issues:result.issues}))
 })
 test('orchestration refuses unsupported nonzero counters and retains prefix if nothing remains',async()=>{
  const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
