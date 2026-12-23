@@ -145,6 +145,7 @@ export interface BuildRouteOptions {
   /** Explicit opt-in: proposals only, never execution authorization. */
   preliminaryMode?: boolean
   manualImportLoads?: readonly import("../import/orders-csv").ManualImportLoad[]
+  confirmedPickupIds?: readonly string[]
   candidateScope?: "SELECTED_ONLY" | "ORG_CACHE_DISCOVERY"
   commercialMode?: boolean
   preliminaryOrganizationId?: string

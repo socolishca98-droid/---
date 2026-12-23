@@ -3,6 +3,7 @@ import type { CandidateScope } from "./api"
 import { discoverCandidates, requireDiscoveryScope, DiscoveryError, type DiscoveryScope } from "./candidate-discovery"
 import type { BuilderLoad } from "../logist-mobile/route-builder"
 import { manualImportPool } from "./manual-import-pool"
+import { logistActions, type LogistAction } from "./logist-actions"
 // lib/routing/service.ts
 //
 // Серверный слой: собрать данные организации и посчитать план.
@@ -44,7 +45,7 @@ import { planFleet, type FleetPlan, type PlanInput } from "./index"
 import { loadPlaces as loadPlacesGeo, regionOfCity as regionOfCityFromSource, type GeoSource } from "./geo/places"
 import type { DistanceCacheStore, DistanceEngine } from "./distance"
 import { cityKey, cityLookupKey, parseAddress } from "./geo/address"
-import type { LoadOrder, Place, Vehicle } from "./types"
+import type { LoadOrder, Place, RoutePlan, Vehicle } from "./types"
 
 export interface OptimizerInput {
   organisationId: string
@@ -82,6 +83,7 @@ export interface OptimizerInput {
   /** Считать только под эту машину (выбор логиста). Чужая машина игнорируется. */
   vehicleId?: string
   selectedIds?: string[]
+  confirmedPickupIds?: string[]
   /** Internal, transient request-scoped CSV data; not wired to the public API. */
   manualImportLoads?: unknown
   contactableOnly?: boolean
@@ -96,6 +98,7 @@ export interface OptimizerInput {
 }
 
 export interface OptimizerOutput {
+  actions?: LogistAction[]
   discoveredLoads?: BuilderLoad[]
   commercial?: CommercialReport
   contactPhones?: Array<{ id: string; phone: string }>
@@ -1135,5 +1138,12 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     if (current.generation !== discoveryScope.generation || current.scopeId !== discoveryScope.scopeId) throw new DiscoveryError("candidate_scope_changed")
   }
   const visibleIds = new Set(plan.perVehicle.flatMap(item => [item.recommended, ...item.variants.slice(0, 3)].flatMap(variant => variant?.orderIds ?? [])))
-  return { contactPhones, readiness: check, plan, summary, ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
+  const actions = process.env.ROUTE_LOGIST_ACTIONS === "1" ? plan.perVehicle.flatMap(item => {
+    const visible = [item.recommended, ...item.variants.slice(0,3)].filter((p): p is RoutePlan => !!p)
+    const unique = [...new Map(visible.map(p => [p.id,p])).values()]
+    return unique.flatMap(chosen => logistActions({plan:chosen, alternatives:item.variants, orders:usableOrders,
+      agreedIds:[...keepIds], confirmedPickupIds:input.confirmedPickupIds, contactableIds:pool.contactPhones.map(value=>value.id),
+      unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], now}))
+  }) : undefined
+  return { contactPhones, readiness: check, plan, summary, ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
 }

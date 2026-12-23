@@ -224,6 +224,7 @@ export function planResponse(result: OptimizerOutput) {
     readiness: result.readiness,
     ...(result.contactPhones ? { contactPhones: result.contactPhones } : {}),
     ...(result.commercial ? { commercial: result.commercial } : {}),
+    ...(process.env.ROUTE_LOGIST_ACTIONS === "1" ? { actions: result.actions ?? [] } : {}),
     ...(result.discoveredLoads ? { discoveredLoads: result.discoveredLoads } : {}),
     summary: result.summary,
   }

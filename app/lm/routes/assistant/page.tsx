@@ -66,6 +66,7 @@ import { findRegionByNameLocal } from "@/lib/ati/regions"
 import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
 import type { CommercialReport } from "@/lib/routing/commercial"
+import type { LogistAction } from "@/lib/routing/logist-actions"
 import { CommercialOpportunityCard } from "./commercial-card"
 import { ManualImportPanel } from "./manual-import"
 import type { ManualImportLoad } from "@/lib/import/orders-csv"
@@ -380,6 +381,7 @@ export default function RouteAssistantPage() {
    * Логист выбирает сам — помощник не решает за него.
    */
   const [variants, setVariants] = useState<RouteVariant[]>([])
+  const [logistActions, setLogistActions] = useState<LogistAction[]>([])
   const [commercialResult, setCommercialResult] = useState<CommercialReport | null>(null)
   const [buildFailure, setBuildFailure] = useState<string | null>(null)
   const [variantIndex, setVariantIndex] = useState(0)
@@ -536,6 +538,7 @@ export default function RouteAssistantPage() {
   const remoteProblem = useRef<"conflict" | "error" | null>(null)
   const remoteWriter = useRef<DraftWriter<AssistantDraft> | null>(null)
   const scope = user?.id && organization?.id ? assistantDraftKey(organization.id, user.id) : null
+  useEffect(() => { setLogistActions([]) }, [scope])
   const currentScopeRef = useRef(scope)
   currentScopeRef.current = scope
 
@@ -1806,6 +1809,7 @@ export default function RouteAssistantPage() {
       } catch { /* Diagnostics must never interrupt the working request. */ }
       const outcome = await requestServerPlan(planOptions, undefined, selectionShadow)
       if (!isCurrent()) return
+      setLogistActions(outcome.actions ?? [])
       // The entire result is a proposal until each load is agreed and has a known phone.
       // Planning itself never opens contacts.
       setSuggestedContacts([])
@@ -2987,6 +2991,7 @@ export default function RouteAssistantPage() {
   return (
     <>
       <ManualImportPanel scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""} onChange={setManualImports} />
+      {route && logistActions.some(action => action.planId === route.id) && <section className="m-3 rounded-lg border p-3" aria-label="Действия логиста"><h2 className="font-semibold">Действия логиста</h2><ol>{logistActions.filter(action => action.planId === route.id).map((action,index)=><li key={`${action.kind}:${action.orderId}:${index}`} className="mt-2 text-sm">{action.what}{action.orderId ? ` · ${action.orderId}` : ""}. Остаток: {action.netIfDone === null ? "неизвестен" : `${action.netIfDone} ₽`}; при отказе: {action.netIfRefused === null ? "альтернатива не найдена" : `${action.netIfRefused} ₽`}.{action.alternativeOrderIds.length > 0 ? ` Замена: ${action.alternativeOrderIds.join(", ")}.` : ""}{action.confirmedLegsRemaining.length > 0 ? ` Сохраняются подтверждённые плечи: ${action.confirmedLegsRemaining.join(", ")}.` : ""}{action.states.length > 0 ? ` Состояния: ${action.states.map(state => ({economic:"экономически интересный",contactable:"контактный",agreed:"согласованный",pickup_confirmed:"подтверждённый погрузкой"})[state]).join(", ")}.` : ""}</li>)}</ol><p className="text-xs">Сравнение только уже построенных вариантов, не прогноз сделки.</p></section>}
       {PRELIMINARY_MODE && process.env.NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY === "1" && <label className="block p-3"><input type="checkbox" checked={discoveryEnabled} onChange={(event) => setDiscoveryEnabled(event.target.checked)} /> Искать продолжение среди подтверждённых наблюдений организации (только тестовая среда)</label>}
       {PRELIMINARY_MODE && <div role="status" className="p-3 bg-amber-100 text-amber-950">Предварительный маршрут. Необходимо подтвердить возможность погрузки. Для грузов с истёкшим или неизвестным TTL требуется обновление данных. Отправка недоступна.</div>}
       <Dialog

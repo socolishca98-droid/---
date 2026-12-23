@@ -78,6 +78,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, message: "Некорректный список грузов" }, { status: 400 })
     }
 
+    if (process.env.ROUTE_LOGIST_ACTIONS === "1" && body.confirmedPickupIds !== undefined &&
+      (!Array.isArray(body.confirmedPickupIds) || body.confirmedPickupIds.length > IDS_MAX ||
+       !body.confirmedPickupIds.every((id:unknown) => typeof id === "string" && input.selectedIds?.includes(id)))) {
+      return NextResponse.json({ok:false,message:"Некорректные подтверждённые грузы"},{status:400})
+    }
     let manualImportLoads: unknown[] = []
     if (process.env.ROUTE_MANUAL_IMPORT === "1") {
       if (body.manualImportLoads !== undefined && (!Array.isArray(body.manualImportLoads) || body.manualImportLoads.length > 200)) {
@@ -113,6 +118,7 @@ export async function POST(request: NextRequest) {
       agreedPrices: input.agreedPrices,
       vehicleId: input.vehicleId,
       selectedIds: input.selectedIds,
+      ...(process.env.ROUTE_LOGIST_ACTIONS === "1" && Array.isArray(body.confirmedPickupIds) ? {confirmedPickupIds:body.confirmedPickupIds} : {}),
       ...(process.env.ROUTE_MANUAL_IMPORT === "1" ? { manualImportLoads } : {}),
       contactableOnly: input.contactableOnly,
       bodyOverrideIds: input.bodyOverrideIds,

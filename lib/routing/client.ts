@@ -36,6 +36,7 @@ export interface ServerPlanOutcome {
   /** Что сказать логисту про происхождение цифр */
   note: string
   commercial?: CommercialReport
+  actions?: import("./logist-actions").LogistAction[]
 }
 
 interface ServerPlanResponse {
@@ -49,6 +50,7 @@ interface ServerPlanResponse {
   preliminaryUserId?: string
   commercial?: CommercialReport
   discoveredLoads?: BuilderLoad[]
+  actions?: import("./logist-actions").LogistAction[]
 }
 
 // A network outage cannot establish that the server has enabled this mode.
@@ -231,6 +233,7 @@ export async function requestServerPlan(
   const body = {
     candidateScope: options.preliminaryMode && options.candidateScope === "ORG_CACHE_DISCOVERY" ? "ORG_CACHE_DISCOVERY" as const : "SELECTED_ONLY" as const,
     ...(options.preliminaryMode ? { preliminaryMode: true } : {}),
+    ...(options.confirmedPickupIds?.length ? {confirmedPickupIds:options.confirmedPickupIds} : {}),
     ...(options.preliminaryMode && options.commercialMode ? { commercialMode: true } : {}),
     contactableOnly: options.contactableOnly === true,
     ...(options.manualImportLoads?.length ? { manualImportLoads: options.manualImportLoads.filter(item => orderedLoads.some(load => load.id === item.id)) } : {}),
@@ -395,5 +398,5 @@ export async function requestServerPlan(
         `Для серверного расчёта взято ${orderedLoads.length} из ${options.loads.length} грузов`
       )
   }
-  return { variants, origin: "server", note: SERVER_NOTE, ...(commercial ? { commercial } : {}) }
+  return { variants, origin: "server", note: SERVER_NOTE, ...(commercial ? { commercial } : {}), ...(Array.isArray(payload.actions) ? {actions:payload.actions} : {}) }
 }
