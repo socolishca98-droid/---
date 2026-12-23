@@ -11,7 +11,7 @@ import { rateStatus } from "../pricing/status"
 
 export interface CommercialCandidate {
   order: LoadOrder
-  identity: { kind: "cache" | "order"; internalId: string }
+  identity: { kind: "cache" | "order" | "manual_import"; internalId: string }
   /** null for independent Order; cache retention must be current. */
   expiresAt: Date | null
 }
@@ -116,7 +116,7 @@ export function commercialOpportunities(input: {
   const report: CommercialReport = { candidates: input.candidates.length, shortlisted: 0, checked: 0, attempts: 0,
     elapsedMs: 0, incomplete: false, reason: null,
     available: input.candidates.filter((c) => c.order.organisationId === input.vehicle.organisationId &&
-      (c.identity.kind !== "cache" || (c.expiresAt !== null && c.expiresAt.getTime() > input.availabilityNow())))
+      (c.identity.kind === "order" || (c.expiresAt !== null && c.expiresAt.getTime() > input.availabilityNow())))
       .slice(0, 24).map((c) => ({ identity: c.identity, loadId: c.order.id, from: c.order.pickup.city, to: c.order.delivery.city })),
     opportunities: [] }
   const finish = () => { report.elapsedMs = Math.round((performance.now() - start) * 10) / 10; return report }
@@ -196,7 +196,7 @@ export function commercialOpportunities(input: {
     (rateStatus(order.rate) === "ESTIMATED" || (order.rate.amount === 0 &&
       (rateStatus(order.rate) === "UNKNOWN" || rateStatus(order.rate) === "NEGOTIATION_REQUIRED"))) &&
     !orderWindowProblem(order, input.now) && compatible(order, input.vehicle).fits &&
-    (identity.kind !== "cache" || (expiresAt !== null && expiresAt.getTime() > input.availabilityNow()))
+    (identity.kind === "order" || (expiresAt !== null && expiresAt.getTime() > input.availabilityNow()))
   ).map((candidate) => ({ candidate, proximity: Math.min(...[input.vehicle.homeBase, ...base.stops.map((s) => s.place)]
     .map((place) => straightKm(place.point, candidate.order.pickup.point))) }))
     .sort((a,b) => a.proximity - b.proximity || a.candidate.order.id.localeCompare(b.candidate.order.id))
@@ -257,7 +257,7 @@ export function commercialOpportunities(input: {
         (snap.distanceKm === snapshot(best.plan).distanceKm && snap.durationHours < snapshot(best.plan).durationHours))
         best = { plan: result, insertion: i }
     }
-    if (!best || (candidate.identity.kind === "cache" && (!candidate.expiresAt || candidate.expiresAt.getTime() <= input.availabilityNow()))) continue
+    if (!best || (candidate.identity.kind !== "order" && (!candidate.expiresAt || candidate.expiresAt.getTime() <= input.availabilityNow()))) continue
     const potential = snapshot(best.plan)
     const trip = minimumRate(original.netCommitted, potential.netCommitted)
     if (trip === null || ![original.distanceKm,original.durationHours,potential.distanceKm,potential.durationHours].every(Number.isFinite)) continue

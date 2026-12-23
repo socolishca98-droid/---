@@ -106,6 +106,8 @@ export interface BuilderLoad {
   /** Собственный заказ компании (не с биржи ATI). */
   isOwnOrder?: boolean
   serverDiscovered?: boolean
+  /** Independent customer import, never an ATI contact. */
+  manualImport?: boolean
 }
 
 /** Машина автопарка, какая нужна билдеру. */
@@ -142,6 +144,7 @@ export interface BuilderVehicle {
 export interface BuildRouteOptions {
   /** Explicit opt-in: proposals only, never execution authorization. */
   preliminaryMode?: boolean
+  manualImportLoads?: readonly import("../import/orders-csv").ManualImportLoad[]
   candidateScope?: "SELECTED_ONLY" | "ORG_CACHE_DISCOVERY"
   commercialMode?: boolean
   preliminaryOrganizationId?: string

@@ -67,6 +67,8 @@ import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
 import type { CommercialReport } from "@/lib/routing/commercial"
 import { CommercialOpportunityCard } from "./commercial-card"
+import { ManualImportPanel } from "./manual-import"
+import type { ManualImportLoad } from "@/lib/import/orders-csv"
 import { mergePreliminaryInputs, preliminaryEligible, preliminaryPool } from "@/lib/routing/preliminary-pool"
 import { rememberCache, rememberOrder, inheritDiagnosticMetadata, diagnosticRecord, runAvailabilityShadow, isAvailabilityShadowEnabled } from "@/lib/routing/availability-diagnostics"
 import { assistantExpectedPoints, assistantOperations } from "@/lib/routing/assistant-send"
@@ -247,6 +249,7 @@ type LoadsResponse = {
 export default function RouteAssistantPage() {
   const router = useRouter()
   const { user, organization } = useStaffSession()
+  const [manualImports, setManualImports] = useState<ManualImportLoad[]>([])
   const preliminarySession = useMemo(() => ({}), [user?.id, organization?.id])
   const [focusOrder, setFocusOrder] = useState<{
     id: string
@@ -952,6 +955,14 @@ export default function RouteAssistantPage() {
           toPoint: row.toPoint ?? null,
           ...(PRELIMINARY_MODE ? { source: row.source } : { source: row.source ?? "boards" }),
         }, row)),
+      ...manualImports.filter(load => load.organizationId === organization?.id).map((load): BuilderLoad => ({
+        id:load.id,loadId:load.id,organizationId:load.organizationId,availabilityOrigin:"external",manualImport:true,
+        fromCity:load.routeFrom,toCity:load.routeTo,fromPoint:load.pickup.point,toPoint:load.delivery.point,
+        weightKg:load.weight,volumeM3:load.volume,cargoType:null,truckType:load.truckType,priceRub:load.price,
+        priceStatus:load.priceStatus,priceWithNds:null,distanceKm:null,firmName:load.customer,firmUrl:null,contactPhone:null,
+        scannedAt:load.scannedAt,expiresAt:load.expiresAt,loadingDate:load.loadingDate,status:"new",
+        pickupWindow:{from:load.loadingDate,...(load.loadingEnd?{to:load.loadingEnd}:{})},
+      })),
       ...(ownOrdersState.data?.orders ?? [])
         .filter((order) => !order.routeId && !["delivered", "cancelled", "rejected", "expired"].includes(order.status))
         .map((order) => rememberOrder({
@@ -982,7 +993,7 @@ export default function RouteAssistantPage() {
           ownAssignedVehicleId: order.assignedVehicleId,
         }, order)),
     ],
-    [loadsState.data, wideLoadsState.data, ownOrdersState.data]
+    [loadsState.data, wideLoadsState.data, ownOrdersState.data, manualImports, organization?.id]
   )
   const vehicles = useMemo<BuilderVehicle[]>(() => {
     // У машин часто не заполнен паспортный расход — прибыль тогда нечем
@@ -1124,6 +1135,7 @@ export default function RouteAssistantPage() {
   }, [])
 
   async function fetchPhone(loadId: string, manualPhone?: string) {
+    if (manualImports.some(load => load.id === loadId)) { toast.error("Контакт импортированной заявки не подтверждён"); return }
     if (route?.legs.some(leg => leg.load.id === loadId && leg.load.serverDiscovered)) { toast.error("Действие с найденным грузом пока недоступно"); return }
     if (!scope || contactBusyRef.current) return
     const generation = contactScopeRef.current.generation
@@ -1742,6 +1754,7 @@ export default function RouteAssistantPage() {
         preliminaryUserId: user?.id,
         preliminarySession,
         loads: pool,
+        manualImportLoads: manualImports.filter(load => pool.some(item => item.id === load.id)),
         // Unknown contacts are not evidence that a load is unusable.
         contactableOnly: false,
         preferredIds: extraLoads.map((load) => load.id),
@@ -2973,6 +2986,7 @@ export default function RouteAssistantPage() {
   // ═══════════════ Экран ═══════════════
   return (
     <>
+      <ManualImportPanel scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""} onChange={setManualImports} />
       {PRELIMINARY_MODE && process.env.NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY === "1" && <label className="block p-3"><input type="checkbox" checked={discoveryEnabled} onChange={(event) => setDiscoveryEnabled(event.target.checked)} /> Искать продолжение среди подтверждённых наблюдений организации (только тестовая среда)</label>}
       {PRELIMINARY_MODE && <div role="status" className="p-3 bg-amber-100 text-amber-950">Предварительный маршрут. Необходимо подтвердить возможность погрузки. Для грузов с истёкшим или неизвестным TTL требуется обновление данных. Отправка недоступна.</div>}
       <Dialog
@@ -3402,7 +3416,7 @@ function UnpricedLoads({
           return (
             <div key={load.id} className="min-w-0 rounded-lg border border-border p-3 text-sm [overflow-wrap:anywhere]">
               <p className="font-medium">
-                {shortCity(load.fromCity)} → {shortCity(load.toCity)}
+                {shortCity(load.fromCity)} → {shortCity(load.toCity)} {load.manualImport && <span>· Свой заказ</span>}
               </p>
               <p className="mt-1 text-muted-foreground">
                 {load.firmName || "Фрахтователь не указан"}
@@ -3451,7 +3465,7 @@ function UnpricedLoads({
                 <p className="mt-1">Оценка не входит в подтверждённую выручку. Ставку согласуйте отдельно.</p>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
-                {phone ? (
+                {load.manualImport ? null : phone ? (
                   <a
                     href={phone}
                     className="inline-flex min-h-[40px] items-center rounded-lg border border-border px-3"
@@ -3486,7 +3500,7 @@ function UnpricedLoads({
                   Открыть фирму в ATI
                 </a>
               ) : null}
-              {!phone ? (
+              {!load.manualImport && !phone ? (
                 <details className="mt-2">
                   <summary className="cursor-pointer text-muted-foreground underline">Ввести телефон вручную</summary>
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -5699,6 +5713,7 @@ function RoutePhase({
                         <span>{shortCity(leg.load.fromCity)}</span>
                         <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <span>{shortCity(leg.load.toCity)}</span>
+                        {leg.load.manualImport && <span>· Свой заказ</span>}
                       </p>
 
                       {/* Обратка: груз везёт машину домой — порожнего возврата нет */}
@@ -5791,7 +5806,7 @@ function RoutePhase({
 
                       {/* Звонок и статус */}
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        {phone ? (
+                        {leg.load.manualImport ? null : phone ? (
                           <a
                             href={phone}
                             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1f6f3f] px-3 text-[13px] font-medium text-white active:opacity-70"

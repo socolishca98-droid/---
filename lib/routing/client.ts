@@ -67,7 +67,7 @@ function safeCommercial(value: CommercialReport | undefined): CommercialReport |
     !!snapshot.segmentSources && [snapshot.segmentSources.osrm, snapshot.segmentSources.exchange, snapshot.segmentSources.estimate]
       .every((count) => Number.isSafeInteger(count) && count >= 0)
   const opportunities = value.opportunities.filter((item) => item && item.identity &&
-    (item.identity.kind === "cache" || item.identity.kind === "order") && typeof item.identity.internalId === "string" &&
+    (item.identity.kind === "cache" || item.identity.kind === "order" || item.identity.kind === "manual_import") && typeof item.identity.internalId === "string" &&
     typeof item.loadId === "string" && typeof item.basePlanId === "string" && typeof item.from === "string" &&
     typeof item.to === "string" && typeof item.reason === "string" && typeof item.insertionAfter === "string" &&
     (item.weightKg === null || Number.isFinite(item.weightKg)) && (item.volumeM3 === null || Number.isFinite(item.volumeM3)) &&
@@ -78,7 +78,7 @@ function safeCommercial(value: CommercialReport | undefined): CommercialReport |
     (item.thresholds.perHour === null || Number.isSafeInteger(item.thresholds.perHour)) &&
     Array.isArray(item.requirements) && item.requirements.every((reason) => typeof reason === "string"))
   const available = value.available.filter((item) => item && item.identity &&
-    (item.identity.kind === "cache" || item.identity.kind === "order") && typeof item.identity.internalId === "string" &&
+    (item.identity.kind === "cache" || item.identity.kind === "order" || item.identity.kind === "manual_import") && typeof item.identity.internalId === "string" &&
     typeof item.loadId === "string" && typeof item.from === "string" && typeof item.to === "string")
   const count = (n: number) => Number.isFinite(n) && n >= 0 ? n : 0
   return { candidates: count(value.candidates), shortlisted: count(value.shortlisted), checked: count(value.checked),
@@ -107,6 +107,7 @@ export async function requestServerPlan(
     ? preliminaryPool(options.loads.filter((load) => !!options.preliminaryOrganizationId && load.organizationId === options.preliminaryOrganizationId), options.now ?? new Date(), new Set(options.excludeIds ?? []))
     : options.loads
   const fallback = (reason: string): ServerPlanOutcome => {
+    if (options.manualImportLoads?.length) return { variants: [], origin: "local", note: "Импортированные заявки требуют серверного расчёта; повторите при восстановлении связи." }
     if (options.candidateScope === "ORG_CACHE_DISCOVERY") return { variants: [], origin: "local", note: "Расширенный поиск недоступен без сервера; повторите запрос." }
     if (options.contactableOnly) return { variants: [], origin: "local",
       note: `${reason}. Нельзя подтвердить доступность контактов локально; отключите фильтр или повторите серверный запрос.` }
@@ -232,6 +233,7 @@ export async function requestServerPlan(
     ...(options.preliminaryMode ? { preliminaryMode: true } : {}),
     ...(options.preliminaryMode && options.commercialMode ? { commercialMode: true } : {}),
     contactableOnly: options.contactableOnly === true,
+    ...(options.manualImportLoads?.length ? { manualImportLoads: options.manualImportLoads.filter(item => orderedLoads.some(load => load.id === item.id)) } : {}),
     selectedIds: orderedLoads.map((load) => load.loadId || load.id),
     bodyOverrideIds: orderedLoads.filter((load) => load.bodyOverride).map((load) => load.loadId || load.id),
     start: { city: options.startCity, point: options.startPoint },

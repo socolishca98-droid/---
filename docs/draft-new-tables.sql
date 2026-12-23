@@ -65,3 +65,20 @@ CREATE INDEX "manual_contact_org_idx" ON "ManualOrderContact" ("organizationId")
 -- Два отдельных FK не доказывают, что заказ принадлежит организации:
 -- tenant-проверка приложения и реальная политика ограничений требуют ревью.
 -- Никаких FK от observations/scope к cache/connection schema.prisma не задаёт.
+
+-- ЧЕРНОВИК: НЕ ПРИМЕНЯЛСЯ. Сверить с prisma migrate diff; требуется ревью.
+-- Для ManualImportedLoad Prisma cuid() устанавливает клиент, не SQL default.
+CREATE TABLE "ManualImportedLoad" (
+ "id" TEXT NOT NULL PRIMARY KEY, "organizationId" TEXT NOT NULL,
+ "source" TEXT NOT NULL DEFAULT 'manual_import', "loadId" TEXT NOT NULL,
+ "externalId" TEXT, "routeFrom" TEXT NOT NULL, "routeTo" TEXT NOT NULL,
+ "loadingDate" TIMESTAMP(3) NOT NULL, "loadingEnd" TIMESTAMP(3),
+ "weight" DOUBLE PRECISION, "volume" DOUBLE PRECISION, "truckType" TEXT,
+ "price" INTEGER, "customer" TEXT, "comment" TEXT, "payload" TEXT NOT NULL,
+ "importedAt" TIMESTAMP(3) NOT NULL, "expiresAt" TIMESTAMP(3) NOT NULL,
+ "enteredById" TEXT NOT NULL
+);
+CREATE UNIQUE INDEX "manual_import_org_external_key" ON "ManualImportedLoad" ("organizationId", "externalId");
+CREATE INDEX "manual_import_org_load_idx" ON "ManualImportedLoad" ("organizationId", "loadId");
+CREATE INDEX "manual_import_org_expiry_idx" ON "ManualImportedLoad" ("organizationId", "expiresAt");
+-- Без FK согласно текущей Prisma-схеме; права, удаление tenant и RLS требуют ревью.

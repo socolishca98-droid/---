@@ -108,7 +108,7 @@ export function CommercialContact({ identity, accessScope }: { identity: Commerc
   }
 
   return <div className="mt-2">
-    <p>Контакт: {visible.kind === "loading" ? "получаем…" : visible.kind === "available" ? "получен через действующее подключение ATI" : visible.kind === "error" ? visible.text : identity.kind === "order" ? "для собственного заказа используйте карточку заказа" : !identity.internalId ? "недостаточно идентификаторов груза" : "доступность не установлена"}.</p>
+    <p>Контакт: {visible.kind === "loading" ? "получаем…" : visible.kind === "available" ? "получен через действующее подключение ATI" : visible.kind === "error" ? visible.text : identity.kind === "manual_import" ? "контакт для импортированной заявки не подтверждён" : identity.kind === "order" ? "для собственного заказа используйте карточку заказа" : !identity.internalId ? "недостаточно идентификаторов груза" : "доступность не установлена"}.</p>
     {visible.kind === "available" && visible.phone ? <a href={`tel:${visible.phone.replace(/[^\d+]/g, "")}`}>{visible.phone}</a> : null}
     {identity.kind === "cache" && identity.internalId && accessScope ? visible.kind === "loading"
       ? <button type="button" onClick={clear}>Отменить</button>

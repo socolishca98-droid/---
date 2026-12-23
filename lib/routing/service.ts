@@ -848,6 +848,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     }
   }
   pool.orders.push(...manual)
+  for (const order of manual) pool.identities.set(order.id, { identity:{kind:"manual_import",internalId:order.id}, expiresAt:order.availabilityExpiresAt ?? null })
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
   if (input.destination) {
     const lookup = await loadPlacesGeo([input.destination.city], geoSource)
@@ -904,7 +905,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   const unavailableCommercial = (reason: string): CommercialReport | undefined => input.commercialMode
     ? { candidates: commercialCandidates.length, shortlisted: 0, checked: 0, attempts: 0, elapsedMs: 0,
         incomplete: pool.incomplete || commercialCandidates.length > 24, reason,
-        available: commercialCandidates.filter((c) => c.identity.kind !== "cache" ||
+        available: commercialCandidates.filter((c) => c.identity.kind === "order" ||
           (c.expiresAt !== null && c.expiresAt.getTime() > Date.now())).slice(0, 24)
           .map((c) => ({ identity: c.identity, loadId: c.order.id, from: c.order.pickup.city, to: c.order.delivery.city })),
         opportunities: [] }

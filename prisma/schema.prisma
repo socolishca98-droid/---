@@ -1611,3 +1611,30 @@ model AssistantDraft {
 
   @@unique([organizationId, userId])
 }
+
+/// Request-scoped or explicitly persisted independent direct-customer import.
+/// Deployment requires an approved migration; the feature is default-off.
+model ManualImportedLoad {
+  id             String   @id @default(cuid())
+  organizationId String
+  source         String   @default("manual_import")
+  loadId         String
+  externalId     String?
+  routeFrom      String
+  routeTo        String
+  loadingDate    DateTime
+  loadingEnd     DateTime?
+  weight         Float?
+  volume         Float?
+  truckType      String?
+  price          Int?
+  customer       String?
+  comment        String?
+  payload        String
+  importedAt     DateTime
+  expiresAt      DateTime
+  enteredById    String
+  @@unique([organizationId, externalId])
+  @@index([organizationId, loadId])
+  @@index([organizationId, expiresAt])
+}

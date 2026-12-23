@@ -21,6 +21,7 @@ import { requireStaffOrganization } from "@/lib/org"
 import { captureRouteError } from "@/lib/sentry"
 import { IDS_MAX, parsePlanRequest, planResponse } from "@/lib/routing/api"
 import { planForOrganisation } from "@/lib/routing/service"
+import { prisma } from "@/lib/prisma"
 
 export const dynamic = "force-dynamic"
 // Расчёт на боевом пуле (120 грузов × весь парк) занимает 1–3 с. Запас нужен
@@ -77,6 +78,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: false, message: "Некорректный список грузов" }, { status: 400 })
     }
 
+    let manualImportLoads: unknown[] = []
+    if (process.env.ROUTE_MANUAL_IMPORT === "1") {
+      if (body.manualImportLoads !== undefined && (!Array.isArray(body.manualImportLoads) || body.manualImportLoads.length > 200)) {
+        return NextResponse.json({ ok:false, message:"Некорректный список импортированных грузов" }, {status:400})
+      }
+      const submitted: unknown[] = body.manualImportLoads ?? []
+      if (submitted.some(value => !value || typeof value !== "object" || (value as {organizationId?: unknown}).organizationId !== org.organizationId)) {
+        return NextResponse.json({ ok:false, code:"manual_import_forbidden" }, {status:403})
+      }
+      manualImportLoads = submitted
+      if (process.env.ROUTE_MANUAL_IMPORT_STORE === "1" && input.selectedIds?.length) {
+        try {
+          const rows = await prisma.manualImportedLoad.findMany({ where:{organizationId:org.organizationId, source:"manual_import", loadId:{in:input.selectedIds}, expiresAt:{gt:new Date()}}, select:{loadId:true,payload:true}, take:200 })
+          const stored = rows.flatMap((row:{loadId:string;payload:string})=>{try { const value:unknown=JSON.parse(row.payload); return value && typeof value === "object" && (value as {organizationId?:unknown}).organizationId===org.organizationId ? [value] : [] } catch { return [] }})
+          const storedIds = new Set(rows.map((row:{loadId:string})=>row.loadId))
+          manualImportLoads = [...stored, ...submitted.filter(value => !storedIds.has((value as {id:string}).id))]
+        } catch { return NextResponse.json({ok:false,code:"manual_store_unavailable"},{status:503}) }
+      }
+      if (manualImportLoads.length > 200) return NextResponse.json({ok:false,message:"Слишком много импортированных грузов"},{status:400})
+    }
+
     const result = await planForOrganisation({
       organisationId: org.organizationId,
       candidateScope: input.candidateScope,
@@ -91,6 +113,7 @@ export async function POST(request: NextRequest) {
       agreedPrices: input.agreedPrices,
       vehicleId: input.vehicleId,
       selectedIds: input.selectedIds,
+      ...(process.env.ROUTE_MANUAL_IMPORT === "1" ? { manualImportLoads } : {}),
       contactableOnly: input.contactableOnly,
       bodyOverrideIds: input.bodyOverrideIds,
       start: input.start,
