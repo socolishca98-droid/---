@@ -368,3 +368,18 @@ test('malformed optional estimate cannot break or replace a valid commercial res
   assert.ok(result.variants.length);assert.equal(result.commercial.opportunities.length,1);assert.equal(result.commercial.opportunities[0].rateEstimate,undefined)
  }finally{Object.assign(db[1],dbOld);if(old===undefined)delete process.env.ROUTE_COMMERCIAL_MODE;else process.env.ROUTE_COMMERCIAL_MODE=old}
 })
+
+test('commercial-off API response equals saved synthetic pre-shortlist bytes',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const keys=['ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LOGIST_ACTIONS'],old=Object.fromEntries(keys.map(k=>[k,process.env[k]]))
+ try{
+  keys.forEach(k=>delete process.env[k]);let response
+  await requestServerPlan({...opts(ui),commercialMode:false},async(_url,init)=>{response=await POST({json:async()=>JSON.parse(init.body)});return {ok:response.status===200,status:response.status,json:async()=>response.body}})
+  assert.equal(response.status,200)
+  const expected=readFileSync(new URL('./fixtures/commercial-off-before-shortlist.json',import.meta.url),'utf8').trim()
+  assert.equal(JSON.stringify(response.body),expected)
+  let optedIn
+  await requestServerPlan({...opts(ui),commercialMode:true},async(_url,init)=>{optedIn=await POST({json:async()=>JSON.parse(init.body)});return {ok:optedIn.status===200,status:optedIn.status,json:async()=>optedIn.body}})
+  assert.equal(JSON.stringify(optedIn.body),expected)
+ }finally{for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]}
+})
