@@ -1627,6 +1627,20 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/logist/routing/recalculate:
+    post:
+      tags: [logist]
+      summary: logist/routing/recalculate
+      x-source: app/api/logist/routing/recalculate/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/logist/routing/start-point:
     post:
       tags: [logist]
