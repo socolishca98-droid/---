@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import ts from 'typescript'
 import {JSDOM} from 'jsdom'
-registerHooks({resolve(spec,ctx,next){if(spec==='./commercial-contact'&&ctx.parentURL?.endsWith('/commercial-card.tsx'))return next('./commercial-contact.tsx',ctx);return next(spec,ctx)},load(url,ctx,next){if(/\/commercial-(card|contact)\.tsx$/.test(url))return {format:'module',shortCircuit:true,source:ts.transpileModule(readFileSync(fileURLToPath(url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText};return next(url,ctx)}})
+registerHooks({resolve(spec,ctx,next){if((spec==='./commercial-contact'||spec==='./rate-estimate')&&ctx.parentURL?.endsWith('/commercial-card.tsx'))return next(`${spec}.tsx`,ctx);return next(spec,ctx)},load(url,ctx,next){if(/\/(?:commercial-(?:card|contact)|rate-estimate)\.tsx$/.test(url))return {format:'module',shortCircuit:true,source:ts.transpileModule(readFileSync(fileURLToPath(url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText};return next(url,ctx)}})
 const dom=new JSDOM('<!doctype html><div id="root"></div>',{url:'https://example.invalid/'})
 globalThis.window=dom.window;globalThis.document=dom.window.document;globalThis.HTMLElement=dom.window.HTMLElement;globalThis.IS_REACT_ACT_ENVIRONMENT=true
 class Channel {static all=new Set();constructor(){Channel.all.add(this)}postMessage(data){for(const c of Channel.all)if(c!==this)c.onmessage?.({data})}close(){Channel.all.delete(this)}}
