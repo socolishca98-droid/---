@@ -96,7 +96,7 @@ export interface PlanInput {
   /** Internal commercial-only inputs; never from the public API directly. */
   commercialSeedCandidates?: CommercialCandidate[]
   commercialAvailabilityNow?: () => number
-  onCommercialSeedResults?: (vehicleId: string, result: { plans: Map<string, RoutePlan>; ordinaryByPass: number[]; seedUsed: number; totalPerPass: number; selected: number; checked: number; consolidatedOrdinaryByPass: Array<{required:number;free:number}>; consolidatedSeedUsed: {required:number;free:number} }) => void
+  onCommercialSeedResults?: (vehicleId: string, result: { plans: Map<string, RoutePlan>; ordinaryByPass: number[]; seedUsed: number; totalPerPass: number; selected: number; checked: number; consolidatedOrdinaryByPass: Array<{required:number;free:number}>; consolidatedSeedUsed: {required:number;free:number}; seedFailed?: boolean }) => void
 }
 
 export interface FleetPlan {
@@ -324,15 +324,22 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
 
   if (seedEnabled && input.onCommercialSeedResults) {
     const budget={left:allocation.seeds}
+    const consolidatedBudgets={required:{left:consolidatedAllocation.seeds},free:{left:consolidatedAllocation.seeds}}
+    try {
     const found=recommended ? sequentialCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
       input.commercialSeedCandidates ?? [], budget, input.commercialAvailabilityNow ?? Date.now, input.requiredIds)
       : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
-    const consolidatedBudgets={required:{left:consolidatedAllocation.seeds},free:{left:consolidatedAllocation.seeds}}
     const sharedFound=recommended && input.settings.consolidationEnabled ? consolidatedCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
       input.commercialSeedCandidates ?? [],consolidatedBudgets,input.commercialAvailabilityNow ?? Date.now,input.requiredIds) : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
     for(const [id,plan] of sharedFound.plans){const previous=found.plans.get(id);if(!previous||plan.economics.netCommittedRub>previous.economics.netCommittedRub)found.plans.set(id,plan)}
     input.onCommercialSeedResults(vehicle.id,{...found,ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
       consolidatedOrdinaryByPass, consolidatedSeedUsed:{required:consolidatedAllocation.seeds-consolidatedBudgets.required.left,free:consolidatedAllocation.seeds-consolidatedBudgets.free.left}})
+    } catch {
+      // Commercial suggestions are optional. Never fail the ordinary route.
+      // Report incomplete even if the observer itself was the failing code.
+      try { input.onCommercialSeedResults(vehicle.id,{plans:new Map(),ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
+        selected:0,checked:0,consolidatedOrdinaryByPass,consolidatedSeedUsed:{required:consolidatedAllocation.seeds-consolidatedBudgets.required.left,free:consolidatedAllocation.seeds-consolidatedBudgets.free.left},seedFailed:true}) } catch { /* optional observer */ }
+    }
   }
 
   // «Оптимум модели доказан» = лучший вариант этой модели помечен proven.

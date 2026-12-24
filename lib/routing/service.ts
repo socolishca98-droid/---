@@ -1043,13 +1043,13 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   ])
 
   const commercialDistances = new Map<string, DistanceEngine>()
-  const commercialSeeds = new Map<string, { plans:Map<string,RoutePlan>; ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }>()
+  const commercialSeeds = new Map<string, { plans:Map<string,RoutePlan>; ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number}; seedFailed?:boolean }>()
   const planInput: PlanInput = {
     ...(process.env.ROUTE_LABOUR_ENFORCE === "1" ? { labourEnforce: true } : {}),
     ...(input.commercialMode && source === "both" ? {
       commercialSeedCandidates: commercialCandidates,
       commercialAvailabilityNow: () => Date.now(),
-      onCommercialSeedResults: (vehicleId:string, result:{ plans:Map<string,RoutePlan>; ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }) => { commercialSeeds.set(vehicleId,result) },
+      onCommercialSeedResults: (vehicleId:string, result:{ plans:Map<string,RoutePlan>; ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number}; seedFailed?:boolean }) => { commercialSeeds.set(vehicleId,result) },
     } : {}),
     ...(input.commercialMode || input.onRecalcDistanceReady ? { onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
       if (input.commercialMode) commercialDistances.set(vehicleId, distance)
@@ -1195,6 +1195,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         if (seedResult) commercial.seedBudget = { ordinaryByPass:seedResult.ordinaryByPass, seedUsed:seedResult.seedUsed,
           totalPerPass:seedResult.totalPerPass, selected:seedResult.selected, checked:seedResult.checked,
           consolidatedOrdinaryByPass:seedResult.consolidatedOrdinaryByPass, consolidatedSeedUsed:seedResult.consolidatedSeedUsed }
+        if (seedResult?.seedFailed) { commercial.incomplete = true; commercial.reason = "Часть коммерческих вариантов не удалось проверить; основной маршрут сохранён." }
         commercial.baseElapsedMs = Math.round(baseElapsedMs * 10) / 10
         if (pool.incomplete || (input.selectedIds?.length ?? 0) >= 200) commercial.incomplete = true
       }

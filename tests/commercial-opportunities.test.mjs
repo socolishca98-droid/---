@@ -233,3 +233,10 @@ test('sequential seed finds a reordered opportunity when a full base cannot acce
  for(const plan of [...seq.plans.values(),...con.plans.values()]){assert.equal(plan.orderIds[0],B.id);assert.ok(plan.orderIds.includes('C'))}
  assert.ok(seq.plans.size>0)
  })
+
+test('optional seed failure preserves ordinary route and reports incomplete',async()=>{
+ const planInput={orders:[A,B,C],vehicles:[vehicle],settings,regions,now,requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}}
+ const plain=await planVehicle(planInput,vehicle);let report
+ const result=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>{throw Error('optional clock failure')},onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
+ assert.equal(result.recommended.id,plain.recommended.id);assert.deepEqual(result.variants.map(x=>x.id),plain.variants.map(x=>x.id));assert.equal(report.seedFailed,true)
+})
