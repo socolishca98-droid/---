@@ -26,6 +26,7 @@ test('trusted operation identifies each reason without accepting claimed times',
  assert.equal((await run({...body,confirmed:[...body.confirmed].reverse()})).code,'confirmed_legs_not_prefix')
  assert.equal((await run({...body,confirmed:body.confirmed.slice(0,1)})).code,'prefix_ends_loaded')
  assert.equal((await run({...body,rejectedIds:['A']})).code,'confirmed_and_rejected_conflict')
+ assert.equal((await run({...body,confirmed:body.confirmed.slice(0,1),rejectedIds:['A']})).code,'confirmed_and_rejected_conflict')
  const claims=body.confirmed.map(x=>({...x}));claims[0].startAt=new Date(Date.parse(claims[0].startAt)+60000).toISOString()
  const shifted=await run({...body,confirmed:claims});assert.equal(shifted.code,'confirmed_leg_time_shifted');assert.equal(shifted.shifts[0].deltaMs,-60000)
  assert.equal((await run({...body,operations:[{kind:'load',orderId:'foreign'},...body.operations.slice(1)]})).code,'prefix_infeasible')

@@ -22,7 +22,7 @@ export function materializeTrustedPrefix(claims:readonly ClaimedPrefixStop[],rej
   }else return {ok:false as const,code:'confirmed_legs_not_prefix' as const,issues:[]}
   moves.push({kind:claim.kind,order})
  }
- const conflicts=[...completed].filter(id=>rejected.includes(id))
+ const conflicts=[...seen].filter(id=>rejected.includes(id))
  if(conflicts.length)return {ok:false as const,code:'confirmed_and_rejected_conflict' as const,issues:conflicts}
  if(aboard.size)return {ok:false as const,code:'prefix_ends_loaded' as const,issues:[...aboard]}
  const settings={...context.settings,returnMode:'free' as const}

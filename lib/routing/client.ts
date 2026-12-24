@@ -49,6 +49,7 @@ interface ServerPlanResponse {
   perVehicle?: ServerVehiclePlan[]
   contactPhones?: Array<{ id: string; phone: string }>
   preliminaryMode?: boolean
+  legRecalcEnabled?: boolean
   preliminaryOrganizationId?: string
   preliminaryUserId?: string
   commercial?: CommercialReport
@@ -408,6 +409,17 @@ export async function requestServerPlan(
     variant.route.economicStrategy = payload.perVehicle?.find(item => item.vehicleId === variant.route.vehicle?.id)?.economicStrategy
     if (commercial) variant.route.commercial = { ...commercial,
       opportunities: commercial.opportunities.filter((item) => item.basePlanId === variant.route.id) }
+    if (payload.legRecalcEnabled === true) {
+      const vehiclePlan=payload.perVehicle?.find(item=>item.vehicleId===variant.route.vehicle?.id)
+      const source=[vehiclePlan?.recommended,...(vehiclePlan?.variants??[])].find(plan=>plan?.id===variant.route.id)
+      if(source) {
+        const operations=source.stops.flatMap(stop=>(stop.kind==='load'||stop.kind==='unload') && stop.orderId &&
+          typeof stop.startAt==='string' && typeof stop.endAt==='string'
+          ? [{kind:stop.kind,orderId:stop.orderId,startAt:stop.startAt,endAt:stop.endAt}] : [])
+        if(operations.length===source.stops.filter(stop=>stop.kind!=='return').length)
+          variant.route.recalculation={vehicleId:source.vehicleId,selectedIds:body.selectedIds,includeReturn:source.returned.kind!=='none',operations}
+      }
+    }
     if (options.preliminaryMode) {
       variant.route.preliminary = true
       variant.route.reasons.unshift("Предварительный маршрут — необходимо подтвердить возможность погрузки")
