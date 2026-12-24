@@ -51,7 +51,8 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
  if(body.currentPlan!==undefined || body.confirmedLegs!==undefined) {
   const plan=body.currentPlan && typeof body.currentPlan==='object' ? body.currentPlan as Record<string,unknown> : null
   const indices=body.confirmedLegs
-  if(!plan || !Array.isArray(plan.stops) || !Array.isArray(indices) || !indices.length ||
+  if(!plan || !Array.isArray(plan.stops) || plan.stops.length>planInput.settings.maxLegs*2+1 ||
+     !Array.isArray(indices) || !indices.length ||
      indices.some((index,i)=>!Number.isSafeInteger(index)||index!==i+1))return bad('confirmed_legs_not_prefix')
   const stops=plan.stops.filter((stop:unknown)=>stop && typeof stop==='object' && ((stop as {kind?:unknown}).kind==='load'||(stop as {kind?:unknown}).kind==='unload')) as Array<Record<string,unknown>>
   const unloads=stops.flatMap((stop,index)=>stop.kind==='unload'?[index]:[])
