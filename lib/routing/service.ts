@@ -102,6 +102,9 @@ export interface OptimizerInput {
   allowOneWay?: boolean
   /** Internal flag only: the API must apply the server-side feature gate. */
   commercialMode?: boolean
+  /** Internal-only transient callbacks; never populated by request parsing. */
+  onPreparedPlanInput?: (input: PlanInput) => void
+  onRecalcDistanceReady?: (vehicleId: string, distance: DistanceEngine) => void
 }
 
 export interface OptimizerOutput {
@@ -1042,8 +1045,9 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   const commercialDistances = new Map<string, DistanceEngine>()
   const planInput: PlanInput = {
     ...(process.env.ROUTE_LABOUR_ENFORCE === "1" ? { labourEnforce: true } : {}),
-    ...(input.commercialMode ? { onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
-      commercialDistances.set(vehicleId, distance)
+    ...(input.commercialMode || input.onRecalcDistanceReady ? { onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
+      if (input.commercialMode) commercialDistances.set(vehicleId, distance)
+      input.onRecalcDistanceReady?.(vehicleId, distance)
     } } : {}),
     orders: [...ordersWithPrices]
       .sort((a, b) => Number(keepIds.has(b.id)) - Number(keepIds.has(a.id)))
@@ -1059,6 +1063,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     requestBudget: Number(process.env.OSRM_REQUEST_BUDGET ?? 200) || 200,
   }
 
+  input.onPreparedPlanInput?.(planInput)
   const baseStarted = performance.now()
   const plan = await planFleet(planInput)
   const baseElapsedMs = performance.now() - baseStarted
@@ -1208,4 +1213,15 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       input.allowOneWay === undefined ? "умолчание сервера" : "выбор логиста (allowOneWay)",
       vehicle.strategySources ?? {operating:"источник неизвестен",fuel:"источник неизвестен",driver:"источник неизвестен"})]))
   return { contactPhones, readiness: check, plan, summary, economicStrategies, ...(reasons ? {reasons} : {}), ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
+}
+
+/** Tenant-scoped snapshot reconstructed using the exact ordinary service pool
+ * and vehicle loader. No client plan or client-provided timestamps are used. */
+export async function loadRecalculationSnapshot(input: OptimizerInput) {
+  let prepared: PlanInput | undefined
+  const distances = new Map<string, DistanceEngine>()
+  await planForOrganisation({ ...input, commercialMode:false,
+    onPreparedPlanInput: value => { prepared = value },
+    onRecalcDistanceReady: (id, distance) => { distances.set(id, distance.forkLocal()) } })
+  return prepared ? { input: prepared, distances } : null
 }

@@ -1,0 +1,46 @@
+// Synthetic pool and clock; no auth, HTTP, Prisma, network or DB.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {orders,vehicle,settings,regions,input} from './support/v3-start-fixtures.mjs'
+import {DistanceEngine} from '../lib/routing/distance.ts'
+import {materialize} from '../lib/routing/builder.ts'
+import {validatePlan} from '../lib/routing/validator.ts'
+import {recalculateTrustedRequest} from '../lib/routing/trusted-recalculation.ts'
+const [A,B,C]=orders
+const stats=()=>({consideredStates:0,prunedStates:0,distanceCalls:0,distanceCacheHits:0,elapsedMs:0,exact:false,exactSequential:false,exactConsolidated:false,exactLimit:0,truncations:[]})
+const context=()=>({orders,vehicle,settings,now:input.now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()})
+function fixture(){
+ const ctx=context(),operations=[A,C].flatMap(o=>[{kind:'load',orderId:o.id},{kind:'unload',orderId:o.id}])
+ const moves=operations.map(o=>({kind:o.kind,order:orders.find(x=>x.id===o.orderId)}))
+ const base=materialize(ctx,moves,{model:'consolidated',includeReturn:true,exact:false}).plan;assert.ok(base)
+ const confirmed=base.stops.slice(0,2).map(x=>({kind:x.kind,orderId:x.orderId,startAt:x.startAt.toISOString(),endAt:x.endAt.toISOString()}))
+ return {ctx,body:{operations,confirmed,rejectedIds:['C'],includeReturn:true}}
+}
+test('server materialization, genuine continuation, and complete validator synthetic',async()=>{
+ const {ctx,body}=fixture();const result=await recalculateTrustedRequest(body,input,vehicle,ctx)
+ assert.equal(result.ok,true,JSON.stringify(result));assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(validatePlan(result.plan,orders,vehicle,settings).ok)
+ assert.equal(result.before.net,162450);assert.equal(result.after.net,160508);assert.equal(result.plan.schedule.restHours,22)
+})
+test('trusted operation identifies each reason without accepting claimed times',async()=>{
+ const {ctx,body}=fixture();const run=x=>recalculateTrustedRequest(x,input,vehicle,ctx)
+ assert.equal((await run({...body,confirmed:[...body.confirmed].reverse()})).code,'confirmed_legs_not_prefix')
+ assert.equal((await run({...body,confirmed:body.confirmed.slice(0,1)})).code,'prefix_ends_loaded')
+ assert.equal((await run({...body,rejectedIds:['A']})).code,'confirmed_and_rejected_conflict')
+ const claims=body.confirmed.map(x=>({...x}));claims[0].startAt=new Date(Date.parse(claims[0].startAt)+60000).toISOString()
+ const shifted=await run({...body,confirmed:claims});assert.equal(shifted.code,'confirmed_leg_time_shifted');assert.equal(shifted.shifts[0].deltaMs,-60000)
+ assert.equal((await run({...body,operations:[{kind:'load',orderId:'foreign'},...body.operations.slice(1)]})).code,'prefix_infeasible')
+ assert.equal((await run({...body,rejectedIds:['B','C']})).code,'no_valid_remainder')
+ const foreign=await recalculateTrustedRequest(body,input,{...vehicle,organisationId:'other'},ctx);assert.equal(foreign.code,'prefix_infeasible')
+})
+
+test('Prisma-free request boundary derives tenant and planning time from injected server dependencies',async()=>{
+ const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
+ const {body}=fixture(),observed=[]
+ const deps={now:()=>new Date(input.now),load:async params=>{observed.push(params);return {input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
+ const raw={...body,vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),organisationId:'attacker',now:'2099-01-01T00:00:00Z',agreedPrices:[{id:'A',amount:1}],keepIds:['A']}
+ const result=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps)
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.after.net,160508)
+ assert.equal(observed[0].organisationId,'synthetic');assert.equal(observed[0].now.toISOString(),input.now.toISOString());assert.equal(observed[0].agreedPrices,undefined)
+ const foreign=await runRecalculateOperation(raw,{organizationId:'foreign',userId:'u'},deps);assert.equal(foreign.body.code,'prefix_infeasible')
+ const missing=await runRecalculateOperation({...raw,selectedIds:['A','C']},{organizationId:'synthetic',userId:'u'},deps);assert.equal(missing.body.code,'prefix_infeasible')
+})
