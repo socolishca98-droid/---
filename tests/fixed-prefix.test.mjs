@@ -92,5 +92,14 @@ test('long continuation is searched using recovered counters and stitched valida
  const result=await recalculatePrefix(original,[1],['C'],input,vehicle)
  assert.equal(result.ok,true,JSON.stringify(result));assert.ok(result.driveState.sinceRest>0);assert.ok(result.consideredStates>0);assert.ok(result.candidates>0)
  assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok);assert.equal(result.plan.schedule.restHours,22)
- console.log('LONG-SEARCH',JSON.stringify({before:result.before,after:result.after,restHours:result.plan.schedule.restHours,rests:result.plan.schedule.restHours/settings.restHours,driveState:result.driveState,candidates:result.candidates,consideredStates:result.consideredStates}))
+ console.log('LONG-SEARCH',JSON.stringify({before:result.before,after:result.after,restHours:result.plan.schedule.restHours,rests:result.plan.schedule.restHours/settings.restHours,driveState:result.driveState,candidates:result.candidates,consideredStates:result.consideredStates,searchDiagnostics:result.searchDiagnostics}))
+})
+
+test('control: continuation search beats fixed AC sequence with same prefix',async()=>{
+ const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
+ const {original,ctx}=await setup(),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
+ const result=await recalculatePrefix(original,[1],[],input,vehicle)
+ assert.equal(result.ok,true,JSON.stringify(result));assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
+ assert.ok(result.after.net>original.economics.netCommittedRub,JSON.stringify({before:result.before,after:result.after,ids:result.plan.orderIds}))
+ console.log('V4-CONTROL-SEARCH',JSON.stringify({fixed:original.orderIds,found:result.plan.orderIds,before:result.before,after:result.after,driveState:result.driveState,rest:result.plan.schedule.restHours,searchDiagnostics:result.searchDiagnostics}))
 })

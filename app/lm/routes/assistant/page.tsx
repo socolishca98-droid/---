@@ -65,6 +65,7 @@ import { useStaffSession } from "@/hooks/use-staff-session"
 import { findRegionByNameLocal } from "@/lib/ati/regions"
 import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
+import { routeFromRecalculatedPlan, type ServerPlan } from "@/lib/routing/view"
 import type { CommercialReport } from "@/lib/routing/commercial"
 import type { LogistAction } from "@/lib/routing/logist-actions"
 import { CommercialOpportunityCard } from "./commercial-card"
@@ -2998,13 +2999,22 @@ export default function RouteAssistantPage() {
       />
     ) : null
 
+  function acceptRecalculatedPlan(plan:ServerPlan):boolean {
+    if(!route)return false
+    const next=routeFromRecalculatedPlan(plan,route,loadsForScreen)
+    if(!next)return false
+    setVariants(current=>current.map((variant,index)=>index===variantIndex ? {...variant,route:next,label:"Пересчитанный маршрут"} : variant))
+    setLogistActions([])
+    return true
+  }
+
   // ═══════════════ Экран ═══════════════
   return (
     <>
       <ManualImportPanel scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""} onChange={setManualImports} />
       {!discoveryEnabled && <label className="m-3 block text-sm"><input type="checkbox" checked={contactableFilter} onChange={event=>{cancelBuild();setEmptyReasons(null);setContactableFilter(event.target.checked)}} /> Только грузы с подтверждённым доступным контактом</label>}
       {emptyReasons && <EmptyReasonsPanel reasons={emptyReasons} contactFilter={contactableFilter && !discoveryEnabled} onClear={()=>{cancelBuild();setContactableFilter(false);setEmptyReasons(null)}} />}
-      {route && logistActions.some(action => action.planId === route.id) && <section className="m-3 rounded-lg border p-3" aria-label="Действия логиста"><h2 className="font-semibold">Действия логиста</h2><ol>{logistActions.filter(action => action.planId === route.id).map((action,index)=><li key={`${action.kind}:${action.orderId}:${index}`} className="mt-2 text-sm">{action.what}{action.orderId ? ` · ${action.orderId}` : ""}. Остаток: {action.netIfDone === null ? "неизвестен" : `${action.netIfDone} ₽`}; при отказе: {action.netIfRefused === null ? "альтернатива не найдена" : `${action.netIfRefused} ₽`}.{action.alternativeOrderIds.length > 0 ? ` Замена: ${action.alternativeOrderIds.join(", ")}.` : ""}{action.confirmedLegsRemaining.length > 0 ? ` Сохраняются подтверждённые плечи: ${action.confirmedLegsRemaining.join(", ")}.` : ""}{action.states.length > 0 ? ` Состояния: ${action.states.map(state => ({economic:"экономически интересный",contactable:"контактный",agreed:"согласованный",pickup_confirmed:"подтверждённый погрузкой"})[state]).join(", ")}.` : ""}</li>)}</ol><p className="text-xs">Сравнение только уже построенных вариантов, не прогноз сделки.</p><RecalculationPanel control={recalculate} title="Пересчёт в действиях логиста" /></section>}
+      {route && logistActions.some(action => action.planId === route.id) && <section className="m-3 rounded-lg border p-3" aria-label="Действия логиста"><h2 className="font-semibold">Действия логиста</h2><ol>{logistActions.filter(action => action.planId === route.id).map((action,index)=><li key={`${action.kind}:${action.orderId}:${index}`} className="mt-2 text-sm">{action.what}{action.orderId ? ` · ${action.orderId}` : ""}. Остаток: {action.netIfDone === null ? "неизвестен" : `${action.netIfDone} ₽`}; при отказе: {action.netIfRefused === null ? "альтернатива не найдена" : `${action.netIfRefused} ₽`}.{action.alternativeOrderIds.length > 0 ? ` Замена: ${action.alternativeOrderIds.join(", ")}.` : ""}{action.confirmedLegsRemaining.length > 0 ? ` Сохраняются подтверждённые плечи: ${action.confirmedLegsRemaining.join(", ")}.` : ""}{action.states.length > 0 ? ` Состояния: ${action.states.map(state => ({economic:"экономически интересный",contactable:"контактный",agreed:"согласованный",pickup_confirmed:"подтверждённый погрузкой"})[state]).join(", ")}.` : ""}</li>)}</ol><p className="text-xs">Сравнение только уже построенных вариантов, не прогноз сделки.</p><RecalculationPanel control={recalculate} onAccept={acceptRecalculatedPlan} title="Пересчёт в действиях логиста" /></section>}
       {PRELIMINARY_MODE && process.env.NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY === "1" && <label className="block p-3"><input type="checkbox" checked={discoveryEnabled} onChange={(event) => setDiscoveryEnabled(event.target.checked)} /> Искать продолжение среди подтверждённых наблюдений организации (только тестовая среда)</label>}
       {PRELIMINARY_MODE && <div role="status" className="p-3 bg-amber-100 text-amber-950">Предварительный маршрут. Необходимо подтвердить возможность погрузки. Для грузов с истёкшим или неизвестным TTL требуется обновление данных. Отправка недоступна.</div>}
       <Dialog
@@ -3283,7 +3293,7 @@ export default function RouteAssistantPage() {
                 Пересобираю маршрут…
               </div>
             ) : null}
-            <RecalculationPanel control={recalculate} title="Пересчёт маршрута" />
+            <RecalculationPanel control={recalculate} onAccept={acceptRecalculatedPlan} title="Пересчёт маршрута" />
             <RoutePhase
               key={`${user?.id ?? ""}:${organization?.id ?? ""}`}
               accessScope={scope ?? ""}

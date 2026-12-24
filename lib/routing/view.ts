@@ -589,3 +589,15 @@ export function serverFailureReason(perVehicle: ServerVehiclePlan[]): string | n
   }
   return top
 }
+
+/** Convert a validated recalc response using the same complete-plan mapper as
+ * ordinary responses. Never substitute a partially mapped route. */
+export function routeFromRecalculatedPlan(plan:ServerPlan, previous:BuiltRoute, loads:BuilderLoad[]):BuiltRoute | null {
+ if(!previous.vehicle || plan.vehicleId!==previous.vehicle.id)return null
+ const result=variantsFromServer({perVehicle:[{vehicleId:plan.vehicleId,organisationId:'',recommended:plan,variants:[],rejected:[]}]},{
+  loads,vehicles:[previous.vehicle],startCity:previous.startCity,startPoint:previous.startPoint,returnCity:previous.returnCity,
+  returnPoint:previous.returnPoint,returnBy:previous.returnBy,maxHours:previous.maxHours})
+ const route=result[0]?.route
+ if(!route || route.legs.length!==plan.orderIds.length)return null
+ return {...route,economicStrategy:previous.economicStrategy,preliminary:previous.preliminary}
+}

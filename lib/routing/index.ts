@@ -93,6 +93,8 @@ export interface PlanInput {
   fetchImpl?: typeof fetch
   /** Internal, per-calculation handoff. Never serialized or persisted. */
   onDistanceReady?: (vehicleId: string, distance: DistanceEngine) => void
+  /** Optional internal search diagnostics, no effect on the candidate set. */
+  onSearchDiagnostics?: (diagnostics:{sequential:{states:number;candidates:number};consolidated:{states:number;candidates:number;groups:number}})=>void
   /** Internal commercial-only inputs; never from the public API directly. */
   commercialSeedCandidates?: CommercialCandidate[]
   commercialAvailabilityNow?: () => number
@@ -246,14 +248,19 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     const ordinaryBudget = seedEnabled ? { left: allocation.ordinary } : undefined
     // Preserve the original 40 candidates per return mode; the combined
     // pre-ranking budget is applied only after shared candidates are added.
+    const beforeSequential=stats.consideredStates
     const sequential = searchSequential(context, {
       exactLimit, requiredIds: input.requiredIds, maxResults: 40,
       ...(ordinaryBudget ? { stateBudget: ordinaryBudget } : {}),
     })
+    const sequentialStates=stats.consideredStates-beforeSequential
     if (ordinaryBudget) ordinaryByPass.push(allocation.ordinary - ordinaryBudget.left)
     const consolidatedBudgets = seedEnabled ? {required:{left:consolidatedAllocation.ordinary},free:{left:consolidatedAllocation.ordinary}} : undefined
+    const beforeConsolidated=stats.consideredStates
     const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds,
       ...(consolidatedBudgets ? {consolidatedBudgets} : {}) })
+    const consolidatedStates=stats.consideredStates-beforeConsolidated
+    input.onSearchDiagnostics?.({sequential:{states:sequentialStates,candidates:sequential.length},consolidated:{states:consolidatedStates,candidates:consolidated.length,groups:stats.consideredGroups??0}})
     if(consolidatedBudgets)consolidatedOrdinaryByPass.push({required:consolidatedAllocation.ordinary-consolidatedBudgets.required.left,free:consolidatedAllocation.ordinary-consolidatedBudgets.free.left})
     const shared = sharedContinuations(context, sequential)
     const inserted = insertionBeam(context, [sequential, consolidated, shared], byLikelihood)

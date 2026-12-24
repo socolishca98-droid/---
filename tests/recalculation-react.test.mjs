@@ -15,7 +15,7 @@ const operations=[{kind:'load',orderId:'A',startAt:'2026-01-01T00:00:00Z',endAt:
  {kind:'unload',orderId:'A',startAt:'2026-01-01T02:00:00Z',endAt:'2026-01-01T03:00:00Z'},
  {kind:'load',orderId:'B',startAt:'2026-01-01T04:00:00Z',endAt:'2026-01-01T05:00:00Z'},
  {kind:'unload',orderId:'B',startAt:'2026-01-01T06:00:00Z',endAt:'2026-01-01T07:00:00Z'}]
-const data={vehicleId:'v',selectedIds:['A','B'],includeReturn:true,operations}
+const data={planStartAt:'2026-01-01T00:00:00Z',vehicleId:'v',selectedIds:['A','B'],includeReturn:true,operations}
 function App({value,fetcher,scope}){const control=useRecalculation(value,fetcher,scope);return React.createElement(React.Fragment,null,React.createElement(RecalculationPanel,{control,title:'План'}),React.createElement(RecalculationPanel,{control,title:'Действия'}))}
 test('off, loading, success and error; both panels share state',async()=>{
  const root=createRoot(document.getElementById('root'));let resolve;const sent=[]
@@ -47,5 +47,20 @@ test('late result is discarded across account scope change',async()=>{
  await render('first');await React.act(()=>document.querySelector('button').click());await render('second')
  await React.act(async()=>resolve({ok:true,json:async()=>({ok:true,before:{net:10,emptyKm:5},after:{net:20,emptyKm:2}})}))
  assert.doesNotMatch(document.body.textContent,/Остаток: 10/);assert.doesNotMatch(document.body.textContent,/Пересчитываем/)
+ await React.act(()=>root.unmount())
+})
+
+test('acceptance changes local card only after clicking accept',async()=>{
+ const root=createRoot(document.getElementById('root'));let resolve, sent=0
+ const fetcher=()=>{sent++;return new Promise(r=>resolve=r)}
+ function Screen(){const [card,setCard]=React.useState('A → C');const control=useRecalculation(data,fetcher,'tenant')
+  return React.createElement(React.Fragment,null,React.createElement('p',{'data-card':true},card),
+   React.createElement(RecalculationPanel,{control,onAccept:plan=>{setCard(plan.orderIds.join(' → '));return true}}))}
+ await React.act(()=>root.render(React.createElement(Screen)))
+ await React.act(()=>document.querySelector('button').click());assert.equal(sent,1)
+ await React.act(async()=>resolve({ok:true,json:async()=>({ok:true,before:{net:10,emptyKm:5},after:{net:20,emptyKm:2},plan:{orderIds:['A','B']}})}))
+ assert.equal(document.querySelector('[data-card]').textContent,'A → C')
+ const accept=[...document.querySelectorAll('button')].find(x=>x.textContent==='Принять новый план');assert.ok(accept)
+ await React.act(()=>accept.click());assert.equal(document.querySelector('[data-card]').textContent,'A → B')
  await React.act(()=>root.unmount())
 })

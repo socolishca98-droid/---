@@ -5,6 +5,8 @@ import type { PlanInput } from './index'
 import type { DistanceEngine } from './distance'
 import type { PlanStats } from './types'
 
+export const PLAN_START_MAX_FUTURE_MS = 5 * 60 * 1000
+export const PLAN_START_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const stats=():PlanStats=>({consideredStates:0,prunedStates:0,distanceCalls:0,distanceCacheHits:0,elapsedMs:0,exact:false,exactSequential:false,exactConsolidated:false,exactLimit:0,truncations:[]})
 export async function runRecalculateOperation(raw:unknown,scope:{organizationId:string;userId:string},deps:{
  now:()=>Date
@@ -18,7 +20,14 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
     typeof body.vehicleId!=='string'||!body.vehicleId.trim())return bad('prefix_infeasible',['Не выбраны грузы или машина'])
  const now=deps.now()
  if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return bad('prefix_infeasible',['Некорректное серверное время'])
- // Client chronology is compared only, never used as planning time.
+ // The client-provided planning origin is accepted only in the explicitly
+ // approved bounded window. It is not an authenticated plan token.
+ const received=typeof body.planStartAt==='string' ? body.planStartAt : null
+ const startMs=received ? Date.parse(received) : NaN
+ const earliestMs=now.getTime()-PLAN_START_MAX_AGE_MS, latestMs=now.getTime()+PLAN_START_MAX_FUTURE_MS
+ if(!Number.isFinite(startMs)||startMs<earliestMs||startMs>latestMs)
+  return {status:409,body:{ok:false,code:'plan_start_untrusted',received,now:now.toISOString(),earliest:new Date(earliestMs).toISOString(),latest:new Date(latestMs).toISOString(),receivedMs:Number.isFinite(startMs)?startMs:null,nowMs:now.getTime(),earliestMs,latestMs}}
+ const planStart=new Date(startMs)
  const {now:_untrustedNow,...parsed}=parsePlanRequest({selectedIds:body.selectedIds,vehicleId:body.vehicleId,source:body.source},now)
  const snapshot=await deps.load({...parsed,now,organisationId:scope.organizationId,geocodeMissing:false,excludeIds:[]})
  if(!snapshot)return bad('prefix_infeasible',['Пул или машина недоступны'])
@@ -27,7 +36,9 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
  if(!vehicle||!distance||snapshot.input.orders.some(o=>o.organisationId!==scope.organizationId))return bad('prefix_infeasible',['Пул или машина недоступны'])
  const selected=new Set(body.selectedIds as string[])
  if(snapshot.input.orders.some(o=>!selected.has(o.id)))return bad('prefix_infeasible',['Пул не соответствует выбору'])
- const context={orders:snapshot.input.orders,vehicle,settings:snapshot.input.settings,distance,now:snapshot.input.now,stats:stats()}
- const result=await recalculateTrustedRequest({operations:body.operations,confirmed:body.confirmed,rejectedIds:body.rejectedIds,includeReturn:body.includeReturn} as RecalculationRequest,snapshot.input,vehicle,context)
+ // Pool/TTL was resolved at server now; only chronology uses the plan origin.
+ const planInput={...snapshot.input,now:planStart}
+ const context={orders:planInput.orders,vehicle,settings:planInput.settings,distance,now:planStart,stats:stats()}
+ const result=await recalculateTrustedRequest({operations:body.operations,confirmed:body.confirmed,rejectedIds:body.rejectedIds,includeReturn:body.includeReturn} as RecalculationRequest,planInput,vehicle,context)
  return {status:result.ok?200:409,body:result}
 }

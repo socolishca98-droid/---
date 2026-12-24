@@ -12,3 +12,10 @@ test('recalculation handshake requires both server flags',()=>{
   }
  }finally{for(const [i,key] of ['ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS'].entries())before[i]===undefined?delete process.env[key]:process.env[key]=before[i]}
 })
+test('planStartAt is additive and off projection is byte-identical',()=>{
+ const saved=process.env.ROUTE_LEG_RECALC
+ const data={readiness:{ok:false,blockers:['none'],warnings:[]},plan:null,summary:{now:'2026-01-01T00:00:00.000Z'}}
+ try{delete process.env.ROUTE_LEG_RECALC;const off=JSON.stringify(planResponse(data));process.env.ROUTE_LEG_RECALC='1'
+  const on=planResponse(data);assert.equal(on.planStartAt,data.summary.now);delete on.planStartAt;assert.equal(JSON.stringify(on),off)
+ }finally{saved===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=saved}
+})

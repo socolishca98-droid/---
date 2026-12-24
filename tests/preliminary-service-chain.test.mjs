@@ -383,3 +383,27 @@ test('commercial-off API response equals saved synthetic pre-shortlist bytes',as
   assert.equal(JSON.stringify(optedIn.body),expected)
  }finally{for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]}
 })
+
+test('v4 synthetic plan response to recalc at later server time',async()=>{
+ const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
+ const {loadRecalculationSnapshot}=await import('../lib/routing/service.ts')
+ const old=process.env.ROUTE_LEG_RECALC,old2=process.env.ROUTE_LOGIST_ACTIONS
+ try{
+  process.env.ROUTE_LEG_RECALC='1';process.env.ROUTE_LOGIST_ACTIONS='1'
+  let response,body;const outcome=await requestServerPlan(opts(ui),async(_url,init)=>{body=JSON.parse(init.body);response=await POST({json:async()=>body});return {ok:response.status===200,status:response.status,json:async()=>response.body}})
+  assert.equal(response.body.planStartAt,nowIso)
+  assert.equal(outcome.variants[0].route.recalculation.planStartAt,nowIso)
+  const plan=response.body.perVehicle[0].recommended;assert.ok(plan)
+  const moves=plan.stops.filter(s=>s.kind==='load'||s.kind==='unload');const firstUnload=moves.findIndex(s=>s.kind==='unload')
+  const claims=moves.slice(0,firstUnload+1).map(s=>({kind:s.kind,orderId:s.orderId,startAt:s.startAt,endAt:s.endAt}))
+  const payload={vehicleId:plan.vehicleId,selectedIds:body.selectedIds,planStartAt:response.body.planStartAt,
+   operations:moves.map(({kind,orderId})=>({kind,orderId})),confirmed:claims,rejectedIds:[],includeReturn:plan.returned.kind!=='none'}
+  const result=await runRecalculateOperation(payload,{organizationId:'synthetic',userId:'u'},{now:()=>new Date(fixed+60000),load:loadRecalculationSnapshot})
+  assert.equal(result.status,200,JSON.stringify(result))
+  const {routeFromRecalculatedPlan}=await import('../lib/routing/view.ts')
+  const previous=outcome.variants[0].route, changed=routeFromRecalculatedPlan(JSON.parse(JSON.stringify(result.body.plan)),previous,ui)
+  assert.ok(changed);assert.equal(changed.totalProfitRub,result.body.after.net);assert.deepEqual(changed.legs.map(l=>l.load.loadId),result.body.plan.orderIds)
+  assert.equal(routeFromRecalculatedPlan(JSON.parse(JSON.stringify(result.body.plan)),previous,[ui[0]]),null)
+  console.log('V4-PLAN-RECALC',JSON.stringify({before:result.body.before,after:result.body.after,confirmed:result.body.preserved,rebuilt:result.body.rebuilt}))
+ }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old;old2===undefined?delete process.env.ROUTE_LOGIST_ACTIONS:process.env.ROUTE_LOGIST_ACTIONS=old2}
+})

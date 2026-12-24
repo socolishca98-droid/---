@@ -228,6 +228,7 @@ export function planResponse(result: OptimizerOutput) {
     ...(result.commercial ? { commercial: result.commercial } : {}),
     ...(process.env.ROUTE_LOGIST_ACTIONS === "1" ? { actions: result.actions ?? [] } : {}),
     ...(process.env.ROUTE_LOGIST_ACTIONS === "1" && process.env.ROUTE_LEG_RECALC === "1" ? { legRecalcEnabled:true } : {}),
+    ...(process.env.ROUTE_LEG_RECALC === "1" && typeof result.summary.now === "string" ? { planStartAt:result.summary.now } : {}),
     ...(result.discoveredLoads ? { discoveredLoads: result.discoveredLoads } : {}),
     summary: result.summary,
   }

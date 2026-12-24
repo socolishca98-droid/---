@@ -33,7 +33,7 @@ test('synthetic route executes real pure recalculation with injected server pool
  const base=materialize(ctx,operations.map(op=>({kind:op.kind,order:orders.find(o=>o.id===op.orderId)})),{model:'consolidated',includeReturn:true,exact:false}).plan
  assert.ok(base)
  const confirmed=base.stops.slice(0,2).map(s=>({kind:s.kind,orderId:s.orderId,startAt:s.startAt.toISOString(),endAt:s.endAt.toISOString()}))
- const body={vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),operations,confirmed,rejectedIds:['C'],includeReturn:true,organisationId:'forged',now:'2099-01-01'}
+ const body={planStartAt:input.now.toISOString(),vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),operations,confirmed,rejectedIds:['C'],includeReturn:true,organisationId:'forged',now:'2099-01-01'}
  const OriginalDate=globalThis.Date,flag=process.env.ROUTE_LEG_RECALC
  class FrozenDate extends OriginalDate {constructor(...args){super(...(args.length?args:[input.now.getTime()]))}static now(){return input.now.getTime()}}
  try{
