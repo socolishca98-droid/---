@@ -104,6 +104,7 @@ function safeCommercial(value: CommercialReport | undefined): CommercialReport |
   return { candidates: count(value.candidates), shortlisted: count(value.shortlisted), checked: count(value.checked),
     attempts: count(value.attempts), elapsedMs: count(value.elapsedMs),
     ...(typeof value.baseElapsedMs === "number" && Number.isFinite(value.baseElapsedMs) ? { baseElapsedMs: value.baseElapsedMs } : {}),
+    ...(value.commercialSeedError?.code === 'commercial_seed_failed' ? {commercialSeedError:{code:'commercial_seed_failed' as const,message:'Не удалось проверить коммерческие затравки.'}} : {}),
     incomplete: value.incomplete === true || opportunities.length !== value.opportunities.length || available.length !== value.available.length,
     reason: typeof value.reason === "string" ? value.reason : null, opportunities: safeOpportunities, available }
 }

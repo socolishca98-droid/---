@@ -55,6 +55,7 @@ export interface CommercialReport {
   attempts: number
   elapsedMs: number
   baseElapsedMs?: number
+  commercialSeedError?: {code:'commercial_seed_failed';message:string}
   seedBudget?: { ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }
   /** Local selection counts, not a claim about loads outside this screen. */
   clientSelection?: { eligible: number; unpriced: number; selected: number; selectedUnpriced: number }

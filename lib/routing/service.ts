@@ -1195,7 +1195,11 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         if (seedResult) commercial.seedBudget = { ordinaryByPass:seedResult.ordinaryByPass, seedUsed:seedResult.seedUsed,
           totalPerPass:seedResult.totalPerPass, selected:seedResult.selected, checked:seedResult.checked,
           consolidatedOrdinaryByPass:seedResult.consolidatedOrdinaryByPass, consolidatedSeedUsed:seedResult.consolidatedSeedUsed }
-        if (seedResult?.seedFailed) { commercial.incomplete = true; commercial.reason = "Часть коммерческих вариантов не удалось проверить; основной маршрут сохранён." }
+        if (seedResult?.seedFailed) {
+          commercial.incomplete = true
+          commercial.reason = "Часть коммерческих вариантов не удалось проверить; основной маршрут сохранён."
+          commercial.commercialSeedError = {code:'commercial_seed_failed',message:'Не удалось проверить коммерческие затравки.'}
+        }
         commercial.baseElapsedMs = Math.round(baseElapsedMs * 10) / 10
         if (pool.incomplete || (input.selectedIds?.length ?? 0) >= 200) commercial.incomplete = true
       }

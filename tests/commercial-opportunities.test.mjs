@@ -236,7 +236,11 @@ test('sequential seed finds a reordered opportunity when a full base cannot acce
 
 test('optional seed failure preserves ordinary route and reports incomplete',async()=>{
  const planInput={orders:[A,B,C],vehicles:[vehicle],settings,regions,now,requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}}
- const plain=await planVehicle(planInput,vehicle);let report
- const result=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>{throw Error('optional clock failure')},onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
+ const plain=await planVehicle(planInput,vehicle);let report;const oldWarn=console.warn,logged=[]
+ try {
+ console.warn=(...args)=>logged.push(args)
+ const result=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>{throw Error('PRIVATE_VALUE')},onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
  assert.equal(result.recommended.id,plain.recommended.id);assert.deepEqual(result.variants.map(x=>x.id),plain.variants.map(x=>x.id));assert.equal(report.seedFailed,true)
+ assert.match(JSON.stringify(logged),/commercial_seed_failed/);assert.doesNotMatch(JSON.stringify(logged),/PRIVATE_VALUE/)
+ }finally{console.warn=oldWarn}
 })

@@ -407,3 +407,20 @@ test('v4 synthetic plan response to recalc at later server time',async()=>{
   console.log('V4-PLAN-RECALC',JSON.stringify({before:result.body.before,after:result.body.after,confirmed:result.body.preserved,rebuilt:result.body.rebuilt}))
  }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old;old2===undefined?delete process.env.ROUTE_LOGIST_ACTIONS:process.env.ROUTE_LOGIST_ACTIONS=old2}
 })
+
+test('commercial seed dependency failure is visible and logged without losing the ordinary plan',async()=>{
+ const oldMode=process.env.ROUTE_COMMERCIAL_MODE,oldRow={...db[1]},oldNow=Date.now,oldWarn=console.warn,logged=[]
+ try{
+  Object.assign(db[1],{price:null,priceRaw:null,priceStatus:null});const loads=[A,{...B,priceRub:null,priceStatus:'UNKNOWN'},C]
+  const call=async(enabled)=>{let response;const result=await requestServerPlan({...opts(loads),commercialMode:enabled},async(_url,init)=>{response=await POST({json:async()=>JSON.parse(init.body)});return {ok:response.status===200,status:response.status,json:async()=>response.body}});return {response,result}}
+  delete process.env.ROUTE_COMMERCIAL_MODE;const off=await call(false)
+  process.env.ROUTE_COMMERCIAL_MODE='1';console.warn=(...v)=>logged.push(v)
+  Date.now=()=>{if(new Error().stack?.includes('commercial-sequential-seeds'))throw Error('PRIVATE_VALUE');return oldNow()}
+  const on=await call(true);assert.equal(on.response.status,200)
+  assert.deepEqual(on.response.body.perVehicle[0].variants.map(p=>p.orderIds),off.response.body.perVehicle[0].variants.map(p=>p.orderIds))
+  assert.deepEqual(on.response.body.perVehicle[0].recommended.economics,off.response.body.perVehicle[0].recommended.economics)
+  assert.equal(on.response.body.commercial.commercialSeedError.code,'commercial_seed_failed')
+  assert.equal(on.result.commercial.commercialSeedError.code,'commercial_seed_failed')
+  assert.match(JSON.stringify(logged),/commercial_seed_failed/);assert.doesNotMatch(JSON.stringify([logged,on.response.body.commercial.commercialSeedError]),/PRIVATE_VALUE/)
+ }finally{Date.now=oldNow;console.warn=oldWarn;Object.assign(db[1],oldRow);oldMode===undefined?delete process.env.ROUTE_COMMERCIAL_MODE:process.env.ROUTE_COMMERCIAL_MODE=oldMode}
+})

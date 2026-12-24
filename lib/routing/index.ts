@@ -342,6 +342,8 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     input.onCommercialSeedResults(vehicle.id,{...found,ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
       consolidatedOrdinaryByPass, consolidatedSeedUsed:{required:consolidatedAllocation.seeds-consolidatedBudgets.required.left,free:consolidatedAllocation.seeds-consolidatedBudgets.free.left}})
     } catch {
+      // Log only a stable public code: dependency errors may contain secrets.
+      console.warn('[routing] commercial seed search failed', {code:'commercial_seed_failed'})
       // Commercial suggestions are optional. Never fail the ordinary route.
       // Report incomplete even if the observer itself was the failing code.
       try { input.onCommercialSeedResults(vehicle.id,{plans:new Map(),ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
