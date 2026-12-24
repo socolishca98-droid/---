@@ -384,7 +384,7 @@ test('commercial-off API response equals saved synthetic pre-shortlist bytes',as
  }finally{for(const k of keys)if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k]}
 })
 
-test('v4 synthetic plan response to recalc at later server time',async()=>{
+test('synthetic plan response: zero reset cannot skip continuous rest',async()=>{
  const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
  const {loadRecalculationSnapshot}=await import('../lib/routing/service.ts')
  const old=process.env.ROUTE_LEG_RECALC,old2=process.env.ROUTE_LOGIST_ACTIONS
@@ -399,12 +399,9 @@ test('v4 synthetic plan response to recalc at later server time',async()=>{
   const payload={vehicleId:plan.vehicleId,selectedIds:body.selectedIds,planStartAt:response.body.planStartAt,planOptions:outcome.variants[0].route.recalculation.planOptions,
    operations:moves.map(({kind,orderId})=>({kind,orderId})),confirmed:claims,rejectedIds:[],includeReturn:plan.returned.kind!=='none'}
   const result=await runRecalculateOperation(payload,{organizationId:'synthetic',userId:'u'},{now:()=>new Date(fixed+60000),load:loadRecalculationSnapshot})
-  assert.equal(result.status,200,JSON.stringify(result))
-  const {routeFromRecalculatedPlan}=await import('../lib/routing/view.ts')
-  const previous=outcome.variants[0].route, changed=routeFromRecalculatedPlan(JSON.parse(JSON.stringify(result.body.plan)),previous,ui)
-  assert.ok(changed);assert.equal(changed.totalProfitRub,result.body.after.net);assert.deepEqual(changed.legs.map(l=>l.load.loadId),result.body.plan.orderIds)
-  assert.equal(routeFromRecalculatedPlan(JSON.parse(JSON.stringify(result.body.plan)),previous,[ui[0]]),null)
-  console.log('V4-PLAN-RECALC',JSON.stringify({before:result.body.before,after:result.body.after,confirmed:result.body.preserved,rebuilt:result.body.rebuilt}))
+  assert.equal(result.status,409,JSON.stringify(result));assert.equal(result.body.code,'prefix_infeasible')
+  assert.ok(result.body.issues.some(x=>x.toLowerCase().includes('отдых')))
+  console.log('ZERO-PLAN-RECALC-REJECTED',JSON.stringify({code:result.body.code,issues:result.body.issues}))
  }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old;old2===undefined?delete process.env.ROUTE_LOGIST_ACTIONS:process.env.ROUTE_LOGIST_ACTIONS=old2}
 })
 

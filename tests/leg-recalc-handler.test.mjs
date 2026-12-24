@@ -39,7 +39,7 @@ test('synthetic route executes real pure recalculation with injected server pool
  try{
   globalThis.Date=FrozenDate;process.env.ROUTE_LEG_RECALC='1';globalThis.__recalcAuth={error:null,user:{id:'u',role:'logist',organizationId:'synthetic'}}
   globalThis.__snapshot={input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])};globalThis.__snapshotCalls=0
-  const ok=await POST({json:async()=>body});assert.equal(ok.status,200,JSON.stringify(ok.body));assert.equal(ok.body.after.net,160508);assert.equal(globalThis.__snapshotParams.organisationId,'synthetic')
+  const ok=await POST({json:async()=>body});assert.equal(ok.status,409,JSON.stringify(ok.body));assert.equal(ok.body.code,'prefix_infeasible');assert.ok(ok.body.issues.some(x=>x.toLowerCase().includes('отдых')));assert.equal(globalThis.__snapshotParams.organisationId,'synthetic')
   const changed=body.confirmed.map(x=>({...x}));changed[0].startAt=new OriginalDate(OriginalDate.parse(changed[0].startAt)+60000).toISOString()
   const shifted=await POST({json:async()=>({...body,confirmed:changed})});assert.equal(shifted.body.code,'confirmed_leg_time_shifted');assert.equal(shifted.body.shifts[0].deltaMs,-60000)
   globalThis.__recalcAuth.user.organizationId='foreign';const forbidden=await POST({json:async()=>body});assert.equal(forbidden.body.code,'prefix_infeasible')

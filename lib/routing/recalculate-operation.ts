@@ -45,6 +45,25 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
  // Pool/TTL was resolved at server now; only chronology uses the plan origin.
  const planInput={...snapshot.input,now:planStart}
  const context={orders:planInput.orders,vehicle,settings:planInput.settings,distance,now:planStart,stats:stats()}
- const result=await recalculateTrustedRequest({operations:body.operations,confirmed:body.confirmed,rejectedIds:body.rejectedIds,includeReturn:body.includeReturn} as RecalculationRequest,planInput,vehicle,context)
+ let operations=body.operations,confirmed=body.confirmed,includeReturn=body.includeReturn
+ // Optional index-based contract. Treat all client plan fields as claims:
+ // only IDs and times are used, and the server re-materializes them below.
+ if(body.currentPlan!==undefined || body.confirmedLegs!==undefined) {
+  const plan=body.currentPlan && typeof body.currentPlan==='object' ? body.currentPlan as Record<string,unknown> : null
+  const indices=body.confirmedLegs
+  if(!plan || !Array.isArray(plan.stops) || !Array.isArray(indices) || !indices.length ||
+     indices.some((index,i)=>!Number.isSafeInteger(index)||index!==i+1))return bad('confirmed_legs_not_prefix')
+  const stops=plan.stops.filter((stop:unknown)=>stop && typeof stop==='object' && ((stop as {kind?:unknown}).kind==='load'||(stop as {kind?:unknown}).kind==='unload')) as Array<Record<string,unknown>>
+  const unloads=stops.flatMap((stop,index)=>stop.kind==='unload'?[index]:[])
+  if(indices.length>unloads.length)return bad('confirmed_legs_not_prefix')
+  operations=stops.map(stop=>({kind:stop.kind,orderId:stop.orderId}))
+  confirmed=stops.slice(0,unloads[indices.length-1]+1).map(stop=>({kind:stop.kind,orderId:stop.orderId,startAt:stop.startAt,endAt:stop.endAt}))
+  if(typeof includeReturn!=='boolean') {
+   const returned=plan.returned && typeof plan.returned==='object' ? plan.returned as {kind?:unknown} : null
+   if(!returned || !['none','empty','loaded'].includes(String(returned.kind)))return bad('prefix_infeasible',['Не указан режим возврата'])
+   includeReturn=returned.kind!=='none'
+  }
+ }
+ const result=await recalculateTrustedRequest({operations,confirmed,rejectedIds:body.rejectedIds,includeReturn} as RecalculationRequest,planInput,vehicle,context)
  return {status:result.ok?200:409,body:result}
 }
