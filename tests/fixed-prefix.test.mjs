@@ -37,11 +37,11 @@ test('validator rejects reset when total-rest rule still requires more rest',asy
  assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.some(x=>x.toLowerCase().includes('отдых')))
  console.log('LONG-RESET-REJECTED',JSON.stringify({originalHours:original.schedule.drivingHours,originalRest:original.schedule.restHours,remainderHours:remainder.schedule.drivingHours,remainderRest:remainder.schedule.restHours,issues:result.issues}))
 })
-test('orchestration refuses unsupported nonzero counters and retains prefix if nothing remains',async()=>{
+test('orchestration carries nonzero counters and retains prefix if nothing remains',async()=>{
  const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
  const {original,ctx}=await setup(true),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
- const result=await recalculatePrefix(original,[1],['C'],input,vehicle);assert.equal(result.code,'prefix_infeasible',JSON.stringify(result))
- assert.ok(result.issues.some(x=>x.includes('ненулевые счётчики')));assert.ok(result.driveState.drivingHours>0)
+ const result=await recalculatePrefix(original,[1],['C'],input,vehicle);assert.equal(result.ok,true,JSON.stringify(result))
+ assert.ok(result.driveState.drivingHours>0);assert.equal(result.after.net,185096);assert.equal(result.after.emptyKm,0);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
  const missing=await recalculatePrefix(original,[1],['B','C'],input,vehicle);assert.equal(missing.code,'no_valid_remainder');assert.equal(JSON.stringify(missing.preservedStops),JSON.stringify(original.stops.slice(0,2)))
 })
 test('server-side materialization compares claimed times and recovers nonzero driving counters',async()=>{
@@ -58,10 +58,11 @@ test('server-side materialization compares claimed times and recovers nonzero dr
  assert.equal(materializeTrustedPrefix(claims,[],{...ctx,vehicle:{...vehicle,organisationId:'foreign'}}).code,'prefix_infeasible')
  console.log('RESTORED-COUNTERS',JSON.stringify(trusted.driveState))
 })
-test('planner fails closed for nonzero start counters instead of silently resetting them',async()=>{
+test('planner accepts coherent counters and rejects invalid counters',async()=>{
  const {original,ctx}=await setup(true),unload=original.stops[1]
  const input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0,startState:{place:unload.place,availableAt:unload.endAt,driveState:{sinceRest:3,restHours:0,drivingHours:3}}}
- await assert.rejects(planVehicle(input,vehicle),/start_drive_state_unsupported/)
+ const result=await planVehicle(input,vehicle);assert.ok(result.variants.length>0)
+ await assert.rejects(planVehicle({...input,startState:{...input.startState,driveState:{sinceRest:10,restHours:0,drivingHours:10}}},vehicle),/invalid_start_drive_state/)
 })
 
 test('long fixed sequence is rematerialized from vehicle start before slicing and stitching (not optimizer continuation)',async()=>{
@@ -82,4 +83,14 @@ test('long fixed sequence is rematerialized from vehicle start before slicing an
  assert.equal(result.ok,true,JSON.stringify(result))
  assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
  console.log('LONG-REMATERIALIZED',JSON.stringify({before:original.economics.netCommittedRub,after:result.plan.economics.netCommittedRub,emptyBefore:original.economics.emptyKm,emptyAfter:result.plan.economics.emptyKm,restHours:result.plan.schedule.restHours,rests:result.plan.schedule.restHours/settings.restHours,driveState:state.state}))
+})
+
+// Real search over the remaining B, not the fixed-order reconstruction above.
+test('long continuation is searched using recovered counters and stitched validator passes',async()=>{
+ const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
+ const {original,ctx}=await setup(),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
+ const result=await recalculatePrefix(original,[1],['C'],input,vehicle)
+ assert.equal(result.ok,true,JSON.stringify(result));assert.ok(result.driveState.sinceRest>0);assert.ok(result.consideredStates>0);assert.ok(result.candidates>0)
+ assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok);assert.equal(result.plan.schedule.restHours,22)
+ console.log('LONG-SEARCH',JSON.stringify({before:result.before,after:result.after,restHours:result.plan.schedule.restHours,rests:result.plan.schedule.restHours/settings.restHours,driveState:result.driveState,candidates:result.candidates,consideredStates:result.consideredStates}))
 })

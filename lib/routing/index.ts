@@ -149,11 +149,12 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   if (input.startState) {
     const { place, availableAt, driveState } = input.startState
     if (!place || !(availableAt instanceof Date) || !Number.isFinite(availableAt.getTime())) throw new Error("invalid_start_state")
-    // The current builders initialize their own counters. Reject, rather than
-    // silently resetting, any nonzero history until all search/materialization
-    // paths can consume it consistently.
+    // A continuation must carry a coherent server-reconstructed state. An
+    // impossible sinceRest could otherwise make driveSegment move backwards.
     if (driveState && (![driveState.sinceRest, driveState.restHours, driveState.drivingHours].every(Number.isFinite) ||
-      driveState.sinceRest !== 0 || driveState.restHours !== 0 || driveState.drivingHours !== 0)) throw new Error("start_drive_state_unsupported")
+      driveState.sinceRest < 0 || driveState.restHours < 0 || driveState.drivingHours < 0 ||
+      driveState.sinceRest > Math.max(1, input.settings.drivingLimitHours) + 1e-9 ||
+      driveState.sinceRest > driveState.drivingHours + 1e-9)) throw new Error("invalid_start_drive_state")
     // Preserve the actual destination when the continuation starts elsewhere.
     vehicle = { ...vehicle, homeBase: place, returnBase: vehicle.returnBase ?? vehicle.homeBase }
     input = { ...input, now: availableAt, settings: { ...input.settings, preparationHours: 0 } }
@@ -215,6 +216,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     distance,
     now: input.now,
     stats,
+    ...(input.startState?.driveState ? { startDriveState: { ...input.startState.driveState } } : {}),
   }
 
   // 4. Поиск: модель А (точно) и модель Б (сборные)

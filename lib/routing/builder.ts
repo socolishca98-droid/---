@@ -46,6 +46,8 @@ export interface BuildContext {
   distance: DistanceEngine
   now: Date
   stats: PlanStats
+  /** Server-reconstructed driving history at the beginning of a continuation. */
+  startDriveState?: DriveState
 }
 
 const MS_HOUR = 3600000
@@ -376,7 +378,8 @@ export function materialize(
   const departAt = new Date(now.getTime() + settings.preparationHours * MS_HOUR)
   let clock = departAt
   let place: Place = vehicle.homeBase
-  let state: DriveState = { sinceRest: 0, restHours: 0, drivingHours: 0 }
+  const initialDriveState = context.startDriveState ?? { sinceRest: 0, restHours: 0, drivingHours: 0 }
+  let state: DriveState = { ...initialDriveState }
   let km = 0
   let loadedKm = 0
   let liters = 0
@@ -604,13 +607,14 @@ export function materialize(
   for (const note of capacity.unknown) warnings.push(note)
 
   const orderIds = [...new Set(moves.map((move) => move.order.id))]
-  const shift = shiftCount(state.drivingHours, settings.drivingLimitHours)
+  const initialShifts = shiftCount(initialDriveState.drivingHours, settings.drivingLimitHours) - 1
+  const shift = shiftCount(state.drivingHours, settings.drivingLimitHours) - initialShifts
   const schedule: Schedule = {
     events: buildEvents(stops, departAt),
     startAt: departAt,
     endAt: clock,
-    drivingHours: Math.round(state.drivingHours * 10) / 10,
-    restHours: Math.round(state.restHours * 10) / 10,
+    drivingHours: Math.round((state.drivingHours - initialDriveState.drivingHours) * 10) / 10,
+    restHours: Math.round((state.restHours - initialDriveState.restHours) * 10) / 10,
     waitingHours: Math.round(waitingHours * 10) / 10,
     handlingHours: Math.round(handlingTotal * 10) / 10,
     shifts: shift,
@@ -637,10 +641,10 @@ export function materialize(
     const arriveHome = new Date(clock.getTime() + returnLegHours * MS_HOUR)
     const scheduleWith: typeof schedule = {
       ...schedule,
-      drivingHours: Math.round((state.drivingHours + returnLegHours) * 10) / 10,
+      drivingHours: Math.round((state.drivingHours + returnLegHours - initialDriveState.drivingHours) * 10) / 10,
       // Смены пересчитываются: смена — это тоже статья оплаты (за смену и
       // смешанное правило), и обратная дорога может добавить ещё одну.
-      shifts: shiftCount(state.drivingHours + returnLegHours, settings.drivingLimitHours),
+      shifts: shiftCount(state.drivingHours + returnLegHours, settings.drivingLimitHours) - initialShifts,
       endAt: arriveHome,
     }
     const money = (value: { totalKm: number; schedule: typeof schedule }) =>
@@ -858,7 +862,7 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
     mask: 0,
     last: -1,
     time: context.now.getTime() + settings.preparationHours * MS_HOUR,
-    state: { sinceRest: 0, restHours: 0, drivingHours: 0 },
+    state: { ...(context.startDriveState ?? { sinceRest: 0, restHours: 0, drivingHours: 0 }) },
     km: 0,
     loadedKm: 0,
     revenue: 0,
@@ -1222,6 +1226,7 @@ interface ConsolidatedNode {
    */
   drivingHours: number
   sinceRest: number
+  restHours: number
   kg: number
   m3: number
   /** Сколько грузов едет в кузове прямо сейчас */
@@ -1812,8 +1817,9 @@ function bestConsolidatedOrder(
     loadedKm: 0,
     emptyKm: 0,
     cost: 0,
-    drivingHours: 0,
-    sinceRest: 0,
+    drivingHours: context.startDriveState?.drivingHours ?? 0,
+    sinceRest: context.startDriveState?.sinceRest ?? 0,
+    restHours: context.startDriveState?.restHours ?? 0,
     kg: 0,
     m3: 0,
     count: 0,
@@ -1966,7 +1972,7 @@ function bestConsolidatedOrder(
           const window = kind === "load" ? order.window.pickup : order.window.delivery
           const handle = handlingHours(order.weightKg, settings)
           const drive = driveSegment(new Date(node.clock), legHours,
-            { sinceRest: node.sinceRest, restHours: 0, drivingHours: node.drivingHours }, settings)
+            { sinceRest: node.sinceRest, restHours: node.restHours, drivingHours: node.drivingHours }, settings)
           const arrivalMs = drive.arriveAt.getTime()
           const startMs = window.from || settings.openingHour > 0
             ? readyFromMs(arrivalMs, (kind === "load" ? order.pickup : order.delivery).timeZone,
@@ -1999,6 +2005,7 @@ function bestConsolidatedOrder(
               fuelLiters(legKm, node.count > 0 ? node.kg : null, vehicle) * vehicle.cost.fuelPricePerL,
             drivingHours: drive.state.drivingHours,
             sinceRest: drive.state.sinceRest,
+            restHours: drive.state.restHours,
             kg: weightAfter,
             m3: volumeAfter,
             count: countAfter,
