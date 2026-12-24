@@ -198,3 +198,38 @@ test('experimental isolated seed uses the normal physical gates and no revenue; 
  assert.equal(materializeCommercialSeedPrefix(ctx,{...B,availabilityExpiresAt:new Date(0)}),null)
  assert.equal(materializeCommercialSeedPrefix(ctx,A),null)
 })
+
+test('sequential seed finds a reordered opportunity when a full base cannot accept insertion',async()=>{
+ const seedSettings={...settings,maxLegs:2,returnMode:'required'}
+ const candidateB=candidate(),planInput={orders:[A,B,C],vehicles:[vehicle],settings:seedSettings,regions,now,requestBudget:0,
+  fetchImpl:async()=>{throw Error('network forbidden')}}
+ const plain=await planVehicle(planInput,vehicle);assert.ok(plain.recommended)
+ let seeds
+ const enabled=await planVehicle({...planInput,commercialSeedCandidates:[candidateB],commercialAvailabilityNow:()=>now.getTime(),
+  onCommercialSeedResults:(_id,value)=>{seeds=value}},vehicle)
+ assert.equal(enabled.recommended.id,plain.recommended.id)
+ assert.deepEqual(enabled.variants.map(x=>x.id),plain.variants.map(x=>x.id))
+ assert.equal(enabled.recommended.orderIds.length,2)
+ const noSeeds=commercialOpportunities({...input,orders:[A,B,C],settings:seedSettings,base:enabled.recommended,candidates:[candidateB],maxMs:500})
+ assert.equal(noSeeds.opportunities.length,0)
+ assert.ok(seeds?.plans.get(B.id),JSON.stringify(seeds&&{selected:seeds.selected,checked:seeds.checked}))
+ const withSeed=commercialOpportunities({...input,orders:[A,B,C],settings:seedSettings,base:enabled.recommended,candidates:[candidateB],seedPlans:seeds.plans,maxMs:500})
+ const opportunity=withSeed.opportunities[0];assert.ok(opportunity,JSON.stringify(withSeed));assert.equal(opportunity.insertionAfter,'первым грузом в новой цепочке')
+ assert.equal(opportunity.thresholds.trip,minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted))
+ assert.equal(opportunity.thresholds.perKm,minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted,opportunity.base.distanceKm,opportunity.potential.distanceKm))
+ assert.equal(opportunity.thresholds.perHour,minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted,opportunity.base.durationHours,opportunity.potential.durationHours))
+ assert.ok(seeds.ordinaryByPass.every(x=>x+seeds.seedUsed<=seeds.totalPerPass));assert.equal(seeds.totalPerPass,400000)
+ for(const used of seeds.consolidatedOrdinaryByPass){assert.ok(used.required+seeds.consolidatedSeedUsed.required<=250000);assert.ok(used.free+seeds.consolidatedSeedUsed.free<=250000)}
+ let repeat;await planVehicle({...planInput,commercialSeedCandidates:[candidateB],commercialAvailabilityNow:()=>now.getTime(),onCommercialSeedResults:(_id,value)=>{repeat=value}},vehicle)
+ assert.equal(JSON.stringify([...repeat.plans]),JSON.stringify([...seeds.plans]))
+ console.log('SEED-BUDGET',JSON.stringify({ordinaryByPass:seeds.ordinaryByPass,seedUsed:seeds.seedUsed,totalPerPass:seeds.totalPerPass,selected:seeds.selected,checked:seeds.checked,consolidatedOrdinaryByPass:seeds.consolidatedOrdinaryByPass,consolidatedSeedUsed:seeds.consolidatedSeedUsed,trip:opportunity.thresholds.trip,km:opportunity.thresholds.perKm,hour:opportunity.thresholds.perHour,base:opportunity.base.netCommitted,potential:opportunity.potential.netCommitted}))
+})
+
+ test('required agreed loads remain required in both types of seed',async()=>{
+ const {sequentialCommercialSeeds,consolidatedCommercialSeeds}=await import('../lib/routing/commercial-sequential-seeds.ts')
+ const base=await baseline();const ctx={orders:[A,C],vehicle,settings,now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()}
+ const seq=sequentialCommercialSeeds(ctx,base,[candidate()],{left:1000},()=>now.getTime(),['C'])
+ const con=consolidatedCommercialSeeds(ctx,base,[candidate()],{required:{left:1000},free:{left:1000}},()=>now.getTime(),['C'])
+ for(const plan of [...seq.plans.values(),...con.plans.values()]){assert.equal(plan.orderIds[0],B.id);assert.ok(plan.orderIds.includes('C'))}
+ assert.ok(seq.plans.size>0)
+ })

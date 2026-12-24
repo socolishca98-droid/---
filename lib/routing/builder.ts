@@ -831,6 +831,11 @@ export interface SearchOptions {
   ordersByLikelihood?: LoadOrder[]
   /** Согласованные заказы обязательны, а не фильтр уже готовых топ-вариантов. */
   requiredIds?: readonly string[]
+  /** Optional shared label budget and forced first load for commercial seeds. */
+  stateBudget?: { left: number }
+  firstId?: string
+  /** Separate return-mode budgets: preferred performs two distinct searches. */
+  consolidatedBudgets?: { required: {left:number}; free: {left:number} }
 }
 
 export function searchSequential(context: BuildContext, options: SearchOptions = {}): RoutePlan[] {
@@ -896,11 +901,13 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
     const current = [...layers.values()].flat().filter((label) => label.sequence.length === depth)
     if (current.length === 0) break
     for (const label of current) {
-      if (guard++ > maxStates) {
+      if ((options.stateBudget && options.stateBudget.left <= 0) || guard++ > maxStates) {
         truncatedByStateCap = true
         break
       }
+      if (options.stateBudget) options.stateBudget.left -= 1
       for (const [maskIndex, index] of indices.entries()) {
+        if (label.sequence.length === 0 && options.firstId && orders[index].id !== options.firstId) continue
         if (label.mask & (1 << maskIndex)) continue
         if (label.sequence.length >= settings.maxLegs) break
         const step = takeOrder(context, label, index, maskIndex)
@@ -1569,7 +1576,7 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
   let bestNetSoFar: number | null = null
   let exhaustive = true
   const completeness = { incomplete: false, ambiguousCityOverlap: false }
-  const budget = { left: CONSOLIDATED_STATE_BUDGET }
+  const budget = options.consolidatedBudgets?.[settings.returnMode === "free" ? "free" : "required"] ?? { left: CONSOLIDATED_STATE_BUDGET }
   context.stats.consideredGroups = 0
   for (const { group, bound, boundUnsafe } of shortlist) {
     // Отсечение по границе допустимо только для БЕЗОПАСНОЙ границы: для наборов
@@ -1605,7 +1612,8 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
       exactGroups && group.length <= 3,
       bestNetSoFar ?? Number.NEGATIVE_INFINITY,
       budget,
-      completeness
+      completeness,
+      options.firstId
     )
     if (!best) continue
     plans.push(best)
@@ -1701,7 +1709,8 @@ function bestConsolidatedOrder(
   completeness: { incomplete: boolean; ambiguousCityOverlap: boolean } = {
     incomplete: false,
     ambiguousCityOverlap: false,
-  }
+  },
+  firstId?: string
 ): RoutePlan | null {
   if (!exact) completeness.incomplete = true
   const n = group.length
@@ -1914,6 +1923,7 @@ function bestConsolidatedOrder(
         if (canUnload) kinds.push("unload")
 
         for (const kind of kinds) {
+          if (firstId && node.pickedMask === 0 && kind === "load" && order.id !== firstId) continue
           if (kind === "load" && node.count > 0) {
             const onboard = group.filter((_, i) => node.pickedMask & (1 << i) && !(node.doneMask & (1 << i)))
             if (needsExclusiveCityLeg(order) || onboard.some(needsExclusiveCityLeg)) {

@@ -55,6 +55,7 @@ export interface CommercialReport {
   attempts: number
   elapsedMs: number
   baseElapsedMs?: number
+  seedBudget?: { ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }
   /** Local selection counts, not a claim about loads outside this screen. */
   clientSelection?: { eligible: number; unpriced: number; selected: number; selectedUnpriced: number }
   incomplete: boolean
@@ -113,6 +114,8 @@ export function commercialOpportunities(input: {
   candidateLimit?: number
   attemptLimit?: number
   maxMs?: number
+  /** Internally generated and revalidated commercial-only seed routes. */
+  seedPlans?: ReadonlyMap<string,RoutePlan>
 }): CommercialReport {
   const start = performance.now()
   const report: CommercialReport = { candidates: input.candidates.length, shortlisted: 0, checked: 0, attempts: 0,
@@ -258,6 +261,14 @@ export function commercialOpportunities(input: {
         (snap.distanceKm === snapshot(best.plan).distanceKm && snap.durationHours < snapshot(best.plan).durationHours))
         best = { plan: result, insertion: i }
     }
+    // A seed can reorder or replace the priced continuation, unlike inserting
+    // into the frozen base. Revalidate against the server-resolved pool.
+    const seed = input.seedPlans?.get(order.id)
+    if (!best && seed && seed.orderIds[0] === order.id && seed.stops[0]?.kind === 'load' && seed.stops[0]?.orderId === order.id &&
+        !seed.stops.some(stop => conflicting.has(stop.place.id)) && seed.organisationId === input.vehicle.organisationId &&
+        seed.vehicleId === input.vehicle.id && validatePlan(seed, [...input.orders.filter(o=>o.id!==order.id), order], input.vehicle, input.settings).ok) {
+      best = {plan:seed,insertion:-1}
+    }
     if (!best || (candidate.identity.kind !== "order" && (!candidate.expiresAt || candidate.expiresAt.getTime() <= input.availabilityNow()))) continue
     const potential = snapshot(best.plan)
     const trip = minimumRate(original.netCommitted, potential.netCommitted)
@@ -272,7 +283,7 @@ export function commercialOpportunities(input: {
       reason: rateStatus(candidate.order.rate) === "ESTIMATED"
         ? "Есть только оценочная ставка; она не включена в выручку и требует согласования."
         : "Ставка не указана или не распознана",
-      insertionAfter: best.insertion === 0 ? "до первого груза" : `после операции ${best.insertion}`,
+      insertionAfter: best.insertion < 0 ? "первым грузом в новой цепочке" : best.insertion === 0 ? "до первого груза" : `после операции ${best.insertion}`,
       base: original, potential,
       thresholds: { trip, perKm, perHour },
       thresholdReason: open ? "Открытый маршрут: пробег и время обязательного возврата несопоставимы."

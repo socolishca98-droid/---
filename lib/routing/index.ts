@@ -17,6 +17,9 @@ import { validatePlan, type ValidationResult } from "./validator"
 import { orderWindowProblem } from "./time"
 import { sharedContinuations } from "./shared-continuations"
 import { insertionBeam } from "./insertion-beam"
+import { allocateCommercialSeedBudget } from "./commercial-seed-budget"
+import { sequentialCommercialSeeds, consolidatedCommercialSeeds } from "./commercial-sequential-seeds"
+import type { CommercialCandidate } from "./commercial"
 import { filterLabourPlans } from "./labour-advisory"
 import { rateStatus } from "../pricing/status"
 import type { LoadOrder, Place, PlanResult, PlanStats, RegionParams, RoutePlan, Settings, Vehicle } from "./types"
@@ -90,6 +93,10 @@ export interface PlanInput {
   fetchImpl?: typeof fetch
   /** Internal, per-calculation handoff. Never serialized or persisted. */
   onDistanceReady?: (vehicleId: string, distance: DistanceEngine) => void
+  /** Internal commercial-only inputs; never from the public API directly. */
+  commercialSeedCandidates?: CommercialCandidate[]
+  commercialAvailabilityNow?: () => number
+  onCommercialSeedResults?: (vehicleId: string, result: { plans: Map<string, RoutePlan>; ordinaryByPass: number[]; seedUsed: number; totalPerPass: number; selected: number; checked: number; consolidatedOrdinaryByPass: Array<{required:number;free:number}>; consolidatedSeedUsed: {required:number;free:number} }) => void
 }
 
 export interface FleetPlan {
@@ -230,13 +237,24 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // вариантов и пересчитываем. Не больше одного лишнего прохода — расчёт не
   // должен зависеть от того, как долго отвечает сеть.
   const byLikelihood = [...compatibleOrders].sort((a, b) => scoreForConsolidation(b) - scoreForConsolidation(a))
+  const seedEnabled = (input.commercialSeedCandidates?.length ?? 0) > 0 && !!input.onCommercialSeedResults
+  const allocation = allocateCommercialSeedBudget(400_000, seedEnabled)
+  const ordinaryByPass: number[] = []
+  const consolidatedOrdinaryByPass: Array<{required:number;free:number}> = []
+  const consolidatedAllocation = allocateCommercialSeedBudget(250_000, seedEnabled)
   const runSearch = () => {
+    const ordinaryBudget = seedEnabled ? { left: allocation.ordinary } : undefined
     // Preserve the original 40 candidates per return mode; the combined
     // pre-ranking budget is applied only after shared candidates are added.
     const sequential = searchSequential(context, {
       exactLimit, requiredIds: input.requiredIds, maxResults: 40,
+      ...(ordinaryBudget ? { stateBudget: ordinaryBudget } : {}),
     })
-    const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds })
+    if (ordinaryBudget) ordinaryByPass.push(allocation.ordinary - ordinaryBudget.left)
+    const consolidatedBudgets = seedEnabled ? {required:{left:consolidatedAllocation.ordinary},free:{left:consolidatedAllocation.ordinary}} : undefined
+    const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds,
+      ...(consolidatedBudgets ? {consolidatedBudgets} : {}) })
+    if(consolidatedBudgets)consolidatedOrdinaryByPass.push({required:consolidatedAllocation.ordinary-consolidatedBudgets.required.left,free:consolidatedAllocation.ordinary-consolidatedBudgets.free.left})
     const shared = sharedContinuations(context, sequential)
     const inserted = insertionBeam(context, [sequential, consolidated, shared], byLikelihood)
     return { sequential, consolidated: [...consolidated, ...shared, ...inserted] }
@@ -303,6 +321,19 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
 
   // 6. Ранжирование
   const { variants, recommended } = rankVariants(all, input.settings)
+
+  if (seedEnabled && input.onCommercialSeedResults) {
+    const budget={left:allocation.seeds}
+    const found=recommended ? sequentialCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
+      input.commercialSeedCandidates ?? [], budget, input.commercialAvailabilityNow ?? Date.now, input.requiredIds)
+      : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
+    const consolidatedBudgets={required:{left:consolidatedAllocation.seeds},free:{left:consolidatedAllocation.seeds}}
+    const sharedFound=recommended && input.settings.consolidationEnabled ? consolidatedCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
+      input.commercialSeedCandidates ?? [],consolidatedBudgets,input.commercialAvailabilityNow ?? Date.now,input.requiredIds) : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
+    for(const [id,plan] of sharedFound.plans){const previous=found.plans.get(id);if(!previous||plan.economics.netCommittedRub>previous.economics.netCommittedRub)found.plans.set(id,plan)}
+    input.onCommercialSeedResults(vehicle.id,{...found,ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
+      consolidatedOrdinaryByPass, consolidatedSeedUsed:{required:consolidatedAllocation.seeds-consolidatedBudgets.required.left,free:consolidatedAllocation.seeds-consolidatedBudgets.free.left}})
+  }
 
   // «Оптимум модели доказан» = лучший вариант этой модели помечен proven.
   //

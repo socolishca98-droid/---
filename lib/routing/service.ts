@@ -1043,8 +1043,14 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   ])
 
   const commercialDistances = new Map<string, DistanceEngine>()
+  const commercialSeeds = new Map<string, { plans:Map<string,RoutePlan>; ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }>()
   const planInput: PlanInput = {
     ...(process.env.ROUTE_LABOUR_ENFORCE === "1" ? { labourEnforce: true } : {}),
+    ...(input.commercialMode && source === "both" ? {
+      commercialSeedCandidates: commercialCandidates,
+      commercialAvailabilityNow: () => Date.now(),
+      onCommercialSeedResults: (vehicleId:string, result:{ plans:Map<string,RoutePlan>; ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }) => { commercialSeeds.set(vehicleId,result) },
+    } : {}),
     ...(input.commercialMode || input.onRecalcDistanceReady ? { onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
       if (input.commercialMode) commercialDistances.set(vehicleId, distance)
       input.onRecalcDistanceReady?.(vehicleId, distance)
@@ -1169,7 +1175,8 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
       commercial = source !== "both" ? unavailableCommercial("Для безопасной проверки идентичности нужны оба источника.")
         : chosenVehicle ? commercialOpportunities({ base: chosen?.recommended ?? null, orders: usableOrders,
             candidates: commercialCandidates, vehicle: chosenVehicle, settings, regions, now,
-            distance: commercialDistances.get(chosenVehicle.id), availabilityNow: () => Date.now() })
+            distance: commercialDistances.get(chosenVehicle.id), availabilityNow: () => Date.now(),
+            seedPlans: commercialSeeds.get(chosenVehicle.id)?.plans })
           : unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.")
       if (commercial && process.env.ROUTE_RATE_ESTIMATE === "1") {
         const samples: RateSample[] = pool.orders.flatMap(order => {
@@ -1184,6 +1191,10 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         })
       }
       if (commercial) {
+        const seedResult = chosenVehicle ? commercialSeeds.get(chosenVehicle.id) : undefined
+        if (seedResult) commercial.seedBudget = { ordinaryByPass:seedResult.ordinaryByPass, seedUsed:seedResult.seedUsed,
+          totalPerPass:seedResult.totalPerPass, selected:seedResult.selected, checked:seedResult.checked,
+          consolidatedOrdinaryByPass:seedResult.consolidatedOrdinaryByPass, consolidatedSeedUsed:seedResult.consolidatedSeedUsed }
         commercial.baseElapsedMs = Math.round(baseElapsedMs * 10) / 10
         if (pool.incomplete || (input.selectedIds?.length ?? 0) >= 200) commercial.incomplete = true
       }
