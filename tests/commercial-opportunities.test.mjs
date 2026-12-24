@@ -214,7 +214,7 @@ test('sequential seed finds a reordered opportunity when a full base cannot acce
  assert.equal(noSeeds.opportunities.length,0)
  assert.ok(seeds?.plans.get(B.id),JSON.stringify(seeds&&{selected:seeds.selected,checked:seeds.checked}))
  const withSeed=commercialOpportunities({...input,orders:[A,B,C],settings:seedSettings,base:enabled.recommended,candidates:[candidateB],seedPlans:seeds.plans,maxMs:500})
- const opportunity=withSeed.opportunities[0];assert.ok(opportunity,JSON.stringify(withSeed));assert.equal(opportunity.insertionAfter,'первым грузом в новой цепочке')
+ const opportunity=withSeed.opportunities[0];assert.ok(opportunity,JSON.stringify(withSeed));assert.equal(opportunity.insertionAfter,'первым грузом в новой цепочке');assert.deepEqual(opportunity.thresholds,{trip:101224,perKm:105520,perHour:130531});assert.ok(enabled.variants.every(plan=>!plan.orderIds.includes(B.id)))
  assert.equal(opportunity.thresholds.trip,minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted))
  assert.equal(opportunity.thresholds.perKm,minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted,opportunity.base.distanceKm,opportunity.potential.distanceKm))
  assert.equal(opportunity.thresholds.perHour,minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted,opportunity.base.durationHours,opportunity.potential.durationHours))
@@ -282,4 +282,42 @@ test('strict consolidated seed quota cannot overshoot inside one node',async()=>
   consolidatedCommercialSeeds(ctx,base,[candidate()],budgets,()=>now.getTime())
   assert.ok(budgets.required.left>=0&&budgets.free.left>=0,JSON.stringify({cap,budgets}))
  }
+})
+
+test('v6 reports one extra ordinary label and skips zero-budget seeds',async()=>{
+ const D={...C,id:'D'}, planInput={orders:[A,B,C,D],vehicles:[vehicle],settings:{...settings,maxLegs:3,returnMode:'required'},regions,now,requestBudget:0,
+  fetchImpl:async()=>{throw Error('network forbidden')},testStateCaps:{sequential:3,consolidated:3}}
+ let report
+ const result=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>now.getTime(),onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
+ assert.ok(result.recommended);assert.equal(report.ordinaryByPass.at(-1),4);assert.equal(report.seedCap,0);assert.equal(report.seedUsed,0)
+ assert.ok(report.commercialSeedsSkipped.some(x=>x.generator==='sequential'&&x.used===4&&x.budget===3))
+ console.log('V6-SKIPPED',JSON.stringify(report.commercialSeedsSkipped))
+})
+
+test('v6 unsaturated omits skipped field and zero-revenue commercial seed stays outside normal plans',async()=>{
+ const seedSettings={...settings,maxLegs:1,returnMode:'required'}
+ const planInput={orders:[A,B,C],vehicles:[vehicle],settings:seedSettings,regions,now,requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}}
+ let report;const result=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>now.getTime(),onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
+ assert.ok(report.seedCap>0);assert.equal('commercialSeedsSkipped' in report,false)
+ assert.ok(result.recommended);assert.ok(result.variants.every(plan=>plan.economics.revenue>0&&!plan.orderIds.includes(B.id)))
+ const seed=report.plans.get(B.id);assert.ok(seed);assert.equal(seed.economics.revenue,0)
+ const offers=commercialOpportunities({...input,settings:seedSettings,base:result.recommended,candidates:[candidate()],seedPlans:report.plans,maxMs:500})
+ const offer=offers.opportunities.find(x=>x.loadId===B.id);assert.ok(offer,JSON.stringify(offers));assert.equal(offer.potential.revenue,0)
+ console.log('V6-ZERO-REVENUE',JSON.stringify({seed:seed.orderIds,revenue:seed.economics.revenue,thresholds:offer.thresholds}))
+})
+
+test('v6 synthetic repeated pass shares final-pass remainder, not sum of all remainders',async()=>{
+ const original=DistanceEngine.prototype.prefetch;let calls=0
+ try{
+  DistanceEngine.prototype.prefetch=async function(){calls++;return calls===2?1:0}
+  const planInput={orders:[A,B,C],vehicles:[vehicle],settings:{...settings,maxLegs:2,returnMode:'required'},regions,now,requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}}
+  let report;const result=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>now.getTime(),onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
+  assert.ok(result.recommended);assert.ok(report.ordinaryByPass.length>=2,JSON.stringify({calls,ordinary:report.ordinaryByPass}));assert.equal(report.seedCap,report.totalPerPass-report.ordinaryByPass.at(-1))
+  assert.ok(report.seedUsed<=report.ordinaryByPass.reduce((s,n)=>s+Math.max(0,report.totalPerPass-n),0))
+  const onOrdinary=report.ordinaryByPass.reduce((a,b)=>a+b,0);const onVariants=JSON.stringify(result.variants)
+  calls=0;let offCalls=0;const off=await planVehicle({...planInput,onSearchDiagnostics:()=>{offCalls++}},vehicle)
+  assert.equal(offCalls,report.ordinaryByPass.length);assert.equal(JSON.stringify(off.variants),onVariants)
+  assert.ok(onOrdinary+report.seedUsed>onOrdinary,'seed work adds to measured off-mode ordinary work')
+  console.log('V6-PASSES',JSON.stringify({ordinary:report.ordinaryByPass,budget:report.totalPerPass,seedCap:report.seedCap,seedUsed:report.seedUsed,consolidated:report.consolidatedOrdinaryByPass,conCap:report.consolidatedSeedCap,conSeed:report.consolidatedSeedUsed}))
+ }finally{DistanceEngine.prototype.prefetch=original}
 })
