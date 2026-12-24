@@ -35,7 +35,7 @@ export function validateTarget(raw,{acknowledgeRemote=false,nodeEnv='',userTable
  return {ok:true}
 }
 export function maskUrl(raw) {
- try {const url=new URL(raw);if(url.password)url.password='REDACTED';return url.toString()} catch {return '[INVALID URL REDACTED]'}
+ try {const url=new URL(raw);if(url.username)url.username='REDACTED';if(url.password)url.password='REDACTED';url.search='';url.hash='';return url.toString()} catch {return '[INVALID URL REDACTED]'}
 }
 // Broad denylist covers all repo ATI/OSRM variables and secret-bearing names;
 // runtime consumers can only receive the explicit test DB URL in future.

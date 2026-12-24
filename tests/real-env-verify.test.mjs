@@ -17,7 +17,7 @@ test('production and nonempty database are rejected independently',()=>{
 })
 test('passwords are redacted including percent encoding and malformed URLs',()=>{
  const masked=maskUrl(local);assert.doesNotMatch(masked,/pa%40ss|pa@ss/);assert.match(masked,/REDACTED/)
- assert.equal(maskUrl('password @ invalid'),'[INVALID URL REDACTED]')
+ assert.doesNotMatch(maskUrl(local+'?password=secret&token=secret#secret'),/secret|pa%40ss/);assert.equal(maskUrl('password @ invalid'),'[INVALID URL REDACTED]')
 })
 test('environment denies external-service, payment, deployment secrets and DB aliases',()=>{
  const input={PATH:'/bin',ATI_CLIENT_ID:'x',ATI_CLIENT_SECRET:'x',ATI_TOKEN:'x',ATI_INTEGRATOR_CODE:'x',OSRM_URL:'x',OSRM_FALLBACK_URLS:'x',OSRM_REQUEST_BUDGET:'x',PAYMENT_LEDGER_DISABLED:'x',LEDGER_MIGRATION_CI:'x',DEPLOY_TOKEN:'x',CARGOMART_TOKEN:'x',OPENAI_API_KEY:'x',RESEND_API_KEY:'x',DATABASE_URL:'x',DIRECT_URL:'x',POSTGRES_URL:'x',STORAGE_S3_ACCESS_KEY_ID:'x',AUTH_SECRET:'x'}
