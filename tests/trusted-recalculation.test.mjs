@@ -73,6 +73,7 @@ test('index-based synthetic recalc uses zero remainder and preserves prefix',asy
  assert.equal(JSON.stringify(result.body.plan.capacity.slice(0,2)),JSON.stringify(base.capacity.slice(0,2)))
  assert.ok(result.body.assumptions.some(x=>x.includes('нулевых счётчиков')))
  assert.equal((await runRecalculateOperation({...raw,confirmedLegs:[2]},{organizationId:'synthetic',userId:'u'},deps)).body.code,'confirmed_legs_not_prefix')
+ assert.equal((await runRecalculateOperation({...raw,currentPlan:{...raw.currentPlan,stops:[...raw.currentPlan.stops,{kind:'unexpected'}]}},{organizationId:'synthetic',userId:'u'},deps)).body.code,'confirmed_legs_not_prefix')
  assert.equal((await runRecalculateOperation({...raw,rejectedIds:['A']},{organizationId:'synthetic',userId:'u'},deps)).body.code,'confirmed_and_rejected_conflict')
  assert.equal((await runRecalculateOperation(raw,{organizationId:'foreign',userId:'u'},deps)).body.code,'prefix_infeasible')
  const original=raw.currentPlan.stops, overlap=[original[0],{...original[0],orderId:'B'},original[1],{...original[1],orderId:'B'},...original.slice(2)]
