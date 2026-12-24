@@ -419,7 +419,9 @@ export async function requestServerPlan(
           typeof stop.startAt==='string' && typeof stop.endAt==='string'
           ? [{kind:stop.kind,orderId:stop.orderId,startAt:stop.startAt,endAt:stop.endAt}] : [])
         if(operations.length===source.stops.filter(stop=>stop.kind!=='return').length)
-          variant.route.recalculation={planStartAt:payload.planStartAt,vehicleId:source.vehicleId,selectedIds:body.selectedIds,includeReturn:source.returned.kind!=='none',operations}
+          variant.route.recalculation={planStartAt:payload.planStartAt,planOptions:{source:body.source,poolLimit:body.poolLimit,horizonHours:body.horizonHours,
+            start:body.start,destination:body.destination,returnBy:body.returnBy,startRadiusKm:body.startRadiusKm,detourKm:body.detourKm,
+            allowOneWay:body.allowOneWay,contactableOnly:body.contactableOnly,bodyOverrideIds:body.bodyOverrideIds},vehicleId:source.vehicleId,selectedIds:body.selectedIds,includeReturn:source.returned.kind!=='none',operations}
       }
     }
     if (options.preliminaryMode) {

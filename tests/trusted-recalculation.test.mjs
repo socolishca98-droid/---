@@ -38,10 +38,10 @@ test('Prisma-free request boundary derives tenant and planning time from injecte
  const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
  const {body}=fixture(),observed=[]
  const deps={now:()=>new Date(input.now),load:async params=>{observed.push(params);return {input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
- const raw={...body,planStartAt:input.now.toISOString(),vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),organisationId:'attacker',now:'2099-01-01T00:00:00Z',agreedPrices:[{id:'A',amount:1}],keepIds:['A']}
+ const raw={...body,planOptions:{horizonHours:168,detourKm:400,agreedPrices:[{id:'A',amount:1}],keepIds:['A'],organisationId:'forged'},planStartAt:input.now.toISOString(),vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),organisationId:'attacker',now:'2099-01-01T00:00:00Z',agreedPrices:[{id:'A',amount:1}],keepIds:['A']}
  const result=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps)
  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.after.net,160508)
- assert.equal(observed[0].organisationId,'synthetic');assert.equal(observed[0].now.toISOString(),input.now.toISOString());assert.equal(observed[0].agreedPrices,undefined)
+ assert.equal(observed[0].organisationId,'synthetic');assert.equal(observed[0].now.toISOString(),input.now.toISOString());assert.equal(observed[0].agreedPrices,undefined);assert.equal(observed[0].horizonHours,168);assert.equal(observed[0].detourKm,400);assert.equal(observed[0].keepIds,undefined)
  const foreign=await runRecalculateOperation(raw,{organizationId:'foreign',userId:'u'},deps);assert.equal(foreign.body.code,'prefix_infeasible')
  const missing=await runRecalculateOperation({...raw,selectedIds:['A','C']},{organizationId:'synthetic',userId:'u'},deps);assert.equal(missing.body.code,'prefix_infeasible')
 })

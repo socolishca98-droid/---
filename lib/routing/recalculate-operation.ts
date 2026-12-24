@@ -28,7 +28,13 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
  if(!Number.isFinite(startMs)||startMs<earliestMs||startMs>latestMs)
   return {status:409,body:{ok:false,code:'plan_start_untrusted',received,now:now.toISOString(),earliest:new Date(earliestMs).toISOString(),latest:new Date(latestMs).toISOString(),receivedMs:Number.isFinite(startMs)?startMs:null,nowMs:now.getTime(),earliestMs,latestMs}}
  const planStart=new Date(startMs)
- const {now:_untrustedNow,...parsed}=parsePlanRequest({selectedIds:body.selectedIds,vehicleId:body.vehicleId,source:body.source},now)
+ const options=body.planOptions && typeof body.planOptions==='object' ? body.planOptions as Record<string,unknown> : {}
+ // Forward only ordinary route constraints; no client times, prices, tenant,
+ // discovery scope or exclusions may enter the server snapshot through this.
+ const {now:_untrustedNow,...parsed}=parsePlanRequest({selectedIds:body.selectedIds,vehicleId:body.vehicleId,
+  source:options.source,poolLimit:options.poolLimit,horizonHours:options.horizonHours,start:options.start,destination:options.destination,
+  returnBy:options.returnBy,startRadiusKm:options.startRadiusKm,detourKm:options.detourKm,allowOneWay:options.allowOneWay,
+  contactableOnly:options.contactableOnly,bodyOverrideIds:options.bodyOverrideIds},now)
  const snapshot=await deps.load({...parsed,now,organisationId:scope.organizationId,geocodeMissing:false,excludeIds:[]})
  if(!snapshot)return bad('prefix_infeasible',['Пул или машина недоступны'])
  const vehicle=snapshot.input.vehicles.find(v=>v.id===body.vehicleId && v.organisationId===scope.organizationId)

@@ -21,7 +21,7 @@ export function useRecalculation(data:Data|undefined, fetcher:typeof fetch=fetch
   const requestScope=scope,requestData=data
   try{
    const response=await fetcher('/api/logist/routing/recalculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    planStartAt:data.planStartAt,vehicleId:data.vehicleId,selectedIds:data.selectedIds,includeReturn:data.includeReturn,
+    planStartAt:data.planStartAt,planOptions:data.planOptions,vehicleId:data.vehicleId,selectedIds:data.selectedIds,includeReturn:data.includeReturn,
     operations:data.operations.map(({kind,orderId})=>({kind,orderId})),confirmed:prefix,rejectedIds:excluded})})
    const result=await response.json() as Answer
    if(current.current.scope!==requestScope||current.current.data!==requestData)return

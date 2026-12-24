@@ -396,7 +396,7 @@ test('v4 synthetic plan response to recalc at later server time',async()=>{
   const plan=response.body.perVehicle[0].recommended;assert.ok(plan)
   const moves=plan.stops.filter(s=>s.kind==='load'||s.kind==='unload');const firstUnload=moves.findIndex(s=>s.kind==='unload')
   const claims=moves.slice(0,firstUnload+1).map(s=>({kind:s.kind,orderId:s.orderId,startAt:s.startAt,endAt:s.endAt}))
-  const payload={vehicleId:plan.vehicleId,selectedIds:body.selectedIds,planStartAt:response.body.planStartAt,
+  const payload={vehicleId:plan.vehicleId,selectedIds:body.selectedIds,planStartAt:response.body.planStartAt,planOptions:outcome.variants[0].route.recalculation.planOptions,
    operations:moves.map(({kind,orderId})=>({kind,orderId})),confirmed:claims,rejectedIds:[],includeReturn:plan.returned.kind!=='none'}
   const result=await runRecalculateOperation(payload,{organizationId:'synthetic',userId:'u'},{now:()=>new Date(fixed+60000),load:loadRecalculationSnapshot})
   assert.equal(result.status,200,JSON.stringify(result))
