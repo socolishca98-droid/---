@@ -54,10 +54,11 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
   if(!plan || !Array.isArray(plan.stops) || plan.stops.length>planInput.settings.maxLegs*2+1 ||
      !Array.isArray(indices) || !indices.length ||
      indices.some((index,i)=>!Number.isSafeInteger(index)||index!==i+1))return bad('confirmed_legs_not_prefix')
-  if(plan.stops.some((stop:unknown,index:number)=>!stop || typeof stop!=='object' ||
+  const allStops=plan.stops
+  if(allStops.some((stop:unknown,index:number)=>!stop || typeof stop!=='object' ||
     !['load','unload','return'].includes(String((stop as {kind?:unknown}).kind)) ||
-    ((stop as {kind?:unknown}).kind==='return' && index!==plan.stops.length-1)))return bad('confirmed_legs_not_prefix')
-  const stops=plan.stops.filter((stop:unknown)=>(stop as {kind?:unknown}).kind!=='return') as Array<Record<string,unknown>>
+    ((stop as {kind?:unknown}).kind==='return' && index!==allStops.length-1)))return bad('confirmed_legs_not_prefix')
+  const stops=allStops.filter((stop:unknown)=>(stop as {kind?:unknown}).kind!=='return') as Array<Record<string,unknown>>
   const unloads=stops.flatMap((stop,index)=>stop.kind==='unload'?[index]:[])
   if(indices.length>unloads.length)return bad('confirmed_legs_not_prefix')
   operations=stops.map(stop=>({kind:stop.kind,orderId:stop.orderId}))
