@@ -7,7 +7,6 @@ import { planVehicle, type PlanInput } from './index'
 import { DistanceEngine } from './distance'
 import type { PlanStats, RoutePlan, Vehicle } from './types'
 
-export const REMAINDER_ZERO_STATE_ASSUMPTION = 'Поиск остатка начинается с нулевых счётчиков вождения и отдыха; это допущение, а не фактические события водителя.'
 const emptyStats=():PlanStats=>({consideredStates:0,prunedStates:0,distanceCalls:0,distanceCacheHits:0,elapsedMs:0,exact:false,exactSequential:false,exactConsolidated:false,exactLimit:0,truncations:[]})
 export async function recalculatePrefix(original:RoutePlan,confirmed:readonly number[],rejected:readonly string[],input:PlanInput,vehicle:Vehicle) {
  const pre=confirmedPrefix(original,confirmed,rejected)
@@ -26,10 +25,9 @@ export async function recalculatePrefix(original:RoutePlan,confirmed:readonly nu
  }
  const state=reconstructDriveState({startAt:original.schedule.startAt,startPlace:vehicle.homeBase,stops:pre.stops,segments:original.segments.slice(0,segmentCount)},input.settings)
  if(!state.ok)return {ok:false as const,code:'prefix_infeasible' as const,issues:[state.issue]}
- const remainderDriveState={sinceRest:0,restHours:0,drivingHours:0}
  const searchDiagnostics: Array<{sequential:{states:number;candidates:number};consolidated:{states:number;candidates:number;groups:number}}> = []
  const result=await planVehicle({...input,onSearchDiagnostics:diagnostics=>searchDiagnostics.push(diagnostics),orders:pool,requiredIds:(input.requiredIds??[]).filter(id=>!excluded.has(id)),
-  settings:{...input.settings,maxRouteHours:remainingHours},startState:{place:pre.boundary.place,availableAt:pre.boundary.endAt,driveState:remainderDriveState}},vehicle)
+  settings:{...input.settings,maxRouteHours:remainingHours},startState:{place:pre.boundary.place,availableAt:pre.boundary.endAt,driveState:state.state}},vehicle)
  if(!result.variants.length)return {ok:false as const,code:'no_valid_remainder' as const,issues:result.rejected.map(x=>x.reason),preservedStops:pre.stops,preserved:pre.completedIds}
  const distance=new DistanceEngine({regions:input.regions,requestBudget:0})
  const context={orders:input.orders,vehicle,settings:input.settings,now:input.now,distance,stats:emptyStats()}
@@ -37,13 +35,10 @@ export async function recalculatePrefix(original:RoutePlan,confirmed:readonly nu
  for(const remainder of result.variants){
   const stitched=stitchPlan(original,confirmed,rejected,remainder,context)
   if(!stitched.ok){issues.push(...stitched.issues);continue}
-  // The full chronology is still validated continuously by stitchPlan;
-  // disclose the search assumption separately from the reconstructed prefix.
-  stitched.plan.assumptions.push(REMAINDER_ZERO_STATE_ASSUMPTION)
   return {ok:true as const,plan:stitched.plan,preserved:stitched.preserved,rebuilt:stitched.rebuilt,
    before:{net:original.economics.netCommittedRub,emptyKm:original.economics.emptyKm},
    after:{net:stitched.plan.economics.netCommittedRub,emptyKm:stitched.plan.economics.emptyKm},assumptions:stitched.plan.assumptions,
-   driveState:remainderDriveState, prefixDriveState:state.state, consideredStates:result.stats.consideredStates, candidates:result.variants.length, searchDiagnostics}
+   driveState:state.state, consideredStates:result.stats.consideredStates, candidates:result.variants.length, searchDiagnostics}
  }
  return {ok:false as const,code:'prefix_infeasible' as const,issues:[...new Set(issues)]}
 }
