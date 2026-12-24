@@ -392,7 +392,6 @@ export default function RouteAssistantPage() {
   const [buildFailure, setBuildFailure] = useState<string | null>(null)
   const [variantIndex, setVariantIndex] = useState(0)
   const route = variants[variantIndex]?.route ?? null
-  const recalculate = useRecalculation(route?.recalculation)
   // Маршрут «до пересборки» — чтобы после отказа сказать, что именно поменялось
   useEffect(() => {
     if (route) routeRef.current = route
@@ -545,6 +544,9 @@ export default function RouteAssistantPage() {
   const remoteProblem = useRef<"conflict" | "error" | null>(null)
   const remoteWriter = useRef<DraftWriter<AssistantDraft> | null>(null)
   const scope = user?.id && organization?.id ? assistantDraftKey(organization.id, user.id) : null
+  const routeScope = useRef(scope)
+  useEffect(() => { if (routeScope.current !== scope) { routeScope.current = scope; setVariants([]); setVariantIndex(0) } }, [scope])
+  const recalculate = useRecalculation(routeScope.current === scope && scope ? route?.recalculation : undefined, fetch, scope)
   useEffect(() => { setLogistActions([]) }, [scope])
   const currentScopeRef = useRef(scope)
   currentScopeRef.current = scope

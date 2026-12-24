@@ -1,14 +1,15 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BuiltRoute } from '../../../../lib/logist-mobile/route-builder'
 
 type Data=NonNullable<BuiltRoute['recalculation']>
 type Answer={ok?:boolean;code?:string;issues?:string[];shifts?:Array<{orderId:string;field:string;claimed:string;actual:string;deltaMs:number|null}>;before?:{net:number;emptyKm:number};after?:{net:number;emptyKm:number};preserved?:string[];rebuilt?:string[];assumptions?:string[];plan?:{orderIds:string[]}}
 const messages:Record<string,string>={confirmed_legs_not_prefix:'Подтверждайте плечи по порядку.',prefix_ends_loaded:'В кузове остаётся груз: подтверждайте рейс целиком.',confirmed_and_rejected_conflict:'Подтверждённый груз нельзя исключить.',confirmed_leg_time_shifted:'Время изменилось при серверной проверке.',prefix_infeasible:'Не удалось безопасно восстановить префикс.',no_valid_remainder:'Допустимое продолжение не найдено.',leg_recalc_disabled:'Пересчёт отключён.'}
-export function useRecalculation(data:Data|undefined, fetcher:typeof fetch=fetch) {
+export function useRecalculation(data:Data|undefined, fetcher:typeof fetch=fetch, scope?:string|null) {
  const [confirmed,setConfirmed]=useState(0),[rejected,setRejected]=useState<string[]>([]),[busy,setBusy]=useState(false)
  const [answer,setAnswer]=useState<Answer|null>(null),[error,setError]=useState('')
- useEffect(()=>{setConfirmed(0);setRejected([]);setAnswer(null);setError('')},[data])
+ const current=useRef({data,scope}); current.current={data,scope}
+ useEffect(()=>{setConfirmed(0);setRejected([]);setAnswer(null);setError('');setBusy(false)},[data,scope])
  async function submit(count:number,excluded:string[]) {
   if(!data||busy)return
   if(count<=0){setError('Сначала подтвердите первое завершённое плечо.');return}
@@ -16,16 +17,18 @@ export function useRecalculation(data:Data|undefined, fetcher:typeof fetch=fetch
   for(const op of prefix)op.kind==='load'?aboard.add(op.orderId):aboard.delete(op.orderId)
   if(aboard.size){setError(`В кузове остаются ${[...aboard].join(', ')}. Подтверждайте рейс целиком.`);return}
   setBusy(true);setError('');setAnswer(null)
+  const requestScope=scope,requestData=data
   try{
    const response=await fetcher('/api/logist/routing/recalculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     vehicleId:data.vehicleId,selectedIds:data.selectedIds,includeReturn:data.includeReturn,
     operations:data.operations.map(({kind,orderId})=>({kind,orderId})),confirmed:prefix,rejectedIds:excluded})})
    const result=await response.json() as Answer
+   if(current.current.scope!==requestScope||current.current.data!==requestData)return
    setAnswer(result)
    if(response.ok&&result.ok){setConfirmed(count);setRejected(excluded)}
    else setError(messages[result.code??'']??'Пересчёт не выполнен.')
-  }catch{setError('Не удалось связаться с сервером.')}
-  finally{setBusy(false)}
+  }catch{if(current.current.scope===requestScope&&current.current.data===requestData)setError('Не удалось связаться с сервером.')}
+  finally{if(current.current.scope===requestScope&&current.current.data===requestData)setBusy(false)}
  }
  function confirm(id:string){
   if(!data)return

@@ -16,7 +16,7 @@ const operations=[{kind:'load',orderId:'A',startAt:'2026-01-01T00:00:00Z',endAt:
  {kind:'load',orderId:'B',startAt:'2026-01-01T04:00:00Z',endAt:'2026-01-01T05:00:00Z'},
  {kind:'unload',orderId:'B',startAt:'2026-01-01T06:00:00Z',endAt:'2026-01-01T07:00:00Z'}]
 const data={vehicleId:'v',selectedIds:['A','B'],includeReturn:true,operations}
-function App({value,fetcher}){const control=useRecalculation(value,fetcher);return React.createElement(React.Fragment,null,React.createElement(RecalculationPanel,{control,title:'План'}),React.createElement(RecalculationPanel,{control,title:'Действия'}))}
+function App({value,fetcher,scope}){const control=useRecalculation(value,fetcher,scope);return React.createElement(React.Fragment,null,React.createElement(RecalculationPanel,{control,title:'План'}),React.createElement(RecalculationPanel,{control,title:'Действия'}))}
 test('off, loading, success and error; both panels share state',async()=>{
  const root=createRoot(document.getElementById('root'));let resolve;const sent=[]
  const fetcher=(_url,options)=>{sent.push(JSON.parse(options.body));return new Promise(r=>resolve=r)}
@@ -37,5 +37,15 @@ test('loaded prefix gives hint and does not send request',async()=>{
  const fetcher=async()=>{calls++;throw Error('unexpected')}
  await React.act(()=>root.render(React.createElement(App,{value:mixed,fetcher})))
  await React.act(()=>document.querySelector('button').click());assert.equal(calls,0);assert.match(document.body.textContent,/В кузове остаются B/)
+ await React.act(()=>root.unmount())
+})
+
+test('late result is discarded across account scope change',async()=>{
+ const root=createRoot(document.getElementById('root'));let resolve
+ const fetcher=()=>new Promise(r=>resolve=r)
+ const render=scope=>React.act(()=>root.render(React.createElement(App,{value:data,fetcher,scope})))
+ await render('first');await React.act(()=>document.querySelector('button').click());await render('second')
+ await React.act(async()=>resolve({ok:true,json:async()=>({ok:true,before:{net:10,emptyKm:5},after:{net:20,emptyKm:2}})}))
+ assert.doesNotMatch(document.body.textContent,/Остаток: 10/);assert.doesNotMatch(document.body.textContent,/Пересчитываем/)
  await React.act(()=>root.unmount())
 })
