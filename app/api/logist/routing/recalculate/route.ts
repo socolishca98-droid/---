@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireStaffAuth } from '@/lib/api-auth'
 import { requireStaffOrganization } from '@/lib/org'
+import { handleRecalculate } from '@/lib/routing/recalculate-handler'
 
 export const dynamic = 'force-dynamic'
-const reply=(body:unknown,status:number)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}})
+const reply=(body: {ok:false;code:string;message?:string},status:number)=>NextResponse.json(body,{status,headers:{'Cache-Control':'private, no-store'}})
 /** Fail closed until the complete tenant-scoped planner handoff exists. */
 export async function POST(request:NextRequest) {
- const auth=await requireStaffAuth(request)
- if(auth.error)return auth.error
- const org=requireStaffOrganization(auth.user)
- if(!org.ok)return org.response
- if(!org.isManager)return reply({ok:false,code:'forbidden'},403)
- if(process.env.ROUTE_LEG_RECALC!=='1')return reply({ok:false,code:'leg_recalc_disabled'},409)
- // Never accept a client plan or pretend to reset driver counters. No pool or
- // user data is read until the actual tenant-scoped operation is implemented.
- return reply({ok:false,code:'leg_recalc_unavailable',message:'Пересчёт с префиксом ещё не доступен.'},503)
+ return handleRecalculate({
+  authorize:async()=>{
+   const auth=await requireStaffAuth(request)
+   if(auth.error)return {ok:false as const,response:auth.error}
+   const org=requireStaffOrganization(auth.user)
+   if(!org.ok)return {ok:false as const,response:org.response}
+   return {ok:true as const,organizationId:org.organizationId,userId:org.userId,isManager:org.isManager}
+  },
+  enabled:()=>process.env.ROUTE_LEG_RECALC==='1',
+  reply,
+  // Do not read a client plan or body until a trusted server snapshot and
+  // continuation with recovered counters are available.
+ })
 }
