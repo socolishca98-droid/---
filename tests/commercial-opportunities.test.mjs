@@ -244,3 +244,17 @@ test('optional seed failure preserves ordinary route and reports incomplete',asy
  assert.match(JSON.stringify(logged),/commercial_seed_failed/);assert.doesNotMatch(JSON.stringify(logged),/PRIVATE_VALUE/)
  }finally{console.warn=oldWarn}
 })
+
+test('consolidated generator receives unpriced first-load seed without adding revenue',async()=>{
+ const {consolidatedCommercialSeeds}=await import('../lib/routing/commercial-sequential-seeds.ts')
+ const base=await baseline(),ctx={orders:[A,C],vehicle,settings,now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()}
+ const budget={required:{left:62500},free:{left:62500}}
+ const result=consolidatedCommercialSeeds(ctx,base,[candidate()],budget,()=>now.getTime())
+ assert.equal(result.checked,1)
+ const plan=result.plans.get(B.id);assert.ok(plan,JSON.stringify({selected:result.selected,checked:result.checked,budget}))
+ assert.equal(plan.stops[0].kind,'load');assert.equal(plan.stops[0].orderId,B.id);assert.equal(plan.orderIds[0],B.id)
+ assert.equal(plan.economics.revenueConfirmed,plan.orderIds.filter(id=>id!=='B').length*100000)
+ const second=consolidatedCommercialSeeds({...ctx,distance:new DistanceEngine({regions,requestBudget:0})},base,[candidate()],{required:{left:62500},free:{left:62500}},()=>now.getTime())
+ assert.equal(JSON.stringify([...result.plans]),JSON.stringify([...second.plans]))
+ console.log('CONSOLIDATED-FIRST-SEED',JSON.stringify({ids:plan.orderIds,net:plan.economics.netCommittedRub,revenue:plan.economics.revenueConfirmed,requiredUsed:62500-budget.required.left,freeUsed:62500-budget.free.left}))
+})
