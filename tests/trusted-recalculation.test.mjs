@@ -38,7 +38,7 @@ test('Prisma-free request boundary derives tenant and planning time from injecte
  const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
  const {body}=fixture(),observed=[]
  const deps={now:()=>new Date(input.now),load:async params=>{observed.push(params);return {input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
- const raw={...body,planOptions:{horizonHours:168,detourKm:400,agreedPrices:[{id:'A',amount:1}],keepIds:['A'],organisationId:'forged'},planStartAt:input.now.toISOString(),vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),organisationId:'attacker',now:'2099-01-01T00:00:00Z',agreedPrices:[{id:'A',amount:1}],keepIds:['A']}
+ const raw={...body,planOptions:{horizonHours:168,detourKm:400,agreedPrices:[{id:'A',amount:1}],keepIds:['A'],organisationId:'forged'},planStartAt:input.now.toISOString(),vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),organisationId:'attacker',now:'2099-01-01T00:00:00Z'}
  const result=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps)
  assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.after.net,160508)
  assert.equal(observed[0].organisationId,'synthetic');assert.equal(observed[0].now.toISOString(),input.now.toISOString());assert.equal(observed[0].agreedPrices,undefined);assert.equal(observed[0].horizonHours,168);assert.equal(observed[0].detourKm,400);assert.equal(observed[0].keepIds,undefined)
@@ -83,4 +83,10 @@ test('index-based synthetic recalc uses recovered counters and preserves prefix'
  const empty=await runRecalculateOperation({...raw,rejectedIds:['B','C']},{organizationId:'synthetic',userId:'u'},deps)
  assert.equal(empty.body.code,'no_valid_remainder');assert.deepEqual(empty.body.preserved,['A']);assert.equal(JSON.stringify(empty.body.preservedStops),JSON.stringify(base.stops.slice(0,2)))
  console.log('RECOVERED-PREFIX-EXAMPLE',JSON.stringify({before:result.body.before,after:result.body.after,preserved:result.body.preserved,rebuilt:result.body.rebuilt,assumptions:result.body.assumptions,advisory:result.body.advisory.status}))
+})
+test('no agreed prices preserves complete pre-v5 JSON bytes',async()=>{
+ const {readFileSync}=await import('node:fs'),{noRateResult}=await import('./support/v5-recalc-fixture.mjs')
+ const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
+ const result=await noRateResult(runRecalculateOperation)
+ assert.equal(JSON.stringify(result),readFileSync(new URL('./fixtures/v5-recalc-no-prices-before.json',import.meta.url),'utf8').trim())
 })

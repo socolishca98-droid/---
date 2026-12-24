@@ -434,3 +434,28 @@ test('recalc controls handshake follows its own flag without logist actions',asy
   process.env.ROUTE_LEG_RECALC='1';const on=await call();assert.ok(on.variants.length);assert.equal(on.variants[0].route.recalculation.planStartAt,nowIso);assert.equal(on.actions,undefined)
  }finally{recalc===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=recalc;actions===undefined?delete process.env.ROUTE_LOGIST_ACTIONS:process.env.ROUTE_LOGIST_ACTIONS=actions}
 })
+
+test('v5 agreed client price is reproduced by real synthetic service snapshot',async()=>{
+ const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
+ const {loadRecalculationSnapshot}=await import('../lib/routing/service.ts')
+ const old=process.env.ROUTE_LEG_RECALC
+ try{
+  process.env.ROUTE_LEG_RECALC='1';let response,body
+  const outcome=await requestServerPlan({...opts(ui),keepIds:[B.id],agreedPrices:{[B.id]:80000}},async(_url,init)=>{body=JSON.parse(init.body);response=await POST({json:async()=>body});return {ok:response.status===200,status:response.status,json:async()=>response.body}})
+  const original=response.body.perVehicle[0].recommended;assert.ok(original);assert.deepEqual(body.agreedPrices,[{id:'B',amount:80000}])
+  const meta=outcome.variants[0].route.recalculation;assert.deepEqual(meta.agreedPrices,body.agreedPrices);assert.deepEqual(meta.keepIds,body.keepIds)
+  const moves=original.stops.filter(s=>s.kind==='load'||s.kind==='unload'),idx=moves.findIndex(s=>s.kind==='unload')
+  const raw={vehicleId:original.vehicleId,selectedIds:body.selectedIds,planStartAt:response.body.planStartAt,planOptions:meta.planOptions,
+   operations:moves.map(({kind,orderId})=>({kind,orderId})),confirmed:moves.slice(0,idx+1).map(({kind,orderId,startAt,endAt})=>({kind,orderId,startAt,endAt})),rejectedIds:[],includeReturn:true}
+  const deps={now:()=>new Date(fixed+60000),load:loadRecalculationSnapshot},scope={organizationId:'synthetic',userId:'u'}
+  const withRate=await runRecalculateOperation({...raw,keepIds:meta.keepIds,agreedPrices:meta.agreedPrices},scope,deps)
+  assert.equal(withRate.status,200,JSON.stringify(withRate));assert.equal(withRate.body.before.net,original.economics.netCommittedRub);assert.equal(withRate.body.after.net,original.economics.netCommittedRub)
+  assert.deepEqual(withRate.body.clientRateSources,[{id:'B',amount:80000,source:'указано логистом в запросе'}])
+  assert.equal(withRate.body.plan.orderRevenues.find(x=>x.orderId==='B').source,'user_entered')
+  const noRate=await runRecalculateOperation(raw,scope,deps);assert.equal(noRate.status,200,JSON.stringify(noRate));assert.equal(noRate.body.before.net,withRate.body.before.net+20000)
+  for(const amount of ['80000',0,-1,null,NaN,Infinity,2147483648]){const invalid=await runRecalculateOperation({...raw,keepIds:['B'],agreedPrices:[{id:'B',amount}]},scope,deps);assert.equal(invalid.body.code,'prefix_infeasible')}
+  const missing=await runRecalculateOperation({...raw,selectedIds:[...raw.selectedIds,'foreign'],keepIds:['foreign'],agreedPrices:[{id:'foreign',amount:1}]},scope,deps);assert.equal(missing.body.code,'prefix_infeasible')
+  const foreign=await runRecalculateOperation({...raw,keepIds:['B'],agreedPrices:[{id:'B',amount:80000}]},{...scope,organizationId:'foreign'},deps);assert.equal(foreign.body.code,'prefix_infeasible')
+  console.log('V5-RATES',JSON.stringify({main:original.economics.netCommittedRub,withRate:withRate.body.after.net,withoutRate:noRate.body.before.net,source:withRate.body.clientRateSources}))
+ }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old}
+})

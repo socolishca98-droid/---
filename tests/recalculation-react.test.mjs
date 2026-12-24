@@ -64,3 +64,13 @@ test('acceptance changes local card only after clicking accept',async()=>{
  await React.act(()=>accept.click());assert.equal(document.querySelector('[data-card]').textContent,'A → B')
  await React.act(()=>root.unmount())
 })
+
+test('UI sends the same agreed prices and kept IDs with recalculation',async()=>{
+ const root=createRoot(document.getElementById('root'));const sent=[]
+ const priced={...data,keepIds:['B'],agreedPrices:[{id:'B',amount:80000}]}
+ const fetcher=async(_url,options)=>{sent.push(JSON.parse(options.body));return {ok:false,json:async()=>({ok:false,code:'prefix_infeasible'})}}
+ await React.act(()=>root.render(React.createElement(App,{value:priced,fetcher,scope:'tenant'})))
+ await React.act(async()=>document.querySelector('button').click())
+ assert.deepEqual(sent[0].keepIds,['B']);assert.deepEqual(sent[0].agreedPrices,[{id:'B',amount:80000}])
+ await React.act(()=>root.unmount())
+})

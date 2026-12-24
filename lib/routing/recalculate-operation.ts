@@ -18,6 +18,23 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
  if(!Array.isArray(body.selectedIds)||body.selectedIds.length===0||body.selectedIds.length>200||
     !body.selectedIds.every(x=>typeof x==='string'&&x.trim())||new Set(body.selectedIds).size!==body.selectedIds.length||
     typeof body.vehicleId!=='string'||!body.vehicleId.trim())return bad('prefix_infeasible',['Не выбраны грузы или машина'])
+ // The main plan parser only accepts positive integer ruble amounts attached
+ // to explicitly retained selected loads. Reject malformed data here rather
+ // than letting its permissive parser silently discard any entry.
+ let clientRates:Array<{id:string;amount:number}>=[]
+ let kept:string[]=[]
+ if(body.agreedPrices!==undefined) {
+  if(!Array.isArray(body.agreedPrices)||body.agreedPrices.length>200||!Array.isArray(body.keepIds)||body.keepIds.length>200 ||
+    !body.keepIds.every(id=>typeof id==='string'&&id.trim()&&(body.selectedIds as string[]).includes(id))||
+    new Set(body.keepIds).size!==body.keepIds.length) return bad('prefix_infeasible',['Некорректные согласованные грузы или ставки'])
+  kept=body.keepIds as string[]
+  for(const row of body.agreedPrices) {
+   if(!row||typeof row!=='object'||typeof row.id!=='string'||!kept.includes(row.id)||!(body.selectedIds as string[]).includes(row.id)||
+      !Number.isSafeInteger(row.amount)||row.amount<=0||row.amount>2147483647||clientRates.some(rate=>rate.id===row.id))
+    return bad('prefix_infeasible',['Некорректная ставка или груз вне выбранного пула'])
+   clientRates.push({id:row.id,amount:row.amount})
+  }
+ }
  const now=deps.now()
  if(!(now instanceof Date)||!Number.isFinite(now.getTime()))return bad('prefix_infeasible',['Некорректное серверное время'])
  // The client-provided planning origin is accepted only in the explicitly
@@ -29,12 +46,13 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
   return {status:409,body:{ok:false,code:'plan_start_untrusted',received,now:now.toISOString(),earliest:new Date(earliestMs).toISOString(),latest:new Date(latestMs).toISOString(),receivedMs:Number.isFinite(startMs)?startMs:null,nowMs:now.getTime(),earliestMs,latestMs}}
  const planStart=new Date(startMs)
  const options=body.planOptions && typeof body.planOptions==='object' ? body.planOptions as Record<string,unknown> : {}
- // Forward only ordinary route constraints; no client times, prices, tenant,
- // discovery scope or exclusions may enter the server snapshot through this.
+ // Forward the ordinary parser's validated rates and route constraints, but
+ // never client tenant, planning clock, discovery scope or exclusions.
  const {now:_untrustedNow,...parsed}=parsePlanRequest({selectedIds:body.selectedIds,vehicleId:body.vehicleId,
   source:options.source,poolLimit:options.poolLimit,horizonHours:options.horizonHours,start:options.start,destination:options.destination,
   returnBy:options.returnBy,startRadiusKm:options.startRadiusKm,detourKm:options.detourKm,allowOneWay:options.allowOneWay,
-  contactableOnly:options.contactableOnly,bodyOverrideIds:options.bodyOverrideIds},now)
+  contactableOnly:options.contactableOnly,bodyOverrideIds:options.bodyOverrideIds,
+  ...(clientRates.length ? {keepIds:kept,agreedPrices:clientRates} : {})},now)
  const snapshot=await deps.load({...parsed,now,organisationId:scope.organizationId,geocodeMissing:false,excludeIds:[]})
  if(!snapshot)return bad('prefix_infeasible',['Пул или машина недоступны'])
  const vehicle=snapshot.input.vehicles.find(v=>v.id===body.vehicleId && v.organisationId===scope.organizationId)
@@ -42,6 +60,8 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
  if(!vehicle||!distance||snapshot.input.orders.some(o=>o.organisationId!==scope.organizationId))return bad('prefix_infeasible',['Пул или машина недоступны'])
  const selected=new Set(body.selectedIds as string[])
  if(snapshot.input.orders.some(o=>!selected.has(o.id)))return bad('prefix_infeasible',['Пул не соответствует выбору'])
+ if(clientRates.some(rate=>!snapshot.input.orders.some(order=>order.id===rate.id && order.organisationId===scope.organizationId &&
+    order.rate.amount===rate.amount && order.rate.source==='user_entered')))return bad('prefix_infeasible',['Ставка или груз недоступны в пуле организации'])
  // Pool/TTL was resolved at server now; only chronology uses the plan origin.
  const planInput={...snapshot.input,now:planStart}
  const context={orders:planInput.orders,vehicle,settings:planInput.settings,distance,now:planStart,stats:stats()}
@@ -70,5 +90,5 @@ export async function runRecalculateOperation(raw:unknown,scope:{organizationId:
   }
  }
  const result=await recalculateTrustedRequest({operations,confirmed,rejectedIds:body.rejectedIds,includeReturn} as RecalculationRequest,planInput,vehicle,context)
- return {status:result.ok?200:409,body:result}
+ return {status:result.ok?200:409,body:clientRates.length ? {...result,clientRateSources:clientRates.map(rate=>({...rate,source:'указано логистом в запросе'}))} : result}
 }

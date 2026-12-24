@@ -297,7 +297,7 @@ export interface ExcludedLoad {
 
 export interface BuiltRoute {
   /** Server-provided ID/timing claims; timestamps are comparison-only. */
-  recalculation?: { planStartAt:string; planOptions?:Record<string,unknown>; vehicleId:string; selectedIds:string[]; includeReturn:boolean; operations:Array<{kind:"load"|"unload";orderId:string;startAt:string;endAt:string}> }
+  recalculation?: { planStartAt:string; planOptions?:Record<string,unknown>; keepIds?:string[]; agreedPrices?:Array<{id:string;amount:number}>; vehicleId:string; selectedIds:string[]; includeReturn:boolean; operations:Array<{kind:"load"|"unload";orderId:string;startAt:string;endAt:string}> }
   economicStrategy?: import("../routing/economic-strategy").EconomicStrategy
   /** Read-only opportunities for this exact server plan, never a dispatchable plan. */
   commercial?: CommercialReport
