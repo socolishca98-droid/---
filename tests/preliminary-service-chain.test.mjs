@@ -421,3 +421,13 @@ test('commercial seed dependency failure is visible and logged without losing th
   assert.match(JSON.stringify(logged),/commercial_seed_failed/);assert.doesNotMatch(JSON.stringify([logged,on.response.body.commercial.commercialSeedError]),/PRIVATE_VALUE/)
  }finally{Date.now=oldNow;console.warn=oldWarn;Object.assign(db[1],oldRow);oldMode===undefined?delete process.env.ROUTE_COMMERCIAL_MODE:process.env.ROUTE_COMMERCIAL_MODE=oldMode}
 })
+
+test('recalc controls handshake follows its own flag without logist actions',async()=>{
+ const recalc=process.env.ROUTE_LEG_RECALC,actions=process.env.ROUTE_LOGIST_ACTIONS
+ try{
+  delete process.env.ROUTE_LOGIST_ACTIONS
+  const call=async()=>requestServerPlan(opts(ui),async(_url,init)=>{const response=await POST({json:async()=>JSON.parse(init.body)});return {ok:response.status===200,status:response.status,json:async()=>response.body}})
+  delete process.env.ROUTE_LEG_RECALC;const off=await call();assert.ok(off.variants.length);assert.equal(off.variants[0].route.recalculation,undefined)
+  process.env.ROUTE_LEG_RECALC='1';const on=await call();assert.ok(on.variants.length);assert.equal(on.variants[0].route.recalculation.planStartAt,nowIso);assert.equal(on.actions,undefined)
+ }finally{recalc===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=recalc;actions===undefined?delete process.env.ROUTE_LOGIST_ACTIONS:process.env.ROUTE_LOGIST_ACTIONS=actions}
+})
