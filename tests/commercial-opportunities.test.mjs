@@ -187,3 +187,14 @@ test('existing insertion can place unpriced cargo first without making it a gene
  assert.equal(offer.potential.revenue,offer.base.revenue)
  console.log('UNPRICED-FIRST-INSERTION',JSON.stringify({before:offer.base.netCommitted,afterWithoutRate:offer.potential.netCommitted,thresholds:offer.thresholds,placement:offer.insertionAfter}))
 })
+
+test('experimental isolated seed uses the normal physical gates and no revenue; not integrated in search',async()=>{
+ const {materializeCommercialSeedPrefix}=await import('../lib/routing/commercial-seed-prefix.ts')
+ const ctx={orders:[A,C],vehicle,settings,now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()}
+ const seed=materializeCommercialSeedPrefix(ctx,B)
+ assert.ok(seed);assert.deepEqual(seed.orderIds,[B.id]);assert.deepEqual(seed.stops.map(x=>x.kind),['load','unload']);assert.equal(seed.economics.revenue,0)
+ assert.equal(materializeCommercialSeedPrefix(ctx,{...B,weightKg:vehicle.capacityKg+1}),null)
+ assert.equal(materializeCommercialSeedPrefix(ctx,{...B,organisationId:'foreign'}),null)
+ assert.equal(materializeCommercialSeedPrefix(ctx,{...B,availabilityExpiresAt:new Date(0)}),null)
+ assert.equal(materializeCommercialSeedPrefix(ctx,A),null)
+})
