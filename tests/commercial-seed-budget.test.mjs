@@ -1,10 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {allocateCommercialSeedBudget} from '../lib/routing/commercial-seed-budget.ts'
-test('budget allocation preserves the sum and reserves nothing when off',()=>{
- for(const total of [0,1,3,4,99,250000,400000]){
-  const off=allocateCommercialSeedBudget(total,false);assert.deepEqual(off,{ordinary:total,seeds:0,total})
-  const on=allocateCommercialSeedBudget(total,true);assert.equal(on.ordinary+on.seeds,total);assert.equal(on.seeds,Math.floor(total/4));assert.equal(on.total,total)
- }
- for(const x of [-1,NaN,Infinity,1.5])assert.throws(()=>allocateCommercialSeedBudget(x,true),RangeError)
+import {remainingCommercialSeedBudget} from '../lib/routing/commercial-seed-budget.ts'
+test('seeds receive only the unused quota, including legacy overshoot',()=>{
+ for(const [nominal,used,left] of [[400000,3,399997],[400000,400000,0],[400000,400001,0],[250000,250003,0],[0,0,0]])assert.equal(remainingCommercialSeedBudget(nominal,used),left)
+ for(const value of [-1,NaN,Infinity,1.5]){assert.throws(()=>remainingCommercialSeedBudget(value,0),RangeError);assert.throws(()=>remainingCommercialSeedBudget(1,value),RangeError)}
 })

@@ -1,3 +1,4 @@
+import type { CommercialSeedBudgetReport } from './index'
 // Bounded, read-only comparison of a validated base plan with one unpriced
 // insertion. No network, persistence, price prediction or execution authority.
 import { materialize, type BuildContext } from "./builder"
@@ -56,7 +57,7 @@ export interface CommercialReport {
   elapsedMs: number
   baseElapsedMs?: number
   commercialSeedError?: {code:'commercial_seed_failed';message:string}
-  seedBudget?: { ordinaryByPass:number[]; seedUsed:number; totalPerPass:number; selected:number; checked:number; consolidatedOrdinaryByPass:Array<{required:number;free:number}>; consolidatedSeedUsed:{required:number;free:number} }
+  seedBudget?: CommercialSeedBudgetReport
   /** Local selection counts, not a claim about loads outside this screen. */
   clientSelection?: { eligible: number; unpriced: number; selected: number; selectedUnpriced: number }
   incomplete: boolean

@@ -823,6 +823,7 @@ function buildEvents(stops: PlannedStop[], departAt: Date): Schedule["events"] {
 // Модель А: точный поиск по подмножествам
 // ---------------------------------------------------------------------------
 
+export interface SearchUsage { sequential:number; required:number; free:number }
 export interface SearchOptions {
   maxResults?: number
   /** Предел заказов для точного перебора */
@@ -834,6 +835,11 @@ export interface SearchOptions {
   /** Optional shared label budget and forced first load for commercial seeds. */
   stateBudget?: { left: number }
   firstId?: string
+  /** Optional measured legacy usage and optional lower internal testing caps. */
+  stateUsage?: SearchUsage
+  testStateCaps?: {sequential?:number; consolidated?:number}
+  /** Seeds only: check the cap before each transition, including within a node. */
+  strictSeedBudget?: boolean
   /** Separate return-mode budgets: preferred performs two distinct searches. */
   consolidatedBudgets?: { required: {left:number}; free: {left:number} }
 }
@@ -886,7 +892,7 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
     6 + (context.vehicle.cost.driverPay.kind === "perHour" ? 0.3 * context.vehicle.cost.driverPay.perHour : 0)
   const completed: Label[] = []
   let guard = 0
-  const maxStates = 400_000
+  const maxStates = options.testStateCaps?.sequential ?? 400_000
   /**
    * Полнота перебора модели А.
    *
@@ -906,6 +912,7 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
         break
       }
       if (options.stateBudget) options.stateBudget.left -= 1
+      if (options.stateUsage) options.stateUsage.sequential += 1
       for (const [maskIndex, index] of indices.entries()) {
         if (label.sequence.length === 0 && options.firstId && orders[index].id !== options.firstId) continue
         if (label.mask & (1 << maskIndex)) continue
@@ -1576,7 +1583,7 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
   let bestNetSoFar: number | null = null
   let exhaustive = true
   const completeness = { incomplete: false, ambiguousCityOverlap: false }
-  const budget = options.consolidatedBudgets?.[settings.returnMode === "free" ? "free" : "required"] ?? { left: CONSOLIDATED_STATE_BUDGET }
+  const budget = options.consolidatedBudgets?.[settings.returnMode === "free" ? "free" : "required"] ?? { left: options.testStateCaps?.consolidated ?? CONSOLIDATED_STATE_BUDGET }
   context.stats.consideredGroups = 0
   for (const { group, bound, boundUnsafe } of shortlist) {
     // Отсечение по границе допустимо только для БЕЗОПАСНОЙ границы: для наборов
@@ -1613,7 +1620,10 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
       bestNetSoFar ?? Number.NEGATIVE_INFINITY,
       budget,
       completeness,
-      options.firstId
+      options.firstId,
+      options.strictSeedBudget,
+      options.stateUsage,
+      settings.returnMode === "free" ? "free" : "required"
     )
     if (!best) continue
     plans.push(best)
@@ -1710,7 +1720,10 @@ function bestConsolidatedOrder(
     incomplete: false,
     ambiguousCityOverlap: false,
   },
-  firstId?: string
+  firstId?: string,
+  strictSeedBudget?: boolean,
+  stateUsage?: SearchUsage,
+  usageMode: "required" | "free" = "required"
 ): RoutePlan | null {
   if (!exact) completeness.incomplete = true
   const n = group.length
@@ -1935,11 +1948,13 @@ function bestConsolidatedOrder(
               continue
             }
           }
+          if (strictSeedBudget && budget.left <= 0) { truncated = true; break }
           const weightAfter = node.kg + (kind === "load" ? (order.weightKg ?? 0) : -(order.weightKg ?? 0))
           const volumeAfter = node.m3 + (kind === "load" ? (order.volumeM3 ?? 0) : -(order.volumeM3 ?? 0))
           const countAfter = node.count + (kind === "load" ? 1 : -1)
           context.stats.consideredStates += 1
           budget.left -= 1
+          if (stateUsage) stateUsage[usageMode] += 1
 
           const target = pointOf(index, kind)
           // Неизвестные вес и объём не означают пустой кузов.

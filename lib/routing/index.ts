@@ -17,7 +17,7 @@ import { validatePlan, type ValidationResult } from "./validator"
 import { orderWindowProblem } from "./time"
 import { sharedContinuations } from "./shared-continuations"
 import { insertionBeam } from "./insertion-beam"
-import { allocateCommercialSeedBudget } from "./commercial-seed-budget"
+import { remainingCommercialSeedBudget } from "./commercial-seed-budget"
 import { sequentialCommercialSeeds, consolidatedCommercialSeeds } from "./commercial-sequential-seeds"
 import type { CommercialCandidate } from "./commercial"
 import { filterLabourPlans } from "./labour-advisory"
@@ -98,8 +98,18 @@ export interface PlanInput {
   /** Internal commercial-only inputs; never from the public API directly. */
   commercialSeedCandidates?: CommercialCandidate[]
   commercialAvailabilityNow?: () => number
-  onCommercialSeedResults?: (vehicleId: string, result: { plans: Map<string, RoutePlan>; ordinaryByPass: number[]; seedUsed: number; totalPerPass: number; selected: number; checked: number; consolidatedOrdinaryByPass: Array<{required:number;free:number}>; consolidatedSeedUsed: {required:number;free:number}; seedFailed?: boolean }) => void
+  /** Internal test-only caps, never parsed from a public request. */
+  testStateCaps?: {sequential?:number;consolidated?:number}
+  onCommercialSeedResults?: (vehicleId: string, result: CommercialSeedResults) => void
 }
+
+export interface CommercialSeedBudgetReport {
+ ordinaryByPass:number[];seedUsed:number;totalPerPass:number;selected:number;checked:number
+ consolidatedOrdinaryByPass:Array<{required:number;free:number}>;consolidatedSeedUsed:{required:number;free:number}
+ seedCap:number;consolidatedSeedCap:{required:number;free:number};consolidatedTotalPerPass:number
+ commercialSeedsSkipped?:Array<{generator:string;returnMode:string;reason:string;used:number;budget:number}>
+}
+export interface CommercialSeedResults extends CommercialSeedBudgetReport {plans:Map<string,RoutePlan>;seedFailed?:boolean}
 
 export interface FleetPlan {
   organisationId: string
@@ -240,28 +250,27 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // должен зависеть от того, как долго отвечает сеть.
   const byLikelihood = [...compatibleOrders].sort((a, b) => scoreForConsolidation(b) - scoreForConsolidation(a))
   const seedEnabled = (input.commercialSeedCandidates?.length ?? 0) > 0 && !!input.onCommercialSeedResults
-  const allocation = allocateCommercialSeedBudget(400_000, seedEnabled)
+  const sequentialNominal = input.testStateCaps?.sequential ?? 400_000
   const ordinaryByPass: number[] = []
   const consolidatedOrdinaryByPass: Array<{required:number;free:number}> = []
-  const consolidatedAllocation = allocateCommercialSeedBudget(250_000, seedEnabled)
+  const consolidatedNominal = input.testStateCaps?.consolidated ?? 250_000
   const runSearch = () => {
-    const ordinaryBudget = seedEnabled ? { left: allocation.ordinary } : undefined
+    const usage = {sequential:0,required:0,free:0}
     // Preserve the original 40 candidates per return mode; the combined
     // pre-ranking budget is applied only after shared candidates are added.
     const beforeSequential=stats.consideredStates
     const sequential = searchSequential(context, {
       exactLimit, requiredIds: input.requiredIds, maxResults: 40,
-      ...(ordinaryBudget ? { stateBudget: ordinaryBudget } : {}),
+      ...(seedEnabled ? {stateUsage:usage} : {}), ...(input.testStateCaps ? {testStateCaps:input.testStateCaps} : {}),
     })
     const sequentialStates=stats.consideredStates-beforeSequential
-    if (ordinaryBudget) ordinaryByPass.push(allocation.ordinary - ordinaryBudget.left)
-    const consolidatedBudgets = seedEnabled ? {required:{left:consolidatedAllocation.ordinary},free:{left:consolidatedAllocation.ordinary}} : undefined
+    if (seedEnabled) ordinaryByPass.push(usage.sequential)
     const beforeConsolidated=stats.consideredStates
     const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds,
-      ...(consolidatedBudgets ? {consolidatedBudgets} : {}) })
+      ...(seedEnabled ? {stateUsage:usage} : {}), ...(input.testStateCaps ? {testStateCaps:input.testStateCaps} : {}) })
     const consolidatedStates=stats.consideredStates-beforeConsolidated
     input.onSearchDiagnostics?.({sequential:{states:sequentialStates,candidates:sequential.length},consolidated:{states:consolidatedStates,candidates:consolidated.length,groups:stats.consideredGroups??0}})
-    if(consolidatedBudgets)consolidatedOrdinaryByPass.push({required:consolidatedAllocation.ordinary-consolidatedBudgets.required.left,free:consolidatedAllocation.ordinary-consolidatedBudgets.free.left})
+    if(seedEnabled)consolidatedOrdinaryByPass.push({required:usage.required,free:usage.free})
     const shared = sharedContinuations(context, sequential)
     const inserted = insertionBeam(context, [sequential, consolidated, shared], byLikelihood)
     return { sequential, consolidated: [...consolidated, ...shared, ...inserted] }
@@ -330,8 +339,20 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   const { variants, recommended } = rankVariants(all, input.settings)
 
   if (seedEnabled && input.onCommercialSeedResults) {
-    const budget={left:allocation.seeds}
-    const consolidatedBudgets={required:{left:consolidatedAllocation.seeds},free:{left:consolidatedAllocation.seeds}}
+    // Only the final ordinary pass shares its per-generator nominal cap with seeds.
+    const ordinary=ordinaryByPass.at(-1) ?? 0
+    const consolidatedOrdinary=consolidatedOrdinaryByPass.at(-1) ?? {required:0,free:0}
+    const seedCap=remainingCommercialSeedBudget(sequentialNominal,ordinary)
+    const consolidatedSeedCap={required:remainingCommercialSeedBudget(consolidatedNominal,consolidatedOrdinary.required),free:remainingCommercialSeedBudget(consolidatedNominal,consolidatedOrdinary.free)}
+    const budget={left:seedCap}
+    const consolidatedBudgets={required:{left:consolidatedSeedCap.required},free:{left:consolidatedSeedCap.free}}
+    const skipped:Array<{generator:string;returnMode:string;reason:string;used:number;budget:number}>=[]
+    if(!seedCap)skipped.push({generator:'sequential',returnMode:input.settings.returnMode,reason:'бюджет исчерпан обычным поиском',used:ordinary,budget:sequentialNominal})
+    for(const mode of (input.settings.returnMode === 'free' ? ['free'] : input.settings.returnMode === 'required' ? ['required'] : ['required','free']) as Array<'required'|'free'>)
+      if(input.settings.consolidationEnabled && !consolidatedSeedCap[mode])skipped.push({generator:'consolidated',returnMode:mode,reason:'бюджет исчерпан обычным поиском',used:consolidatedOrdinary[mode],budget:consolidatedNominal})
+    const report=()=>({ordinaryByPass,seedUsed:seedCap-budget.left,totalPerPass:sequentialNominal,seedCap,consolidatedSeedCap,consolidatedTotalPerPass:consolidatedNominal,
+      consolidatedOrdinaryByPass,consolidatedSeedUsed:{required:consolidatedSeedCap.required-consolidatedBudgets.required.left,free:consolidatedSeedCap.free-consolidatedBudgets.free.left},
+      ...(skipped.length ? {commercialSeedsSkipped:skipped} : {})})
     try {
     const found=recommended ? sequentialCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
       input.commercialSeedCandidates ?? [], budget, input.commercialAvailabilityNow ?? Date.now, input.requiredIds)
@@ -339,15 +360,13 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     const sharedFound=recommended && input.settings.consolidationEnabled ? consolidatedCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
       input.commercialSeedCandidates ?? [],consolidatedBudgets,input.commercialAvailabilityNow ?? Date.now,input.requiredIds) : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
     for(const [id,plan] of sharedFound.plans){const previous=found.plans.get(id);if(!previous||plan.economics.netCommittedRub>previous.economics.netCommittedRub)found.plans.set(id,plan)}
-    input.onCommercialSeedResults(vehicle.id,{...found,ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
-      consolidatedOrdinaryByPass, consolidatedSeedUsed:{required:consolidatedAllocation.seeds-consolidatedBudgets.required.left,free:consolidatedAllocation.seeds-consolidatedBudgets.free.left}})
+    input.onCommercialSeedResults(vehicle.id,{...found,...report()})
     } catch {
       // Log only a stable public code: dependency errors may contain secrets.
       console.warn('[routing] commercial seed search failed', {code:'commercial_seed_failed'})
       // Commercial suggestions are optional. Never fail the ordinary route.
       // Report incomplete even if the observer itself was the failing code.
-      try { input.onCommercialSeedResults(vehicle.id,{plans:new Map(),ordinaryByPass,seedUsed:allocation.seeds-budget.left,totalPerPass:allocation.total,
-        selected:0,checked:0,consolidatedOrdinaryByPass,consolidatedSeedUsed:{required:consolidatedAllocation.seeds-consolidatedBudgets.required.left,free:consolidatedAllocation.seeds-consolidatedBudgets.free.left},seedFailed:true}) } catch { /* optional observer */ }
+      try { input.onCommercialSeedResults(vehicle.id,{plans:new Map(),...report(),selected:0,checked:0,seedFailed:true}) } catch { /* optional observer */ }
     }
   }
 

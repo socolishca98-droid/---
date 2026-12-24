@@ -258,3 +258,28 @@ test('consolidated generator receives unpriced first-load seed without adding re
  assert.equal(JSON.stringify([...result.plans]),JSON.stringify([...second.plans]))
  console.log('CONSOLIDATED-FIRST-SEED',JSON.stringify({ids:plan.orderIds,net:plan.economics.netCommittedRub,revenue:plan.economics.revenueConfirmed,requiredUsed:62500-budget.required.left,freeUsed:62500-budget.free.left}))
 })
+
+test('ordinary full list is byte-identical with seeds under saturated and overshot caps',async()=>{
+ for(const caps of [{sequential:1,consolidated:1},{sequential:3,consolidated:5},{sequential:1000,consolidated:1000}]){
+  const planInput={orders:[A,B,C],vehicles:[vehicle],settings:{...settings,maxLegs:2,returnMode:'preferred'},regions,now,requestBudget:0,
+   fetchImpl:async()=>{throw Error('network forbidden')},testStateCaps:caps}
+  const plain=await planVehicle(planInput,vehicle);let report
+  const enabled=await planVehicle({...planInput,commercialSeedCandidates:[candidate()],commercialAvailabilityNow:()=>now.getTime(),onCommercialSeedResults:(_id,value)=>{report=value}},vehicle)
+  assert.equal(JSON.stringify(enabled.variants),JSON.stringify(plain.variants));assert.equal(JSON.stringify(enabled.recommended),JSON.stringify(plain.recommended))
+  const seq=report.ordinaryByPass.at(-1),con=report.consolidatedOrdinaryByPass.at(-1)
+  assert.equal(report.seedCap,Math.max(0,caps.sequential-seq));assert.ok(seq+report.seedUsed<=Math.max(caps.sequential,seq))
+  for(const mode of ['required','free']){assert.equal(report.consolidatedSeedCap[mode],Math.max(0,caps.consolidated-con[mode]));assert.ok(con[mode]+report.consolidatedSeedUsed[mode]<=Math.max(caps.consolidated,con[mode]))}
+  if(seq>=caps.sequential)assert.ok(report.commercialSeedsSkipped.some(x=>x.generator==='sequential'&&x.used===seq&&x.budget===caps.sequential&&x.reason==='бюджет исчерпан обычным поиском'))
+  console.log('V5-SATURATION',JSON.stringify({caps,ordinary:seq,seedCap:report.seedCap,seedUsed:report.seedUsed,con,conCap:report.consolidatedSeedCap,conSeed:report.consolidatedSeedUsed,skipped:report.commercialSeedsSkipped}))
+ }
+})
+
+test('strict consolidated seed quota cannot overshoot inside one node',async()=>{
+ const {consolidatedCommercialSeeds}=await import('../lib/routing/commercial-sequential-seeds.ts')
+ const base=await baseline(),ctx={orders:[A,C],vehicle,settings:{...settings,returnMode:'preferred'},now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()}
+ for(const cap of [0,1,2,3,4,5]){
+  const budgets={required:{left:cap},free:{left:cap}}
+  consolidatedCommercialSeeds(ctx,base,[candidate()],budgets,()=>now.getTime())
+  assert.ok(budgets.required.left>=0&&budgets.free.left>=0,JSON.stringify({cap,budgets}))
+ }
+})
