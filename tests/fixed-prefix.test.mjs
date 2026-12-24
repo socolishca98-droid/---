@@ -63,3 +63,23 @@ test('planner fails closed for nonzero start counters instead of silently resett
  const input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0,startState:{place:unload.place,availableAt:unload.endAt,driveState:{sinceRest:3,restHours:0,drivingHours:3}}}
  await assert.rejects(planVehicle(input,vehicle),/start_drive_state_unsupported/)
 })
+
+test('long fixed sequence is rematerialized from vehicle start before slicing and stitching (not optimizer continuation)',async()=>{
+ const {materialize}=await import('../lib/routing/builder.ts')
+ const {reconstructDriveState}=await import('../lib/routing/prefix-chronology.ts')
+ const {original,ctx}=await setup()
+ const full=materialize(ctx,[{kind:'load',order:A},{kind:'unload',order:A},{kind:'load',order:B},{kind:'unload',order:B}],
+  {model:'sequential',includeReturn:true,exact:false}).plan
+ assert.ok(full);assert.ok(validatePlan(full,ctx.orders,vehicle,settings).ok)
+ const prefixStops=original.stops.slice(0,2)
+ assert.equal(JSON.stringify(full.stops.slice(0,2)),JSON.stringify(prefixStops))
+ const prefixSegments=full.segments.filter(x=>x.orderId==='A')
+ const state=reconstructDriveState({startAt:original.schedule.startAt,startPlace:vehicle.homeBase,stops:prefixStops,segments:prefixSegments},settings)
+ assert.equal(state.ok,true,JSON.stringify(state))
+ const boundary=prefixStops.at(-1).endAt
+ const remainder={...full,orderIds:['B'],stops:full.stops.slice(2),segments:full.segments.slice(prefixSegments.length),schedule:{...full.schedule,startAt:boundary,events:full.schedule.events.filter(e=>e.at>boundary)}}
+ const result=stitchPlan(original,[1],['C'],remainder,ctx)
+ assert.equal(result.ok,true,JSON.stringify(result))
+ assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
+ console.log('LONG-REMATERIALIZED',JSON.stringify({before:original.economics.netCommittedRub,after:result.plan.economics.netCommittedRub,emptyBefore:original.economics.emptyKm,emptyAfter:result.plan.economics.emptyKm,restHours:result.plan.schedule.restHours,rests:result.plan.schedule.restHours/settings.restHours,driveState:state.state}))
+})
