@@ -214,7 +214,7 @@ describe("рейс водителя в мобильном приложении (
 
 describe("уведомление водителю о назначенном рейсе", () => {
   it("при сборке рейса с водителем — уведомление в его учётной записи", async () => {
-    const orderId = seedPoint("assign1")
+    const orderId = seedPoint("assign1", { assignedDriverId: null, assignedVehicleId: null })
     const row = memoryDb.find("order", orderId)
     if (row) {
       row.routeId = null
@@ -243,7 +243,7 @@ describe("уведомление водителю о назначенном ре
   })
 
   it("рейс без водителя уведомлений не создаёт", async () => {
-    const orderId = seedPoint("assign2")
+    const orderId = seedPoint("assign2", { assignedDriverId: null, assignedVehicleId: null })
     const row = memoryDb.find("order", orderId)
     if (row) {
       row.routeId = null

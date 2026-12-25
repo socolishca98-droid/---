@@ -43,7 +43,7 @@ afterEach(() => vi.unstubAllGlobals())
 const request = (cookie: string, id: string) =>
   makeRequest("POST", "/api/ati/loads/contacts", { cookie, body: { cacheId: id } })
 
-it("не запрашивает ATI при фильтрации; одно нажатие открывает один контакт, повтор показывает кэш", async () => {
+it("не запрашивает ATI при фильтрации; каждое нажатие заново запрашивает контакт без записи в кэш", async () => {
   const resolved = await resolveRoutePhones(
     world.orgA,
     [{ atiLoadId: "one-click", firmId: "firm-test", firmName: "ООО Контакт", contactPhone: null }],
@@ -58,14 +58,14 @@ it("не запрашивает ATI при фильтрации; одно наж
   expect(data.phone).toBe("+7 (916) 123-45-67")
   expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(String(fetchMock.mock.calls[0][0])).toContain("/firms/firm-test/contacts/7/summary")
-  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBe("+7 (916) 123-45-67")
+  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
   const repeat = await showContact(request(cookie, cacheId))
-  expect((await jsonOf(repeat)).cached).toBe(true)
-  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect((await jsonOf(repeat)).cached).toBe(false)
+  expect(fetchMock).toHaveBeenCalledTimes(2)
   const foreignCookie = await sessionCookie({ userId: world.adminB, role: "admin", kind: "staff" })
   const forbidden = await showContact(request(foreignCookie, cacheId))
   expect(forbidden.status).toBe(404)
-  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
 it("при ограничении ATI не повторяет запрос за спиной логиста", async () => {
@@ -105,7 +105,7 @@ it("логист может вручную внести номер для кон
   expect(response.status).toBe(200)
   expect((await jsonOf(response)).phone).toBe("+79161112233")
   expect(fetchMock).not.toHaveBeenCalled()
-  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBe("+79161112233")
+  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
   const foreign = await sessionCookie({ userId: world.adminB, role: "admin", kind: "staff" })
   const denied = await showContact(
     makeRequest("POST", "/api/ati/loads/contacts", {
@@ -114,7 +114,7 @@ it("логист может вручную внести номер для кон
     })
   )
   expect(denied.status).toBe(404)
-  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBe("+79161112233")
+  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
 })
 
 it("не сохраняет номер, если ATI вернула другой контакт", async () => {
