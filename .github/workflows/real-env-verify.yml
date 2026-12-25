@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   verify:
@@ -62,6 +63,8 @@ jobs:
           password="$(openssl rand -hex 32)"
           test -n "$password" || { echo '::error::Cannot create disposable credential'; exit 1; }
           echo "::add-mask::$password"
+          umask 077
+          printf %s "$password" > "$RUNNER_TEMP/real-env-password"
           if ! printf "ALTER ROLE postgres PASSWORD '%s';\n" "$password" | docker exec -i --user postgres "$POSTGRES_CONTAINER" psql -U postgres -d scratch_test -v ON_ERROR_STOP=1 >/dev/null; then
             echo '::error::Cannot initialize disposable PostgreSQL credential'
             exit 1
@@ -99,3 +102,12 @@ jobs:
             artifacts/real-env-report.md
             artifacts/real-env-summary.md
           if-no-files-found: warn
+      - name: Publish PR comment
+        if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REAL_ENV_PASSWORD_FILE: ${{ runner.temp }}/real-env-password
+        run: node scripts/publish-real-env-comment.mjs

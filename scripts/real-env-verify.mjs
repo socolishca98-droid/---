@@ -19,6 +19,7 @@ export const NODE_EXCLUDED=['db-backup-integration.test.mjs','db-backup.test.mjs
 export const VITEST_SQL_EXCLUDED=['**/assistant-draft-migration*','**/vehicle-expense-migration*','**/ledger-api-integration*']
 export const KNOWN_NODE=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs','pricing-estimate.test.mjs']
 export const KNOWN_VITEST=['client-import-transaction.test.ts']
+export const KNOWN_ISOLATION=['api-isolation','client-sync','clients-export','clients','date-inputs','orders-process','payments','reports','route-estimate','route-prepare','routing-assistant','password-reset'].map(x=>x+'.test.ts')
 export const DRAFT_TABLES=['ExternalLoadObservation','AtiBoardsAccessScope','ManualOrderContact','ManualImportedLoad']
 // Parse only identifiers from repository DDL, never interpolate arbitrary SQL.
 const ID='(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)'
@@ -92,12 +93,15 @@ export function makeRedactor(url,env={}){
  const secrets=[url];try{const u=new URL(url);for(const x of [u.username,u.password,...u.searchParams.values()])if(x){secrets.push(x);try{secrets.push(decodeURIComponent(x))}catch{}}}catch{}
  for(const [k,v] of Object.entries(env))if(typeof v==='string'&&v.length>=3&&/ATI|OSRM|PAYMENT|LEDGER|DEPLOY|TOKEN|SECRET|PASSWORD|PASSWD|API.?KEY|PRIVATE.?KEY|DATABASE_URL|DIRECT_URL|POSTGRES_URL|S3_ACCESS_KEY|AUTH|COOKIE/i.test(k))secrets.push(v)
  const unique=[...new Set(secrets.filter(Boolean))].sort((a,b)=>b.length-a.length)
- return text=>unique.reduce((out,s)=>out.split(s).join('[REDACTED]'),String(text??'')).replace(/\x1b\[[0-9;]*m/g,'')
+ return text=>unique.reduce((out,s)=>out.split(s).join('[REDACTED]'),String(text??''))
+  .replace(/\bpostgres(?:ql)?:\/\/[^\s`\"']+/gi,'[CONNECTION REDACTED]')
+  .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,})\b/g,'[TOKEN REDACTED]')
+  .replace(/\x1b\[[0-9;]*m/g,'')
 }
 export function parseTsc(text){const lines=String(text).split(/\r?\n/).filter(x=>/\berror TS\d+:/.test(x));return {count:lines.length,unique:[...new Set(lines)].slice(0,30)}}
-export function compareFailures(nodeFailures,vitestFailures,coverage={}){
- const rows=[];for(const [kind,expected,actual] of [['Node',KNOWN_NODE,nodeFailures],['Vitest',KNOWN_VITEST,vitestFailures]]){
-  for(const name of expected){const seen=kind==='Node'?coverage.node?.includes(name):coverage.vitest?.includes(name);rows.push({kind,name,status:actual.includes(name)?'прежняя ошибка осталась':seen===false?'не проверено':'ожидаемое улучшение (ошибка не обнаружена)'})}
+export function compareFailures(nodeFailures,vitestFailures,coverage={},isolationFailures=[]){
+ const rows=[];for(const [kind,expected,actual] of [['Node',KNOWN_NODE,nodeFailures],['Vitest',KNOWN_VITEST,vitestFailures],['Изоляционный набор',KNOWN_ISOLATION,isolationFailures]]){
+  for(const name of expected){const seen=kind==='Node'?coverage.node?.includes(name):kind==='Vitest'?coverage.vitest?.includes(name):coverage.isolation?.includes(name);rows.push({kind,name,status:actual.includes(name)?'прежняя ошибка осталась':seen===false?'не проверено':'ожидаемое улучшение (ошибка не обнаружена)'})}
   for(const name of actual)if(!expected.includes(name))rows.push({kind,name,status:'НОВОЕ падение'})
  }return rows
 }
@@ -111,10 +115,11 @@ export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000,in
   child.on('close',(code,signal)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);resolve({code:code??1,output:output+(signal?`\nterminated: ${signal}`:'')})})
  })
 }
-function tail40(text){return String(text).split(/\r?\n/).slice(-40).map(x=>x.slice(0,500)).join('\n')}
+function tail40(text){return String(text).split(/\r?\n/).slice(-40).join('\n')}
+function tail60(text){return String(text).split(/\r?\n/).slice(-60).join('\n')}
 export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),summaryPath,writeReport,prepareSchema,clock=()=>Date.now(),signal}={}){
  const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??'',acknowledgeRemote});if(!guard.ok)return {ok:false,error:guard.reason,steps:[]}
- const safe=scrubEnv(env),redact=makeRedactor(url,env),steps=[];let nodeFailures=[],vitestFailures=[],nodeObserved=[],vitestObserved=[],sqlSafe=false,vitestExecuted=false,nodeExecuted=false
+ const safe=scrubEnv(env),redact=makeRedactor(url,env),steps=[];let nodeFailures=[],vitestFailures=[],isolationFailures=[],nodeObserved=[],vitestObserved=[],isolationObserved=[],sqlSafe=false,vitestExecuted=false,nodeExecuted=false
  const execute=async(step,command,args,extra={},cwd=ROOT,input)=>{if(signal?.aborted)throw Error('interrupted');let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd,input,signal})}catch(e){if(signal?.aborted)throw e;result={code:1,output:String(e)}}if(signal?.aborted)throw Error('interrupted');return {code:result?.code??1,output:redact(result?.output??'')}}
  const section=async(name,fn)=>{const started=clock();let r;try{r=await fn()}catch(e){if(signal?.aborted)throw e;r={status:'FAIL',output:redact(String(e))}}steps.push({name,status:r.status,ms:Math.max(0,clock()-started),output:redact(r.output??'')});return r}
  let tmp,tmpschema
@@ -126,8 +131,8 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  await section('2. Установка',async()=>{if(skipInstall)return {status:'SKIP',output:'--skip-install'};const r=await execute(2,'npm',['ci','--ignore-scripts']);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'npm ci --ignore-scripts завершён'}})
  const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
  const prisma=async(step,args,extra={},input)=>execute(step,process.execPath,[cli,...args],extra,step===3||step===4?path.dirname(tmpschema):ROOT,input)
- await section('3. Prisma generate',async()=>{const r=await prisma(3,['generate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'PostgreSQL-клиент сгенерирован из временной копии схемы'}})
- await section('4. Prisma validate',async()=>{const r=await prisma(4,['validate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'PostgreSQL-копия схемы валидна'}})
+ await section('3. Prisma generate',async()=>{const r=await prisma(3,['generate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?r.output:'PostgreSQL-клиент сгенерирован из временной копии схемы'}})
+ await section('4. Prisma validate',async()=>{const r=await prisma(4,['validate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?r.output:'PostgreSQL-копия схемы валидна'}})
  await section('5. TypeScript',async()=>{const r=await execute(5,process.execPath,[path.join(ROOT,'node_modules/typescript/bin/tsc'),'--noEmit']);const parsed=parseTsc(r.output);return {status:r.code?'FAIL':'PASS',output:`Диагностик: ${parsed.count}; первые уникальные:\n${parsed.unique.join('\n')}${r.code?'\nПоследние строки:\n'+tail40(r.output):''}`}})
  await section('6. PostgreSQL схема',async()=>{
   const check=await prisma(6,['migrate','diff','--from-url',url,'--to-empty','--exit-code'],{DATABASE_URL:url})
@@ -136,7 +141,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   const trace=['6a: пустая БД подтверждена']
   const dbEnv={DATABASE_URL:url}
   const push=await prisma(6,['db','push','--skip-generate','--schema',tmpschema],dbEnv)
-  if(push.code)return {status:'FAIL',output:`${trace.join('\n')}\n6b db push: ошибка\n${tail40(push.output)}`}
+  if(push.code)return {status:'FAIL',output:`${trace.join('\n')}\n6b db push: ошибка\n${push.output}`}
   trace.push('6b: db push выполнен')
   async function diff(label,allowFinding=false){
    const r=await prisma(6,['migrate','diff','--from-url',url,'--to-schema-datamodel',tmpschema,'--exit-code','--script'],dbEnv)
@@ -176,7 +181,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   for(const file of allFiles){if((!withSqlSuites||(!sqlSafe&&file.startsWith('route-')))&&NODE_EXCLUDED.includes(file)){skipped++;continue}
    const extra={NODE_OPTIONS:`--import=${path.join(ROOT,'tests/support/node-typescript-offline-111.mjs')}`,TZ:'UTC',NODE_NO_WARNINGS:'1'}
    if(withSqlSuites&&sqlSafe){if(file==='route-crew-postgres.test.mjs')extra.ROUTE_CREW_TEST_DATABASE_URL=url;if(file==='route-preparation-postgres.test.mjs')extra.ROUTE_PREPARE_TEST_DATABASE_URL=url}
-   nodeObserved.push(file);const r=await execute(7,process.execPath,['--test',path.join(ROOT,'tests',file)],extra);if(r.code){nodeFailures.push(file);output.push(`${file}:\n${tail40(r.output)}`)}else passed++
+   nodeObserved.push(file);const r=await execute(7,process.execPath,['--test',path.join(ROOT,'tests',file)],extra);if(r.code){nodeFailures.push(file);output.push(`${file}:\n${tail60(r.output)}`)}else passed++
   }
   return {status:nodeFailures.length?'FAIL':'PASS',output:`Файлы: pass=${passed}, fail=${nodeFailures.length}, skipped=${skipped}\n${output.join('\n')}`}
  })
@@ -185,17 +190,27 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   const extra={}
   const r=await execute(8,process.execPath,args,extra)
   const isolation=await execute(8,process.execPath,[path.join(ROOT,'node_modules/vitest/vitest.mjs'),'run','--config','vitest.isolation.config.ts'],extra)
-  const combined=`Основной набор:\n${r.output}\nИзоляция (отдельная конфигурация):\n${isolation.output}`
-  for(const line of combined.split(/\r?\n/)){const match=line.match(/\bFAIL\s+(\S+\.(?:test|spec)\.[cm]?[jt]sx?)/);if(match){const name=path.basename(match[1]);if(!vitestFailures.includes(name))vitestFailures.push(name)}}
+  const findFailures=output=>[...new Set([...output.matchAll(/\bFAIL\s+(\S+\.(?:test|spec)\.[cm]?[jt]sx?)/g)].map(m=>m[1]))]
+  const mainFiles=findFailures(r.output),isolationFiles=findFailures(isolation.output)
+  vitestFailures=mainFiles.map(x=>path.basename(x));isolationFailures=isolationFiles.map(x=>path.basename(x))
   for(const name of KNOWN_VITEST)if(r.code===0||r.output.includes(name))vitestObserved.push(name)
-  if((r.code||isolation.code)&&!vitestFailures.length)vitestFailures.push('(Vitest завершился с ошибкой до обнаружения файла)')
-  return {status:r.code||isolation.code?'FAIL':'PASS',output:r.code||isolation.code?`Основной набор:\n${tail40(r.output)}\nИзоляция:\n${tail40(isolation.output)}`:combined.split(/\r?\n/).slice(-8).join('\n')}
+  for(const name of KNOWN_ISOLATION)if(isolation.code===0||isolation.output.includes(name))isolationObserved.push(name)
+  if(r.code&&!vitestFailures.length)vitestFailures.push('(Vitest завершился с ошибкой до обнаружения файла)')
+  if(isolation.code&&!isolationFailures.length)isolationFailures.push('(изоляция завершилась с ошибкой до обнаружения файла)')
+  const details=[]
+  for(const [config,names] of [['main',mainFiles],['isolation',isolationFiles]])for(const name of names){
+   const args=[path.join(ROOT,'node_modules/vitest/vitest.mjs'),'run',name,...(config==='isolation'?['--config','vitest.isolation.config.ts']:[])]
+   const one=await execute(8,process.execPath,args,extra)
+   details.push(`${config}: ${name} — повторный запуск для диагностики (код ${one.code}):\n${tail60(one.output)}`)
+  }
+  return {status:r.code||isolation.code?'FAIL':'PASS',output:`Основной набор:\n${tail60(r.output)}\nИзоляция:\n${tail60(isolation.output)}\n${details.join('\n')}`}
+
  })
  }finally{if(tmp)rmSync(tmp,{recursive:true,force:true})}
  const summaryStarted=clock()
- const comparison=nodeExecuted&&vitestExecuted?compareFailures(nodeFailures,vitestFailures,{node:nodeObserved,vitest:vitestObserved}):[]
+ const comparison=nodeExecuted&&vitestExecuted?compareFailures(nodeFailures,vitestFailures,{node:nodeObserved,vitest:vitestObserved,isolation:isolationObserved},isolationFailures):[]
  steps.push({name:'9. Итог',status:comparison.length?'PASS':'FAIL',ms:Math.max(0,clock()-summaryStarted),output:comparison.length?'Сравнение с известными ошибками включено в отчёт.':'Нет достаточных результатов для сравнения.'})
- const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,`База: ${maskUrl(url)}`,'','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные и новые ошибки','',...comparison.map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
+ const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,'База: одноразовая PostgreSQL (адрес скрыт)','','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные ошибки и ожидаемые улучшения','',...comparison.filter(x=>x.status!=='НОВОЕ падение').map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'','## Новые падения','',...comparison.filter(x=>x.status==='НОВОЕ падение').map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
  for(const s of steps){if(!s.output)continue;lines.push(`## ${s.name}`,'```',s.output,'```','')}
  const report=redact(lines.join('\n'))
  const write=writeReport??(async(p,text)=>{mkdirSync(path.dirname(p),{recursive:true});writeFileSync(p,text)})

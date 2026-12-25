@@ -171,3 +171,10 @@ test('summary file uses the same sanitized step table and CI report-only disting
  const blocked=harness();assert.equal(await main([`--database-url=${local}`,'--ci-report-only'],{...env,NODE_ENV:'production'},{log(){},error(){}},blocked.opts),2);assert.deepEqual(blocked.calls,[])
  assert.equal(await main([`--database-url=${local}`,'--summary-file='],env,{log(){},error(){}},blocked.opts),2)
 })
+
+test('known isolation is separate from truly new failures',()=>{
+ const rows=compareFailures([],[],{node:[],vitest:[],isolation:['clients.test.ts']},['clients.test.ts','new-isolation.test.ts'])
+ assert.equal(rows.find(x=>x.name==='clients.test.ts').status,'прежняя ошибка осталась')
+ assert.equal(rows.find(x=>x.name==='new-isolation.test.ts').status,'НОВОЕ падение')
+ assert.equal(rows.find(x=>x.name==='api-isolation.test.ts').status,'не проверено')
+})

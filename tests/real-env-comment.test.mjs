@@ -1,0 +1,23 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {commentParts,publish} from '../scripts/publish-real-env-comment.mjs'
+
+test('comment has fail verdict and splits into marked bounded parts',()=>{
+ const report='| 2. Установка | FAIL | 1 |\n'+'a'.repeat(120001)
+ const parts=commentParts(report,{sha:'abcdef012345',runId:'42'})
+ assert.equal(parts.length,3);assert.ok(parts.every(x=>x.startsWith('<!-- real-env-verify -->\n')));assert.match(parts[0],/abcdef0.*КРАСНЫЙ \(1 FAIL-шагов\).*часть 1 из 3/)
+ assert.match(commentParts('| 1. OK | PASS | 0 |',{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ/)
+})
+test('publish deletes marked comments, redacts and skips fork',()=>{
+ const dir=mkdtempSync(path.join(os.tmpdir(),'ci-comment-'));try{
+ const file=path.join(dir,'report'),password=path.join(dir,'secret')
+ writeFileSync(file,'| 2. Установка | FAIL | 1 |\nplain-secret ghp_123456789012345678901234567890\n');writeFileSync(password,'plain-secret')
+ const calls=[],exec=(args,input)=>{calls.push({args,input});return args.includes('--paginate')?JSON.stringify({id:11,body:'<!-- real-env-verify -->\nold'})+'\n'+JSON.stringify({id:12,body:'unrelated'}):'{}'}
+ const env={GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:'a/b',PR_HEAD_REPO:'a/b',PR_NUMBER:'60',PR_HEAD_SHA:'abcd1234',GITHUB_RUN_ID:'3',REAL_ENV_PASSWORD_FILE:password}
+ const result=publish({env,exec,reportPath:file,log(){}});assert.equal(result.parts,1);assert.match(calls[1].args.join(' '),/DELETE.*11/);assert.doesNotMatch(calls[2].input,/plain-secret|ghp_123456/)
+ const n=calls.length;assert.equal(publish({env:{...env,PR_HEAD_REPO:'fork/b'},exec,reportPath:file,log(){}}).skipped,true);assert.equal(calls.length,n)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
