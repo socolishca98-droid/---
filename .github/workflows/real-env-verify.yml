@@ -26,7 +26,7 @@ jobs:
           POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
           POSTGRES_DB: scratch_test
         ports:
-          - 5432:5432
+          - 127.0.0.1:5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d scratch_test"
           --health-interval 10s
@@ -85,7 +85,7 @@ jobs:
           p = Path('artifacts/real-env-report.md')
           if p.is_file():
               text = p.read_text(encoding='utf-8')
-              chunks = [text[i:i+24000] for i in range(0, len(text), 24000)]
+              chunks = [text[i:i+1200] for i in range(0, len(text), 1200)]
               for i, chunk in enumerate(chunks, 1):
                   safe = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
                   print(f'::notice title=real-env-report {i} of {len(chunks)}::{safe}')
