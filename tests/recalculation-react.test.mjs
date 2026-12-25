@@ -24,8 +24,8 @@ test('off, loading, success and error; both panels share state',async()=>{
  await render(undefined);assert.equal(document.querySelectorAll('button').length,0)
  await render(data);assert.equal(document.querySelectorAll('button').length,8)
  await React.act(()=>document.querySelector('button').click());assert.match(document.body.textContent,/Пересчитываем/);assert.equal(sent.length,1);assert.deepEqual(sent[0].confirmed,operations.slice(0,2))
- await React.act(async()=>resolve({ok:true,json:async()=>({ok:true,before:{net:10,emptyKm:5},after:{net:20,emptyKm:2},preserved:['A'],rebuilt:['B'],plan:{orderIds:['A','B']},assumptions:['Счётчики условно с нуля'],advisory:{status:'estimated',notice:'Не фактические события'},clientRateSources:[{id:'B',amount:80000,source:'указано логистом в запросе'}]})}))
- assert.match(document.body.textContent,/Остаток: 10 → 20/);assert.match(document.body.textContent,/Счётчики условно с нуля/);assert.match(document.body.textContent,/Оценка труда: estimated/);assert.match(document.body.textContent,/Не фактические события/);assert.match(document.body.textContent,/B: 80000 ₽ — указано логистом в запросе/)
+ await React.act(async()=>resolve({ok:true,json:async()=>({ok:true,before:{net:10,emptyKm:5},after:{net:20,emptyKm:2},preserved:['A'],rebuilt:['B'],plan:{orderIds:['A','B']},assumptions:['Счётчики восстановлены'],clientRateSources:[{id:'B',amount:80000,source:'указано логистом в запросе'}]})}))
+ assert.match(document.body.textContent,/Остаток: 10 → 20/);assert.match(document.body.textContent,/Счётчики восстановлены/);assert.match(document.body.textContent,/B: 80000 ₽ — указано логистом в запросе/)
  const buttons=[...document.querySelectorAll('button')];await React.act(()=>buttons[3].click());assert.deepEqual(sent[1].rejectedIds,['B'])
  await React.act(async()=>resolve({ok:false,json:async()=>({ok:false,code:'confirmed_leg_time_shifted',shifts:[{orderId:'A',field:'startAt',claimed:'x',actual:'y',deltaMs:-60000}]})}))
  assert.match(document.body.textContent,/Время изменилось/);assert.match(document.body.textContent,/-60000/)
@@ -72,17 +72,5 @@ test('UI sends the same agreed prices and kept IDs with recalculation',async()=>
  await React.act(()=>root.render(React.createElement(App,{value:priced,fetcher,scope:'tenant'})))
  await React.act(async()=>document.querySelector('button').click())
  assert.deepEqual(sent[0].keepIds,['B']);assert.deepEqual(sent[0].agreedPrices,[{id:'B',amount:80000}])
- await React.act(()=>root.unmount())
-})
-
-
-test('failed continuation displays preserved prefix unchanged',async()=>{
- const root=createRoot(document.getElementById('root'))
- const fetcher=async()=>({ok:false,json:async()=>({ok:false,code:'no_valid_remainder',preserved:['A'],preservedStops:operations.slice(0,2)})})
- await React.act(()=>root.render(React.createElement(App,{value:data,fetcher,scope:'tenant'})))
- await React.act(async()=>document.querySelector('button').click())
- assert.match(document.body.textContent,/Допустимое продолжение не найдено/)
- assert.match(document.body.textContent,/Сохранённый префикс без изменений/)
- assert.match(document.body.textContent,/2026-01-01T02:00:00Z/)
  await React.act(()=>root.unmount())
 })

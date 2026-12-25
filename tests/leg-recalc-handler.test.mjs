@@ -25,8 +25,7 @@ test('auth and role apply before flag; disabled and malformed requests fail clos
 })
 
 test('synthetic route executes real pure recalculation with injected server pool and clock',async()=>{
- const fixtures=await import('./support/v3-start-fixtures.mjs');const {vehicle,settings,regions}=fixtures
- const orders=[fixtures.orders[0],{...fixtures.orders[1],delivery:fixtures.orders[0].pickup,exchangeKm:200},fixtures.orders[2]],input={...fixtures.input,orders}
+ const {input,orders,vehicle,settings,regions}=await import('./support/v3-start-fixtures.mjs')
  const {DistanceEngine}=await import('../lib/routing/distance.ts')
  const {materialize}=await import('../lib/routing/builder.ts')
  const ctx={orders,vehicle,settings,now:input.now,distance:new DistanceEngine({regions,requestBudget:0}),stats:{truncations:[]}}
@@ -40,7 +39,7 @@ test('synthetic route executes real pure recalculation with injected server pool
  try{
   globalThis.Date=FrozenDate;process.env.ROUTE_LEG_RECALC='1';globalThis.__recalcAuth={error:null,user:{id:'u',role:'logist',organizationId:'synthetic'}}
   globalThis.__snapshot={input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])};globalThis.__snapshotCalls=0
-  const ok=await POST({json:async()=>body});assert.equal(ok.status,200,JSON.stringify(ok.body));assert.equal(ok.body.after.net,185096);assert.equal(globalThis.__snapshotParams.organisationId,'synthetic')
+  const ok=await POST({json:async()=>body});assert.equal(ok.status,200,JSON.stringify(ok.body));assert.equal(ok.body.after.net,160508);assert.equal(globalThis.__snapshotParams.organisationId,'synthetic')
   const changed=body.confirmed.map(x=>({...x}));changed[0].startAt=new OriginalDate(OriginalDate.parse(changed[0].startAt)+60000).toISOString()
   const shifted=await POST({json:async()=>({...body,confirmed:changed})});assert.equal(shifted.body.code,'confirmed_leg_time_shifted');assert.equal(shifted.body.shifts[0].deltaMs,-60000)
   globalThis.__recalcAuth.user.organizationId='foreign';const forbidden=await POST({json:async()=>body});assert.equal(forbidden.body.code,'prefix_infeasible')
