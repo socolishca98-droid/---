@@ -1,7 +1,7 @@
 // Synthetic offline characterization, not React, HTTP, Prisma or service integration.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {writeFileSync} from 'node:fs'
+import {mkdirSync,writeFileSync} from 'node:fs'
 import {isFresh} from '../lib/logist-mobile/route-builder.ts'
 import {mergeRecentLoads} from '../lib/logist-mobile/pool.ts'
 import {orderFromAtiRow} from '../lib/routing/adapter.ts'
@@ -88,7 +88,7 @@ for(const s of scenarios)test(`ABC economic path ${s.name}`,async()=>{
  assert.equal(JSON.stringify({initial:s.initial,found:s.found,extra:s.extra,vehicle:uiVehicle}),initialSnapshot)
  const summary=diagnoseAvailability(pool,now,diagnosticRecord)
  results.push({scenario:s.name,initial:ids(s.initial),bFresh:isFresh(B,now),bStatusNew:B.status==='new',usable:ids(assembled.usable),found:ids(s.found),foundInternal:s.found.map(x=>x.id),extra:ids(s.extra),merged:ids(assembled.merged),mergedInternal:assembled.merged.map(x=>x.id),dedup:ids(assembled.dedup),pool:ids(pool),selected,orders,diagnosticB:bDiagnostic,poolDiagnostic:summary,core:{recommended:rec,validation,stats:plan.stats,rejected:plan.rejected},shadow:modes})
- if(results.length===scenarios.length)writeFileSync('artifacts/stage-1.3b/abc-economic-paths-13b.json',JSON.stringify({now,places:{m,r,n},vehicle,uiVehicle,settings,controls:{maxHours:168,startRadiusKm:300,detourKm:400,allowOneWay:false,contactableOnly:false,keepIds:[],excludeIds:[],osrmUrl:null,fallbackEndpoints:[],requestBudget:0},results},null,2)+'\n')
+ if(results.length===scenarios.length){mkdirSync('artifacts/stage-1.3b',{recursive:true});writeFileSync('artifacts/stage-1.3b/abc-economic-paths-13b.json',JSON.stringify({now,places:{m,r,n},vehicle,uiVehicle,settings,controls:{maxHours:168,startRadiusKm:300,detourKm:400,allowOneWay:false,contactableOnly:false,keepIds:[],excludeIds:[],osrmUrl:null,fallbackEndpoints:[],requestBudget:0},results},null,2)+'\n')}
 })
 
 test('the four paths yield actual AC versus ABC without double use; fallback independently rejects B',()=>{
