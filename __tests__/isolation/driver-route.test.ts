@@ -10,12 +10,30 @@
 //   3) смена статуса своего заказа доступна только водителю этого заказа и
 //      только в этап «Контроль» (PATCH /api/m/orders/[id]).
 //
-// Всё — через настоящие роуты с настоящими сессиями: единственная заглушка —
-// in-memory хранилище вместо Prisma (__tests__/__mocks__/prisma-memory.ts).
+// Всё — через роуты с тестовыми сессиями, in-memory Prisma и автономными
+// заглушками геокодеров; внешние сетевые запросы запрещены.
 //
 // Запуск: npm run test:isolation
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const geo = vi.hoisted(() => ({
+  addresses: vi.fn(async () => ({ coords: new Map(), sources: new Map() })),
+  route: vi.fn(async () => new Map()),
+}))
+vi.mock("@/lib/geo/geocode", async (original) => ({
+  ...(await original<typeof import("@/lib/geo/geocode")>()),
+  geocodeAddressesWithSource: geo.addresses,
+}))
+vi.mock("@/lib/routing/geo/route-geocoder", async (original) => ({
+  ...(await original<typeof import("@/lib/routing/geo/route-geocoder")>()),
+  geocodeRoutePlaces: geo.route,
+}))
+let forbiddenFetch: ReturnType<typeof vi.fn>
+afterEach(() => {
+  try { expect(forbiddenFetch).not.toHaveBeenCalled() }
+  finally { vi.unstubAllGlobals() }
+})
 
 import { memoryDb } from "../__mocks__/prisma-memory"
 import {
@@ -83,6 +101,9 @@ function notificationsOf(userId: string) {
 }
 
 beforeEach(async () => {
+  geo.addresses.mockClear(); geo.route.mockClear()
+  forbiddenFetch = vi.fn(async () => { throw new Error("external fetch is forbidden") })
+  vi.stubGlobal("fetch", forbiddenFetch)
   world = seedWorld()
 
   // Заказы seedWorld сразу привязаны к рейсам — тесты сами решают, что в рейсе
@@ -145,6 +166,9 @@ describe("рейс водителя в мобильном приложении (
     expect(data.route.completedCount).toBe(1)
     expect(data.route.totalDistance).toBe(1200)
     expect(data.route.totalPrice).toBe(65000)
+    // ETA resolves these fixture addresses through the offline client, never Photon.
+    expect(geo.addresses).toHaveBeenCalled()
+    expect(forbiddenFetch).not.toHaveBeenCalled()
     expect(data.route.vehiclePlate).toBe("А001АА77")
 
     // порядок объезда — по routeSequence, а не по времени создания
