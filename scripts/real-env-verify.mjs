@@ -99,6 +99,14 @@ export function makeRedactor(url,env={}){
   .replace(/\x1b\[[0-9;]*m/g,'')
 }
 export function parseTsc(text){const lines=String(text).split(/\r?\n/).filter(x=>/\berror TS\d+:/.test(x));return {count:lines.length,unique:[...new Set(lines)].slice(0,30)}}
+export function compareTscBaseline(current,base64,state){
+ if(state!=='available'||!base64)return 'Baseline: не получен; сравнение недоступно.'
+ let baseline;try{baseline=Buffer.from(base64,'base64').toString('utf8')}catch{return 'Baseline: не удалось прочитать диагностики.'}
+ const lines=text=>String(text).split(/\r?\n/).filter(x=>/\berror TS\d+:/.test(x))
+ const key=line=>line.replace(/\(\d+,\d+\)(?=:\s*error TS)/,'')
+ const old=lines(baseline),seen=new Set(old.map(key)),now=lines(current),novel=now.filter(line=>!seen.has(key(line)))
+ return `Baseline диагностик: ${old.length}; текущих: ${now.length}; отсутствуют на baseline: ${novel.length}\n${novel.join('\n')}`
+}
 export function compareFailures(nodeFailures,vitestFailures,coverage={},isolationFailures=[]){
  const rows=[];for(const [kind,expected,actual] of [['Node',KNOWN_NODE,nodeFailures],['Vitest',KNOWN_VITEST,vitestFailures],['Изоляционный набор',KNOWN_ISOLATION,isolationFailures]]){
   for(const name of expected){const seen=kind==='Node'?coverage.node?.includes(name):kind==='Vitest'?coverage.vitest?.includes(name):coverage.isolation?.includes(name);rows.push({kind,name,status:actual.includes(name)?'прежняя ошибка осталась':seen===false?'не проверено':'ожидаемое улучшение (ошибка не обнаружена)'})}
@@ -138,7 +146,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   const sqlite=await execute(4,process.execPath,[cli,'validate','--schema',path.join(ROOT,'prisma/schema.prisma')],{DATABASE_URL:sqliteUrl})
   return {status:r.code||sqlite.code?'FAIL':'PASS',output:`PostgreSQL: ${r.code?'FAIL\n'+r.output:'PASS'}\nSQLite: ${sqlite.code?'FAIL\n'+sqlite.output.split(sqliteUrl).join('[REDACTED]'):'PASS'}`}
  })
- await section('5. TypeScript',async()=>{const r=await execute(5,process.execPath,[path.join(ROOT,'node_modules/typescript/bin/tsc'),'--noEmit']);const parsed=parseTsc(r.output);return {status:r.code?'FAIL':'PASS',output:`Диагностик: ${parsed.count}; первые уникальные:\n${parsed.unique.join('\n')}${r.code?'\nПоследние строки:\n'+tail40(r.output):''}`}})
+ await section('5. TypeScript',async()=>{const r=await execute(5,process.execPath,[path.join(ROOT,'node_modules/typescript/bin/tsc'),'--noEmit']);const parsed=parseTsc(r.output);return {status:r.code?'FAIL':'PASS',output:`Диагностик: ${parsed.count}; первые уникальные:\n${parsed.unique.join('\n')}\n${compareTscBaseline(r.output,env.BASELINE_TSC_B64,env.BASELINE_STATE)}${r.code?'\nПоследние строки:\n'+tail40(r.output):''}`}})
  await section('6. PostgreSQL схема',async()=>{
   const check=await prisma(6,['migrate','diff','--from-url',url,'--to-empty','--exit-code'],{DATABASE_URL:url})
   if(check.code!==0)return {status:'FAIL',output:check.code===2?'БД не пуста: SQL не выполнялся.':`Пустоту не удалось подтвердить: SQL не выполнялся.\n${tail40(check.output)}`}

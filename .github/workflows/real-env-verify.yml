@@ -15,7 +15,44 @@ permissions:
   pull-requests: write
 
 jobs:
+  baseline-static:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    outputs:
+      diagnostics: ${{ steps.types.outputs.diagnostics }}
+      state: ${{ steps.types.outputs.state }}
+    steps:
+      - name: Checkout baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate client and collect baseline diagnostics
+        id: types
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          unset DATABASE_URL DIRECT_URL POSTGRES_URL
+          if ! node scripts/prisma-schema.mjs generate; then
+            echo 'state=generate_failed' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          set +e
+          ./node_modules/.bin/tsc --noEmit > "$RUNNER_TEMP/baseline-tsc.txt" 2>&1
+          code=$?
+          set -e
+          echo "Baseline tsc exit: $code"
+          echo "diagnostics=$(base64 -w0 "$RUNNER_TEMP/baseline-tsc.txt")" >> "$GITHUB_OUTPUT"
+          echo 'state=available' >> "$GITHUB_OUTPUT"
   verify:
+    needs: baseline-static
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -48,6 +85,8 @@ jobs:
           echo 'env check: DATABASE_URL production не задан'
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
@@ -56,6 +95,8 @@ jobs:
         shell: bash
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          BASELINE_TSC_B64: ${{ needs.baseline-static.outputs.diagnostics }}
+          BASELINE_STATE: ${{ needs.baseline-static.outputs.state }}
         run: |
           set -euo pipefail
           # Rotate the disposable role via the container's trusted local socket.

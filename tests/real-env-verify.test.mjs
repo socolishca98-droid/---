@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,compareFailures,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
+import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,compareFailures,compareTscBaseline,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
 const local='postgresql://user:pa%40ss@localhost:5432/test_db'
 const env={PATH:'/usr/bin',NODE_ENV:'test',ATI_TOKEN:'secretATI',OSRM_URL:'privateOSRM',PAYMENT_TOKEN:'paymentsecret',DATABASE_URL:'foreignurl'}
 const files=['ok.test.mjs','payment-ledger.test.mjs','db-backup.test.mjs','route-crew-postgres.test.mjs','route-preparation-postgres.test.mjs']
@@ -184,4 +184,12 @@ test('both PostgreSQL and SQLite schema validations run; sqlite errors are redac
  const h=harness({run:async x=>x.step===4&&x.env.DATABASE_URL?.startsWith('file:')?{code:1,output:'failed '+x.env.DATABASE_URL}:{code:0,output:'ok'}})
  const result=await runVerification(h.opts);const step=result.steps.find(x=>x.name.startsWith('4.'))
  assert.equal(step.status,'FAIL');assert.match(step.output,/PostgreSQL: PASS/);assert.match(step.output,/SQLite: FAIL/);assert.doesNotMatch(step.output,/file:\/\//)
+})
+
+
+test('baseline diagnostics compare normalized file and error, not shifted line numbers',()=>{
+ const old='a.ts(1,2): error TS7006: bad\n', now='a.ts(10,3): error TS7006: bad\nb.ts(2,1): error TS2339: new\n'
+ const result=compareTscBaseline(now,Buffer.from(old).toString('base64'),'available')
+ assert.match(result,/Baseline диагностик: 1; текущих: 2; отсутствуют на baseline: 1/);assert.match(result,/b\.ts/);assert.doesNotMatch(result,/a\.ts/)
+ assert.match(compareTscBaseline(now,'','failed'),/не получен/)
 })
