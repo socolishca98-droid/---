@@ -321,3 +321,29 @@ test('v6 synthetic repeated pass shares final-pass remainder, not sum of all rem
   console.log('V6-PASSES',JSON.stringify({ordinary:report.ordinaryByPass,budget:report.totalPerPass,seedCap:report.seedCap,seedUsed:report.seedUsed,consolidated:report.consolidatedOrdinaryByPass,conCap:report.consolidatedSeedCap,conSeed:report.consolidatedSeedUsed}))
  }finally{DistanceEngine.prototype.prefetch=original}
 })
+
+test('both first-load generators use the same zero-revenue threshold calculation',async()=>{
+ const {sequentialCommercialSeeds,consolidatedCommercialSeeds}=await import('../lib/routing/commercial-sequential-seeds.ts')
+ const settings2={...settings,maxLegs:2,returnMode:'required'}
+ const engine=()=>new DistanceEngine({regions,requestBudget:0})
+ const context=()=>({orders:[A,C],vehicle,settings:settings2,now,distance:engine(),stats:stats()})
+ const base=(await planVehicle({orders:[A,C],vehicles:[vehicle],settings:settings2,regions,now,requestBudget:0,fetchImpl:async()=>{throw Error('network forbidden')}},vehicle)).recommended
+ assert.ok(base)
+ const seq=()=>sequentialCommercialSeeds(context(),base,[candidate()],{left:62500},()=>now.getTime())
+ const con=()=>consolidatedCommercialSeeds(context(),base,[candidate()],{required:{left:62500},free:{left:62500}},()=>now.getTime())
+ for(const generate of [seq,con]){
+  const first=generate(),second=generate(),plan=first.plans.get(B.id)
+  assert.ok(plan);assert.equal(plan.stops[0].kind,'load');assert.equal(plan.stops[0].orderId,B.id)
+  assert.equal(plan.orderRevenues.find(x=>x.orderId===B.id).amount,0)
+  assert.equal(JSON.stringify([...first.plans]),JSON.stringify([...second.plans]))
+  const report=commercialOpportunities({...input,orders:[A,B,C],settings:settings2,base,candidates:[candidate()],seedPlans:first.plans,maxMs:500})
+  const opportunity=report.opportunities.find(o=>o.loadId===B.id);assert.ok(opportunity,JSON.stringify(report))
+  assert.equal(opportunity.insertionAfter,'первым грузом в новой цепочке')
+  assert.deepEqual(opportunity.thresholds,{
+   trip:minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted),
+   perKm:minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted,opportunity.base.distanceKm,opportunity.potential.distanceKm),
+   perHour:minimumRate(opportunity.base.netCommitted,opportunity.potential.netCommitted,opportunity.base.durationHours,opportunity.potential.durationHours),
+  })
+  console.log('FIRST-LOAD-THRESHOLDS',JSON.stringify({generator:generate===seq?'sequential':'consolidated',ids:plan.orderIds,thresholds:opportunity.thresholds,base:opportunity.base.netCommitted,potential:opportunity.potential.netCommitted}))
+ }
+})
