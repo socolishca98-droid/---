@@ -146,9 +146,9 @@ model ExternalLoadObservation {
   priceStatus          String?
   loadingDate          DateTime?
   expiresAt            DateTime?
-  @@index([organizationId, connectionGeneration, accessScope, state, observedAt])
+  @@index([organizationId, connectionGeneration, accessScope, state, observedAt], map: "elo_scope_state_observed_idx")
   @@index([organizationId, cacheId])
-  @@index([organizationId, connectionGeneration, accessScope, routeFromKey, observedAt])
+  @@index([organizationId, connectionGeneration, accessScope, routeFromKey, observedAt], map: "elo_scope_route_observed_idx")
 }
 
 /// Server-provisioned grant. Creating it requires verification outside the API;

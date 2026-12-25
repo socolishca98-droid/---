@@ -40,7 +40,7 @@ test('guard runs before preparation, runner and report',async()=>{
 test('steps continue after failure, sanitization applies to every invocation, report redacts credentials',async()=>{
  const h=harness({run:async x=>x.step===3?{code:1,output:`failure ${local} pa@ss secretATI`}:x.step===5?{code:2,output:'a.ts(1,1): error TS1234: bad\na.ts(1,1): error TS1234: bad'}:{code:0,output:'ok'}})
  const r=await runVerification(h.opts);assert.equal(r.steps.length,9);assert.equal(r.steps.find(x=>x.name.startsWith('3.')).status,'FAIL');assert.ok(h.calls.some(x=>x.step===8));assert.ok(h.calls.map(x=>x.step).every((n,i,a)=>i===0||n>=a[i-1]))
- for(const call of h.calls){for(const key of ['ATI_TOKEN','OSRM_URL','PAYMENT_TOKEN'])assert.equal(call.env[key],undefined);assert.equal(call.env.OSRM_PUBLIC,'off');if([1,2,5].includes(call.step))assert.equal(call.env.DATABASE_URL,undefined);if([3,4,6].includes(call.step))assert.equal(call.env.DATABASE_URL,local)}
+ for(const call of h.calls){for(const key of ['ATI_TOKEN','OSRM_URL','PAYMENT_TOKEN'])assert.equal(call.env[key],undefined);assert.equal(call.env.OSRM_PUBLIC,'off');if([1,2,5].includes(call.step))assert.equal(call.env.DATABASE_URL,undefined);if([3,4,6].includes(call.step))assert.equal(call.env.DATABASE_URL,call.step===4&&call.args.some(a=>a.endsWith('prisma/schema.prisma'))?'file:./validation-only.db':local)}
  assert.equal(h.reports.length,1);assert.doesNotMatch(h.reports[0].s,/pa%40ss|pa@ss|secretATI|foreignurl/);assert.match(r.steps.find(x=>x.name.startsWith('5.')).output,/Диагностик: 2/)
 })
 test('nonempty DB refuses SQL; fake empty DB calls SQL files in exact order then diff',async()=>{
@@ -177,4 +177,11 @@ test('known isolation is separate from truly new failures',()=>{
  assert.equal(rows.find(x=>x.name==='clients.test.ts').status,'прежняя ошибка осталась')
  assert.equal(rows.find(x=>x.name==='new-isolation.test.ts').status,'НОВОЕ падение')
  assert.equal(rows.find(x=>x.name==='api-isolation.test.ts').status,'не проверено')
+})
+
+
+test('both PostgreSQL and SQLite schema validations run; sqlite errors are redacted',async()=>{
+ const h=harness({run:async x=>x.step===4&&x.env.DATABASE_URL?.startsWith('file:')?{code:1,output:'failed '+x.env.DATABASE_URL}:{code:0,output:'ok'}})
+ const result=await runVerification(h.opts);const step=result.steps.find(x=>x.name.startsWith('4.'))
+ assert.equal(step.status,'FAIL');assert.match(step.output,/PostgreSQL: PASS/);assert.match(step.output,/SQLite: FAIL/);assert.doesNotMatch(step.output,/file:\/\//)
 })

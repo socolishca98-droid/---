@@ -132,7 +132,12 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
  const prisma=async(step,args,extra={},input)=>execute(step,process.execPath,[cli,...args],extra,step===3||step===4?path.dirname(tmpschema):ROOT,input)
  await section('3. Prisma generate',async()=>{const r=await prisma(3,['generate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?r.output:'PostgreSQL-клиент сгенерирован из временной копии схемы'}})
- await section('4. Prisma validate',async()=>{const r=await prisma(4,['validate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?r.output:'PostgreSQL-копия схемы валидна'}})
+ await section('4. Prisma validate',async()=>{
+  const r=await prisma(4,['validate','--schema',tmpschema],{DATABASE_URL:url})
+  const sqliteUrl='file:./validation-only.db'
+  const sqlite=await execute(4,process.execPath,[cli,'validate','--schema',path.join(ROOT,'prisma/schema.prisma')],{DATABASE_URL:sqliteUrl})
+  return {status:r.code||sqlite.code?'FAIL':'PASS',output:`PostgreSQL: ${r.code?'FAIL\n'+r.output:'PASS'}\nSQLite: ${sqlite.code?'FAIL\n'+sqlite.output.split(sqliteUrl).join('[REDACTED]'):'PASS'}`}
+ })
  await section('5. TypeScript',async()=>{const r=await execute(5,process.execPath,[path.join(ROOT,'node_modules/typescript/bin/tsc'),'--noEmit']);const parsed=parseTsc(r.output);return {status:r.code?'FAIL':'PASS',output:`Диагностик: ${parsed.count}; первые уникальные:\n${parsed.unique.join('\n')}${r.code?'\nПоследние строки:\n'+tail40(r.output):''}`}})
  await section('6. PostgreSQL схема',async()=>{
   const check=await prisma(6,['migrate','diff','--from-url',url,'--to-empty','--exit-code'],{DATABASE_URL:url})
