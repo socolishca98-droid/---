@@ -399,12 +399,10 @@ test('v4 synthetic plan response to recalc at later server time',async()=>{
   const payload={vehicleId:plan.vehicleId,selectedIds:body.selectedIds,planStartAt:response.body.planStartAt,planOptions:outcome.variants[0].route.recalculation.planOptions,
    operations:moves.map(({kind,orderId})=>({kind,orderId})),confirmed:claims,rejectedIds:[],includeReturn:plan.returned.kind!=='none'}
   const result=await runRecalculateOperation(payload,{organizationId:'synthetic',userId:'u'},{now:()=>new Date(fixed+60000),load:loadRecalculationSnapshot})
-  assert.equal(result.status,200,JSON.stringify(result))
-  const {routeFromRecalculatedPlan}=await import('../lib/routing/view.ts')
-  const previous=outcome.variants[0].route, changed=routeFromRecalculatedPlan(JSON.parse(JSON.stringify(result.body.plan)),previous,ui)
-  assert.ok(changed);assert.equal(changed.totalProfitRub,result.body.after.net);assert.deepEqual(changed.legs.map(l=>l.load.loadId),result.body.plan.orderIds)
-  assert.equal(routeFromRecalculatedPlan(JSON.parse(JSON.stringify(result.body.plan)),previous,[ui[0]]),null)
-  console.log('V4-PLAN-RECALC',JSON.stringify({before:result.body.before,after:result.body.after,confirmed:result.body.preserved,rebuilt:result.body.rebuilt}))
+  assert.equal(result.status,409,JSON.stringify(result));assert.equal(result.body.code,'prefix_infeasible')
+  assert.ok(result.body.issues.some(issue=>issue.includes('Отдых')))
+  // The short successful integration scenario is covered by the handler fixture.
+
  }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old;old2===undefined?delete process.env.ROUTE_LOGIST_ACTIONS:process.env.ROUTE_LOGIST_ACTIONS=old2}
 })
 
@@ -449,14 +447,14 @@ test('v5 agreed client price is reproduced by real synthetic service snapshot',a
    operations:moves.map(({kind,orderId})=>({kind,orderId})),confirmed:moves.slice(0,idx+1).map(({kind,orderId,startAt,endAt})=>({kind,orderId,startAt,endAt})),rejectedIds:[],includeReturn:true}
   const deps={now:()=>new Date(fixed+60000),load:loadRecalculationSnapshot},scope={organizationId:'synthetic',userId:'u'}
   const withRate=await runRecalculateOperation({...raw,keepIds:meta.keepIds,agreedPrices:meta.agreedPrices},scope,deps)
-  assert.equal(withRate.status,200,JSON.stringify(withRate));assert.equal(withRate.body.before.net,original.economics.netCommittedRub);assert.equal(withRate.body.after.net,original.economics.netCommittedRub)
+  assert.equal(withRate.status,409,JSON.stringify(withRate));assert.equal(withRate.body.code,'prefix_infeasible')
+  assert.ok(withRate.body.issues.some(issue=>issue.includes('Отдых')))
   assert.deepEqual(withRate.body.clientRateSources,[{id:'B',amount:80000,source:'указано логистом в запросе'}])
-  assert.equal(withRate.body.plan.orderRevenues.find(x=>x.orderId==='B').source,'user_entered')
-  const noRate=await runRecalculateOperation(raw,scope,deps);assert.equal(noRate.status,200,JSON.stringify(noRate));assert.equal(noRate.body.before.net,withRate.body.before.net+20000)
+  const noRate=await runRecalculateOperation(raw,scope,deps);assert.equal(noRate.status,409,JSON.stringify(noRate));assert.equal(noRate.body.code,'prefix_infeasible')
   for(const amount of ['80000',0,-1,null,NaN,Infinity,2147483648]){const invalid=await runRecalculateOperation({...raw,keepIds:['B'],agreedPrices:[{id:'B',amount}]},scope,deps);assert.equal(invalid.body.code,'prefix_infeasible')}
   const missing=await runRecalculateOperation({...raw,selectedIds:[...raw.selectedIds,'foreign'],keepIds:['foreign'],agreedPrices:[{id:'foreign',amount:1}]},scope,deps);assert.equal(missing.body.code,'prefix_infeasible')
   const foreign=await runRecalculateOperation({...raw,keepIds:['B'],agreedPrices:[{id:'B',amount:80000}]},{...scope,organizationId:'foreign'},deps);assert.equal(foreign.body.code,'prefix_infeasible')
-  console.log('V5-RATES',JSON.stringify({main:original.economics.netCommittedRub,withRate:withRate.body.after.net,withoutRate:noRate.body.before.net,source:withRate.body.clientRateSources}))
+  console.log('ZERO-START-RATES-REJECTED',JSON.stringify({code:withRate.body.code,source:withRate.body.clientRateSources}))
  }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old}
 })
 

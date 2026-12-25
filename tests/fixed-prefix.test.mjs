@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {m,spec,vehicle as row,fleet,nowIso} from './support/economics-abc-fixture.mjs'
 import {orderFromAtiRow,vehicleFromRow,settingsFromOrg,regionsFromRows} from '../lib/routing/adapter.ts'
 import {planVehicle,DistanceEngine,validatePlan} from '../lib/routing/index.ts'
-import {stitchPlan,PREFIX_RESTORED_ASSUMPTION} from '../lib/routing/fixed-prefix.ts'
+import {stitchPlan,PREFIX_RESET_ASSUMPTION} from '../lib/routing/fixed-prefix.ts'
 const now=new Date(nowIso),point={...m,id:`point:${m.point.lat.toFixed(6)},${m.point.lng.toFixed(6)}`}
 const vehicle=vehicleFromRow({...row,organisationId:'synthetic'},point,fleet,'Москва');vehicle.returnBase=point;vehicle.cost.fuelPricePerL=70
 const settings={...settingsFromOrg(fleet),maxRouteHours:168,startRadiusKm:300,pickupDetourKm:400,minContributionPerKm:0}
@@ -22,7 +22,7 @@ const setup=async(shortBackhaul=false)=>{
 test('stitch preserves prefix and excludes rejected loads; economics and same validator run',async()=>{
  const {original,remainder,ctx}=await setup(true),prefix=original.stops.slice(0,2)
  const result=stitchPlan(original,[1],['C'],remainder,ctx);assert.equal(result.ok,true,JSON.stringify(result))
- assert.equal(JSON.stringify(result.plan.stops.slice(0,2)),JSON.stringify(prefix));assert.deepEqual(result.plan.orderIds,['A','B']);assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(result.plan.assumptions.includes(PREFIX_RESTORED_ASSUMPTION));assert.ok(result.plan.advisory);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
+ assert.equal(JSON.stringify(result.plan.stops.slice(0,2)),JSON.stringify(prefix));assert.deepEqual(result.plan.orderIds,['A','B']);assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(result.plan.assumptions.includes(PREFIX_RESET_ASSUMPTION));assert.ok(result.plan.advisory);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
  console.log('PREFIX-SYNTHETIC',JSON.stringify({before:original.economics.netCommittedRub,after:result.plan.economics.netCommittedRub,emptyBefore:original.economics.emptyKm,emptyAfter:result.plan.economics.emptyKm,advisory:result.plan.advisory.status}))
 })
 test('stitch reports conflicts, nonprefix, TTL and foreign tenant',async()=>{
@@ -37,11 +37,11 @@ test('validator rejects reset when total-rest rule still requires more rest',asy
  assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.some(x=>x.toLowerCase().includes('отдых')))
  console.log('LONG-RESET-REJECTED',JSON.stringify({originalHours:original.schedule.drivingHours,originalRest:original.schedule.restHours,remainderHours:remainder.schedule.drivingHours,remainderRest:remainder.schedule.restHours,issues:result.issues}))
 })
-test('orchestration carries nonzero counters and retains prefix if nothing remains',async()=>{
+test('orchestration starts with zero counters and retains prefix if nothing remains',async()=>{
  const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
  const {original,ctx}=await setup(true),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
  const result=await recalculatePrefix(original,[1],['C'],input,vehicle);assert.equal(result.ok,true,JSON.stringify(result))
- assert.ok(result.driveState.drivingHours>0);assert.equal(result.after.net,185096);assert.equal(result.after.emptyKm,0);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
+ assert.deepEqual(result.driveState,{sinceRest:0,restHours:0,drivingHours:0});assert.equal(result.after.net,185096);assert.equal(result.after.emptyKm,0);assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
  const missing=await recalculatePrefix(original,[1],['B','C'],input,vehicle);assert.equal(missing.code,'no_valid_remainder');assert.equal(JSON.stringify(missing.preservedStops),JSON.stringify(original.stops.slice(0,2)))
 })
 test('server-side materialization compares claimed times and recovers nonzero driving counters',async()=>{
@@ -86,20 +86,17 @@ test('long fixed sequence is rematerialized from vehicle start before slicing an
 })
 
 // Real search over the remaining B, not the fixed-order reconstruction above.
-test('long continuation is searched using recovered counters and stitched validator passes',async()=>{
+test('long zero-start continuation cannot bypass continuous chronology',async()=>{
  const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
  const {original,ctx}=await setup(),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
  const result=await recalculatePrefix(original,[1],['C'],input,vehicle)
- assert.equal(result.ok,true,JSON.stringify(result));assert.ok(result.driveState.sinceRest>0);assert.ok(result.consideredStates>0);assert.ok(result.candidates>0)
- assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok);assert.equal(result.plan.schedule.restHours,22)
- console.log('LONG-SEARCH',JSON.stringify({before:result.before,after:result.after,restHours:result.plan.schedule.restHours,rests:result.plan.schedule.restHours/settings.restHours,driveState:result.driveState,candidates:result.candidates,consideredStates:result.consideredStates,searchDiagnostics:result.searchDiagnostics}))
+ assert.equal(result.ok,false,JSON.stringify(result));assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.length)
+ console.log('LONG-ZERO-START-REJECTED',JSON.stringify(result))
 })
 
-test('control: continuation search beats fixed AC sequence with same prefix',async()=>{
+test('zero-start unrestricted continuation still rejects inconsistent chronology',async()=>{
  const {recalculatePrefix}=await import('../lib/routing/recalculate-prefix.ts')
  const {original,ctx}=await setup(),input={orders:ctx.orders,vehicles:[vehicle],settings,regions,now,requestBudget:0}
  const result=await recalculatePrefix(original,[1],[],input,vehicle)
- assert.equal(result.ok,true,JSON.stringify(result));assert.ok(validatePlan(result.plan,ctx.orders,vehicle,settings).ok)
- assert.ok(result.after.net>original.economics.netCommittedRub,JSON.stringify({before:result.before,after:result.after,ids:result.plan.orderIds}))
- console.log('V4-CONTROL-SEARCH',JSON.stringify({fixed:original.orderIds,found:result.plan.orderIds,before:result.before,after:result.after,driveState:result.driveState,rest:result.plan.schedule.restHours,searchDiagnostics:result.searchDiagnostics}))
+ assert.equal(result.ok,false,JSON.stringify(result));assert.equal(result.code,'prefix_infeasible');assert.ok(result.issues.length)
 })

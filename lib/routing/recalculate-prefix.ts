@@ -25,9 +25,10 @@ export async function recalculatePrefix(original:RoutePlan,confirmed:readonly nu
  }
  const state=reconstructDriveState({startAt:original.schedule.startAt,startPlace:vehicle.homeBase,stops:pre.stops,segments:original.segments.slice(0,segmentCount)},input.settings)
  if(!state.ok)return {ok:false as const,code:'prefix_infeasible' as const,issues:[state.issue]}
+ const resetDriveState={sinceRest:0,restHours:0,drivingHours:0}
  const searchDiagnostics: Array<{sequential:{states:number;candidates:number};consolidated:{states:number;candidates:number;groups:number}}> = []
  const result=await planVehicle({...input,onSearchDiagnostics:diagnostics=>searchDiagnostics.push(diagnostics),orders:pool,requiredIds:(input.requiredIds??[]).filter(id=>!excluded.has(id)),
-  settings:{...input.settings,maxRouteHours:remainingHours},startState:{place:pre.boundary.place,availableAt:pre.boundary.endAt,driveState:state.state}},vehicle)
+  settings:{...input.settings,maxRouteHours:remainingHours},startState:{place:pre.boundary.place,availableAt:pre.boundary.endAt,driveState:resetDriveState}},vehicle)
  if(!result.variants.length)return {ok:false as const,code:'no_valid_remainder' as const,issues:result.rejected.map(x=>x.reason),preservedStops:pre.stops,preserved:pre.completedIds}
  const distance=new DistanceEngine({regions:input.regions,requestBudget:0})
  const context={orders:input.orders,vehicle,settings:input.settings,now:input.now,distance,stats:emptyStats()}
@@ -38,7 +39,7 @@ export async function recalculatePrefix(original:RoutePlan,confirmed:readonly nu
   return {ok:true as const,plan:stitched.plan,preserved:stitched.preserved,rebuilt:stitched.rebuilt,
    before:{net:original.economics.netCommittedRub,emptyKm:original.economics.emptyKm},
    after:{net:stitched.plan.economics.netCommittedRub,emptyKm:stitched.plan.economics.emptyKm},assumptions:stitched.plan.assumptions,
-   driveState:state.state, consideredStates:result.stats.consideredStates, candidates:result.variants.length, searchDiagnostics}
+   driveState:resetDriveState, consideredStates:result.stats.consideredStates, candidates:result.variants.length, searchDiagnostics}
  }
  return {ok:false as const,code:'prefix_infeasible' as const,issues:[...new Set(issues)]}
 }

@@ -10,7 +10,7 @@ import { validatePlan } from './validator'
 import { rateStatus } from '../pricing/status'
 import type { LoadOrder, PlannedStop, RoutePlan } from './types'
 
-export const PREFIX_RESTORED_ASSUMPTION = 'Счётчики восстановлены из хронологии префикса алгоритмом; это не фактические события водителя.'
+export const PREFIX_RESET_ASSUMPTION = 'Счётчики вождения и отдыха для поиска остатка условно начинаются с нуля; это не фактические события водителя. Склеенная хронология проверяется целиком.'
 type Failure = {ok:false;code:'confirmed_legs_not_prefix'|'prefix_ends_loaded'|'confirmed_and_rejected_conflict'|'prefix_infeasible';issues:string[]}
 type Success = {ok:true;plan:RoutePlan;preserved:string[];rebuilt:string[]}
 const failed=(issues:string[]):Failure=>({ok:false,code:'prefix_infeasible',issues})
@@ -107,7 +107,7 @@ export function stitchPlan(original:RoutePlan, confirmed:readonly number[], reje
  const plan:RoutePlan={...original,id:`${original.id}:continuation`,orderIds,orderRevenues,stops,segments,schedule,capacity:capacity.perSegment,economics,
   returned:remainder.returned,model:original.model==='consolidated'||remainder.model==='consolidated'?'consolidated':'sequential',exact:false,optimality:'feasible',
   confidence:original.confidence==='measured'&&remainder.confidence==='measured'?'measured':'estimated',
-  assumptions:[...new Set([...original.assumptions,...remainder.assumptions,PREFIX_RESTORED_ASSUMPTION])],warnings:[...new Set([...original.warnings,...remainder.warnings])],
+  assumptions:[...new Set([...original.assumptions,...remainder.assumptions,PREFIX_RESET_ASSUMPTION])],warnings:[...new Set([...original.warnings,...remainder.warnings])],
   reasons:['Подтверждённый префикс сохранён; продолжение рассчитано заново.']}
  const validation=validatePlan(plan,orders,vehicle,settings)
  if(!validation.ok)return failed(validation.issues.map(x=>`${x.rule}: ${x.message}`))

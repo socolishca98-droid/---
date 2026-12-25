@@ -4,7 +4,7 @@ import type { BuiltRoute } from '../../../../lib/logist-mobile/route-builder'
 import type { ServerPlan } from '../../../../lib/routing/view'
 
 type Data=NonNullable<BuiltRoute['recalculation']>
-type Answer={ok?:boolean;code?:string;issues?:string[];shifts?:Array<{orderId:string;field:string;claimed:string;actual:string;deltaMs:number|null}>;before?:{net:number;emptyKm:number};after?:{net:number;emptyKm:number};preserved?:string[];rebuilt?:string[];assumptions?:string[];plan?:ServerPlan;clientRateSources?:Array<{id:string;amount:number;source:string}>;received?:string|null;now?:string;earliest?:string;latest?:string}
+type Answer={ok?:boolean;code?:string;issues?:string[];shifts?:Array<{orderId:string;field:string;claimed:string;actual:string;deltaMs:number|null}>;before?:{net:number;emptyKm:number};after?:{net:number;emptyKm:number};preserved?:string[];rebuilt?:string[];assumptions?:string[];advisory?:{status:string;notice:string;rolling7Hours?:number|null;longestContinuousHours?:number|null;violations?:Array<{reference:string;actual:number;limit:number}>};preservedStops?:Array<{kind:string;orderId:string|null;startAt:string;endAt:string}>;plan?:ServerPlan;clientRateSources?:Array<{id:string;amount:number;source:string}>;received?:string|null;now?:string;earliest?:string;latest?:string}
 const messages:Record<string,string>={confirmed_legs_not_prefix:'Подтверждайте плечи по порядку.',prefix_ends_loaded:'В кузове остаётся груз: подтверждайте рейс целиком.',confirmed_and_rejected_conflict:'Подтверждённый груз нельзя исключить.',confirmed_leg_time_shifted:'Время изменилось при серверной проверке.',prefix_infeasible:'Не удалось безопасно восстановить префикс.',no_valid_remainder:'Допустимое продолжение не найдено.',leg_recalc_disabled:'Пересчёт отключён.',plan_start_untrusted:'Время начала плана за пределами допустимого окна.'}
 export function useRecalculation(data:Data|undefined, fetcher:typeof fetch=fetch, scope?:string|null) {
  const [confirmed,setConfirmed]=useState(0),[rejected,setRejected]=useState<string[]>([]),[busy,setBusy]=useState(false)
@@ -61,10 +61,11 @@ export function RecalculationPanel({control,title='Пересчёт маршру
   {answer?.code==='plan_start_untrusted'&&<p>Прислано: {answer.received ?? 'не указано'}; серверное время: {answer.now}; границы: {answer.earliest} — {answer.latest}.</p>}
   {answer?.clientRateSources?.map(item=><p key={item.id}>{item.id}: {item.amount} ₽ — {item.source}.</p>)}
   {answer?.issues?.length ? <p>{answer.issues.join(', ')}</p>:null}
+  {answer?.code==='no_valid_remainder'&&answer.preservedStops?.length ? <div><p>Сохранённый префикс без изменений:</p><ul>{answer.preservedStops.map((stop,i)=><li key={i}>{stop.kind}: {stop.orderId ?? '—'}; {stop.startAt} — {stop.endAt}</li>)}</ul></div>:null}
   {answer?.shifts?.map((shift,i)=><p key={i}>{shift.orderId}: {shift.field}, было {shift.claimed}, стало {shift.actual}, Δ {shift.deltaMs} мс</p>)}
   {answer?.ok&&answer.before&&answer.after&&<div role="status"><p>Остаток: {answer.before.net} → {answer.after.net} ₽; порожний пробег: {answer.before.emptyKm} → {answer.after.emptyKm} км.</p>
    <p>Сохранено: {answer.preserved?.join(', ') || '—'}; перестроено: {answer.rebuilt?.join(', ') || '—'}.</p><p>Новый план: {answer.plan?.orderIds.join(' → ')}</p>
-   {answer.assumptions?.map((item,i)=><p key={i}>{item}</p>)}<p>До принятия исходный маршрут не меняется.</p>
+   {answer.assumptions?.map((item,i)=><p key={i}>{item}</p>)}{answer.advisory&&<div><p>Оценка труда: {answer.advisory.status}. {answer.advisory.notice}</p><p>Движение за 7 дней: {answer.advisory.rolling7Hours ?? 'нет данных'} ч; непрерывно: {answer.advisory.longestContinuousHours ?? 'нет данных'} ч.</p>{answer.advisory.violations?.map((v,i)=><p key={i}>{v.reference}: {v.actual} ч, ориентир {v.limit} ч.</p>)}</div>}<p>До принятия исходный маршрут не меняется.</p>
    {onAccept&&answer.plan&&<button type="button" disabled={busy} onClick={()=>control.accept(onAccept)}>Принять новый план</button>}</div>}
  </section>
 }

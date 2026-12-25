@@ -17,9 +17,10 @@ function fixture(){
  return {ctx,body:{operations,confirmed,rejectedIds:['C'],includeReturn:true}}
 }
 test('server materialization, genuine continuation, and complete validator synthetic',async()=>{
- const {ctx,body}=fixture();const result=await recalculateTrustedRequest(body,input,vehicle,ctx)
- assert.equal(result.ok,true,JSON.stringify(result));assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(validatePlan(result.plan,orders,vehicle,settings).ok)
- assert.equal(result.before.net,162450);assert.equal(result.after.net,160508);assert.equal(result.plan.schedule.restHours,22)
+ const {ctx,body}=fixture();const shortOrders=[A,{...B,delivery:A.pickup,exchangeKm:200},C],shortInput={...input,orders:shortOrders}
+ const result=await recalculateTrustedRequest(body,shortInput,vehicle,{...ctx,orders:shortOrders})
+ assert.equal(result.ok,true,JSON.stringify(result));assert.deepEqual(result.preserved,['A']);assert.deepEqual(result.rebuilt,['B']);assert.ok(validatePlan(result.plan,shortOrders,vehicle,settings).ok)
+ assert.equal(result.before.net,162450);assert.equal(result.after.net,185096)
 })
 test('trusted operation identifies each reason without accepting claimed times',async()=>{
  const {ctx,body}=fixture();const run=x=>recalculateTrustedRequest(x,input,vehicle,ctx)
@@ -36,11 +37,11 @@ test('trusted operation identifies each reason without accepting claimed times',
 
 test('Prisma-free request boundary derives tenant and planning time from injected server dependencies',async()=>{
  const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
- const {body}=fixture(),observed=[]
- const deps={now:()=>new Date(input.now),load:async params=>{observed.push(params);return {input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
+ const {body}=fixture(),observed=[],shortInput={...input,orders:[A,{...B,delivery:A.pickup,exchangeKm:200},C]}
+ const deps={now:()=>new Date(input.now),load:async params=>{observed.push(params);return {input:shortInput,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
  const raw={...body,planOptions:{horizonHours:168,detourKm:400,agreedPrices:[{id:'A',amount:1}],keepIds:['A'],organisationId:'forged'},planStartAt:input.now.toISOString(),vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),organisationId:'attacker',now:'2099-01-01T00:00:00Z'}
  const result=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps)
- assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.after.net,160508)
+ assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.body.after.net,185096)
  assert.equal(observed[0].organisationId,'synthetic');assert.equal(observed[0].now.toISOString(),input.now.toISOString());assert.equal(observed[0].agreedPrices,undefined);assert.equal(observed[0].horizonHours,168);assert.equal(observed[0].detourKm,400);assert.equal(observed[0].keepIds,undefined)
  const foreign=await runRecalculateOperation(raw,{organizationId:'foreign',userId:'u'},deps);assert.equal(foreign.body.code,'prefix_infeasible')
  const missing=await runRecalculateOperation({...raw,selectedIds:['A','C']},{organizationId:'synthetic',userId:'u'},deps);assert.equal(missing.body.code,'prefix_infeasible')
@@ -48,17 +49,17 @@ test('Prisma-free request boundary derives tenant and planning time from injecte
 
 test('plan start window is bounded against current server clock with numeric boundaries',async()=>{
  const {runRecalculateOperation,PLAN_START_MAX_AGE_MS,PLAN_START_MAX_FUTURE_MS}=await import('../lib/routing/recalculate-operation.ts')
- const {body}=fixture();const current=input.now.getTime()+3600000;let calls=0
- const deps={now:()=>new Date(current),load:async p=>{calls++;assert.equal(p.now.getTime(),current);return {input,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
+ const {body}=fixture();const current=input.now.getTime()+3600000,shortInput={...input,orders:[A,{...B,delivery:A.pickup,exchangeKm:200},C]};let calls=0
+ const deps={now:()=>new Date(current),load:async p=>{calls++;assert.equal(p.now.getTime(),current);return {input:shortInput,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])}}}
  const raw={...body,vehicleId:vehicle.id,selectedIds:orders.map(o=>o.id),planStartAt:input.now.toISOString()}
- const ok=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps);assert.equal(ok.status,200,JSON.stringify(ok));assert.equal(ok.body.after.net,160508)
+ const ok=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps);assert.equal(ok.status,200,JSON.stringify(ok));assert.equal(ok.body.after.net,185096)
  for(const stamp of [current+PLAN_START_MAX_FUTURE_MS+1,current-PLAN_START_MAX_AGE_MS-1]){
   const before=calls,r=await runRecalculateOperation({...raw,planStartAt:new Date(stamp).toISOString()},{organizationId:'synthetic',userId:'u'},deps)
   assert.equal(r.body.code,'plan_start_untrusted');assert.equal(r.body.receivedMs,stamp);assert.equal(r.body.nowMs,current);assert.equal(r.body.earliestMs,current-PLAN_START_MAX_AGE_MS);assert.equal(r.body.latestMs,current+PLAN_START_MAX_FUTURE_MS);assert.equal(calls,before)
  }
 })
 
-test('index-based synthetic recalc uses recovered counters and preserves prefix',async()=>{
+test('index-based synthetic recalc uses zero search counters and preserves prefix',async()=>{
  const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
  const {ctx,body}=fixture();const candidate={...B,delivery:A.pickup,exchangeKm:200};const shortOrders=[A,candidate,C]
  const shortInput={...input,orders:shortOrders};const base=materialize({...ctx,orders:shortOrders},[A,C].flatMap(order=>[{kind:'load',order},{kind:'unload',order}]),{model:'consolidated',includeReturn:true,exact:false}).plan
@@ -66,13 +67,13 @@ test('index-based synthetic recalc uses recovered counters and preserves prefix'
  const raw={vehicleId:vehicle.id,selectedIds:shortOrders.map(o=>o.id),planStartAt:input.now.toISOString(),currentPlan:JSON.parse(JSON.stringify(base)),confirmedLegs:[1],rejectedIds:['C']}
  const deps={now:()=>new Date(input.now),load:async()=>({input:shortInput,distances:new Map([[vehicle.id,new DistanceEngine({regions,requestBudget:0})]])})}
  const result=await runRecalculateOperation(raw,{organizationId:'synthetic',userId:'u'},deps)
- assert.equal(result.status,200,JSON.stringify(result));assert.ok(result.body.driveState.drivingHours>0)
+ assert.equal(result.status,200,JSON.stringify(result));assert.deepEqual(result.body.driveState,{sinceRest:0,restHours:0,drivingHours:0})
  assert.deepEqual(result.body.preserved,['A']);assert.deepEqual(result.body.rebuilt,['B']);assert.ok(validatePlan(result.body.plan,shortOrders,vehicle,settings).ok)
  assert.equal(JSON.stringify(result.body.plan.stops.slice(0,2)),JSON.stringify(base.stops.slice(0,2)))
  const prefixSegments=base.segments.filter(segment=>segment.orderId==='A')
  assert.equal(JSON.stringify(result.body.plan.segments.slice(0,prefixSegments.length)),JSON.stringify(prefixSegments))
  assert.equal(JSON.stringify(result.body.plan.capacity.slice(0,2)),JSON.stringify(base.capacity.slice(0,2)))
- assert.ok(result.body.assumptions.some(x=>x.includes('восстановлены из хронологии')))
+ assert.ok(result.body.assumptions.some(x=>x.includes('начинаются с нуля')))
  assert.equal((await runRecalculateOperation({...raw,confirmedLegs:[2]},{organizationId:'synthetic',userId:'u'},deps)).body.code,'confirmed_legs_not_prefix')
  assert.equal((await runRecalculateOperation({...raw,currentPlan:{...raw.currentPlan,stops:[...raw.currentPlan.stops,{kind:'unexpected'}]}},{organizationId:'synthetic',userId:'u'},deps)).body.code,'confirmed_legs_not_prefix')
  assert.equal((await runRecalculateOperation({...raw,rejectedIds:['A']},{organizationId:'synthetic',userId:'u'},deps)).body.code,'confirmed_and_rejected_conflict')
@@ -84,9 +85,9 @@ test('index-based synthetic recalc uses recovered counters and preserves prefix'
  assert.equal(empty.body.code,'no_valid_remainder');assert.deepEqual(empty.body.preserved,['A']);assert.equal(JSON.stringify(empty.body.preservedStops),JSON.stringify(base.stops.slice(0,2)))
  console.log('RECOVERED-PREFIX-EXAMPLE',JSON.stringify({before:result.body.before,after:result.body.after,preserved:result.body.preserved,rebuilt:result.body.rebuilt,assumptions:result.body.assumptions,advisory:result.body.advisory.status}))
 })
-test('no agreed prices preserves complete pre-v5 JSON bytes',async()=>{
- const {readFileSync}=await import('node:fs'),{noRateResult}=await import('./support/v5-recalc-fixture.mjs')
+test('zero-start without agreed prices cannot bypass continuous chronology',async()=>{
+ const {noRateResult}=await import('./support/v5-recalc-fixture.mjs')
  const {runRecalculateOperation}=await import('../lib/routing/recalculate-operation.ts')
  const result=await noRateResult(runRecalculateOperation)
- assert.equal(JSON.stringify(result),readFileSync(new URL('./fixtures/v5-recalc-no-prices-before.json',import.meta.url),'utf8').trim())
+ assert.equal(result.body.ok,false,JSON.stringify(result));assert.equal(result.body.code,'prefix_infeasible');assert.ok(result.body.issues.length)
 })
