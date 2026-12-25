@@ -17,21 +17,34 @@ export const NODE_EXCLUDED=['db-backup-integration.test.mjs','db-backup.test.mjs
 export const VITEST_SQL_EXCLUDED=['**/assistant-draft-migration*','**/vehicle-expense-migration*','**/ledger-api-integration*']
 export const KNOWN_NODE=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs','pricing-estimate.test.mjs']
 export const KNOWN_VITEST=['client-import-transaction.test.ts']
+export const DRAFT_TABLES=['ExternalLoadObservation','AtiBoardsAccessScope','ManualOrderContact','ManualImportedLoad']
 export const DRY_RUN_PLAN=[
  'DRY RUN: команды не выполняются, соединения не создаются, файлы не записываются.',
  '1. Окружение: Node, npm, HEAD, дата.',
  '2. npm ci --ignore-scripts (кроме --skip-install).',
- '3. prisma generate (локальная изолированная копия SQLite-схемы).',
- '4. prisma validate (локальная изолированная копия SQLite-схемы).',
+ '3. prisma generate (временная PostgreSQL-копия схемы).',
+ '4. prisma validate (та же копия).',
  '5. tsc --noEmit: число диагностик и первые 30 уникальных.',
- '6. diff пустоты PostgreSQL; затем SQL build-цепочки в порядке:',
+ '6a. diff пустоты PostgreSQL; код 2 запрещает дальнейшие действия с БД.',
+ '6b. prisma db push --skip-generate по PostgreSQL-копии.',
+ '6c. diff между БД и PostgreSQL-копией.',
+ '6d. Применить последовательно дважды:',
  ...SQL_FILES.map((f,i)=>`   ${i+1}. ${f}`),
- '   затем docs/draft-new-tables.sql и diff к prisma/schema.prisma.',
- '   ВНИМАНИЕ: цепочка build не создаёт базовые таблицы Order/Organization/Route; на пустой БД первая миграция не сможет примениться. Каноническая schema.prisma имеет provider sqlite.',
+ '   ВНИМАНИЕ: SQL VehicleExpense требует отсутствия таблицы без marker; db push уже создаёт VehicleExpense.',
+ '6e. Повторный diff после build-SQL.',
+ `6f. DROP TABLE IF EXISTS ... CASCADE: ${DRAFT_TABLES.join(', ')}; затем docs/draft-new-tables.sql и diff.`,
  '7. Node: последовательно, отдельный процесс на файл; DB/SQL только с --with-sql-suites.',
  '8. Vitest: SQL/PGlite только с --with-sql-suites.',
  '9. Итог и сравнение известных ошибок в artifacts/real-env-report.md.'
 ]
+/** Same provider substitution as scripts/make-postgres-schema.mjs; DIRECT_URL
+ * is deliberately not inherited. The original URL expression is preserved. */
+export function postgresSchema(raw){
+ const providers=[...raw.matchAll(/provider\s*=\s*"sqlite"/g)]
+ if(providers.length!==1||! /url\s*=\s*env\("DATABASE_URL"\)/.test(raw))throw Error('unexpected canonical datasource')
+ return raw.replace(/provider\s*=\s*"sqlite"/,'provider = "postgresql"')
+}
+
 export function validateTarget(raw,{acknowledgeRemote=false,nodeEnv='',userTables}={}) {
  if(nodeEnv.toLowerCase()==='production')return {ok:false,reason:'production_environment'}
  let url;try{url=new URL(raw)}catch{return {ok:false,reason:'invalid_url'}}
@@ -59,8 +72,9 @@ export function compareFailures(nodeFailures,vitestFailures,coverage={}){
   for(const name of actual)if(!expected.includes(name))rows.push({kind,name,status:'НОВОЕ падение'})
  }return rows
 }
-export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000}){
- return new Promise(resolve=>{let output='',done=false;const child=spawn(command,args,{cwd,env,stdio:['ignore','pipe','pipe'],shell:false});const append=chunk=>{output=(output+chunk.toString()).slice(-1_000_000)};child.stdout?.on('data',append);child.stderr?.on('data',append)
+export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000,input}){
+ return new Promise(resolve=>{let output='',done=false;const child=spawn(command,args,{cwd,env,stdio:[input===undefined?'ignore':'pipe','pipe','pipe'],shell:false});const append=chunk=>{output=(output+chunk.toString()).slice(-1_000_000)};child.stdout?.on('data',append);child.stderr?.on('data',append)
+  if(input!==undefined)child.stdin?.end(input)
   const timer=setTimeout(()=>{child.kill('SIGKILL')},timeoutMs)
   child.on('error',e=>{if(done)return;done=true;clearTimeout(timer);resolve({code:1,output:String(e)})})
   child.on('close',(code,signal)=>{if(done)return;done=true;clearTimeout(timer);resolve({code:code??1,output:output+(signal?`\nterminated: ${signal}`:'')})})
@@ -70,35 +84,52 @@ function tail40(text){return String(text).split(/\r?\n/).slice(-40).map(x=>x.sli
 export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),writeReport,prepareSchema,clock=()=>Date.now()}={}){
  const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',acknowledgeRemote});if(!guard.ok)return {ok:false,error:guard.reason,steps:[]}
  const safe=scrubEnv(env),redact=makeRedactor(url,env),steps=[];let nodeFailures=[],vitestFailures=[],nodeObserved=[],vitestObserved=[],sqlSafe=false,vitestExecuted=false,nodeExecuted=false
- const execute=async(step,command,args,extra={},cwd=ROOT)=>{let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd})}catch(e){result={code:1,output:String(e)}}return {code:result?.code??1,output:redact(result?.output??'')}}
+ const execute=async(step,command,args,extra={},cwd=ROOT,input)=>{let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd,input})}catch(e){result={code:1,output:String(e)}}return {code:result?.code??1,output:redact(result?.output??'')}}
  const section=async(name,fn)=>{const started=clock();let r;try{r=await fn()}catch(e){r={status:'FAIL',output:redact(String(e))}}steps.push({name,status:r.status,ms:Math.max(0,clock()-started),output:redact(r.output??'')});return r}
  let tmp,tmpschema
  try{
- // A copied schema with a literal dummy SQLite URL prevents Prisma reading a
- // real DB URL from .env during generation/validation (steps 3-4).
- if(prepareSchema){tmpschema=await prepareSchema()}else{mkdirSync(path.join(ROOT,'artifacts'),{recursive:true});tmp=mkdtempSync(path.join(ROOT,'artifacts/real-env-schema-'));tmpschema=path.join(tmp,'schema.prisma');const raw=readFileSync(path.join(ROOT,'prisma/schema.prisma'),'utf8');const isolated=raw.replace(/url\s*=\s*env\("DATABASE_URL"\)/,'url = "file:./throwaway.db"');if(isolated===raw)throw Error('cannot safely isolate schema URL');writeFileSync(tmpschema,isolated)}
+ // Use the project provider substitution without modifying its canonical file;
+ // the URL remains env("DATABASE_URL") and DIRECT_URL is not inherited.
+ if(prepareSchema){tmpschema=await prepareSchema()}else{mkdirSync(path.join(ROOT,'artifacts'),{recursive:true});tmp=mkdtempSync(path.join(ROOT,'artifacts/real-env-schema-'));tmpschema=path.join(tmp,'schema.prisma');const raw=readFileSync(path.join(ROOT,'prisma/schema.prisma'),'utf8');writeFileSync(tmpschema,postgresSchema(raw))}
  await section('1. Окружение',async()=>{const n=await execute(1,process.execPath,['--version']),npm=await execute(1,'npm',['--version']),git=await execute(1,'git',['rev-parse','HEAD']);return {status:n.code||npm.code||git.code?'FAIL':'PASS',output:`Дата: ${new Date(clock()).toISOString()}\nNode: ${n.output.trim()}\nnpm: ${npm.output.trim()}\nHEAD: ${git.output.trim()}`}})
  await section('2. Установка',async()=>{if(skipInstall)return {status:'SKIP',output:'--skip-install'};const r=await execute(2,'npm',['ci','--ignore-scripts']);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'npm ci --ignore-scripts завершён'}})
  const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
- const prisma=async(step,args,extra={})=>execute(step,process.execPath,[cli,...args],extra,step===3||step===4?path.dirname(tmpschema):ROOT)
- await section('3. Prisma generate',async()=>{const r=await prisma(3,['generate','--schema',tmpschema]);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'SQLite-клиент сгенерирован из изолированной копии схемы'}})
- await section('4. Prisma validate',async()=>{const r=await prisma(4,['validate','--schema',tmpschema]);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'SQLite-схема валидна; PostgreSQL отдельно не подтверждена'}})
+ const prisma=async(step,args,extra={},input)=>execute(step,process.execPath,[cli,...args],extra,step===3||step===4?path.dirname(tmpschema):ROOT,input)
+ await section('3. Prisma generate',async()=>{const r=await prisma(3,['generate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'PostgreSQL-клиент сгенерирован из временной копии схемы'}})
+ await section('4. Prisma validate',async()=>{const r=await prisma(4,['validate','--schema',tmpschema],{DATABASE_URL:url});return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'PostgreSQL-копия схемы валидна'}})
  await section('5. TypeScript',async()=>{const r=await execute(5,process.execPath,[path.join(ROOT,'node_modules/typescript/bin/tsc'),'--noEmit']);const parsed=parseTsc(r.output);return {status:r.code?'FAIL':'PASS',output:`Диагностик: ${parsed.count}; первые уникальные:\n${parsed.unique.join('\n')}${r.code?'\nПоследние строки:\n'+tail40(r.output):''}`}})
  await section('6. PostgreSQL схема',async()=>{
   const check=await prisma(6,['migrate','diff','--from-url',url,'--to-empty','--exit-code'],{DATABASE_URL:url})
   if(check.code!==0)return {status:'FAIL',output:check.code===2?'БД не пуста: SQL не выполнялся.':`Пустоту не удалось подтвердить: SQL не выполнялся.\n${tail40(check.output)}`}
   sqlSafe=true
-  const trace=['Внимание: файлы build не создают базовую таблицу Order; на пустой БД первый файл, вероятно, завершится ошибкой.']
-  for(const file of [...SQL_FILES,'docs/draft-new-tables.sql']){
-   const r=await prisma(6,['db','execute','--file',path.join(ROOT,file),'--url',url],{DATABASE_URL:url})
-   if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\nОшибка ${file}; последующие SQL не выполнялись:\n${tail40(r.output)}`}
-   trace.push(`OK ${file}`)
+  const trace=['6a: пустая БД подтверждена']
+  const dbEnv={DATABASE_URL:url}
+  const push=await prisma(6,['db','push','--skip-generate','--schema',tmpschema],dbEnv)
+  if(push.code)return {status:'FAIL',output:`${trace.join('\n')}\n6b db push: ошибка\n${tail40(push.output)}`}
+  trace.push('6b: db push выполнен')
+  async function diff(label){
+   const r=await prisma(6,['migrate','diff','--from-url',url,'--to-schema-datamodel',tmpschema,'--exit-code','--script'],dbEnv)
+   if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\n${label}: ${r.code===2?'найдены расхождения':'ошибка'}\n${tail40(r.output)}`}
+   trace.push(`${label}: расхождений нет`);return null
   }
-  const diff=await prisma(6,['migrate','diff','--from-url',url,'--to-schema-datamodel',path.join(ROOT,'prisma/schema.prisma'),'--script'],{DATABASE_URL:url})
-  if(diff.code)return {status:'FAIL',output:`${trace.join('\n')}\nОшибка diff (schema.prisma использует sqlite):\n${tail40(diff.output)}`}
-  const drift=diff.output.trim(),empty=!drift||/^-- This is an empty migration\.\s*$/.test(drift)
-  return {status:empty?'PASS':'FAIL',output:`${trace.join('\n')}\nDiff: ${empty?'совпадение':drift}`}
-
+  let fail=await diff('6c');if(fail)return fail
+  const buildStatus=[1,2].flatMap(pass=>SQL_FILES.map(file=>({pass,file,status:'НЕ ПРОВЕРЕНО'})))
+  for(const item of buildStatus){
+   const r=await prisma(6,['db','execute','--file',path.join(ROOT,item.file),'--url',url],dbEnv)
+   item.status=r.code?'ОШИБКА':'OK'
+   if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\n${buildStatus.map(x=>`6d проход ${x.pass}: ${x.status} ${x.file}`).join('\n')}\nОшибка:\n${tail40(r.output)}`}
+  }
+  trace.push(...buildStatus.map(x=>`6d проход ${x.pass}: ${x.status} ${x.file}`))
+  fail=await diff('6e');if(fail)return fail
+  const dropSql=DRAFT_TABLES.map(name=>`DROP TABLE IF EXISTS "${name}" CASCADE;`).join('\n')+'\n'
+  const dropped=await prisma(6,['db','execute','--stdin','--url',url],dbEnv,dropSql)
+  if(dropped.code)return {status:'FAIL',output:`${trace.join('\n')}\n6f DROP: ошибка\n${tail40(dropped.output)}`}
+  trace.push(`6f DROP: ${DRAFT_TABLES.join(', ')}`)
+  const draft=await prisma(6,['db','execute','--file',path.join(ROOT,'docs/draft-new-tables.sql'),'--url',url],dbEnv)
+  if(draft.code)return {status:'FAIL',output:`${trace.join('\n')}\n6f draft: ошибка\n${tail40(draft.output)}`}
+  trace.push('6f: черновик применён')
+  fail=await diff('6f');if(fail)return fail
+  return {status:'PASS',output:trace.join('\n')}
  })
  const allFiles=files??readdirSync(path.join(ROOT,'tests')).filter(x=>x.endsWith('.test.mjs')).sort()
  await section('7. Node test',async()=>{
