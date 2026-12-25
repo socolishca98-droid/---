@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,compareFailures,postgresSchema,DRAFT_TABLES} from '../scripts/real-env-verify.mjs'
+import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,compareFailures,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
 const local='postgresql://user:pa%40ss@localhost:5432/test_db'
 const env={PATH:'/usr/bin',NODE_ENV:'test',ATI_TOKEN:'secretATI',OSRM_URL:'privateOSRM',PAYMENT_TOKEN:'paymentsecret',DATABASE_URL:'foreignurl'}
 const files=['ok.test.mjs','payment-ledger.test.mjs','db-backup.test.mjs','route-crew-postgres.test.mjs','route-preparation-postgres.test.mjs']
@@ -21,7 +21,7 @@ test('guards reject invalid provider, nonlocal unsafe targets, production and no
  for(const h of ['localhost','127.0.0.1','[::1]','host.docker.internal'])assert.equal(validateTarget(`postgresql://u:p@${h}/db`).ok,true)
  assert.equal(validateTarget('postgresql://remote/test').ok,false);assert.equal(validateTarget('postgresql://remote/prod',{acknowledgeRemote:true}).ok,false)
  assert.equal(validateTarget('postgresql://remote/scratch',{acknowledgeRemote:true}).ok,true)
- assert.equal(validateTarget(local,{nodeEnv:'production'}).reason,'production_environment');assert.equal(validateTarget(local,{userTables:1}).reason,'database_not_empty');assert.equal(validateTarget(local,{userTables:0}).ok,true)
+ assert.equal(validateTarget(local,{nodeEnv:'production'}).reason,'production_environment');assert.equal(validateTarget(local,{vercelEnv:'production'}).reason,'production_environment');assert.equal(validateTarget(local,{userTables:1}).reason,'database_not_empty');assert.equal(validateTarget(local,{userTables:0}).ok,true)
 })
 test('mask and scrub reject secret-bearing variables',()=>{
  assert.doesNotMatch(maskUrl(local+'?token=secret#secret'),/pa%40ss|secret|user/)
@@ -53,15 +53,15 @@ test('nonempty DB refuses SQL; fake empty DB calls SQL files in exact order then
  const step6=empty.calls.filter(x=>x.step===6)
  assert.ok(step6[0].args.includes('--to-empty'));assert.ok(step6[1].args.includes('push'));assert.ok(step6[1].args.includes('--skip-generate'));assert.ok(!step6[1].args.includes('--accept-data-loss'))
  assert.equal(step6.filter(x=>x.args.includes('--to-schema-datamodel')).length,3);assert.ok(step6.at(-1).args.includes('--to-schema-datamodel'))
- const drop=step6.find(x=>x.args.includes('--stdin'));for(const table of DRAFT_TABLES)assert.ok(drop.input.includes(`DROP TABLE IF EXISTS "${table}" CASCADE;`))
+ const drops=step6.filter(x=>x.args.includes('--stdin'));assert.equal(drops.length,2);const drop=drops[1];for(const table of DRAFT_TABLES)assert.ok(drop.input.includes(`DROP TABLE IF EXISTS "${table}" CASCADE;`))
  assert.ok(empty.calls.find(x=>x.step===3).args.includes('/tmp/fake/schema.prisma'));assert.ok(empty.calls.find(x=>x.step===4).args.includes('/tmp/fake/schema.prisma'))
  assert.equal(empty.calls.find(x=>x.args.some(a=>a.endsWith('route-crew-postgres.test.mjs'))).env.ROUTE_CREW_TEST_DATABASE_URL,local)
  assert.equal(empty.calls.find(x=>x.args.some(a=>a.endsWith('route-preparation-postgres.test.mjs'))).env.ROUTE_PREPARE_TEST_DATABASE_URL,local)
 })
 test('first failing SQL aborts the rest but later test steps still run',async()=>{
- const h=harness({run:async x=>x.step===6&&x.args.includes('execute')?{code:1,output:'missing Order'}:{code:0,output:'ok'}})
+ const h=harness({run:async x=>x.step===6&&x.args.includes('execute')&&x.args.includes('--file')?{code:1,output:'missing Order'}:{code:0,output:'ok'}})
  const result=await runVerification(h.opts);assert.equal(result.steps.find(x=>x.name.startsWith('6.')).status,'FAIL')
- assert.equal(h.calls.filter(x=>x.step===6&&x.args.includes('execute')).length,1);assert.match(result.steps.find(x=>x.name.startsWith('6.')).output,/НЕ ПРОВЕРЕНО/);assert.ok(h.calls.some(x=>x.step===8))
+ assert.equal(h.calls.filter(x=>x.step===6&&x.args.includes('execute')&&x.args.includes('--file')).length,1);assert.match(result.steps.find(x=>x.name.startsWith('6.')).output,/НЕ ПРОВЕРЕНО/);assert.ok(h.calls.some(x=>x.step===8))
 })
 test('SQL opt-in changes test exclusions and always runs separate in-memory isolation config',async()=>{
  const off=harness(),on=harness({opts:{withSqlSuites:true}});await runVerification(off.opts);await runVerification(on.opts)
@@ -82,4 +82,82 @@ test('PostgreSQL schema copy changes only the datasource provider',()=>{
  assert.match(copy,/url\s*=\s*env\("DATABASE_URL"\)/)
  assert.throws(()=>postgresSchema(raw.replace('provider = "sqlite"','provider = "mysql"')))
  for(const name of DRAFT_TABLES){const block=raw.match(new RegExp(`model ${name} \\{([\\s\\S]*?)\\n\\}`));assert.ok(block,name);assert.doesNotMatch(block[1],/@@map\(/)}
+})
+
+
+test('R4 parses real files and removes each object before both SQL passes',async()=>{
+ const objects=buildObjects(),sql=dropBuildSql(objects)
+ assert.deepEqual(objects.tables,['"PaymentLedgerState"','"PaymentLedgerEntry"','"PaymentLedgerReview"','"PaymentLedgerMigration"','"PaymentLedgerVoid"','"PaymentLedgerCorrectionMigration"','"VehicleExpense"','"VehicleExpenseMigration"','"AssistantDraft"'])
+ assert.deepEqual(objects.types,[]);assert.ok(objects.indexes.includes('"Order_organizationId_id_ledger_key"'));assert.ok(objects.indexes.includes('"Route_one_open_vehicle"'));assert.deepEqual(objects.functions,['"payment_ledger_immutable"'])
+ for(const name of objects.tables)assert.ok(sql.includes(`DROP TABLE IF EXISTS ${name} CASCADE;`))
+ const parsed=parseBuildObjects(['-- CREATE TABLE "Fake" ()\nCREATE TABLE IF NOT EXISTS "Real"(id int); CREATE TYPE "MyType" AS ENUM (\'x\'); CREATE UNIQUE INDEX IF NOT EXISTS "Idx" ON "Real"(id);'])
+ assert.deepEqual(parsed.tables,['"Real"']);assert.deepEqual(parsed.types,['"MyType"']);assert.deepEqual(parseBuildObjects(['CREATE TABLE "A.B" (id int);']).tables,['"A.B"']);assert.ok(dropBuildSql(parsed).includes('DROP TYPE IF EXISTS "MyType" CASCADE;'))
+ const h=harness(),result=await runVerification(h.opts),calls=h.calls.filter(c=>c.step===6)
+ const mark=c=>c.args.includes('--to-empty')?'empty':c.args.includes('push')?'push':c.args.includes('--to-schema-datamodel')?'diff':c.args.includes('--stdin')?(c.input.includes('PaymentLedgerState')?'drop-build':'drop-draft'):c.args.includes('--file')?(c.args.some(x=>x.endsWith('draft-new-tables.sql'))?'draft':'build'): '?'
+ assert.deepEqual(calls.map(mark),['empty','push','diff','drop-build',...Array(10).fill('build'),'diff','drop-draft','draft','diff'])
+ assert.match(result.steps[5].output,/6d таблицы:/);assert.match(result.report,/"VehicleExpenseMigration"/)
+ assert.equal(calls.filter(c=>mark(c)==='build').length,10)
+})
+
+test('R4 diff findings remain complete and do not fail schema step',async()=>{
+ let count=0;const full=Array.from({length:250},(_,i)=>`DIFF-LINE-${i}`).join('\n')
+ const h=harness({run:async x=>x.step===6&&x.args.includes('--to-schema-datamodel')&&++count>1?{code:2,output:full}:{code:0,output:'ok'}})
+ const result=await runVerification(h.opts);assert.equal(result.steps[5].status,'PASS');assert.match(result.report,/6e: НАХОДКА/);assert.match(result.report,/6f: НАХОДКА/)
+ assert.ok(result.report.includes(full));assert.match(result.report,/DIFF-LINE-249/);assert.ok(h.calls.some(c=>c.step===8))
+})
+
+test('R4 stops the database step on the first failure and continues 7 through 9',async()=>{
+ for(const failure of ['push','first-diff','drop-build','build','finding-error','drop-draft','draft']){
+  let diffs=0
+  const h=harness({run:async x=>{if(x.step!==6)return {code:0,output:'ok'}
+   if(x.args.includes('--to-schema-datamodel'))diffs++
+   const hit=(failure==='push'&&x.args.includes('push'))||(failure==='first-diff'&&diffs===1&&x.args.includes('--to-schema-datamodel'))||
+    (failure==='drop-build'&&x.args.includes('--stdin')&&x.input.includes('PaymentLedgerState'))||
+    (failure==='build'&&x.args.includes('--file')&&x.args.some(a=>a.includes('deploy-migrations')))||
+    (failure==='finding-error'&&diffs===2&&x.args.includes('--to-schema-datamodel'))||
+    (failure==='drop-draft'&&x.args.includes('--stdin')&&x.input.includes('ExternalLoadObservation'))||
+    (failure==='draft'&&x.args.includes('--file')&&x.args.some(a=>a.endsWith('draft-new-tables.sql')))
+   return {code:hit?1:0,output:failure}}})
+  const r=await runVerification(h.opts);assert.equal(r.steps[5].status,'FAIL',failure);assert.ok(h.calls.some(c=>c.step===7),failure);assert.ok(h.calls.some(c=>c.step===8),failure);assert.equal(r.steps[8].name,'9. Итог')
+ }
+})
+
+function dockerHarness(fail){
+ const calls=[],reports=[],logs=[],errors=[];let n=0
+ const runner=async c=>{calls.push(c);if(fail)return fail(c,calls);return {code:0,output:'ok'}}
+ return {calls,reports,logs,errors,env,io:{log:s=>logs.push(s),error:s=>errors.push(s)},deps:{runner,files,availablePort:async()=>45678,
+  randomBytes:size=>Buffer.alloc(size,++n),prepareSchema:async()=>'/tmp/fake/schema.prisma',reportPath:'fake-report',writeReport:async(p,s)=>reports.push({p,s})}}
+}
+test('Docker fake runner version run ready verification stop rm; secrets scrubbed',async()=>{
+ const h=dockerHarness(),code=await main(['--start-docker','--skip-install'],h.env,h.io,h.deps)
+ assert.equal(code,0,JSON.stringify(h.errors));const kinds=h.calls.map(c=>c.step)
+ assert.deepEqual(kinds.slice(0,3),['docker-version','docker-run','docker-ready']);assert.deepEqual(kinds.slice(-2),['docker-stop','docker-rm'])
+ const run=h.calls[1],password=run.env.POSTGRES_PASSWORD
+ assert.match(run.args.join(' '),/127\.0\.0\.1:45678:5432/);assert.ok(run.args.includes('postgres:16'));assert.ok(password);assert.ok(!run.args.join(' ').includes(password))
+ assert.ok(h.calls.some(c=>c.step===6&&c.env.DATABASE_URL.includes(password)));assert.doesNotMatch(JSON.stringify([h.logs,h.errors,h.reports]),new RegExp(password))
+ for(const c of h.calls){for(const key of ['ATI_TOKEN','OSRM_URL','PAYMENT_TOKEN'])assert.equal(c.env[key],undefined);assert.equal(c.env.OSRM_PUBLIC,'off');if(c.step!=='docker-run')assert.equal(c.env.POSTGRES_PASSWORD,undefined)}
+})
+
+test('Docker guards and dry-run execute no runner, Docker unavailability is clear',async()=>{
+ let h=dockerHarness();assert.equal(await main(['--start-docker'],{...env,NODE_ENV:'production'},h.io,h.deps),2);assert.deepEqual(h.calls,[])
+ h=dockerHarness();assert.equal(await main(['--start-docker'],{...env,VERCEL_ENV:'production'},h.io,h.deps),2);assert.deepEqual(h.calls,[])
+ h=dockerHarness();assert.equal(await main(['--start-docker',`--database-url=${local}`],env,h.io,h.deps),2);assert.deepEqual(h.calls,[])
+ h=dockerHarness();assert.equal(await main(['--start-docker','--dry-run'],env,h.io,h.deps),0);assert.deepEqual(h.calls,[]);assert.ok(h.logs.some(x=>x.includes('"VehicleExpense"')))
+ h=dockerHarness(c=>({code:c.step==='docker-version'?1:0,output:'credential should not leak'}));assert.equal(await main(['--start-docker'],env,h.io,h.deps),1);assert.deepEqual(h.calls.map(c=>c.step),['docker-version']);assert.match(h.errors.join(' '),/Docker недоступен/)
+})
+
+test('Docker cleanup runs on failure, timeout and SIGINT',async()=>{
+ const {EventEmitter}=await import('node:events')
+ for(const mode of ['run-fail','ready-timeout','verification-error','sigint']){
+  let tick=0;const signals=new EventEmitter();let h
+  h=dockerHarness(c=>{if(mode==='run-fail'&&c.step==='docker-run')return {code:1,output:'failure'}
+   if(mode==='ready-timeout'&&c.step==='docker-ready')return {code:1,output:'not ready'}
+   if(mode==='verification-error'&&c.step===6)return {code:1,output:'failure'}
+   if(mode==='sigint'&&c.step==='docker-ready')signals.emit('SIGINT')
+   return {code:0,output:'ok'}})
+  h.deps.signals=signals;h.deps.dockerNow=()=>tick;h.deps.sleep=async ms=>{tick+=ms}
+  const code=await main(['--start-docker','--skip-install'],env,h.io,h.deps)
+  assert.equal(code,mode==='sigint'?130:1,mode);assert.deepEqual(h.calls.slice(-2).map(c=>c.step),['docker-stop','docker-rm'],mode)
+  assert.equal(signals.listenerCount('SIGINT'),0);assert.equal(signals.listenerCount('SIGTERM'),0)
+ }
 })

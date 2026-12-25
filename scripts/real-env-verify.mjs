@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Owner-only diagnostic. Never run the real mode from the agent sandbox.
 import {spawn} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
+import {createServer} from 'node:net'
 import {readFileSync,readdirSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
 import {pathToFileURL,fileURLToPath} from 'node:url'
 import path from 'node:path'
@@ -18,6 +20,30 @@ export const VITEST_SQL_EXCLUDED=['**/assistant-draft-migration*','**/vehicle-ex
 export const KNOWN_NODE=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs','pricing-estimate.test.mjs']
 export const KNOWN_VITEST=['client-import-transaction.test.ts']
 export const DRAFT_TABLES=['ExternalLoadObservation','AtiBoardsAccessScope','ManualOrderContact','ManualImportedLoad']
+// Parse only identifiers from repository DDL, never interpolate arbitrary SQL.
+const ID='(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)'
+const QUALIFIED=`${ID}(?:\\s*\\.\\s*${ID})?`
+function normalizeName(name){return [...name.matchAll(new RegExp(ID,'g'))].map(([part])=>part.startsWith('"')?part.slice(1,-1).replace(/""/g,'"'):part.toLowerCase())}
+function quoteName(parts){return parts.map(part=>'"'+part.replace(/"/g,'""')+'"').join('.')}
+export function parseBuildObjects(sqlTexts){
+ const found={tables:[],types:[],indexes:[],functions:[]},seen=new Set()
+ const specs=[['tables',`\\bCREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED})`],
+  ['types',`\\bCREATE\\s+TYPE\\s+(${QUALIFIED})`],
+  ['indexes',`\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?:CONCURRENTLY\\s+)?(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED})`],
+  ['functions',`\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(${QUALIFIED})\\s*\\(\\s*\\)`]]
+ for(const raw of sqlTexts){const sql=raw.replace(/\/\*[\s\S]*?\*\//g,' ').replace(/--[^\r\n]*/g,' ')
+  for(const [kind,pattern] of specs)for(const m of sql.matchAll(new RegExp(pattern,'gi'))){const parts=normalizeName(m[1]),name=quoteName(parts),key=kind+':'+name;if(!seen.has(key)){seen.add(key);found[kind].push(name)}}
+ }
+ return found
+}
+export function buildObjects(){return parseBuildObjects(SQL_FILES.map(file=>readFileSync(path.join(ROOT,file),'utf8')))}
+export function dropBuildSql(objects){return [
+ ...objects.tables.map(n=>`DROP TABLE IF EXISTS ${n} CASCADE;`),
+ ...objects.types.map(n=>`DROP TYPE IF EXISTS ${n} CASCADE;`),
+ ...objects.indexes.map(n=>`DROP INDEX IF EXISTS ${n} CASCADE;`),
+ ...objects.functions.map(n=>`DROP FUNCTION IF EXISTS ${n}() CASCADE;`),
+].join('\n')+'\n'}
+const OBJECTS=buildObjects()
 export const DRY_RUN_PLAN=[
  'DRY RUN: команды не выполняются, соединения не создаются, файлы не записываются.',
  '1. Окружение: Node, npm, HEAD, дата.',
@@ -28,11 +54,14 @@ export const DRY_RUN_PLAN=[
  '6a. diff пустоты PostgreSQL; код 2 запрещает дальнейшие действия с БД.',
  '6b. prisma db push --skip-generate по PostgreSQL-копии.',
  '6c. diff между БД и PostgreSQL-копией.',
- '6d. Применить последовательно дважды:',
+ `6d. R4 DROP CASCADE: таблицы: ${OBJECTS.tables.join(', ')}.`,
+ `   Типы: ${OBJECTS.types.join(', ')||'нет'}.`,
+ `   Индексы: ${OBJECTS.indexes.join(', ')||'нет'}.`,
+ `   Функции: ${OBJECTS.functions.join(', ')||'нет'}.`,
+ '   Затем применить последовательно дважды:',
  ...SQL_FILES.map((f,i)=>`   ${i+1}. ${f}`),
- '   ВНИМАНИЕ: SQL VehicleExpense требует отсутствия таблицы без marker; db push уже создаёт VehicleExpense.',
- '6e. Повторный diff после build-SQL.',
- `6f. DROP TABLE IF EXISTS ... CASCADE: ${DRAFT_TABLES.join(', ')}; затем docs/draft-new-tables.sql и diff.`,
+ '6e. Diff после build-SQL: расхождение — находка.',
+ `6f. DROP TABLE IF EXISTS ... CASCADE: ${DRAFT_TABLES.join(', ')}; затем docs/draft-new-tables.sql и diff (расхождение — находка).`,
  '7. Node: последовательно, отдельный процесс на файл; DB/SQL только с --with-sql-suites.',
  '8. Vitest: SQL/PGlite только с --with-sql-suites.',
  '9. Итог и сравнение известных ошибок в artifacts/real-env-report.md.'
@@ -45,8 +74,8 @@ export function postgresSchema(raw){
  return raw.replace(/provider\s*=\s*"sqlite"/,'provider = "postgresql"')
 }
 
-export function validateTarget(raw,{acknowledgeRemote=false,nodeEnv='',userTables}={}) {
- if(nodeEnv.toLowerCase()==='production')return {ok:false,reason:'production_environment'}
+export function validateTarget(raw,{acknowledgeRemote=false,nodeEnv='',vercelEnv='',userTables}={}) {
+ if([nodeEnv,vercelEnv].some(value=>String(value).toLowerCase()==='production'))return {ok:false,reason:'production_environment'}
  let url;try{url=new URL(raw)}catch{return {ok:false,reason:'invalid_url'}}
  if(!['postgres:','postgresql:'].includes(url.protocol))return {ok:false,reason:'postgres_required'}
  const hostname=url.hostname.toLowerCase().replace(/^\[|\]$/g,'');if(!hostname)return {ok:false,reason:'invalid_host'}
@@ -72,20 +101,22 @@ export function compareFailures(nodeFailures,vitestFailures,coverage={}){
   for(const name of actual)if(!expected.includes(name))rows.push({kind,name,status:'НОВОЕ падение'})
  }return rows
 }
-export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000,input}){
- return new Promise(resolve=>{let output='',done=false;const child=spawn(command,args,{cwd,env,stdio:[input===undefined?'ignore':'pipe','pipe','pipe'],shell:false});const append=chunk=>{output=(output+chunk.toString()).slice(-1_000_000)};child.stdout?.on('data',append);child.stderr?.on('data',append)
-  if(input!==undefined)child.stdin?.end(input)
+export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000,input,signal}){
+ if(signal?.aborted)return {code:130,output:'interrupted'}
+ return new Promise(resolve=>{let output='',done=false;const child=spawn(command,args,{cwd,env,stdio:[input===undefined?'ignore':'pipe','pipe','pipe'],shell:false});const append=chunk=>{output+=chunk.toString()};child.stdout?.on('data',append);child.stderr?.on('data',append)
+  const abort=()=>child.kill('SIGTERM');signal?.addEventListener('abort',abort,{once:true})
+  if(input!==undefined){child.stdin?.on('error',()=>{});child.stdin?.end(input)}
   const timer=setTimeout(()=>{child.kill('SIGKILL')},timeoutMs)
-  child.on('error',e=>{if(done)return;done=true;clearTimeout(timer);resolve({code:1,output:String(e)})})
-  child.on('close',(code,signal)=>{if(done)return;done=true;clearTimeout(timer);resolve({code:code??1,output:output+(signal?`\nterminated: ${signal}`:'')})})
+  child.on('error',e=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);resolve({code:1,output:String(e)})})
+  child.on('close',(code,signal)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);resolve({code:code??1,output:output+(signal?`\nterminated: ${signal}`:'')})})
  })
 }
 function tail40(text){return String(text).split(/\r?\n/).slice(-40).map(x=>x.slice(0,500)).join('\n')}
-export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),writeReport,prepareSchema,clock=()=>Date.now()}={}){
- const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',acknowledgeRemote});if(!guard.ok)return {ok:false,error:guard.reason,steps:[]}
+export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),writeReport,prepareSchema,clock=()=>Date.now(),signal}={}){
+ const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??'',acknowledgeRemote});if(!guard.ok)return {ok:false,error:guard.reason,steps:[]}
  const safe=scrubEnv(env),redact=makeRedactor(url,env),steps=[];let nodeFailures=[],vitestFailures=[],nodeObserved=[],vitestObserved=[],sqlSafe=false,vitestExecuted=false,nodeExecuted=false
- const execute=async(step,command,args,extra={},cwd=ROOT,input)=>{let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd,input})}catch(e){result={code:1,output:String(e)}}return {code:result?.code??1,output:redact(result?.output??'')}}
- const section=async(name,fn)=>{const started=clock();let r;try{r=await fn()}catch(e){r={status:'FAIL',output:redact(String(e))}}steps.push({name,status:r.status,ms:Math.max(0,clock()-started),output:redact(r.output??'')});return r}
+ const execute=async(step,command,args,extra={},cwd=ROOT,input)=>{if(signal?.aborted)throw Error('interrupted');let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd,input,signal})}catch(e){if(signal?.aborted)throw e;result={code:1,output:String(e)}}if(signal?.aborted)throw Error('interrupted');return {code:result?.code??1,output:redact(result?.output??'')}}
+ const section=async(name,fn)=>{const started=clock();let r;try{r=await fn()}catch(e){if(signal?.aborted)throw e;r={status:'FAIL',output:redact(String(e))}}steps.push({name,status:r.status,ms:Math.max(0,clock()-started),output:redact(r.output??'')});return r}
  let tmp,tmpschema
  try{
  // Use the project provider substitution without modifying its canonical file;
@@ -107,12 +138,20 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   const push=await prisma(6,['db','push','--skip-generate','--schema',tmpschema],dbEnv)
   if(push.code)return {status:'FAIL',output:`${trace.join('\n')}\n6b db push: ошибка\n${tail40(push.output)}`}
   trace.push('6b: db push выполнен')
-  async function diff(label){
+  async function diff(label,allowFinding=false){
    const r=await prisma(6,['migrate','diff','--from-url',url,'--to-schema-datamodel',tmpschema,'--exit-code','--script'],dbEnv)
-   if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\n${label}: ${r.code===2?'найдены расхождения':'ошибка'}\n${tail40(r.output)}`}
+   if(r.code===2&&allowFinding){trace.push(`${label}: НАХОДКА — расхождение со схемой (полный diff):\n${r.output}`);return null}
+   if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\n${label}: ${r.code===2?'найдены расхождения':'ошибка'}\n${r.output}`}
    trace.push(`${label}: расхождений нет`);return null
   }
   let fail=await diff('6c');if(fail)return fail
+  const objects=buildObjects()
+  if(!objects.tables.length)return {status:'FAIL',output:`${trace.join('\n')}\n6d: CREATE TABLE не найден; отказ`}
+  trace.push(`6d таблицы: ${objects.tables.join(', ')}`,`6d типы: ${objects.types.join(', ')||'нет'}`,
+   `6d индексы: ${objects.indexes.join(', ')||'нет'}`,`6d функции: ${objects.functions.join(', ')||'нет'}`)
+  const dropBuild=await prisma(6,['db','execute','--stdin','--url',url],dbEnv,dropBuildSql(objects))
+  if(dropBuild.code)return {status:'FAIL',output:`${trace.join('\n')}\n6d DROP: ошибка\n${tail40(dropBuild.output)}`}
+  trace.push('6d: DROP выполнен')
   const buildStatus=[1,2].flatMap(pass=>SQL_FILES.map(file=>({pass,file,status:'НЕ ПРОВЕРЕНО'})))
   for(const item of buildStatus){
    const r=await prisma(6,['db','execute','--file',path.join(ROOT,item.file),'--url',url],dbEnv)
@@ -120,7 +159,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
    if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\n${buildStatus.map(x=>`6d проход ${x.pass}: ${x.status} ${x.file}`).join('\n')}\nОшибка:\n${tail40(r.output)}`}
   }
   trace.push(...buildStatus.map(x=>`6d проход ${x.pass}: ${x.status} ${x.file}`))
-  fail=await diff('6e');if(fail)return fail
+  fail=await diff('6e',true);if(fail)return fail
   const dropSql=DRAFT_TABLES.map(name=>`DROP TABLE IF EXISTS "${name}" CASCADE;`).join('\n')+'\n'
   const dropped=await prisma(6,['db','execute','--stdin','--url',url],dbEnv,dropSql)
   if(dropped.code)return {status:'FAIL',output:`${trace.join('\n')}\n6f DROP: ошибка\n${tail40(dropped.output)}`}
@@ -128,7 +167,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   const draft=await prisma(6,['db','execute','--file',path.join(ROOT,'docs/draft-new-tables.sql'),'--url',url],dbEnv)
   if(draft.code)return {status:'FAIL',output:`${trace.join('\n')}\n6f draft: ошибка\n${tail40(draft.output)}`}
   trace.push('6f: черновик применён')
-  fail=await diff('6f');if(fail)return fail
+  fail=await diff('6f',true);if(fail)return fail
   return {status:'PASS',output:trace.join('\n')}
  })
  const allFiles=files??readdirSync(path.join(ROOT,'tests')).filter(x=>x.endsWith('.test.mjs')).sort()
@@ -158,18 +197,78 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  steps.push({name:'9. Итог',status:comparison.length?'PASS':'FAIL',ms:Math.max(0,clock()-summaryStarted),output:comparison.length?'Сравнение с известными ошибками включено в отчёт.':'Нет достаточных результатов для сравнения.'})
  const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,`База: ${maskUrl(url)}`,'','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные и новые ошибки','',...comparison.map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
  for(const s of steps){if(!s.output)continue;lines.push(`## ${s.name}`,'```',s.output,'```','')}
- let report=redact(lines.join('\n'));const reportLines=report.split('\n');if(reportLines.length>200)report=reportLines.slice(0,198).join('\n')+'\n\nОтчёт сокращён до 200 строк; часть вывода не включена.\n'
+ const report=redact(lines.join('\n'))
  if(writeReport)await writeReport(reportPath,report);else{mkdirSync(path.dirname(reportPath),{recursive:true});writeFileSync(reportPath,report)}
  return {ok:steps.every(s=>s.status==='PASS'||s.status==='SKIP'),steps,nodeFailures,vitestFailures,comparison,report}
 }
+export async function availablePort(){
+ const server=createServer();return await new Promise((resolve,reject)=>{
+  server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();server.close(err=>err?reject(err):resolve(address.port))})
+ })
+}
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function dockerVerification(env,flags,io,deps){
+ const runner=deps.runner??spawnRunner,safe=scrubEnv(env),controller=new AbortController(),signals=deps.signals??process
+ const random=deps.randomBytes??randomBytes,name=`route-verify-${random(12).toString('hex')}`,password=random(24).toString('hex')
+ const redact=makeRedactor(`postgresql://postgres:${password}@127.0.0.1/scratch_test`,{...env,POSTGRES_PASSWORD:password})
+ const docker=async(step,args,extra={},useSignal=true,timeoutMs=10000)=>{
+  if(useSignal&&controller.signal.aborted)throw Error('interrupted')
+  try{const r=await runner({step,command:'docker',args,env:{...safe,...extra},cwd:ROOT,timeoutMs,...(useSignal?{signal:controller.signal}:{})})
+   if(useSignal&&controller.signal.aborted)throw Error('interrupted')
+   return {code:r?.code??1,output:redact(r?.output??'')}
+  }catch(e){if(controller.signal.aborted&&useSignal)throw Error('interrupted');return {code:1,output:redact(String(e))}}
+ }
+ const interrupt=()=>controller.abort();signals.on('SIGINT',interrupt);signals.on('SIGTERM',interrupt)
+ let attempted=false,exit=1,cleanupFailed=false
+ try{
+  const version=await docker('docker-version',['version','--format','{{.Server.Version}}'])
+  if(version.code){io.error('Docker недоступен: установите Docker и запустите демон.');return 1}
+  const port=await (deps.availablePort??availablePort)()
+  if(!Number.isInteger(port)||port<1||port>65535)throw Error('invalid port')
+  const url=`postgresql://postgres:${password}@127.0.0.1:${port}/scratch_test`
+  if(!validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??''}).ok)throw Error('invalid test target')
+  attempted=true
+  const started=await docker('docker-run',['run','-d','--name',name,'-p',`127.0.0.1:${port}:5432`,
+   '-e','POSTGRES_PASSWORD','-e','POSTGRES_DB=scratch_test','postgres:16'],{POSTGRES_PASSWORD:password},true,30000)
+  if(started.code){io.error('Не удалось запустить одноразовый PostgreSQL в Docker.');return 1}
+  const now=deps.dockerNow??Date.now,sleep=deps.sleep??pause,deadline=now()+60000
+  let ready=false
+  while(now()<deadline){
+   const remaining=Math.max(1,deadline-now())
+   const r=await docker('docker-ready',['exec',name,'pg_isready','-U','postgres','-d','scratch_test'],{},true,Math.min(3000,remaining))
+   if(r.code===0){ready=true;break}
+   if(controller.signal.aborted)throw Error('interrupted')
+   await sleep(Math.min(1000,Math.max(0,deadline-now())))
+  }
+  if(!ready){io.error('PostgreSQL в Docker не готов за 60 секунд.');return 1}
+  const result=await runVerification({...deps,url,env,acknowledgeRemote:false,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites'),signal:controller.signal})
+  io.log(`Отчёт: ${deps.reportPath??'artifacts/real-env-report.md'}; ${result.ok?'PASS':'есть ошибки или ограничения'}`)
+  exit=result.ok?0:1
+ }catch(e){io.error(controller.signal.aborted?'Проверка прервана; выполняется очистка Docker.':'Ошибка подготовки стенда; подробности скрыты.');exit=controller.signal.aborted?130:1}
+ finally{
+  if(attempted){
+   const stopped=await docker('docker-stop',['stop','--time','5',name],{},false)
+   const removed=await docker('docker-rm',['rm','-f',name],{},false)
+   cleanupFailed=Boolean(removed.code)
+   if(cleanupFailed)io.error(`Не удалось удалить контейнер ${name}; проверьте docker ps -a.`)
+   else if(stopped.code)io.log('Контейнер удалён; остановка вернула ошибку.')
+  }
+  signals.removeListener('SIGINT',interrupt);signals.removeListener('SIGTERM',interrupt)
+ }
+ return cleanupFailed?1:exit
+}
 export async function main(args,env=process.env,io={log:console.log,error:console.error},deps={}){
- const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db'])
+ const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db','--start-docker'])
  if([...flags].some(x=>!allowed.has(x))||args.some(x=>!x.startsWith('--'))||args.some(x=>x.includes('=')&&!x.startsWith('--database-url='))){io.error('Неизвестный аргумент.');return 2}
- const urls=args.filter(x=>x.startsWith('--database-url='));if(urls.length!==1){io.error('Нужен ровно один --database-url.');return 2}
- const url=urls[0].slice('--database-url='.length),ack=flags.has('--i-know-this-is-a-throwaway-db'),guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',acknowledgeRemote:ack})
+ const urls=args.filter(x=>x.startsWith('--database-url=')),useDocker=flags.has('--start-docker')
+ if((useDocker&&urls.length)||(!useDocker&&urls.length!==1)){io.error('Выберите ровно один из --start-docker и --database-url.');return 2}
+ const url=useDocker?'postgresql://postgres:placeholder@127.0.0.1:5432/scratch_test':urls[0].slice('--database-url='.length)
+ const ack=flags.has('--i-know-this-is-a-throwaway-db'),guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??'',acknowledgeRemote:ack})
  if(!guard.ok){io.error(`Отказ защиты: ${guard.reason}.`);return 2}
- if(flags.has('--dry-run')){for(const line of DRY_RUN_PLAN)io.log(line);return 0}
- const r=await runVerification({url,acknowledgeRemote:ack,env,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites'),...deps})
+ if(flags.has('--dry-run')){if(useDocker)io.log('Docker: version → run postgres:16 → pg_isready → проверка → stop → rm (dry-run).');for(const line of DRY_RUN_PLAN)io.log(line);return 0}
+ if(useDocker)return await dockerVerification(env,flags,io,deps)
+ const r=await runVerification({...deps,url,acknowledgeRemote:ack,env,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites')})
  io.log(`Отчёт: ${deps.reportPath??'artifacts/real-env-report.md'}; ${r.ok?'PASS':'есть ошибки или ограничения'}`);return r.ok?0:1
 }
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)main(process.argv.slice(2)).then(code=>{process.exitCode=code}).catch(()=>{console.error('Ошибка проверки; подробности не выведены во избежание утечки секретов.');process.exitCode=1})
