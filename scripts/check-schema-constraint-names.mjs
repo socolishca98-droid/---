@@ -2,7 +2,7 @@
 import {readFileSync} from 'node:fs'
 
 function pgName(table,columns,suffix){
- const prefix=Buffer.from(`${table}_${columns.join('_')}`,'utf8')
+ const prefix=Buffer.from(columns.length?`${table}_${columns.join('_')}`:table,'utf8')
  // PostgreSQL identifiers have a 63-byte limit; Prisma preserves the suffix.
  let n=prefix.subarray(0,63-Buffer.byteLength(suffix)).toString('utf8')
  while(n.endsWith('\ufffd'))n=n.slice(0,-1)
@@ -10,22 +10,26 @@ function pgName(table,columns,suffix){
 }
 function add(map,name,where,errors){if(map.has(name))errors.push(`duplicate name ${name}: ${map.get(name)} and ${where}`);else map.set(name,where)}
 export function schemaConstraintErrors(raw,sql){
- const errors=[],names=new Map(),sqlNames=new Map(),relations=new Map(),fkNames=new Map()
+ const errors=[],names=new Map(),sqlNames=new Map(),relations=new Map(),fkNames=new Map(),tables=new Map()
  const source=raw.replace(/\/\/[^\n]*/g,'')
  for(const match of source.matchAll(/\bmodel\s+(\w+)\s*\{([\s\S]*?)^\}/gm)){
-  const [,model,body]=match,table=body.match(/@@map\(\s*"([^"]+)"/)?.[1]??model,columns=new Map()
+  const [,model,body]=match,table=body.match(/@@map\(\s*"([^"]+)"/)?.[1]??model,columns=new Map(),columnNames=new Map()
+  add(tables,table,model,errors)
   for(const line of body.split('\n')){
    const field=line.match(/^\s*(\w+)\s+([\w?\[\]]+)(.*)$/);if(!field)continue
-   const [,key,type,rest]=field;columns.set(key,rest.match(/@map\(\s*"([^"]+)"/)?.[1]??key)
+   const [,key,type,rest]=field;const column=rest.match(/@map\(\s*"([^"]+)"/)?.[1]??key;columns.set(key,column)
+   if(!rest.includes('@relation')&&!type.includes('[]'))add(columnNames,column,`${model}.${key}`,errors)
   }
   for(const line of body.split('\n')){
-   const compound=line.match(/@@(index|unique)\s*\(\s*\[([^\]]+)\]([^\n]*)/)
-   if(compound){const [,kind,list,opts]=compound,fields=list.split(',').map(x=>x.trim().replace(/\(.*/,'')),suffix=kind==='index'?'_idx':'_key'
-    const actual=opts.match(/\bmap\s*:\s*"([^"]+)"/)?.[1]??pgName(table,fields.map(x=>columns.get(x)??x),suffix)
+   const compound=line.match(/@@(index|unique|id)\s*\(\s*\[([^\]]+)\]([^\n]*)/)
+   if(compound){const [,kind,list,opts]=compound,fields=list.split(',').map(x=>x.trim().replace(/\(.*/,'')),suffix=kind==='index'?'_idx':kind==='unique'?'_key':'_pkey'
+    const actual=opts.match(/\bmap\s*:\s*"([^"]+)"/)?.[1]??(kind==='id'?pgName(table,[],suffix):pgName(table,fields.map(x=>columns.get(x)??x),suffix))
     add(names,actual,`${model}.${fields.join(',')}`,errors)
    }
    const field=line.match(/^\s*(\w+)\s+([\w?\[\]]+)(.*)$/);if(!field)continue
    const [,key,type,rest]=field
+   const id=rest.match(/@id(?:\(([^)]*)\))?/)
+   if(id){const actual=id[1]?.match(/\bmap\s*:\s*"([^"]+)"/)?.[1]??pgName(table,[],'_pkey');add(names,actual,`${model}.${key}`,errors)}
    const unique=rest.match(/@unique(?:\(([^)]*)\))?/)
    if(unique){const actual=unique[1]?.match(/\bmap\s*:\s*"([^"]+)"/)?.[1]??pgName(table,[columns.get(key)],'_key');add(names,actual,`${model}.${key}`,errors)}
    const rel=rest.match(/@relation\(([^)]*)\)/)

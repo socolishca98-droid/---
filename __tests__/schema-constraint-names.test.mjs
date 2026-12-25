@@ -11,6 +11,10 @@ test('recognises implicit truncated names, explicit maps and duplicate relations
  const sample='model A {\n  x String @unique(map: "same")\n  y String @unique(map: "same")\n}\n'
  expect(schemaConstraintErrors(sample,'').join('\n')).toContain('duplicate name same')
  expect(schemaConstraintErrors('', 'CREATE INDEX "x" ON "T" ("a"); CREATE INDEX "x" ON "T" ("b");').join('\n')).toContain('duplicate name x')
+ const relation='model A {\n b B @relation("reused")\n c C @relation("reused")\n}\nmodel B {\n a A @relation("reused")\n}\n'
+ expect(schemaConstraintErrors(relation,'').join('\n')).toContain('duplicate relation name reused')
+ const mapped='model A {\n x String @map("same")\n y String @map("same")\n}\n'
+ expect(schemaConstraintErrors(mapped,'').join('\n')).toContain('duplicate name same')
 })
 test('explicit observation index maps match draft DDL',()=>{
  const schema=readFileSync('prisma/schema.prisma','utf8'),sql=readFileSync('docs/draft-new-tables.sql','utf8')

@@ -203,7 +203,7 @@ test('SQL suites require local scratch_suites, prove emptiness and run each requ
  const target='postgresql://u:longfakepassword@127.0.0.1/scratch_suites';result=await runSqlSuites({...opts,url:target})
  assert.equal(result.ok,true);assert.equal(calls.filter(c=>c.step==='7b').length,7);assert.equal(calls.filter(c=>c.step==='8b').length,3)
  assert.ok(calls[0].args.includes('--to-empty'));assert.match(reports[0],/\| 7b\. SQL Node \| PASS \|/);assert.doesNotMatch(reports[0],/longfakepassword/)
- for(const c of calls.filter(c=>c.step==='7b'))assert.equal(c.env.ROUTE_CREW_TEST_DATABASE_URL,target)
+ for(const c of calls.filter(c=>c.step==='7b')){assert.equal(c.env.ROUTE_CREW_TEST_DATABASE_URL,target);assert.match(c.env.NODE_OPTIONS,/offline-network-guard/);assert.doesNotMatch(c.env.NODE_OPTIONS,/node-typescript-offline/)}
 })
 test('SQL suites refuse nonempty DB before executing tests',async()=>{
  const calls=[];const result=await runSqlSuites({url:'postgresql://u:p@localhost/scratch_suites',env,runner:async c=>{calls.push(c);return {code:2,output:'not empty'}},readReport:async()=>'| 9. Итог | PASS | 0 |\n',writeReport:async()=>{}})

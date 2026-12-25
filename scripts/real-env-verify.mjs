@@ -251,7 +251,9 @@ export async function runSqlSuites({url,env=process.env,runner=spawnRunner,repor
  else{
   logs.push('Пустота scratch_suites подтверждена.')
   const build=await run('7b-build','npm',['run','test:build']);logs.push(`Подготовка .test-build (код ${build.code}):\n${build.output}`)
-  const extra={ROUTE_CREW_TEST_DATABASE_URL:url,ROUTE_PREPARE_TEST_DATABASE_URL:url,NODE_OPTIONS:`--require=${guardPath} --import=${path.join(ROOT,'tests/support/node-typescript-offline-111.mjs')}`,TZ:'UTC',NODE_NO_WARNINGS:'1'}
+  // These suites deliberately import the compiled .test-build files. The
+  // ordinary offline TS shim rewrites those imports to raw TypeScript.
+  const extra={ROUTE_CREW_TEST_DATABASE_URL:url,ROUTE_PREPARE_TEST_DATABASE_URL:url,NODE_OPTIONS:`--require=${guardPath}`,TZ:'UTC',NODE_NO_WARNINGS:'1'}
   let bad=0
   for(const file of NODE_EXCLUDED){const r=await run('7b',process.execPath,['--test',path.join(ROOT,'tests',file)],extra);bad+=Number(Boolean(r.code));logs.push(`Node ${file}: ${r.code?'FAIL':'PASS'}\n${r.output}`)}
   rows.push({name:'7b. SQL Node',status:bad?'FAIL':'PASS'})
