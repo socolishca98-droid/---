@@ -1270,4 +1270,32 @@ Synthetic контрактный тест `commercial-off API response equals sa
 
 **R1.** Требование v6 A3 «суммарный расход не больше фактического расхода режима off» ОТМЕНЕНО: дополнительная работа затравок ему противоречит. Действует `cap = max(0, номинал − фактический ordinary последнего прохода)` отдельно по генератору и режиму возврата; затравки запускаются один раз после последнего прохода и тратят не больше cap. Номинал относится к вызову генератора, а не ко всем проходам. Ordinary не зависит от затравок; прежнее превышение на границе, включая 400001 при номинале 400000, сохраняется. Synthetic с двумя проходами: sequential 3/3, затем seed 3 при cap 399997; сборный required 6/6, затем seed 17 при cap 249994. Это не нагрузочный тест.
 
-**R2.** Для стенда выбран порядок SQL из `package.json` build и вызываемых им deploy-скриптов; SQLite `prisma/migrations` и `prisma migrate deploy` не используются. Предыдущее утверждение v6, что один лишь SQLite migration lock блокирует запуск всех прочих шагов, **ОТМЕНЕНО**: скрипт снимает общую блокировку, dry-run и fake-runner тесты не обращаются к БД. Однако выяснено независимое препятствие шага схемы: `prisma/deploy-migrations/2026-12-11-payment-ledger.postgres.sql:17` требует `Order`, которой нет в пустой БД, а `prisma/schema.prisma:9` — SQLite. Выбранная incremental цепочка не создаёт PostgreSQL baseline. Скрипт предупредит об этом и остановит SQL-цепочку на первой ошибке; успешное создание/сравнение схемы и реальный прогон не подтверждены. Из песочницы SQL, миграции и БД не запускались.
+**R2.** Для стенда выбран порядок SQL из `package.json` build и вызываемых им deploy-скриптов; SQLite `prisma/migrations` и `prisma migrate deploy` не используются. Предыдущее утверждение v6, что один лишь SQLite migration lock блокирует запуск всех прочих шагов, **ОТМЕНЕНО**: скрипт снимает общую блокировку, dry-run и fake-runner тесты не обращаются к БД. **ОТМЕНЕНО решением R3 (историческое утверждение):** Однако выяснено независимое препятствие шага схемы: `prisma/deploy-migrations/2026-12-11-payment-ledger.postgres.sql:17` требует `Order`, которой нет в пустой БД, а `prisma/schema.prisma:9` — SQLite. Выбранная incremental цепочка не создаёт PostgreSQL baseline. Скрипт предупредит об этом и остановит SQL-цепочку на первой ошибке; успешное создание/сравнение схемы и реальный прогон не подтверждены. Из песочницы SQL, миграции и БД не запускались.
+
+
+## Решения — v8 R3
+
+R3 уточняет R2: владелец на пустой одноразовой PostgreSQL-БД сначала создаёт baseline `prisma db push --skip-generate` из временной копии `prisma/schema.prisma` с provider `postgresql`, затем выполняет пять SQL build по порядку два раза; отсутствие готового baseline до push не ошибка. Без `--accept-data-loss`, SQLite migrations и `prisma migrate deploy`. Далее diff, при успехе удаление четырёх таблиц CASCADE, применение draft и diff. Только владелец исполняет SQL; фактическая совместимость неизвестна. Статическое противоречие: Prisma содержит `VehicleExpense`, а `2026-12-13-vehicle-expenses.postgres.sql` откажет при наличии таблицы без migration marker. Это самостоятельный блокер выполнения R3, не отсутствие baseline; SQL/миграции не изменялись.
+
+### Isolation: baseline и классификация
+
+Сравнение 14 файлов на `2f8e6ee` в отдельном worktree (те же node_modules, без реальной БД): 12 файлов fail, 2 pass; baseline 32 pass / 1 fail test. До правок ветки 37 pass / 14 fail файлов и 308 pass / 5 fail tests. A — отсутствующий сгенерированный Prisma Client; B — устаревшее ожидание против политики ветки; C — прежнее иное; D — регрессия. Диагностика не исключает ошибок, скрытых отсутствующим клиентом.
+
+| Файл `__tests__/isolation/` | До; baseline | Класс |
+|---|---|---|
+| api-isolation.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| client-sync.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| clients-export.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| clients.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| date-inputs.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| orders-process.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| payments.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| reports.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| route-estimate.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| route-prepare.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| routing-assistant.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| password-reset.test.ts | missing `.prisma/client/default`; baseline то же | A |
+| ati-contact-click.test.ts | 2 ожидания записи контакта не выполнены; baseline pass | B |
+| driver-route.test.ts | 2 ответа 409 вместо 200; baseline pass | B |
+
+Пять тестов: password-reset «успешная смена пароля» — A (`.prisma/client/default`); ati-contact «одно нажатие» и «ручной номер» — B (раньше ожидали запись и кэш, теперь только ответ `no-store`, повторный запрос явным нажатием; исходное поле остаётся null); driver-route «с водителем» и «без водителя» — B (fixture раньше оставлял назначение водителя и машины, текущая защита `orders_already_in_route` отклоняет такие заказы; для сценариев создания fixture теперь свободен). Проверки безопасности и политики не ослаблены; связанные тесты 23/23. C и D на этом сравнении не выявлены; повторный полный isolation — в итоговом отчёте. Synthetic/in-memory не является SQL, HTTP-сервером, браузером или измерением производительности. Количество строк, уже отброшенных DB `where`, без реальной БД неизвестно; признак неполноты сохраняется.

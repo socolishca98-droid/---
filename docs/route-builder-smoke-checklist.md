@@ -85,4 +85,10 @@
 
 - [x] Synthetic: seeds после последнего прохода укладываются в остаток этого вызова; превышение суммарного фактического off-расхода само по себе допустимо. Обычный поиск не изменён.
 - [x] Порядок SQL получен чтением build/deploy; fake runner и dry-run не запускали SQL.
-- [ ] На отдельном разрешённом стенде не считать шаг схемы готовым: SQL build инкрементальный и требует `Order` на пустой БД, canonical Prisma provider — SQLite. Нужен согласованный PostgreSQL baseline и проверка; `prisma migrate deploy` не использовать.
+- [ ] **ОТМЕНЕНО R3 (история):** На отдельном разрешённом стенде не считать шаг схемы готовым: SQL build инкрементальный и требует `Order` на пустой БД, canonical Prisma provider — SQLite. Нужен согласованный PostgreSQL baseline и проверка; `prisma migrate deploy` не использовать.
+
+
+### R3 — стенд владельца
+- [ ] Проверить изоляцию preview URL и полномочий до запуска; build может содержать SQL.
+- [ ] На одноразовой пустой PostgreSQL-БД выполнить инструкции `route-builder-real-env-runbook.md`: provider-copy, `db push`, два прохода пяти build SQL, diff и опасный CASCADE/draft только после предыдущих успешных шагов.
+- [ ] Не считать порядок проверенным: `VehicleExpense` уже создаётся `db push`, но SQL без marker запрещает её наличие. Никакие synthetic тесты не заменяют реальную проверку.
