@@ -378,6 +378,11 @@ test('commercial-off API response equals saved synthetic pre-shortlist bytes',as
   assert.equal(response.status,200)
   const expected=readFileSync(new URL('./fixtures/commercial-off-before-shortlist.json',import.meta.url),'utf8').trim()
   assert.equal(JSON.stringify(response.body),expected)
+  const saved=JSON.parse(expected),actualVehicle=response.body.perVehicle[0],savedVehicle=saved.perVehicle[0]
+  assert.equal(JSON.stringify(actualVehicle.recommended),JSON.stringify(savedVehicle.recommended))
+  assert.equal(JSON.stringify(actualVehicle.recommended.economics.netCommittedRub),JSON.stringify(savedVehicle.recommended.economics.netCommittedRub))
+  assert.equal(JSON.stringify(actualVehicle.variants),JSON.stringify(savedVehicle.variants))
+  assert.equal(Object.hasOwn(response.body,'commercial'),false)
   let optedIn
   await requestServerPlan({...opts(ui),commercialMode:true},async(_url,init)=>{optedIn=await POST({json:async()=>JSON.parse(init.body)});return {ok:optedIn.status===200,status:optedIn.status,json:async()=>optedIn.body}})
   assert.equal(JSON.stringify(optedIn.body),expected)
