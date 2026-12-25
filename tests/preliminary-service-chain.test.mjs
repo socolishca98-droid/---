@@ -459,3 +459,22 @@ test('v5 agreed client price is reproduced by real synthetic service snapshot',a
   console.log('V5-RATES',JSON.stringify({main:original.economics.netCommittedRub,withRate:withRate.body.after.net,withoutRate:noRate.body.before.net,source:withRate.body.clientRateSources}))
  }finally{old===undefined?delete process.env.ROUTE_LEG_RECALC:process.env.ROUTE_LEG_RECALC=old}
 })
+
+test('v7 real service response includes skipped seed budget only at saturation',async()=>{
+ const {planForOrganisation}=await import('../lib/routing/service.ts')
+ const {parsePlanRequest}=await import('../lib/routing/api.ts')
+ const old={...db[1]},flag=process.env.ROUTE_COMMERCIAL_MODE
+ try {
+  Object.assign(db[1],{price:null,priceRaw:null,priceStatus:null});process.env.ROUTE_COMMERCIAL_MODE='1'
+  const params=parsePlanRequest({source:'both',selectedIds:['A','B','C'],vehicleId:'truck',poolLimit:3,horizonHours:168,
+    start:{city:m.city,point:m.point},destination:{city:m.city,point:m.point},startRadiusKm:300,detourKm:400},new Date())
+  const run=cap=>planForOrganisation({...params,organisationId:'synthetic',geocodeMissing:false,commercialMode:true,
+   onPreparedPlanInput:input=>{input.testStateCaps={sequential:cap,consolidated:cap}}})
+  const saturated=await run(1),unlimited=await run(1000)
+  const budget=saturated.commercial?.seedBudget;assert.ok(budget,JSON.stringify(saturated.commercial))
+  assert.equal(budget.seedCap,0);assert.equal(budget.seedUsed,0)
+  assert.ok(budget.commercialSeedsSkipped.some(x=>x.generator==='sequential'&&x.budget===1&&x.used>=1&&x.returnMode&&x.reason==='бюджет исчерпан обычным поиском'))
+  assert.ok(unlimited.commercial?.seedBudget.seedCap>0);assert.equal('commercialSeedsSkipped' in unlimited.commercial.seedBudget,false)
+  console.log('V7-SERVICE-RESPONSE',JSON.stringify({commercial:{seedBudget:{commercialSeedsSkipped:budget.commercialSeedsSkipped}}}))
+ }finally{Object.assign(db[1],old);flag===undefined?delete process.env.ROUTE_COMMERCIAL_MODE:process.env.ROUTE_COMMERCIAL_MODE=flag}
+})
