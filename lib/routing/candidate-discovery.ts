@@ -39,7 +39,7 @@ const orderBy = [{ observedAt: "desc" as const }, { id: "desc" as const }]
 async function latest(scope: DiscoveryScope, ids: string[]) {
   if (!ids.length) return { rows: [] as Observation[], incomplete: false, read: 0 }
   const base = { organizationId: scope.organizationId, connectionGeneration: scope.generation, accessScope: scope.scopeId, source: "ATI_BOARDS" }
-  const groups: Array<{ externalId: string; _max: { observedAt: Date | null } }> = await prisma.externalLoadObservation.groupBy({ by: ["externalId"], where: { ...base, externalId: { in: ids } }, _max: { observedAt: true } })
+  const groups = await prisma.externalLoadObservation.groupBy({ by: ["externalId"], where: { ...base, externalId: { in: ids } }, _max: { observedAt: true } })
   const pairs = groups.flatMap(g => g._max.observedAt ? [{ externalId: g.externalId, observedAt: g._max.observedAt }] : [])
   if (!pairs.length) return { rows: [] as Observation[], incomplete: false, read: 0 }
   const all: Observation[] = await prisma.externalLoadObservation.findMany({ where: { ...base, OR: pairs }, orderBy, take: MAX_TIES + 1, select: fields })

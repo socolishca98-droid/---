@@ -279,7 +279,7 @@ export async function requestServerPlan(
     agreedPrices: (options.keepIds ?? []).flatMap((id) => {
       const amount = options.agreedPrices?.[id]
       return Number.isSafeInteger(amount) && amount! > 0 && amount! <= 2147483647
-        ? [{ id: externalId(id), amount }]
+        ? [{ id: externalId(id), amount: amount! }]
         : []
     }),
     vehicleId: options.vehicleId ?? null,
