@@ -1,64 +1,142 @@
 #!/usr/bin/env node
-// Safety-only scaffold. Real execution is intentionally blocked: checked-in
-// Prisma migrations are SQLite, while this requested target is PostgreSQL.
-// No dependencies, subprocesses, database connections, or filesystem writes.
-import { pathToFileURL } from 'node:url'
-import { resolve } from 'node:path'
+// Owner-only diagnostic. Never run the real mode from the agent sandbox.
+import {spawn} from 'node:child_process'
+import {readFileSync,readdirSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {pathToFileURL,fileURLToPath} from 'node:url'
+import path from 'node:path'
 
-export const DRY_RUN_PLAN = [
- 'DRY RUN — команды не выполняются, соединения не создаются, файлы не записываются.',
- '1. Окружение: Node/npm; Docker не обязателен.',
- '2. npm ci (кроме --skip-install).',
- '3. Prisma generate для PostgreSQL.',
- '4. Prisma validate для PostgreSQL.',
- '5. tsc --noEmit: число и первые 30 уникальных диагностик.',
- '6. Проверка пустоты БД, миграции, SQL-черновик, Prisma diff — ЗАБЛОКИРОВАНО: имеющиеся миграции SQLite, цель PostgreSQL.',
+export const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
+export const SQL_FILES=[
+ 'prisma/deploy-migrations/2026-12-11-payment-ledger.postgres.sql',
+ 'prisma/deploy-migrations/2026-12-12-payment-ledger-corrections.postgres.sql',
+ 'prisma/deploy-migrations/2026-12-13-vehicle-expenses.postgres.sql',
+ 'prisma/deploy-migrations/2026-12-14-route-crew-uniqueness.postgres.sql',
+ 'prisma/deploy-migrations/2026-12-14-assistant-draft.postgres.sql',
+]
+export const NODE_EXCLUDED=['db-backup-integration.test.mjs','db-backup.test.mjs','payment-ledger-adapter.test.mjs','payment-ledger-schema.test.mjs','payment-ledger-service.test.mjs','route-crew-postgres.test.mjs','route-preparation-postgres.test.mjs']
+export const VITEST_SQL_EXCLUDED=['**/assistant-draft-migration*','**/vehicle-expense-migration*','**/ledger-api-integration*']
+export const KNOWN_NODE=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs','pricing-estimate.test.mjs']
+export const KNOWN_VITEST=['client-import-transaction.test.ts']
+export const DRY_RUN_PLAN=[
+ 'DRY RUN: команды не выполняются, соединения не создаются, файлы не записываются.',
+ '1. Окружение: Node, npm, HEAD, дата.',
+ '2. npm ci --ignore-scripts (кроме --skip-install).',
+ '3. prisma generate (локальная изолированная копия SQLite-схемы).',
+ '4. prisma validate (локальная изолированная копия SQLite-схемы).',
+ '5. tsc --noEmit: число диагностик и первые 30 уникальных.',
+ '6. diff пустоты PostgreSQL; затем SQL build-цепочки в порядке:',
+ ...SQL_FILES.map((f,i)=>`   ${i+1}. ${f}`),
+ '   затем docs/draft-new-tables.sql и diff к prisma/schema.prisma.',
+ '   ВНИМАНИЕ: цепочка build не создаёт базовые таблицы Order/Organization/Route; на пустой БД первая миграция не сможет примениться. Каноническая schema.prisma имеет provider sqlite.',
  '7. Node: последовательно, отдельный процесс на файл; DB/SQL только с --with-sql-suites.',
  '8. Vitest: SQL/PGlite только с --with-sql-suites.',
- '9. Таблица результатов и сравнение с известными ошибками в artifacts/real-env-report.md.',
- 'Реальный запуск заблокирован до согласования PostgreSQL-миграций; отчёт не создан.'
+ '9. Итог и сравнение известных ошибок в artifacts/real-env-report.md.'
 ]
-
 export function validateTarget(raw,{acknowledgeRemote=false,nodeEnv='',userTables}={}) {
  if(nodeEnv.toLowerCase()==='production')return {ok:false,reason:'production_environment'}
- let url
- try { url=new URL(raw) } catch {return {ok:false,reason:'invalid_url'}}
+ let url;try{url=new URL(raw)}catch{return {ok:false,reason:'invalid_url'}}
  if(!['postgres:','postgresql:'].includes(url.protocol))return {ok:false,reason:'postgres_required'}
- const hostname=url.hostname.toLowerCase().replace(/^\[|\]$/g,'')
- if(!hostname)return {ok:false,reason:'invalid_host'}
- let database
- try {database=decodeURIComponent(url.pathname.slice(1))}catch{return {ok:false,reason:'invalid_database'}}
- if(!database || database.includes('/'))return {ok:false,reason:'invalid_database'}
+ const hostname=url.hostname.toLowerCase().replace(/^\[|\]$/g,'');if(!hostname)return {ok:false,reason:'invalid_host'}
+ let database;try{database=decodeURIComponent(url.pathname.slice(1))}catch{return {ok:false,reason:'invalid_database'}}
+ if(!database||database.includes('/'))return {ok:false,reason:'invalid_database'}
  const local=['localhost','127.0.0.1','::1','host.docker.internal'].includes(hostname)
- if(!local && (!acknowledgeRemote || !/(test|tmp|scratch)/i.test(database)))return {ok:false,reason:'remote_requires_throwaway_ack_and_name'}
- if(userTables!==undefined && (!Number.isSafeInteger(userTables)||userTables<0||userTables>0))return {ok:false,reason:'database_not_empty'}
+ if(!local&&(!acknowledgeRemote||!/(test|tmp|scratch)/i.test(database)))return {ok:false,reason:'remote_requires_throwaway_ack_and_name'}
+ if(userTables!==undefined&&(!Number.isSafeInteger(userTables)||userTables<0||userTables>0))return {ok:false,reason:'database_not_empty'}
  return {ok:true}
 }
-export function maskUrl(raw) {
- try {const url=new URL(raw);if(url.username)url.username='REDACTED';if(url.password)url.password='REDACTED';url.search='';url.hash='';return url.toString()} catch {return '[INVALID URL REDACTED]'}
+export function maskUrl(raw){try{const u=new URL(raw);if(u.username)u.username='REDACTED';if(u.password)u.password='REDACTED';u.search='';u.hash='';return u.toString()}catch{return '[INVALID URL REDACTED]'}}
+export function scrubEnv(input){const out={};for(const [key,value] of Object.entries(input)){if(/ATI|OSRM|PAYMENT|LEDGER|DEPLOY|TOKEN|SECRET|PASSWORD|PASSWD|API.?KEY|PRIVATE.?KEY|DATABASE_URL|DIRECT_URL|POSTGRES_URL|S3_ACCESS_KEY|AUTH|COOKIE/i.test(key))continue;out[key]=value}out.OSRM_PUBLIC='off';out.NODE_ENV='test';out.ATI_BOARDS_OBSERVATIONS='0';return out}
+export function makeRedactor(url,env={}){
+ const secrets=[url];try{const u=new URL(url);for(const x of [u.username,u.password,...u.searchParams.values()])if(x){secrets.push(x);try{secrets.push(decodeURIComponent(x))}catch{}}}catch{}
+ for(const [k,v] of Object.entries(env))if(typeof v==='string'&&v.length>=3&&/ATI|OSRM|PAYMENT|LEDGER|DEPLOY|TOKEN|SECRET|PASSWORD|PASSWD|API.?KEY|PRIVATE.?KEY|DATABASE_URL|DIRECT_URL|POSTGRES_URL|S3_ACCESS_KEY|AUTH|COOKIE/i.test(k))secrets.push(v)
+ const unique=[...new Set(secrets.filter(Boolean))].sort((a,b)=>b.length-a.length)
+ return text=>unique.reduce((out,s)=>out.split(s).join('[REDACTED]'),String(text??'')).replace(/\x1b\[[0-9;]*m/g,'')
 }
-// Broad denylist covers all repo ATI/OSRM variables and secret-bearing names;
-// runtime consumers can only receive the explicit test DB URL in future.
-export function scrubEnv(input) {
- const out={}
- for(const [key,value] of Object.entries(input)) {
-  if(/ATI|OSRM|PAYMENT|LEDGER|DEPLOY|TOKEN|SECRET|PASSWORD|PASSWD|API.?KEY|PRIVATE.?KEY|DATABASE_URL|DIRECT_URL|POSTGRES_URL|S3_ACCESS_KEY|AUTH|COOKIE/i.test(key))continue
-  out[key]=value
- }
- out.OSRM_PUBLIC='off';out.NODE_ENV='test';out.ATI_BOARDS_OBSERVATIONS='0'
- return out
+export function parseTsc(text){const lines=String(text).split(/\r?\n/).filter(x=>/\berror TS\d+:/.test(x));return {count:lines.length,unique:[...new Set(lines)].slice(0,30)}}
+export function compareFailures(nodeFailures,vitestFailures,coverage={}){
+ const rows=[];for(const [kind,expected,actual] of [['Node',KNOWN_NODE,nodeFailures],['Vitest',KNOWN_VITEST,vitestFailures]]){
+  for(const name of expected){const seen=kind==='Node'?coverage.node?.includes(name):coverage.vitest?.includes(name);rows.push({kind,name,status:actual.includes(name)?'прежняя ошибка осталась':seen===false?'не проверено':'ожидаемое улучшение (ошибка не обнаружена)'})}
+  for(const name of actual)if(!expected.includes(name))rows.push({kind,name,status:'НОВОЕ падение'})
+ }return rows
 }
-export function main(args,env=process.env,io={log:console.log,error:console.error}) {
- const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('=')))
- const allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db'])
- if([...flags].some(f=>!allowed.has(f)) || args.some(x=>!x.startsWith('--')) || args.some(x=>x.includes('=')&&!x.startsWith('--database-url='))) {io.error('Неизвестный аргумент.');return 2}
- const urls=args.filter(x=>x.startsWith('--database-url='))
- if(urls.length!==1){io.error('Нужен ровно один --database-url.');return 2}
- const url=urls[0].slice('--database-url='.length)
- const checked=validateTarget(url,{nodeEnv:env.NODE_ENV??'',acknowledgeRemote:flags.has('--i-know-this-is-a-throwaway-db')})
- if(!checked.ok){io.error(`Отказ защиты: ${checked.reason}.`);return 2}
+export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000}){
+ return new Promise(resolve=>{let output='',done=false;const child=spawn(command,args,{cwd,env,stdio:['ignore','pipe','pipe'],shell:false});const append=chunk=>{output=(output+chunk.toString()).slice(-1_000_000)};child.stdout?.on('data',append);child.stderr?.on('data',append)
+  const timer=setTimeout(()=>{child.kill('SIGKILL')},timeoutMs)
+  child.on('error',e=>{if(done)return;done=true;clearTimeout(timer);resolve({code:1,output:String(e)})})
+  child.on('close',(code,signal)=>{if(done)return;done=true;clearTimeout(timer);resolve({code:code??1,output:output+(signal?`\nterminated: ${signal}`:'')})})
+ })
+}
+function tail40(text){return String(text).split(/\r?\n/).slice(-40).map(x=>x.slice(0,500)).join('\n')}
+export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),writeReport,prepareSchema,clock=()=>Date.now()}={}){
+ const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',acknowledgeRemote});if(!guard.ok)return {ok:false,error:guard.reason,steps:[]}
+ const safe=scrubEnv(env),redact=makeRedactor(url,env),steps=[];let nodeFailures=[],vitestFailures=[],nodeObserved=[],vitestObserved=[],sqlSafe=false,vitestExecuted=false,nodeExecuted=false
+ const execute=async(step,command,args,extra={},cwd=ROOT)=>{let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd})}catch(e){result={code:1,output:String(e)}}return {code:result?.code??1,output:redact(result?.output??'')}}
+ const section=async(name,fn)=>{const started=clock();let r;try{r=await fn()}catch(e){r={status:'FAIL',output:redact(String(e))}}steps.push({name,status:r.status,ms:Math.max(0,clock()-started),output:redact(r.output??'')});return r}
+ let tmp,tmpschema
+ try{
+ // A copied schema with a literal dummy SQLite URL prevents Prisma reading a
+ // real DB URL from .env during generation/validation (steps 3-4).
+ if(prepareSchema){tmpschema=await prepareSchema()}else{mkdirSync(path.join(ROOT,'artifacts'),{recursive:true});tmp=mkdtempSync(path.join(ROOT,'artifacts/real-env-schema-'));tmpschema=path.join(tmp,'schema.prisma');const raw=readFileSync(path.join(ROOT,'prisma/schema.prisma'),'utf8');writeFileSync(tmpschema,raw.replace(/url\s*=\s*env\("DATABASE_URL"\)/,'url = "file:./throwaway.db"'))}
+ await section('1. Окружение',async()=>{const n=await execute(1,process.execPath,['--version']),npm=await execute(1,'npm',['--version']),git=await execute(1,'git',['rev-parse','HEAD']);return {status:n.code||npm.code||git.code?'FAIL':'PASS',output:`Дата: ${new Date(clock()).toISOString()}\nNode: ${n.output.trim()}\nnpm: ${npm.output.trim()}\nHEAD: ${git.output.trim()}`}})
+ await section('2. Установка',async()=>{if(skipInstall)return {status:'SKIP',output:'--skip-install'};const r=await execute(2,'npm',['ci','--ignore-scripts']);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'npm ci --ignore-scripts завершён'}})
+ const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
+ const prisma=async(step,args,extra={})=>execute(step,process.execPath,[cli,...args],extra,step===3||step===4?path.dirname(tmpschema):ROOT)
+ await section('3. Prisma generate',async()=>{const r=await prisma(3,['generate','--schema',tmpschema]);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'SQLite-клиент сгенерирован из изолированной копии схемы'}})
+ await section('4. Prisma validate',async()=>{const r=await prisma(4,['validate','--schema',tmpschema]);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'SQLite-схема валидна; PostgreSQL отдельно не подтверждена'}})
+ await section('5. TypeScript',async()=>{const r=await execute(5,process.execPath,[path.join(ROOT,'node_modules/typescript/bin/tsc'),'--noEmit']);const parsed=parseTsc(r.output);return {status:r.code?'FAIL':'PASS',output:`Диагностик: ${parsed.count}; первые уникальные:\n${parsed.unique.join('\n')}${r.code?'\nПоследние строки:\n'+tail40(r.output):''}`}})
+ await section('6. PostgreSQL схема',async()=>{
+  const check=await prisma(6,['migrate','diff','--from-url',url,'--to-empty','--exit-code'],{DATABASE_URL:url})
+  if(check.code!==0)return {status:'FAIL',output:check.code===2?'БД не пуста: SQL не выполнялся.':`Пустоту не удалось подтвердить: SQL не выполнялся.\n${tail40(check.output)}`}
+  sqlSafe=true
+  const trace=['Внимание: файлы build не создают базовую таблицу Order; на пустой БД первый файл, вероятно, завершится ошибкой.']
+  for(const file of [...SQL_FILES,'docs/draft-new-tables.sql']){
+   const r=await prisma(6,['db','execute','--file',path.join(ROOT,file),'--url',url],{DATABASE_URL:url})
+   if(r.code)return {status:'FAIL',output:`${trace.join('\n')}\nОшибка ${file}; последующие SQL не выполнялись:\n${tail40(r.output)}`}
+   trace.push(`OK ${file}`)
+  }
+  const diff=await prisma(6,['migrate','diff','--from-url',url,'--to-schema-datamodel',path.join(ROOT,'prisma/schema.prisma'),'--script'],{DATABASE_URL:url})
+  if(diff.code)return {status:'FAIL',output:`${trace.join('\n')}\nОшибка diff (schema.prisma использует sqlite):\n${tail40(diff.output)}`}
+  const drift=diff.output.trim(),empty=!drift||/^-- This is an empty migration\.\s*$/.test(drift)
+  return {status:empty?'PASS':'FAIL',output:`${trace.join('\n')}\nDiff: ${empty?'совпадение':drift}`}
+
+ })
+ const allFiles=files??readdirSync(path.join(ROOT,'tests')).filter(x=>x.endsWith('.test.mjs')).sort()
+ await section('7. Node test',async()=>{
+  nodeExecuted=true;const output=[];let passed=0,skipped=0
+  for(const file of allFiles){if((!withSqlSuites||(!sqlSafe&&file.startsWith('route-')))&&NODE_EXCLUDED.includes(file)){skipped++;continue}
+   const extra={NODE_OPTIONS:`--import=${path.join(ROOT,'tests/support/node-typescript-offline-111.mjs')}`,TZ:'UTC',NODE_NO_WARNINGS:'1'}
+   if(withSqlSuites&&sqlSafe){if(file==='route-crew-postgres.test.mjs')extra.ROUTE_CREW_TEST_DATABASE_URL=url;if(file==='route-preparation-postgres.test.mjs')extra.ROUTE_PREPARE_TEST_DATABASE_URL=url}
+   nodeObserved.push(file);const r=await execute(7,process.execPath,['--test',path.join(ROOT,'tests',file)],extra);if(r.code){nodeFailures.push(file);output.push(`${file}:\n${tail40(r.output)}`)}else passed++
+  }
+  return {status:nodeFailures.length?'FAIL':'PASS',output:`Файлы: pass=${passed}, fail=${nodeFailures.length}, skipped=${skipped}\n${output.join('\n')}`}
+ })
+ await section('8. Vitest',async()=>{
+  vitestExecuted=true;const args=[path.join(ROOT,'node_modules/vitest/vitest.mjs'),'run'];if(!withSqlSuites)for(const p of VITEST_SQL_EXCLUDED)args.push('--exclude',p)
+  const extra={}
+  const r=await execute(8,process.execPath,args,extra)
+  const isolation=await execute(8,process.execPath,[path.join(ROOT,'node_modules/vitest/vitest.mjs'),'run','--config','vitest.isolation.config.ts'],extra)
+  const combined=`Основной набор:\n${r.output}\nИзоляция (отдельная конфигурация):\n${isolation.output}`
+  for(const line of combined.split(/\r?\n/)){const match=line.match(/\bFAIL\s+(\S+\.(?:test|spec)\.[cm]?[jt]sx?)/);if(match){const name=path.basename(match[1]);if(!vitestFailures.includes(name))vitestFailures.push(name)}}
+  for(const name of KNOWN_VITEST)if(r.code===0||r.output.includes(name))vitestObserved.push(name)
+  if((r.code||isolation.code)&&!vitestFailures.length)vitestFailures.push('(Vitest завершился с ошибкой до обнаружения файла)')
+  return {status:r.code||isolation.code?'FAIL':'PASS',output:r.code||isolation.code?`Основной набор:\n${tail40(r.output)}\nИзоляция:\n${tail40(isolation.output)}`:combined.split(/\r?\n/).slice(-8).join('\n')}
+ })
+ }finally{if(tmp)rmSync(tmp,{recursive:true,force:true})}
+ const comparison=nodeExecuted&&vitestExecuted?compareFailures(nodeFailures,vitestFailures,{node:nodeObserved,vitest:vitestObserved}):[]
+ const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,`База: ${maskUrl(url)}`,'','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные и новые ошибки','',...comparison.map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
+ for(const s of steps){if(!s.output)continue;lines.push(`## ${s.name}`,'```',s.output,'```','')}
+ let report=redact(lines.join('\n'));const reportLines=report.split('\n');if(reportLines.length>200)report=reportLines.slice(0,198).join('\n')+'\n\nОтчёт сокращён до 200 строк; часть вывода не включена.\n'
+ if(writeReport)await writeReport(reportPath,report);else{mkdirSync(path.dirname(reportPath),{recursive:true});writeFileSync(reportPath,report)}
+ return {ok:steps.every(s=>s.status==='PASS'||s.status==='SKIP'),steps,nodeFailures,vitestFailures,comparison,report}
+}
+export async function main(args,env=process.env,io={log:console.log,error:console.error},deps={}){
+ const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db'])
+ if([...flags].some(x=>!allowed.has(x))||args.some(x=>!x.startsWith('--'))||args.some(x=>x.includes('=')&&!x.startsWith('--database-url='))){io.error('Неизвестный аргумент.');return 2}
+ const urls=args.filter(x=>x.startsWith('--database-url='));if(urls.length!==1){io.error('Нужен ровно один --database-url.');return 2}
+ const url=urls[0].slice('--database-url='.length),ack=flags.has('--i-know-this-is-a-throwaway-db'),guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',acknowledgeRemote:ack})
+ if(!guard.ok){io.error(`Отказ защиты: ${guard.reason}.`);return 2}
  if(flags.has('--dry-run')){for(const line of DRY_RUN_PLAN)io.log(line);return 0}
- io.error('Реальный запуск отключён: prisma/migrations/migration_lock.toml задаёт sqlite, а запрошена PostgreSQL БД. Нужен согласованный источник PostgreSQL-миграций. Никаких команд не выполнялось.')
- return 1
+ const r=await runVerification({url,acknowledgeRemote:ack,env,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites'),...deps})
+ io.log(`Отчёт: ${deps.reportPath??'artifacts/real-env-report.md'}; ${r.ok?'PASS':'есть ошибки или ограничения'}`);return r.ok?0:1
 }
-if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href)process.exitCode=main(process.argv.slice(2))
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)main(process.argv.slice(2)).then(code=>{process.exitCode=code}).catch(()=>{console.error('Ошибка проверки; подробности не выведены во избежание утечки секретов.');process.exitCode=1})
