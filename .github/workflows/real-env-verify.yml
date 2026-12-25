@@ -111,6 +111,16 @@ jobs:
             exit 1
           fi
           node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" --ci-report-only --summary-file=artifacts/real-env-summary.md
+          if grep -qE '^6f: (расхождений нет|НАХОДКА)' artifacts/real-env-report.md; then
+            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_suites; then
+              node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_suites" --with-sql-suites --sql-suites-only --ci-report-only
+            else
+              echo '::error::Could not create isolated scratch_suites'
+              exit 1
+            fi
+          else
+            printf '\n## 7b/8b: SKIP\nШаг 6f не достигнут; SQL-наборы не запускались.\n' >> artifacts/real-env-report.md
+          fi
       - name: Publish summary
         if: always()
         shell: bash

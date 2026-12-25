@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,compareFailures,compareTscBaseline,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
+import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,runSqlSuites,compareFailures,compareTscBaseline,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
 const local='postgresql://user:pa%40ss@localhost:5432/test_db'
 const env={PATH:'/usr/bin',NODE_ENV:'test',ATI_TOKEN:'secretATI',OSRM_URL:'privateOSRM',PAYMENT_TOKEN:'paymentsecret',DATABASE_URL:'foreignurl'}
 const files=['ok.test.mjs','payment-ledger.test.mjs','db-backup.test.mjs','route-crew-postgres.test.mjs','route-preparation-postgres.test.mjs']
@@ -191,5 +191,27 @@ test('baseline diagnostics compare normalized file and error, not shifted line n
  const old='a.ts(1,2): error TS7006: bad\n', now='a.ts(10,3): error TS7006: bad\nb.ts(2,1): error TS2339: new\n'
  const result=compareTscBaseline(now,Buffer.from(old).toString('base64'),'available')
  assert.match(result,/Baseline диагностик: 1; текущих: 2; отсутствуют на baseline: 1/);assert.match(result,/b\.ts/);assert.doesNotMatch(result,/a\.ts/)
- assert.match(compareTscBaseline(now,'','failed'),/не получен/)
+ assert.match(compareTscBaseline(now,'','failed'),/не получен/);assert.match(compareTscBaseline(now,'','available'),/Baseline диагностик: 0; текущих: 2/)
+})
+
+
+test('SQL suites require local scratch_suites, prove emptiness and run each requested file',async()=>{
+ const calls=[],reports=[],runner=async c=>{calls.push(c);return {code:0,output:'ok'}},report='| Шаг | Статус | Время, мс |\n| 9. Итог | PASS | 0 |\n'
+ const opts={env,runner,readReport:async()=>report,writeReport:async(p,s)=>reports.push(s),reportPath:'fake'}
+ let result=await runSqlSuites({...opts,url:'postgresql://u:p@remote/scratch_suites'});assert.equal(result.error,'scratch_suites_local_only');assert.equal(calls.length,0)
+ result=await runSqlSuites({...opts,url:'postgresql://u:p@127.0.0.1/scratch_test'});assert.equal(result.error,'scratch_suites_local_only');assert.equal(calls.length,0)
+ const target='postgresql://u:longfakepassword@127.0.0.1/scratch_suites';result=await runSqlSuites({...opts,url:target})
+ assert.equal(result.ok,true);assert.equal(calls.filter(c=>c.step==='7b').length,7);assert.equal(calls.filter(c=>c.step==='8b').length,3)
+ assert.ok(calls[0].args.includes('--to-empty'));assert.match(reports[0],/\| 7b\. SQL Node \| PASS \|/);assert.doesNotMatch(reports[0],/longfakepassword/)
+ for(const c of calls.filter(c=>c.step==='7b'))assert.equal(c.env.ROUTE_CREW_TEST_DATABASE_URL,target)
+})
+test('SQL suites refuse nonempty DB before executing tests',async()=>{
+ const calls=[];const result=await runSqlSuites({url:'postgresql://u:p@localhost/scratch_suites',env,runner:async c=>{calls.push(c);return {code:2,output:'not empty'}},readReport:async()=>'| 9. Итог | PASS | 0 |\n',writeReport:async()=>{}})
+ assert.equal(result.ok,false);assert.equal(calls.length,1);assert.equal(result.rows[1].status,'SKIP')
+})
+
+test('a known file failing for a different reason reports both improvement and new failure',()=>{
+ const rows=compareFailures([],[],{isolation:['clients.test.ts'],isolationPrior:{'clients.test.ts':false}},['clients.test.ts'])
+ const statuses=rows.filter(x=>x.name==='clients.test.ts').map(x=>x.status)
+ assert.ok(statuses.some(x=>x.startsWith('ожидаемое улучшение')));assert.ok(statuses.some(x=>x.startsWith('НОВОЕ падение')))
 })
