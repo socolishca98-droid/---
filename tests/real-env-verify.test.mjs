@@ -39,7 +39,7 @@ test('guard runs before preparation, runner and report',async()=>{
 })
 test('steps continue after failure, sanitization applies to every invocation, report redacts credentials',async()=>{
  const h=harness({run:async x=>x.step===3?{code:1,output:`failure ${local} pa@ss secretATI`}:x.step===5?{code:2,output:'a.ts(1,1): error TS1234: bad\na.ts(1,1): error TS1234: bad'}:{code:0,output:'ok'}})
- const r=await runVerification(h.opts);assert.equal(r.steps.find(x=>x.name.startsWith('3.')).status,'FAIL');assert.ok(h.calls.some(x=>x.step===8))
+ const r=await runVerification(h.opts);assert.equal(r.steps.length,9);assert.equal(r.steps.find(x=>x.name.startsWith('3.')).status,'FAIL');assert.ok(h.calls.some(x=>x.step===8));assert.ok(h.calls.map(x=>x.step).every((n,i,a)=>i===0||n>=a[i-1]))
  for(const call of h.calls){for(const key of ['ATI_TOKEN','OSRM_URL','PAYMENT_TOKEN'])assert.equal(call.env[key],undefined);assert.equal(call.env.OSRM_PUBLIC,'off');if(call.step<6)assert.equal(call.env.DATABASE_URL,undefined)}
  assert.equal(h.reports.length,1);assert.doesNotMatch(h.reports[0].s,/pa%40ss|pa@ss|secretATI|foreignurl/);assert.match(r.steps.find(x=>x.name.startsWith('5.')).output,/Диагностик: 2/)
 })

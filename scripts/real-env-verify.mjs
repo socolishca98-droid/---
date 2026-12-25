@@ -76,7 +76,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  try{
  // A copied schema with a literal dummy SQLite URL prevents Prisma reading a
  // real DB URL from .env during generation/validation (steps 3-4).
- if(prepareSchema){tmpschema=await prepareSchema()}else{mkdirSync(path.join(ROOT,'artifacts'),{recursive:true});tmp=mkdtempSync(path.join(ROOT,'artifacts/real-env-schema-'));tmpschema=path.join(tmp,'schema.prisma');const raw=readFileSync(path.join(ROOT,'prisma/schema.prisma'),'utf8');writeFileSync(tmpschema,raw.replace(/url\s*=\s*env\("DATABASE_URL"\)/,'url = "file:./throwaway.db"'))}
+ if(prepareSchema){tmpschema=await prepareSchema()}else{mkdirSync(path.join(ROOT,'artifacts'),{recursive:true});tmp=mkdtempSync(path.join(ROOT,'artifacts/real-env-schema-'));tmpschema=path.join(tmp,'schema.prisma');const raw=readFileSync(path.join(ROOT,'prisma/schema.prisma'),'utf8');const isolated=raw.replace(/url\s*=\s*env\("DATABASE_URL"\)/,'url = "file:./throwaway.db"');if(isolated===raw)throw Error('cannot safely isolate schema URL');writeFileSync(tmpschema,isolated)}
  await section('1. Окружение',async()=>{const n=await execute(1,process.execPath,['--version']),npm=await execute(1,'npm',['--version']),git=await execute(1,'git',['rev-parse','HEAD']);return {status:n.code||npm.code||git.code?'FAIL':'PASS',output:`Дата: ${new Date(clock()).toISOString()}\nNode: ${n.output.trim()}\nnpm: ${npm.output.trim()}\nHEAD: ${git.output.trim()}`}})
  await section('2. Установка',async()=>{if(skipInstall)return {status:'SKIP',output:'--skip-install'};const r=await execute(2,'npm',['ci','--ignore-scripts']);return {status:r.code?'FAIL':'PASS',output:r.code?tail40(r.output):'npm ci --ignore-scripts завершён'}})
  const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
@@ -122,7 +122,9 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   return {status:r.code||isolation.code?'FAIL':'PASS',output:r.code||isolation.code?`Основной набор:\n${tail40(r.output)}\nИзоляция:\n${tail40(isolation.output)}`:combined.split(/\r?\n/).slice(-8).join('\n')}
  })
  }finally{if(tmp)rmSync(tmp,{recursive:true,force:true})}
+ const summaryStarted=clock()
  const comparison=nodeExecuted&&vitestExecuted?compareFailures(nodeFailures,vitestFailures,{node:nodeObserved,vitest:vitestObserved}):[]
+ steps.push({name:'9. Итог',status:comparison.length?'PASS':'FAIL',ms:Math.max(0,clock()-summaryStarted),output:comparison.length?'Сравнение с известными ошибками включено в отчёт.':'Нет достаточных результатов для сравнения.'})
  const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,`База: ${maskUrl(url)}`,'','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные и новые ошибки','',...comparison.map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
  for(const s of steps){if(!s.output)continue;lines.push(`## ${s.name}`,'```',s.output,'```','')}
  let report=redact(lines.join('\n'));const reportLines=report.split('\n');if(reportLines.length>200)report=reportLines.slice(0,198).join('\n')+'\n\nОтчёт сокращён до 200 строк; часть вывода не включена.\n'
