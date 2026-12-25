@@ -329,3 +329,77 @@ R1: отменено прежнее требование сравнивать с
 ### R4 — порядок одноразового стенда
 
 В Actions после `db push` и чистого diff скрипт удаляет объекты, созданные пятью SQL build, включая marker-таблицы и отдельные индексы/функцию; далее два прохода по порядку. Расхождение последующих diff — находка, не подтверждение корректности SQL. Предыдущее утверждение о блокере `VehicleExpense` **ОТМЕНЕНО R4**; сам SQL без marker по-прежнему отказывает, но R4 удаляет эту таблицу до его запуска. Локальная команда владельца **ОТМЕНЕНА v10**; статус Actions и SQL смотреть в Summary, см. runbook. В песочнице реальные Docker/SQL/Prisma не запускались. Флаги маршрутизации выключены, принятый пересчёт использует восстановленные счётчики. Проверка сети driver-isolation использует моки и не является браузером или HTTP.
+
+## Находки стенда
+
+| Шаг | Находка | Файл:строка | Статус / коммит |
+|---|---|---|---|
+| 3, 4, 6b | До исправления Prisma P1012: два индекса получали одно усечённое до PostgreSQL 63 байт имя | `prisma/schema.prisma:149,151` | Исправлено явными `map`, `e0a7cae`; PostgreSQL и SQLite validate PASS |
+| 5 | После успешного generate осталось 2 диагностики, ранее было 241 | `lib/routing/candidate-discovery.ts:42`, `lib/routing/client.ts:422` | Baseline: 0; исправлено type-only, `95ea5b0`; Actions: текущих 0 |
+| 6a–6f | Пустота, db push и diff 6c прошли; пять build SQL применены дважды; 6e и 6f — находки | `scripts/real-env-verify.mjs` | На `e0a7cae` PASS; расхождение ниже — нужно решение, не исполнять diff |
+| 7 | Synthetic 13b требовал заранее существующий каталог для записи артефакта | `tests/availability-abc-economic-paths-13b.test.mjs:91` | Исправлено созданием каталога `5c89735`; assertions и расчёты не менялись |
+| 7 | Два payment-ledger файла: Node strip-only не поддерживает parameter property; pricing — после generate другая ошибка `Cannot redefine property: prisma` | `lib/payments/ledger.ts:28`, `tests/pricing-estimate.test.mjs:626` | Не исправлено; разные причины не считать одной прежней ошибкой |
+| 8 | После generate прежняя ошибка Prisma Client исчезла во всех 12 isolation-файлах; в четырёх обнаружены другие assertion failures | `__tests__/isolation/{orders-process,route-estimate,route-prepare,routing-assistant}.test.ts` | Требуется отдельная диагностика, assertions не ослаблялись |
+
+### Блокеры слияния
+
+- До `e0a7cae` ветка не проходила Prisma generate; теперь это подтверждено только на отдельном стенде.
+- `next.config.mjs` содержит `typescript.ignoreBuildErrors: false`; после исправления Actions сообщает baseline 0 и текущих 0 диагностик.
+- Новые причины падений isolation и pricing, падающий SQL-набор route-preparation и расхождения схемы требуют решения.
+- Preview PR #60 не открывать, main не сливать, пока доступ preview и условия сборки к production не проверены.
+
+### Полный diff 6e на `e0a7cae` — не выполнять
+
+```sql
+-- DropForeignKey
+ALTER TABLE "PaymentLedgerEntry" DROP CONSTRAINT "PaymentLedgerEntry_organizationId_orderId_fkey";
+-- DropForeignKey
+ALTER TABLE "PaymentLedgerReview" DROP CONSTRAINT "PaymentLedgerReview_organizationId_orderId_fkey";
+-- DropForeignKey
+ALTER TABLE "PaymentLedgerState" DROP CONSTRAINT "PaymentLedgerState_organizationId_orderId_fkey";
+-- DropForeignKey
+ALTER TABLE "PaymentLedgerVoid" DROP CONSTRAINT "PaymentLedgerVoid_organizationId_orderId_targetEventId_fkey";
+-- DropIndex
+DROP INDEX "Order_organizationId_id_ledger_key";
+-- AlterTable
+ALTER TABLE "AssistantDraft" ALTER COLUMN "updatedAt" DROP DEFAULT;
+-- DropTable
+DROP TABLE "PaymentLedgerCorrectionMigration";
+-- DropTable
+DROP TABLE "PaymentLedgerEntry";
+-- DropTable
+DROP TABLE "PaymentLedgerMigration";
+-- DropTable
+DROP TABLE "PaymentLedgerReview";
+-- DropTable
+DROP TABLE "PaymentLedgerState";
+-- DropTable
+DROP TABLE "PaymentLedgerVoid";
+-- DropTable
+DROP TABLE "VehicleExpenseMigration";
+```
+
+| Операция diff 6e | Классификация |
+|---|---|
+| `PaymentLedgerEntry_organizationId_orderId_fkey` DROP | Требует решения |
+| `PaymentLedgerReview_organizationId_orderId_fkey` DROP | Требует решения |
+| `PaymentLedgerState_organizationId_orderId_fkey` DROP | Требует решения |
+| `PaymentLedgerVoid_organizationId_orderId_targetEventId_fkey` DROP | Требует решения |
+| `Order_organizationId_id_ledger_key` DROP | Требует решения |
+| `AssistantDraft.updatedAt` DROP DEFAULT | Требует решения |
+| `PaymentLedgerCorrectionMigration` DROP TABLE | Требует решения |
+| `PaymentLedgerEntry` DROP TABLE | Требует решения |
+| `PaymentLedgerMigration` DROP TABLE | Требует решения |
+| `PaymentLedgerReview` DROP TABLE | Требует решения |
+| `PaymentLedgerState` DROP TABLE | Требует решения |
+| `PaymentLedgerVoid` DROP TABLE | Требует решения |
+| `VehicleExpenseMigration` DROP TABLE | Требует решения |
+
+Все четыре удаления FK, удаление индекса `Order`, изменение default и каждое из семи удалений таблиц **требуют решения**: это расхождение объектов build-SQL с Prisma schema, а не разрешение удалять данные или защитные ограничения. Комментарии `-- DropForeignKey`, `-- DropIndex`, `-- AlterTable` и `-- DropTable` лишь описывают следующие строки, сами по себе безвредны. Никакие пять build SQL не упали на этом проходе: обе последовательности 6d прошли. Diff 6f дополнительно предлагает переименовать два FK и семь индексов черновика; полный текст — в отчёте PR. Результаты стенда на одноразовой БД не заменяют проверку на реальных данных и production.
+
+
+### SQL-наборы после 6f
+
+На `88077ac` отдельная `scratch_suites` прошла проверку пустоты. Все три Vitest-набора — PASS; шесть из семи Node-наборов — PASS, включая оба payment-ledger после исправления тестового loader. `route-preparation-postgres.test.mjs:367` — FAIL: fixture на строке 324 задаёт трём грузам `ESTIMATED`, текущий сервис возвращает их как unpriced и не строит ожидаемый план. Изменение fixture или договорённости о поведении требует отдельного решения; assertions и build SQL не менялись. Полный текст — в комментарии PR.
+
+Isolation после generate: `orders-process:810` ожидал success, получил false; `route-estimate:1042` ожидал 200, получил 422; `route-prepare:47,99` ожидал 200/`load_changed`, получил 409/`confirmation_required`; `routing-assistant:206,243,305,431` получил иные результаты по доступности контакта. Причина этих расхождений отдельно не установлена, assertions не менялись.

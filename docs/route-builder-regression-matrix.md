@@ -244,3 +244,15 @@ A4, изолированные экспорты baseline и `c7c68d1`, посл�
 ### Итог после CSV (`8294ead`)
 
 После подготовки каталога синтетических артефактов, заново последовательно отдельными процессами: baseline **118 pass / 3 fail / 7 SQL/DB skipped**, CSV-версия **181 pass / 3 fail / 7 skipped**, переходов baseline pass → current fail **0**, timeout **0**. Vitest после обоих Node-наборов, baseline/current: **75 файлов pass / 1 fail**, соответственно **792/794 теста pass**; общий fail — отсутствует `.prisma/client/default`. Три общих Node-fail не менялись. Выборочные тесты импорта и flag audit — **17/17**. Проверка типов без generated Prisma Client: по 240 ошибок в каждом дереве, новые относительно baseline только две TS2305 из-за отсутствующего `Prisma` в `ati-client.ts` и `boards-observation.ts`, исчезли две TS7006 в `scripts/mass-check.ts`; успешный typecheck не доказан.
+
+## v11 — дополнительные проверки
+
+| Проверка | Назначение | Граница |
+|---|---|---|
+| `__tests__/schema-constraint-names.test.mjs` | PostgreSQL-имена индексов, unique, relation и имена draft; старый P1012 воспроизводится на исходной схеме | Статический разбор, не замена Prisma validate |
+| `tests/real-env-comment.test.mjs` | Маркер, части комментария, маскирование и пропуск fork | Fake GitHub API |
+| `tests/real-env-verify.test.mjs` | Fake runner R4, известные/новые причины, отдельная scratch_suites | Реальный SQL только в Actions |
+| `tests/real-env-offline-guard.test.mjs` | Блокирование внешнего TCP тестовых Node-процессов | Не доказывает политику всей сети runner |
+| `tests/availability-abc-economic-paths-13b.test.mjs` | Synthetic: каталог диагностического артефакта создаётся самим тестом | Assertions и ожидаемая экономика не менялись |
+
+Actions #1 `252fe4b`: P1012, отчёт прочитан через PR. #2 `e0a7cae`: generate/validate и 6a–6f PASS, 6e/6f — находки. #3 `29b9d01`: попытка baseline, результат сравнения недоступен. #4 `5c89735`: 13b прошёл, baseline ещё не отображён. #5 `caccf02`: baseline 0, текущих 2; SQL-наборы выполнены. #6 `95ea5b0`: baseline/current tsc 0. #7 `88077ac`: SQL harness использует compiled файлы, 6/7 Node и 3/3 Vitest SQL-наборов PASS; route-preparation FAIL на fixture с оценочными ставками. Стенд не заменяет реальные данные и production.
