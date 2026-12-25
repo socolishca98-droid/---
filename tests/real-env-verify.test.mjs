@@ -161,3 +161,13 @@ test('Docker cleanup runs on failure, timeout and SIGINT',async()=>{
   assert.equal(signals.listenerCount('SIGINT'),0);assert.equal(signals.listenerCount('SIGTERM'),0)
  }
 })
+
+test('summary file uses the same sanitized step table and CI report-only distinguishes findings from setup errors',async()=>{
+ const h=harness({run:async x=>x.step===5?{code:1,output:'bad test diagnostic'}:{code:0,output:'ok'}})
+ const output=[],errors=[]
+ const code=await main([`--database-url=${local}`,'--ci-report-only','--summary-file=summary.md'],env,{log:x=>output.push(x),error:x=>errors.push(x)},h.opts)
+ assert.equal(code,0);assert.equal(h.reports.length,2);assert.equal(h.reports[1].p,'summary.md');assert.match(h.reports[1].s,/\| 5\. TypeScript \| FAIL \|/)
+ assert.doesNotMatch(JSON.stringify([h.reports,output,errors]),/pa%40ss|pa@ss|secretATI/)
+ const blocked=harness();assert.equal(await main([`--database-url=${local}`,'--ci-report-only'],{...env,NODE_ENV:'production'},{log(){},error(){}},blocked.opts),2);assert.deepEqual(blocked.calls,[])
+ assert.equal(await main([`--database-url=${local}`,'--summary-file='],env,{log(){},error(){}},blocked.opts),2)
+})

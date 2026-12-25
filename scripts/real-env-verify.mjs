@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Owner-only diagnostic. Never run the real mode from the agent sandbox.
+// Isolated diagnostic for CI. Never run the real mode from the agent sandbox.
 import {spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import {createServer} from 'node:net'
@@ -112,7 +112,7 @@ export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000,in
  })
 }
 function tail40(text){return String(text).split(/\r?\n/).slice(-40).map(x=>x.slice(0,500)).join('\n')}
-export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),writeReport,prepareSchema,clock=()=>Date.now(),signal}={}){
+export async function runVerification({url,acknowledgeRemote=false,env=process.env,skipInstall=false,withSqlSuites=false,runner=spawnRunner,files,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),summaryPath,writeReport,prepareSchema,clock=()=>Date.now(),signal}={}){
  const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??'',acknowledgeRemote});if(!guard.ok)return {ok:false,error:guard.reason,steps:[]}
  const safe=scrubEnv(env),redact=makeRedactor(url,env),steps=[];let nodeFailures=[],vitestFailures=[],nodeObserved=[],vitestObserved=[],sqlSafe=false,vitestExecuted=false,nodeExecuted=false
  const execute=async(step,command,args,extra={},cwd=ROOT,input)=>{if(signal?.aborted)throw Error('interrupted');let result;try{result=await runner({step,command,args,env:{...safe,...extra},cwd,input,signal})}catch(e){if(signal?.aborted)throw e;result={code:1,output:String(e)}}if(signal?.aborted)throw Error('interrupted');return {code:result?.code??1,output:redact(result?.output??'')}}
@@ -198,7 +198,9 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,`База: ${maskUrl(url)}`,'','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные и новые ошибки','',...comparison.map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
  for(const s of steps){if(!s.output)continue;lines.push(`## ${s.name}`,'```',s.output,'```','')}
  const report=redact(lines.join('\n'))
- if(writeReport)await writeReport(reportPath,report);else{mkdirSync(path.dirname(reportPath),{recursive:true});writeFileSync(reportPath,report)}
+ const write=writeReport??(async(p,text)=>{mkdirSync(path.dirname(p),{recursive:true});writeFileSync(p,text)})
+ await write(reportPath,report)
+ if(summaryPath){const table=['| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),''].join('\n');await write(summaryPath,redact(table))}
  return {ok:steps.every(s=>s.status==='PASS'||s.status==='SKIP'),steps,nodeFailures,vitestFailures,comparison,report}
 }
 export async function availablePort(){
@@ -258,17 +260,19 @@ async function dockerVerification(env,flags,io,deps){
  return cleanupFailed?1:exit
 }
 export async function main(args,env=process.env,io={log:console.log,error:console.error},deps={}){
- const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db','--start-docker'])
- if([...flags].some(x=>!allowed.has(x))||args.some(x=>!x.startsWith('--'))||args.some(x=>x.includes('=')&&!x.startsWith('--database-url='))){io.error('Неизвестный аргумент.');return 2}
- const urls=args.filter(x=>x.startsWith('--database-url=')),useDocker=flags.has('--start-docker')
+ const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db','--start-docker','--ci-report-only'])
+ if([...flags].some(x=>!allowed.has(x))||args.some(x=>!x.startsWith('--'))||args.some(x=>x.includes('=')&&!x.startsWith('--database-url=')&&!x.startsWith('--summary-file='))){io.error('Неизвестный аргумент.');return 2}
+ const urls=args.filter(x=>x.startsWith('--database-url=')),summaries=args.filter(x=>x.startsWith('--summary-file=')),useDocker=flags.has('--start-docker')
+ if(summaries.length>1||(summaries.length===1&&!summaries[0].slice('--summary-file='.length))||(useDocker&&(summaries.length||flags.has('--ci-report-only')))){io.error('Некорректные параметры отчёта.');return 2}
+ const summaryPath=summaries.length?summaries[0].slice('--summary-file='.length):undefined
  if((useDocker&&urls.length)||(!useDocker&&urls.length!==1)){io.error('Выберите ровно один из --start-docker и --database-url.');return 2}
  const url=useDocker?'postgresql://postgres:placeholder@127.0.0.1:5432/scratch_test':urls[0].slice('--database-url='.length)
  const ack=flags.has('--i-know-this-is-a-throwaway-db'),guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??'',acknowledgeRemote:ack})
  if(!guard.ok){io.error(`Отказ защиты: ${guard.reason}.`);return 2}
  if(flags.has('--dry-run')){if(useDocker)io.log('Docker: version → run postgres:16 → pg_isready → проверка → stop → rm (dry-run).');for(const line of DRY_RUN_PLAN)io.log(line);return 0}
  if(useDocker)return await dockerVerification(env,flags,io,deps)
- const r=await runVerification({...deps,url,acknowledgeRemote:ack,env,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites')})
- io.log(`Отчёт: ${deps.reportPath??'artifacts/real-env-report.md'}; ${r.ok?'PASS':'есть ошибки или ограничения'}`);return r.ok?0:1
+ const r=await runVerification({...deps,url,acknowledgeRemote:ack,env,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites'),summaryPath})
+ io.log(`Отчёт: ${deps.reportPath??'artifacts/real-env-report.md'}; ${r.ok?'PASS':'есть ошибки или ограничения'}`);return r.ok||flags.has('--ci-report-only')&&r.steps.length===9?0:1
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)main(process.argv.slice(2)).then(code=>{process.exitCode=code}).catch(()=>{console.error('Ошибка проверки; подробности не выведены во избежание утечки секретов.');process.exitCode=1})
