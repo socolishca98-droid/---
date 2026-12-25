@@ -57,11 +57,15 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          # Read only from the disposable service's postmaster process, without
-          # printing the value. Register it with the Actions log masker first.
-          password="$(docker exec --user postgres "$POSTGRES_CONTAINER" sh -c 'tr "\\0" "\\n" < /proc/1/environ | sed -n "s/^POSTGRES_PASSWORD=//p"')"
-          test -n "$password"
+          # Rotate the disposable role via the container's trusted local socket.
+          # Never display the generated value or the SQL sent on stdin.
+          password="$(openssl rand -hex 32)"
+          test -n "$password" || { echo '::error::Cannot create disposable credential'; exit 1; }
           echo "::add-mask::$password"
+          if ! printf "ALTER ROLE postgres PASSWORD '%s';\n" "$password" | docker exec -i --user postgres "$POSTGRES_CONTAINER" psql -U postgres -d scratch_test -v ON_ERROR_STOP=1 >/dev/null; then
+            echo '::error::Cannot initialize disposable PostgreSQL credential'
+            exit 1
+          fi
           node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" --ci-report-only --summary-file=artifacts/real-env-summary.md
       - name: Publish summary
         if: always()
@@ -72,6 +76,20 @@ jobs:
           else
             echo 'Отчёт не создан: проверьте шаги job и его журнал.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Publish report annotations
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path('artifacts/real-env-report.md')
+          if p.is_file():
+              text = p.read_text(encoding='utf-8')
+              chunks = [text[i:i+24000] for i in range(0, len(text), 24000)]
+              for i, chunk in enumerate(chunks, 1):
+                  safe = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print(f'::notice title=real-env-report {i} of {len(chunks)}::{safe}')
+          PYCODE
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
