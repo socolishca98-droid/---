@@ -1,0 +1,50 @@
+// Local HTTP exercise only. Caller must have validated the disposable database.
+import {spawn} from 'node:child_process'
+import path from 'node:path'
+import {createServer} from 'node:net'
+export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[]}) {
+ const target=new URL(env.DATABASE_URL)
+ if(!['v16','v16baseline','v16flags'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/scratch_oldschema'||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
+ port ??= await new Promise((resolve,reject)=>{const socket=createServer();socket.once('error',reject);socket.listen(0,'127.0.0.1',()=>{const selected=socket.address().port;socket.close(error=>error?reject(error):resolve(selected))})})
+ const results=[],origin=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:root,env,stdio:'ignore'})
+ let serverError=false;server.on('error',()=>{serverError=true})
+ try {
+  let ready=false
+  for(let i=0;i<45;i++){if(serverError||server.exitCode!==null)break;try{await fetch(origin+'/login',{redirect:'manual',signal:AbortSignal.timeout(1000)});ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
+  if(!ready)return [{method:'START',path:'/login',status:0,error:'сервер не запустился'}]
+  let csrf='',cookies=new Map()
+  const request=async(method,pathname,body)=>{
+   const headers={};if(cookies.size)headers.cookie=[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
+   if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf}
+   try {
+    const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
+    for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
+    let data={};if((res.headers.get('content-type')??'').includes('application/json'))data=await res.json()
+    const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&res.status>=400?data.message:''
+    results.push({method,path:pathname,status:res.status,error:error.replaceAll(password,'[скрыто]')})
+    return {status:res.status,data}
+   }catch{results.push({method,path:pathname,status:0,error:'HTTP недоступен'});return {status:0,data:{}}}
+  }
+  await request('GET','/login')
+  const token=await request('GET','/api/auth/csrf');csrf=token.data.csrfToken??''
+  const login=await request('POST','/api/auth/login',{email:`${prefix}@example.invalid`,password})
+  if(login.status!==200||login.data.success!==true){results.push({method:'СКИП',path:'authenticated',status:0,error:'вход не прошёл'});return results}
+  for(const check of checks)await request(check.method,check.path,check.body)
+  if(!full)return results
+  for(const p of ['/api/vehicles','/api/drivers','/api/clients','/api/orders','/api/routes','/api/payments','/api/reports'])await request('GET',p)
+  for(const p of ['/lm','/lm/fleet','/lm/drivers','/lm/clients','/lm/orders','/lm/routes','/lm/routes/assistant','/lm/payments','/lm/reports'])await request('GET',p)
+  await request('POST','/api/logist/routing/plan',{source:'ati',selectedIds:[`${prefix}-cache`],vehicleId:`${prefix}-vehicle`,start:{city:'Ярославль',point:{lat:57.626,lng:39.884}},startRadiusKm:100,detourKm:150})
+  const prep=await request('POST','/api/routes/prepare',{items:[{source:'cache',id:`${prefix}-cache`,agreedPrice:75000,expectedCargo:{routeFrom:'Ярославль',routeTo:'Нижний Новгород',weight:4000,volume:15,truckType:'тент',loadingDate:null}}]})
+  const orderId=prep.data.orders?.[0]?.id
+  if(orderId){
+   const ops=[{kind:'load',orderId},{kind:'unload',orderId}],planRequest={orderIds:[orderId],vehicleId:`${prefix}-vehicle`,driverId:`${prefix}-driver`,operations:ops,returnToBase:true,maxHours:180,start:{label:'Ярославль',point:{lat:57.626,lng:39.884}}}
+   const estimate=await request('POST','/api/routes/estimate',planRequest)
+   if(estimate.data.success&&estimate.data.plan&&estimate.data.orderPlaces?.[orderId]){
+    const e=estimate.data.plan.economics,expectedQuote={revenue:Math.round(e.revenue),knownCostRub:Math.round(e.knownCostRub),netCommittedRub:Math.round(e.netCommittedRub),totalKm:Math.round(e.totalKm),status:e.status}
+    const expectedPoints=ops.map(op=>({...op,point:op.kind==='load'?estimate.data.orderPlaces[op.orderId].fromPoint:estimate.data.orderPlaces[op.orderId].toPoint}))
+    await request('POST','/api/routes',{orderIds:[orderId],vehicleId:`${prefix}-vehicle`,driverId:`${prefix}-driver`,manualRoute:{operations:ops,expectedPoints,expectedQuote,expectedWarnings:estimate.data.plan.warnings,returnToBase:true,maxHours:180,start:planRequest.start}})
+   }else results.push({method:'СКИП',path:'/api/routes',status:0,error:'предварительный расчёт не прошёл'})
+  }else results.push({method:'СКИП',path:'/api/routes/estimate и /api/routes',status:0,error:'подготовка не прошла'})
+  return results
+ } finally {server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null)return resolve();const timeout=setTimeout(resolve,3000);server.once('exit',()=>{clearTimeout(timeout);resolve()})})}
+}

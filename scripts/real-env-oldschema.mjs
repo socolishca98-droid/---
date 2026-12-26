@@ -1,13 +1,13 @@
 // v16 partial diagnostic: ONLY a disposable local scratch_oldschema database.
 // It intentionally reports FAIL until the complete baseline/flag/mutation HTTP
 // matrix is implemented. Never use this script against an existing database.
-import {spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
-import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync,symlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import pg from 'pg'
+import {exerciseOldSchemaHttp} from './real-env-oldschema-http.mjs'
 import {ROOT,buildObjects,dropBuildSql,makeRedactor,postgresSchema,scrubEnv,spawnRunner,validateTarget} from './real-env-verify.mjs'
 
 export function validateOldSchemaTarget(raw,env={}) {
@@ -29,8 +29,8 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
  const redact=makeRedactor(url,env),safe=scrubEnv(env)
  for(const key of Object.keys(safe))if(/^(ROUTE_|NEXT_PUBLIC_ROUTE_|VERCEL)/.test(key))delete safe[key]
  const db={DATABASE_URL:url,DIRECT_URL:url},guard=path.join(ROOT,'tests/support/offline-network-guard.cjs')
- const run=async(step,cmd,args,{input,extra={}}={})=>{
-  const result=await runner({step,command:cmd,args,input,cwd:ROOT,env:{...safe,...db,...extra},timeoutMs:900000})
+ const run=async(step,cmd,args,{input,extra={},cwd=ROOT}={})=>{
+  const result=await runner({step,command:cmd,args,input,cwd,env:{...safe,...db,...extra},timeoutMs:900000})
   return {code:result.code,output:redact(result.output??'')}
  }
  const logs=[];let tmp
@@ -55,50 +55,53 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   const buildOk=build.code===0&&required.every(x=>entries.includes(x))&&!/migration skipped|protection skipped/i.test(build.output)
   logs.push(`Production build ветки на старой схеме: ${buildOk?'PASS':'FAIL'}; deploy: ${entries.join(', ')||'нет'}`)
   if(!buildOk)throw Error(build.output.split('\n').slice(-35).join('\n'))
-  // Both disposable values remain in this process/child environment only.
+  // Disposable credentials are never printed. Two tenants use the same old
+  // schema so neither scenario can mutate the other tenant's fixture.
   const secret=randomBytes(32).toString('hex'),password=randomBytes(24).toString('hex')
-  const seeded=await run('11-seed',process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{V16_TEST_PASSWORD:password,NODE_OPTIONS:`--require=${guard}`}})
-  if(seeded.code)throw Error('Тестовые данные: FAIL (seed не завершился)')
-  logs.push('Тестовые данные созданы только в scratch_oldschema: PASS')
-  const server=spawn(process.execPath,[path.join(ROOT,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p','31487'],{cwd:ROOT,env:{...safe,...db,NODE_ENV:'production',AUTH_SECRET:secret,NODE_OPTIONS:`--require=${guard}`},stdio:'ignore'})
-  try {
-   let response
-   for(let i=0;i<45;i++) {if(server.exitCode!==null)break;try{response=await fetch('http://127.0.0.1:31487/login',{redirect:'manual',signal:AbortSignal.timeout(1000)});break}catch{await new Promise(r=>setTimeout(r,1000))}}
-   if(!response)throw Error('next start /login: FAIL (не удалось запустить)')
-   logs.push(`GET /login: HTTP ${response.status}`)
-   let csrf='',cookies=new Map()
-   const request=async(method,pathname,body)=>{
-    const headers={};if(cookies.size)headers.cookie=[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
-    if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf}
-    try {
-     const res=await fetch('http://127.0.0.1:31487'+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
-     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
-     const content=res.headers.get('content-type')??'';let data={};if(content.includes('application/json'))data=await res.json()
-     const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&res.status>=400?data.message:''
-     logs.push(`${method} ${pathname}: HTTP ${res.status}${error?'; ошибка: '+error:''}`)
-     return {status:res.status,data}
-    }catch{logs.push(`${method} ${pathname}: HTTP недоступен`);return {status:0,data:{}}}
-   }
-   const token=await request('GET','/api/auth/csrf');csrf=token.data.csrfToken??''
-   const login=await request('POST','/api/auth/login',{email:'v16@example.invalid',password})
-   if(login.status===200&&login.data.success===true){
-    for(const p of ['/api/vehicles','/api/drivers','/api/clients','/api/orders','/api/routes','/api/payments','/api/reports'])await request('GET',p)
-    for(const p of ['/lm','/lm/fleet','/lm/drivers','/lm/clients','/lm/orders','/lm/routes','/lm/routes/assistant','/lm/payments','/lm/reports'])await request('GET',p)
-    await request('POST','/api/logist/routing/plan',{source:'ati',selectedIds:['v16-cache'],vehicleId:'v16-vehicle',start:{city:'Ярославль',point:{lat:57.626,lng:39.884}},startRadiusKm:100,detourKm:150})
-    const prep=await request('POST','/api/routes/prepare',{items:[{source:'cache',id:'v16-cache',agreedPrice:75000,expectedCargo:{routeFrom:'Ярославль',routeTo:'Нижний Новгород',weight:4000,volume:15,truckType:'тент',loadingDate:null}}]})
-    const orderId=prep.data.orders?.[0]?.id
-    if(orderId){
-     const ops=[{kind:'load',orderId},{kind:'unload',orderId}],planRequest={orderIds:[orderId],vehicleId:'v16-vehicle',driverId:'v16-driver',operations:ops,returnToBase:true,maxHours:180,start:{label:'Ярославль',point:{lat:57.626,lng:39.884}}}
-     const estimate=await request('POST','/api/routes/estimate',planRequest)
-     if(estimate.data.success&&estimate.data.plan){
-      const e=estimate.data.plan.economics,expectedQuote={revenue:Math.round(e.revenue),knownCostRub:Math.round(e.knownCostRub),netCommittedRub:Math.round(e.netCommittedRub),totalKm:Math.round(e.totalKm),status:e.status}
-      const expectedPoints=ops.map(op=>({...op,point:op.kind==='load'?estimate.data.orderPlaces[op.orderId].fromPoint:estimate.data.orderPlaces[op.orderId].toPoint}))
-      await request('POST','/api/routes',{orderIds:[orderId],vehicleId:'v16-vehicle',driverId:'v16-driver',manualRoute:{operations:ops,expectedPoints,expectedQuote,expectedWarnings:estimate.data.plan.warnings,returnToBase:true,maxHours:180,start:planRequest.start}})
-     }else logs.push('POST /api/routes: не выполнен: предварительный расчёт не прошёл')
-    }else logs.push('POST /api/routes/estimate и POST /api/routes: не выполнены: подготовка не прошла')
-   } else logs.push('Защищённые HTTP-сценарии не выполнены: вход не прошёл.')
-  } finally {server.kill('SIGTERM')}
-  logs.push('НЕ ВЫПОЛНЕНО: HTTP приложения baseline, включённые флаги и полный пересчёт созданного рейса. Шаг 11 остаётся FAIL.')
+  const seed=async prefix=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,NODE_OPTIONS:`--require=${guard}`}})
+  const firstSeed=await seed('v16')
+  if(firstSeed.code)throw Error('Тестовые данные ветки: FAIL (seed не завершился)')
+  logs.push('Тестовые данные ветки созданы только в scratch_oldschema: PASS')
+  const appEnv={...safe,...db,NODE_ENV:'production',AUTH_SECRET:secret,NODE_OPTIONS:`--require=${guard}`}
+  const branch=await exerciseOldSchemaHttp({root:ROOT,env:appEnv,prefix:'v16',password})
+  const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.error?'; ошибка: '+r.error:''}`
+  logs.push('HTTP ветки:\n'+branch.map(format).join('\n'))
+
+  // Archive, never checkout/switch a branch. The baseline uses exactly the
+  // same lockfile and a temporary symlink to already installed dependencies.
+  const baseline=path.join(tmp,'baseline'),archive=path.join(tmp,'baseline.tar')
+  const archived=await run('11-baseline-archive','git',['archive','--format=tar','-o',archive,'2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c'])
+  if(archived.code)throw Error('Baseline исходники недоступны')
+  mkdirSync(baseline);const extracted=await run('11-baseline-extract','tar',['-xf',archive,'-C',baseline]);if(extracted.code)throw Error('Baseline архив не распакован')
+  if(readFileSync(path.join(ROOT,'package-lock.json'),'utf8')!==readFileSync(path.join(baseline,'package-lock.json'),'utf8'))throw Error('Baseline lockfile отличается; совместное использование зависимостей запрещено')
+  symlinkSync(path.join(ROOT,'node_modules'),path.join(baseline,'node_modules'),'dir')
+  const baselineSeed=await seed('v16baseline');if(baselineSeed.code)throw Error('Тестовые данные baseline: FAIL (seed не завершился)')
+  const oldBuild=await run('11-baseline-build','npm',['run','build'],{cwd:baseline,extra:{NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
+  const oldEntries=[...new Set([...oldBuild.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
+  if(oldBuild.code||!required.every(x=>oldEntries.includes(x))||/migration skipped|protection skipped/i.test(oldBuild.output))throw Error('Production build baseline: FAIL\n'+oldBuild.output.split('\n').slice(-25).join('\n'))
+  logs.push('Production build baseline на той же старой схеме: PASS')
+  const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:appEnv,prefix:'v16baseline',password})
+  logs.push('HTTP baseline:\n'+oldHttp.map(format).join('\n'))
+  const oldByKey=new Map(oldHttp.map(x=>[x.method+' '+x.path,x]))
+  const regressions=branch.filter(x=>{const prior=oldByKey.get(x.method+' '+x.path);return prior&&prior.status>=200&&prior.status<300&&(x.status<200||x.status>=300)})
+  logs.push('Сопоставление только реально выполненных статусов: '+(regressions.length?regressions.map(format).join('; '):'регрессий по сравнимым статусам не выявлено; пропуски не являются PASS'))
+  // Baseline Prisma generate used the shared dependencies; restore the branch
+  // client before running the branch server again.
+  const restore=await run('11-restore-client',process.execPath,[path.join(ROOT,'scripts/prisma-schema.mjs'),'generate'],{extra:{NODE_OPTIONS:`--require=${guard}`}})
+  if(restore.code)throw Error('Не удалось восстановить Prisma Client ветки')
+  const flagsSeed=await seed('v16flags');if(flagsSeed.code)throw Error('Тестовые данные флагов: FAIL (seed не завершился)')
+  const safeFlags={ROUTE_PRELIMINARY_MODE:'1',ROUTE_COMMERCIAL_MODE:'1',ROUTE_RATE_ESTIMATE:'1',ROUTE_LABOUR_ADVISORY:'1',ROUTE_LABOUR_ENFORCE:'1',ROUTE_LEG_RECALC:'1',ROUTE_LOGIST_ACTIONS:'1',ROUTE_MANUAL_IMPORT:'1'}
+  const flagRun=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,...safeFlags},prefix:'v16flags',password})
+  logs.push('HTTP с перечисленными флагами без новых таблиц (не является подтверждением безопасности): '+Object.keys(safeFlags).join(', ')+'\n'+flagRun.map(format).join('\n'))
+  const manual=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_ORDER_CONTACTS:'1'},prefix:'v16flags',password,full:false,checks:[
+    {method:'GET',path:'/api/orders/v16flags-order/manual-contact'},
+    {method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16flags-order'],contactableOnly:true,vehicleId:'v16flags-vehicle'}}]})
+  logs.push('HTTP с ROUTE_MANUAL_ORDER_CONTACTS=1:\n'+manual.map(format).join('\n'))
+  const stored=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_IMPORT:'1',ROUTE_MANUAL_IMPORT_STORE:'1'},prefix:'v16flags',password,full:false,checks:[{method:'GET',path:'/api/logist/routing/manual-import'}]})
+  logs.push('HTTP с ROUTE_MANUAL_IMPORT=1, ROUTE_MANUAL_IMPORT_STORE=1:\n'+stored.map(format).join('\n'))
+  const discovery=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ROUTE_PRELIMINARY_MODE:'1',ATI_BOARDS_OBSERVATIONS:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'ati',selectedIds:['v16flags-cache'],candidateScope:'ORG_CACHE_DISCOVERY',preliminaryMode:true}}]})
+  logs.push('HTTP discovery/observations в production NODE_ENV:\n'+discovery.map(format).join('\n'))
+  logs.push('НЕ ВЫПОЛНЕНО: изолированная HTTP-проверка каждого флага, реальная ATI-запись observations и пересчёт созданного рейса. Шаг 11 остаётся FAIL.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}
  const prior=readFileSync(reportPath,'utf8')
