@@ -443,3 +443,23 @@ Diff приведён целиком в разделе «Полный diff 6e» 
 Классификация SQL-only объектов не означает согласия на `db push`: таблицы ledger и миграционные маркеры используются raw SQL, но отсутствуют в Prisma schema. Примеры: `lib/payments/ledger-postgres.ts:25–96`, `lib/payments/ledger-overview.ts:26–29`, `scripts/deploy-payment-ledger.mjs:58–73`, `scripts/deploy-vehicle-expenses.mjs:30–36`. Это не Prisma-модели и они защищены запретом `db push` по существующей базе. В полном diff 6e также остаются FK ledger, индекс Order и default AssistantDraft; новая оценка каждого ещё не завершена.
 
 Воспроизведение всей SQL fixture in-memory, диагностика beam и production build 10b не завершены. Фактическое состояние последнего Actions определяется опубликованной таблицей, а не зелёным статусом job. Preview и merge запрещены.
+
+### v14: классификация каждого объекта 6e
+
+Это классификация обнаруженного diff, **не инструкция применять его**. Raw SQL-таблицы без Prisma-модели в смысле schema diff — «безвредное, но защищённое запретом db push»: их отсутствие в модели ожидаемо, но сами таблицы и данные функционально необходимы. `db push` к существующей базе запрещён.
+
+| Объект из 6e | Фактическое обращение / определение | Класс и последствия |
+|---|---|---|
+| FK `PaymentLedgerState_organizationId_orderId_fkey` | `prisma/deploy-migrations/2026-12-11-payment-ledger.postgres.sql:28–29`; `lib/payments/ledger-postgres.ts:25–31` | SQL-only связь ledger → Order; защищает принадлежность истории к заказу; удаление недопустимо. |
+| FK `PaymentLedgerEntry_organizationId_orderId_fkey` | SQL `2026-12-11-payment-ledger.postgres.sql:44–45`; `lib/payments/ledger-postgres.ts:49–65` | SQL-only связь события → состояния; удаление недопустимо. |
+| FK `PaymentLedgerReview_organizationId_orderId_fkey` | SQL `2026-12-11-payment-ledger.postgres.sql:57–58`; `lib/payments/ledger-postgres.ts:79–85` | SQL-only связь проверки → состояния; удаление недопустимо. |
+| FK `PaymentLedgerVoid_organizationId_orderId_targetEventId_fkey` | `prisma/deploy-migrations/2026-12-12-payment-ledger-corrections.postgres.sql:20–23`; `lib/payments/ledger-postgres.ts:68–76` | SQL-only связь отмены → события; удаление недопустимо. |
+| Индекс `Order_organizationId_id_ledger_key` | SQL `2026-12-11-payment-ledger.postgres.sql:17,29` | Уникальная составная цель FK, хотя `Order.id` сам уникален; SQL-only инфраструктура, не удалять. |
+| `AssistantDraft.updatedAt` default | БД: SQL `2026-12-14-assistant-draft.postgres.sql:12` — `CURRENT_TIMESTAMP`; `prisma/schema.prisma:1610` — `@updatedAt`, без `@default`; `app/api/logist/routing/draft/route.ts:69–70,78–80` | Реальное расхождение DDL. Prisma Client сам задаёт `@updatedAt` при создании и обновлении; DB default обслуживает вставку без значения вне Prisma. Удаление default не требуется для Prisma insert, но влияет на raw insert без `updatedAt`. |
+| `PaymentLedgerState` | `lib/payments/ledger-postgres.ts:25–34,90–96`; `lib/payments/ledger-overview.ts:26` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; рабочее состояние ledger. |
+| `PaymentLedgerEntry` | `lib/payments/ledger-postgres.ts:49–65`; `lib/payments/ledger-overview.ts:27,66` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; неизменяемые события платежей. |
+| `PaymentLedgerReview` | `lib/payments/ledger-postgres.ts:79–85` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; история проверки. |
+| `PaymentLedgerVoid` | `lib/payments/ledger-postgres.ts:68–76`; `lib/payments/ledger-overview.ts:29` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; корректировки. |
+| `PaymentLedgerMigration` | `scripts/deploy-payment-ledger.mjs:67–68`; SQL `2026-12-11-payment-ledger.postgres.sql:78–81` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; маркер версии. |
+| `PaymentLedgerCorrectionMigration` | `scripts/deploy-payment-ledger.mjs:69–71`; SQL `2026-12-12-payment-ledger-corrections.postgres.sql:29–32` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; маркер версии исправлений. |
+| `VehicleExpenseMigration` | `scripts/deploy-vehicle-expenses.mjs:30–36`; `prisma/deploy-migrations/2026-12-13-vehicle-expenses.postgres.sql:43–46` | Raw SQL-only без модели: безвредное расхождение, защищено запретом db push; маркер версии. |

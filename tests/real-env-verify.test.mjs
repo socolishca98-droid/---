@@ -254,7 +254,7 @@ test('baseline classifications distinguish known, new, regression and unavailabl
 test('10b allows only an empty, exact local fourth scratch DB and production only in build children',async()=>{
  const {runBuildProdCheck}=await import('../scripts/real-env-verify.mjs')
  const calls=[],writes=[]
- const runner=async c=>{calls.push(c);return {code:0,output:c.step.includes('before')||c.step.includes('after')?'[]':'ok'}}
+ const runner=async c=>{calls.push(c);return {code:0,output:c.step.includes('before')||c.step.includes('after')?'[]':c.step.startsWith('10b-build-')?['payment-ledger','vehicle-expenses','route-crew-uniqueness','assistant-draft'].map(x=>`[10b] deploy-entry deploy-${x}.mjs`).join('\n'):'ok'}}
  const base={env:{PATH:'/usr/bin',NODE_ENV:'test'},runner,readReport:async()=>'| 9. Итог | PASS | 0 |\n',writeReport:async(_p,s)=>writes.push(s),prepareSchema:async()=>'/tmp/schema.prisma'}
  const url='postgresql://u:secretfake@127.0.0.1:5432/scratch_buildprod'
  for(const bad of ['postgresql://u:p@remote/scratch_buildprod','postgresql://u:p@127.0.0.1/db','postgresql://u:p@localhost/scratch_build','postgresql://u:p@localhost/scratch_buildprod?host=remote'])
@@ -270,4 +270,6 @@ test('10b allows only an empty, exact local fourth scratch DB and production onl
  for(const c of calls){assert.equal(c.env.DATABASE_URL,url);assert.equal(c.env.DIRECT_URL,url)}
  for(const c of calls.filter(c=>c.step.startsWith('10b-build-'))){assert.equal(c.env.VERCEL_ENV,'production');assert.equal(c.env.NODE_ENV,undefined);assert.match(c.env.NODE_OPTIONS,/offline-network-guard/)}
  assert.doesNotMatch(writes[1],/secretfake|postgresql:\/\//)
+ const missing=await runBuildProdCheck({...base,url,runner:async c=>({code:0,output:c.step.includes('before')||c.step.includes('after')?'[]':'ok'})})
+ assert.equal(missing.ok,false);assert.match(missing.report,/Сборка 1: FAIL/)
 })

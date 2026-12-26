@@ -9,7 +9,10 @@ test('comment has fail verdict and splits into marked bounded parts',()=>{
  const report='| 2. Установка | FAIL | 1 |\n'+'a'.repeat(120001)
  const parts=commentParts(report,{sha:'abcdef012345',runId:'42'})
  assert.equal(parts.length,3);assert.ok(parts.every(x=>x.startsWith('<!-- real-env-verify -->\n')));assert.match(parts[0],/abcdef0.*КРАСНЫЙ \(1 FAIL-шагов\).*часть 1 из 3/)
- assert.match(commentParts('| 1. OK | PASS | 0 |',{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ/)
+ assert.match(commentParts('| 1. OK | PASS | 0 |',{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ.*неполная таблица/)
+ const complete=['1','2','3','4','5','6','7','8','9','7b','8b','10','10b'].map(n=>`| ${n}. OK | PASS | 0 |`).join('\n')
+ assert.match(commentParts(complete,{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ/)
+ assert.match(commentParts(complete.replace('| 10b. OK | PASS |','| 10b. OK | SKIP |'),{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ/)
 })
 test('publish deletes marked comments, redacts and skips fork',()=>{
  const dir=mkdtempSync(path.join(os.tmpdir(),'ci-comment-'));try{

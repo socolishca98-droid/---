@@ -296,3 +296,16 @@ Actions #1 `252fe4b`: P1012, отчёт прочитан через PR. #2 `e0a7
 | `preliminary-mutation-api.test.mjs`: любой cache с явной ставкой отвергался до транзакции | Явная ставка передаётся подготовке; реальные проверки TTL, совпадения груза и отсутствующей ставки проверяются отдельно | Решение руководителя v14: ставка, явно подтверждённая логистом, считается согласованной; цена из cache сама по себе не считается подтверждением. |
 | Старый `orders-process`: cache прямо в `POST /api/routes` создавал заказ | Тест сначала проверяет прямой отказ 409, затем готовит заказ с явной ставкой и включает его в рейс; проверки связи, владельца, статуса и исходного cache сохранены | Двухшаговый путь интерфейса: `sendRoute`, `app/lm/routes/assistant/page.tsx` (подтверждение и подготовка до отправки рейса). |
 | Фикстура двух грузов и обратки опиралась на неоднозначное `Order.clientContact` | Те же три заказа явно связаны с `Client` своей организации; номера, веса, ставки, география, assertions плана и сумм не изменены | Подтверждённый разрешённый источник телефона: старое поле не позволяет отличить исторический ATI-телефон. |
+
+### v14: шесть падений последнего v13 isolation
+
+Все шесть изменены коммитом `4256d4d` относительно baseline; номера исходных строк — в комментарии Actions v13 (`72f9ea5`).
+
+| Тест и строка | Дословная ошибка | Функция / решение | Было → стало |
+|---|---|---|---|
+| `orders-process.test.ts:810` | `expected false to be true` | `POST`, `app/api/routes/route.ts:649–662`: двухшаговая подготовка | Прямой cache → заказ через `prepare` с явной ставкой, затем рейс; все конечные assertions сохранены. PASS в v14 №1. |
+| `route-prepare.test.ts:47` | `expected 409 to be 200` | `POST`, `app/api/routes/prepare/route.ts`: убран безусловный отказ; `prepareOrders` проверяет TTL/снимок/ставку | Явная ставка отвергалась → подготовка допускается. PASS. |
+| `route-prepare.test.ts:99` | `expected 'confirmation_required' to be 'load_changed'` | `prepareOrders`, `lib/routing/prepare-orders.ts:86–103` | Безусловный отказ маскировал изменение → ошибка снимка имеет приоритет. PASS. |
+| `routing-assistant.test.ts:243` | `expected ... to contain 'телефоном'` | `planForOrganisation`, `lib/routing/service.ts:980–984` | Контакт не подтверждён → текст уточняет отсутствие доступного телефона, не раскрывая его. PASS. |
+| `routing-assistant.test.ts:305` | `expected false to be true` | `resolveRoutePhones`, `lib/routing/contactable.ts:19–20`; `POST`, `app/api/ati/loads/contacts/route.ts:99–127` | Старый телефон другой cache-строки → доступ без отдельной записи нажатия невозможен. FAIL; хранение provenance в действующей схеме не реализовано. |
+| `routing-assistant.test.ts:431` | `expected false to be true` | `loadPool`/`resolveRoutePhones`, `lib/routing/service.ts:579–592` | `chainNn`, `chainKazan`, `chainReturn` отсеивались по недоказанному источнику `Order.clientContact`; `chainNoPhone` тоже без контакта. Те же три заказа связаны с собственным Client, `chainNoPhone` остаётся исключённым; география/цены/массы и assertions не изменены. PASS. |

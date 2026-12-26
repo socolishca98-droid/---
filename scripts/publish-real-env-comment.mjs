@@ -8,7 +8,9 @@ import {makeRedactor} from './real-env-verify.mjs'
 export const MARKER='<!-- real-env-verify -->'
 export function commentParts(report,{sha,runId,max=60000}){
  const failures=[...report.matchAll(/^\|\s*\d+[a-z]?\.[^|]*\|\s*FAIL\s*\|/gmi)].length
- const verdict=failures?`КРАСНЫЙ (${failures} FAIL-шагов)`:'ЗЕЛЁНЫЙ (0 FAIL-шагов)'
+ const statuses=new Map([...report.matchAll(/^\|\s*(\d+[a-z]?)\.[^|]*\|\s*(PASS|FAIL|SKIP)\s*\|/gmi)].map(m=>[m[1].toLowerCase(),m[2].toUpperCase()]))
+ const missing=['1','2','3','4','5','6','7','8','9','7b','8b','10','10b'].filter(id=>statuses.get(id)!=='PASS')
+ const verdict=failures?`КРАСНЫЙ (${failures} FAIL-шагов)`:missing.length?`КРАСНЫЙ (неполная таблица: ${missing.join(', ')})`:'ЗЕЛЁНЫЙ (0 FAIL-шагов)'
  const chunks=Array.from({length:Math.max(1,Math.ceil(report.length/max))},(_,i)=>report.slice(i*max,(i+1)*max))
  return chunks.map((chunk,i)=>`${MARKER}\nreal-env-verify, коммит ${sha.slice(0,7)}, запуск ${runId}, ВЕРДИКТ: ${verdict}${chunks.length>1?` — часть ${i+1} из ${chunks.length}`:''}\n\n${chunk}`)
 }

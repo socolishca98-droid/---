@@ -27,3 +27,17 @@ test('cache lock repeats a strict TTL condition rather than trusting the earlier
  const {state,tx}=txFor(row());await assert.rejects(()=>prepareOrders(tx,input),e=>e instanceof PreparationError&&e.code==='load_changed')
  assert.equal(state.writes,1);assert.ok(state.where.expiresAt.gt instanceof Date);assert.equal(state.where.organizationId,'a')
 })
+test('missing explicit rate fails closed and a changed cargo takes precedence',async()=>{
+ const noRate={...input,items:[{...input.items[0],agreedPrice:undefined}]}
+ const untouched=txFor(row())
+ await assert.rejects(()=>prepareOrders(untouched.tx,noRate),e=>e instanceof PreparationError&&e.code==='confirmation_required')
+ assert.equal(untouched.state.writes,0)
+ const changed=txFor(row({weight:2}))
+ await assert.rejects(()=>prepareOrders(changed.tx,noRate),e=>e instanceof PreparationError&&e.code==='load_changed')
+ assert.equal(changed.state.writes,0)
+})
+test('estimated cache with a positive explicit rate reaches guarded locking',async()=>{
+ const {state,tx}=txFor(row({price:10,priceStatus:'ESTIMATED'}))
+ await assert.rejects(()=>prepareOrders(tx,input),e=>e instanceof PreparationError&&e.code==='load_changed')
+ assert.equal(state.writes,1)
+})

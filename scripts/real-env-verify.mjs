@@ -375,9 +375,11 @@ export async function runBuildProdCheck({url,env=process.env,runner=spawnRunner,
     let inventoriesOk=before.code===0
     for(let i=1;i<=2;i++){
      const build=await run(`10b-build-${i}`,'npm',['run','build'],{NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${path.join(ROOT,'tests/support/offline-network-guard.cjs')} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`})
-     builds.push(build.code===0)
      const entries=[...new Set([...build.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
-     logs.push(`Сборка ${i}: ${build.code?'FAIL':'PASS'}; вход в deploy-скрипты по выводу: ${entries.join(', ')||'не зафиксирован'}. Последние 80 строк:\n${build.output.split(/\r?\n/).slice(-80).join('\n')}`)
+     const required=['deploy-payment-ledger.mjs','deploy-vehicle-expenses.mjs','deploy-route-crew-uniqueness.mjs','deploy-assistant-draft.mjs']
+     const verified=build.code===0&&required.every(name=>entries.includes(name))&&!/migration skipped|protection skipped/i.test(build.output)
+     builds.push(verified)
+     logs.push(`Сборка ${i}: ${verified?'PASS':'FAIL'} (код ${build.code}); вход в deploy-скрипты по выводу: ${entries.join(', ')||'не зафиксирован'}. Последние 80 строк:\n${build.output.split(/\r?\n/).slice(-80).join('\n')}`)
      const inventory=await run(`10b-after-${i}`,process.execPath,[probe,'--inventory'])
      if(inventory.code)inventoriesOk=false
      logs.push(`Объекты после сборки ${i}: ${inventory.code?'FAIL':inventory.output}`)
