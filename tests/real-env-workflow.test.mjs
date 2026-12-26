@@ -10,3 +10,11 @@ test('real-env Actions workflow is isolated and publishes its report',()=>{
  for(const pattern of [/workflow_dispatch:/,/pull_request:/,/opened, synchronize, reopened/,/permissions:\s*\n\s*contents: read/,/timeout-minutes: 60/,/image: postgres:16/,/POSTGRES_PASSWORD_FILE: \/proc\/sys\/kernel\/random\/uuid/,/POSTGRES_DB: scratch_test/,/pg_isready/,/127\.0\.0\.1:5432:5432/,/actions\/checkout@v4/,/actions\/setup-node@v4/,/node-version: '22'/,/node scripts\/real-env-verify\.mjs/,/--database-url=postgresql:\/\//,/--summary-file=/,/scratch_suites/,/--sql-suites-only/,/--with-sql-suites/,/GITHUB_STEP_SUMMARY/,/actions\/upload-artifact@v4/,/if: always\(\)/])assert.match(y,pattern)
  assert.doesNotMatch(y,/^\s*(?:DATABASE_URL|DIRECT_URL|VERCEL\w*|SUPABASE\w*|ATI\w*|OSRM\w*)\s*:/m)
 })
+
+test('13b uses Moscow/Russian locale with synthetic mocked networking and no TCP guard',()=>{
+ const workflow=readFileSync('.github/workflows/real-env-verify.yml','utf8')
+ const section=workflow.split('- name: Synthetic 13b in Moscow and Russian locale')[1].split('- name: Publish summary')[0]
+ assert.match(section,/locale-gen ru_RU\.UTF-8/);assert.match(section,/LANG=ru_RU\.UTF-8 TZ=Europe\/Moscow/)
+ assert.match(section,/env -u NODE_OPTIONS/);assert.doesNotMatch(section,/--require=.*offline-network-guard/)
+ assert.match(section,/availability-abc-economic-paths-13b\.test\.mjs/)
+})

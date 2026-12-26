@@ -157,6 +157,31 @@ jobs:
             echo '::error::Could not create isolated scratch_build'
             exit 1
           fi
+      - name: Synthetic 13b in Moscow and Russian locale
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p artifacts
+          sudo locale-gen ru_RU.UTF-8 > "$RUNNER_TEMP/locale-13b.log" 2>&1
+          locale_status=$?
+          if [ "$locale_status" -eq 0 ] && locale -a | grep -qi '^ru_RU\.utf8$'; then
+            # No TCP guard is loaded. This synthetic fixture injects mock fetches,
+            # sets no endpoints and uses a zero request budget; it makes no external calls.
+            env -u NODE_OPTIONS -u DATABASE_URL -u DIRECT_URL -u POSTGRES_URL \
+              LANG=ru_RU.UTF-8 TZ=Europe/Moscow NODE_ENV=test OSRM_PUBLIC=off \
+              node --import=./tests/support/node-typescript-offline-111.mjs --test tests/availability-abc-economic-paths-13b.test.mjs > "$RUNNER_TEMP/13b.log" 2>&1
+            result=$?
+          else
+            printf 'ru_RU.UTF-8 locale unavailable; synthetic test not run.\n' > "$RUNNER_TEMP/13b.log"
+            result=1
+          fi
+          RESULT="$result" REPORT_LOG="$RUNNER_TEMP/13b.log" node - <<'NODE'
+          const fs=require('fs');const p='artifacts/real-env-report.md';if(!fs.existsSync(p))process.exit(0)
+          const status=process.env.RESULT==='0'?'PASS':'FAIL';const log=fs.readFileSync(process.env.REPORT_LOG,'utf8').split('\n').slice(-60).join('\n')
+          const report=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,`| 7c. Synthetic 13b ru/Moscow | ${status} | 0 |\n$1`)
+          fs.writeFileSync(p,report+`\n## Synthetic 13b: ru_RU.UTF-8, Europe/Moscow, без TCP guard\n\`\`\`\n${log}\n\`\`\`\n`)
+          NODE
       - name: Publish summary
         if: always()
         shell: bash
