@@ -213,7 +213,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
   for(const file of allFiles){if((!withSqlSuites||(!sqlSafe&&file.startsWith('route-')))&&NODE_EXCLUDED.includes(file)){skipped++;continue}
    const extra={NODE_OPTIONS:`--require=${path.join(ROOT,'tests/support/offline-network-guard.cjs')} --import=${path.join(ROOT,'tests/support/node-typescript-offline-111.mjs')}`,TZ:'UTC',NODE_NO_WARNINGS:'1'}
    if(withSqlSuites&&sqlSafe){if(file==='route-crew-postgres.test.mjs')extra.ROUTE_CREW_TEST_DATABASE_URL=url;if(file==='route-preparation-postgres.test.mjs')extra.ROUTE_PREPARE_TEST_DATABASE_URL=url}
-   nodeObserved.push(file);const r=await execute(7,process.execPath,['--test',path.join(ROOT,'tests',file)],extra);if(r.code){nodeFailures.push(file);if(KNOWN_NODE.includes(file))nodePrior[file]=file==='pricing-estimate.test.mjs'?/\.prisma\/client\/default|@prisma\/client did not initialize/.test(r.output):/ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX/.test(r.output);output.push(`${file}:\n${tail60(r.output)}`)}else passed++
+   nodeObserved.push(file);const flags=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs'].includes(file)?['--experimental-transform-types']:[];const r=await execute(7,process.execPath,[...flags,'--test',path.join(ROOT,'tests',file)],extra);if(r.code){nodeFailures.push(file);if(KNOWN_NODE.includes(file))nodePrior[file]=file==='pricing-estimate.test.mjs'?/\.prisma\/client\/default|@prisma\/client did not initialize/.test(r.output):/ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX/.test(r.output);output.push(`${file}:\n${tail60(r.output)}`)}else passed++
   }
   return {status:nodeFailures.length?'FAIL':'PASS',output:`Файлы: pass=${passed}, fail=${nodeFailures.length}, skipped=${skipped}\n${output.join('\n')}`}
  })

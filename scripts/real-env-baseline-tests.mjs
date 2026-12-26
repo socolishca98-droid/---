@@ -12,7 +12,7 @@ const guard=path.join(harness,'tests/support/offline-network-guard.cjs'), shim=p
 const run=(args,options)=>spawnSync(process.execPath,args,{cwd:root,env:{...baseEnv,...options},encoding:'utf8',timeout:300000,maxBuffer:30*1024*1024})
 const files=readdirSync(path.join(root,'tests')).filter(f=>f.endsWith('.test.mjs')&&!excluded.has(f)).sort()
 const nodeFailed=[]
-for(const file of files){const r=run(['--test',path.join(root,'tests',file)],{NODE_OPTIONS:`--require=${guard} --import=${shim}`});if(r.status!==0)nodeFailed.push(file)}
+for(const file of files){const flags=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs'].includes(file)?['--experimental-transform-types']:[];const r=run([...flags,'--test',path.join(root,'tests',file)],{NODE_OPTIONS:`--require=${guard} --import=${shim}`});if(r.status!==0)nodeFailed.push(file)}
 function walk(dir){return readdirSync(dir,{withFileTypes:true}).flatMap(d=>d.isDirectory()?walk(path.join(dir,d.name)):d.name.match(/\.(?:test|spec)\.[cm]?[jt]sx?$/)?[path.join(dir,d.name)]:[])}
 const vitestFiles=walk(path.join(root,'__tests__')).filter(f=>!/(assistant-draft-migration|vehicle-expense-migration|ledger-api-integration)/.test(f))
 const find=out=>[...new Set([...out.matchAll(/\bFAIL\s+(\S+\.(?:test|spec)\.[cm]?[jt]sx?)/g)].map(x=>path.basename(x[1])))]

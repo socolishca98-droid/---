@@ -234,3 +234,9 @@ test('step 10 refuses remote, wrong-name, production and nonempty targets before
  const blocked=await runBuildCheck({...options,url,runner:async c=>{calls.push(c);return {code:2,output:'not empty'}}});assert.equal(blocked.ok,false);assert.equal(calls.length,1);assert.match(writes[0],/\| 10\. Сборка \| FAIL/)
  calls.length=0;const success=await runBuildCheck({...options,url});assert.equal(success.ok,true);assert.deepEqual(calls.map(x=>x.step),['10-preflight','10-push','10-build']);assert.deepEqual(calls[2].args,['run','build']);assert.doesNotMatch(writes[1],/longfakepass/)
 })
+
+test('only the two ledger Node files use experimental transform types',async()=>{
+ const h=harness({opts:{files:['ok.test.mjs','payment-ledger-overview.test.mjs','payment-ledger.test.mjs']}});await runVerification(h.opts)
+ const calls=h.calls.filter(c=>c.step===7)
+ for(const call of calls){const name=call.args.at(-1);assert.equal(call.args.includes('--experimental-transform-types'),/payment-ledger(?:-overview)?\.test\.mjs$/.test(name))}
+})

@@ -9,6 +9,9 @@ on:
       - .github/workflows/real-env-verify.yml
       - 'prisma/**'
       - docs/draft-new-tables.sql
+      - 'tests/**'
+      - '__tests__/schema-constraint-names.test.mjs'
+      - 'scripts/real-env-baseline-tests.mjs'
 
 permissions:
   contents: read
