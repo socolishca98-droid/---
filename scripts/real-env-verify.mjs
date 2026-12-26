@@ -123,6 +123,23 @@ export function compareFailures(nodeFailures,vitestFailures,coverage={},isolatio
   for(const name of actual)if(!expected.includes(name))rows.push({kind,name,status:'НОВОЕ падение'})
  }return rows
 }
+// Baseline comparison is independent of historical signatures. A file absent
+// from baseline is new, not silently counted as an improvement or regression.
+export function classifyBaselineFailures(encoded,current){
+ let baseline;try{baseline=JSON.parse(Buffer.from(encoded??'','base64').toString('utf8'))}catch{return null}
+ const groups={known:[],novel:[],regressions:[],unavailable:[]}
+ for(const kind of ['node','main','isolation']){
+  const old=baseline[kind],now=current[kind]
+  if(!old?.available||!now?.available){groups.unavailable.push(kind);continue}
+  for(const name of now.fail){
+   const label=`${kind} / ${name}`
+   if(!old.files.includes(name))groups.novel.push(label)
+   else if(old.fail.includes(name))groups.known.push(label)
+   else groups.regressions.push(label)
+  }
+ }
+ return groups
+}
 // Compare only files that failed on either side; absence or incomplete runs is never a PASS.
 export function baselineFailureTable(encoded,current){
  let baseline;try{baseline=JSON.parse(Buffer.from(encoded??'','base64').toString('utf8'))}catch{return 'Baseline тестов недоступен; сравнение не выполнено.'}
@@ -250,11 +267,16 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  const summaryStarted=clock()
  const comparison=nodeExecuted&&vitestExecuted?compareFailures(nodeFailures,vitestFailures,{node:nodeObserved,vitest:vitestObserved,isolation:isolationObserved,nodePrior,vitestPrior,isolationPrior},isolationFailures):[]
  steps.push({name:'9. Итог',status:comparison.length?'PASS':'FAIL',ms:Math.max(0,clock()-summaryStarted),output:comparison.length?'Сравнение с известными ошибками включено в отчёт.':'Нет достаточных результатов для сравнения.'})
- const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,'База: одноразовая PostgreSQL (адрес скрыт)','','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные ошибки и ожидаемые улучшения','',...comparison.filter(x=>!x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}${KNOWN_NODE_CAUSES[x.name]?'; '+KNOWN_NODE_CAUSES[x.name]:''}`),'','## Новые падения','',...comparison.filter(x=>x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
+ const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,'База: одноразовая PostgreSQL (адрес скрыт)','','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Исторические сигнатуры и ожидаемые улучшения (не классификация baseline)','',...comparison.filter(x=>!x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}${KNOWN_NODE_CAUSES[x.name]?'; '+KNOWN_NODE_CAUSES[x.name]:''}`),'','## Отличия от исторических сигнатур (не классификация baseline)','',...comparison.filter(x=>x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
  const allVitestFiles=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?allVitestFiles(path.join(dir,entry.name)):/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)?[path.join(dir,entry.name)]:[])
  try{
   const all=allVitestFiles(path.join(ROOT,'__tests__')).filter(f=>!/(assistant-draft-migration|vehicle-expense-migration|ledger-api-integration)/.test(f))
   const current={node:{files:nodeObserved,fail:nodeFailures,available:nodeExecuted},main:{files:all.filter(f=>!f.includes('/isolation/')).map(f=>path.basename(f)),fail:vitestFailures,available:vitestExecuted},isolation:{files:all.filter(f=>f.includes('/isolation/')).map(f=>path.basename(f)),fail:isolationFailures,available:vitestExecuted}}
+  const classified=classifyBaselineFailures(env.BASELINE_TESTS_B64,current)
+  for(const [title,key] of [['Известные по baseline','known'],['Новые файлы с падениями','novel'],['Регрессии относительно baseline','regressions'],['Наборы без сравнения','unavailable']]) {
+   const entries=classified?.[key]
+   lines.push(`## ${title}`,entries ? (entries.length ? entries.map(x=>`- ${x}`).join('\n') : 'Нет.') : 'Baseline недоступен; классификация не выполнена.','')
+  }
   lines.push('## Сравнение файлов с baseline',baselineFailureTable(env.BASELINE_TESTS_B64,current),'')
  }catch{lines.push('## Сравнение файлов с baseline','Сравнение недоступно.','')}
  for(const s of steps){if(!s.output)continue;lines.push(`## ${s.name}`,'```',s.output,'```','')}

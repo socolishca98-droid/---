@@ -1,6 +1,5 @@
-// Contactability requires independently provable own-order data. The current
-// schema cannot prove origin for existing order phones, so the policy fails
-// closed; no per-candidate ATI requests are made by planning.
+// Only independently identified, tenant-scoped contacts may be returned.
+// Historical ATI and ambiguous order phone fields are never used.
 import { extractPhones } from "@/lib/clients/normalize"
 import { independentOrderContact } from "../ati/contact-policy"
 import { prisma } from "@/lib/prisma"
@@ -22,6 +21,22 @@ export async function resolveRoutePhones(organizationId: string, _ati: Ati[], or
   for (const row of orders) {
     const phone = availablePhone(independentOrderContact(row))
     if (phone) result.set(row.id, phone)
+  }
+  // A linked Client is independent of the ambiguous Order.clientContact field.
+  // Scope the client query itself to the active organisation: a forged or stale
+  // clientId must not expose another tenant's phone.
+  const clientIds = [...new Set(orders.flatMap(row => row.clientId ? [row.clientId] : []))]
+  if (clientIds.length > 0) {
+    const clients = await prisma.client.findMany({
+      where: { organizationId, id: { in: clientIds } },
+      select: { id: true, organizationId: true, phone: true },
+    })
+    const byId = new Map(clients.filter(client => client.organizationId === organizationId && clientIds.includes(client.id))
+      .map(client => [client.id, availablePhone(client.phone)]))
+    for (const row of orders) {
+      const phone = row.clientId ? byId.get(row.clientId) : null
+      if (phone) result.set(row.id, phone)
+    }
   }
   // Separate table contains only explicit staff entry. Never infer an origin
   // from Order.clientContact or AtiCache.contactPhone. The order IDs already

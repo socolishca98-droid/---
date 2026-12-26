@@ -25,3 +25,13 @@
 **ОПАСНО: `db push` / `migrate dev` на рабочей БД может удалить обнаруженные в diff 6e объекты; запускать запрещено.** Не применять предложенные diff автоматически. Подробная классификация — в readiness.
 
 Шаг 10 Actions создаёт третью пустую локальную `scratch_build`, проверяет её пустоту и имя до `db push`, затем выполняет команду из `vercel.json` — `npm run build`, без deploy. Это не воспроизведение production-настроек Vercel: `VERCEL_ENV` не задаётся, поэтому production-only deploy SQL пропускается. Результат и последние 80 строк — в комментарии PR. Одноразовая БД не заменяет реальные данные и проверку production.
+
+## v13: незавершённые проверки и запрет развёртывания
+
+Результаты одноразового PostgreSQL service не подтверждают работоспособность или безопасность реального preview/production. Preview PR #60 открывать и main сливать нельзя до устранения красных шагов и отдельного разрешения. Не применять `db push` к существующим базам: raw-SQL таблицы без моделей Prisma им не управляются.
+
+Baseline проверяется в чистом checkout вне workspace диагностического harness; перед TypeScript проверяется `git status --porcelain --untracked-files=all`. Списки ошибок отдельно сравниваются с baseline. Ранее напечатанные исторические сигнатуры не являются классификацией относительно baseline.
+
+`package.json:9` выполняет четыре deploy-скрипта до Next build. `deploy-vehicle-expenses.mjs:3–7`, `deploy-route-crew-uniqueness.mjs:6–10`, `deploy-assistant-draft.mjs:3–7` запускают SQL только при `VERCEL_ENV=production` и PostgreSQL `DATABASE_URL`; `deploy-payment-ledger.mjs:5–18` дополнительно допускает `LEDGER_MIGRATION_CI=1` только для локальной `/ledger_ci`. Шаг 10 без `VERCEL_ENV=production` не проверяет production-ветку; требуемый отдельный четвёртый `scratch_buildprod` с двумя сборками пока отсутствует. Запускать SQL вне одноразового service запрещено.
+
+Заблокировано: преобразование cache в order без ложного подтверждения требует переработки семантики `prepareOrders` (`lib/routing/prepare-orders.ts:219–257`); direct route запрещён `app/api/routes/route.ts:649–662`. Вызов ATI отдаёт телефон только в ответе и не сохраняет отдельную запись клика (`app/api/ati/loads/contacts/route.ts:99–127`); использовать `AtiCache.contactPhone` как доказательство запрещено. Отдельный `ManualOrderContact` доступен при `ROUTE_MANUAL_ORDER_CONTACTS=1`; неоднозначное `Order.clientContact` по-прежнему скрыто.

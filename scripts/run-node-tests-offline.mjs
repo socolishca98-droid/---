@@ -19,10 +19,11 @@ export function timeoutFor(filename) {
 }
 async function runFile(file,output,root) {
   const env={...process.env,TZ:'UTC',NODE_NO_WARNINGS:'1',OSRM_PUBLIC:'off',
-    NODE_OPTIONS:`--import=${path.join(root,'tests/support/node-typescript-offline-111.mjs')}`}
+    NODE_OPTIONS:`--require=${path.join(root,'tests/support/offline-network-guard.cjs')} --import=${path.join(root,'tests/support/node-typescript-offline-111.mjs')}`}
   for(const key of ['DATABASE_URL','DIRECT_URL','POSTGRES_URL','OSRM_URL','OSRM_FALLBACK_URLS'])delete env[key]
   return await new Promise((resolve,reject)=>{
-    const out=fs.createWriteStream(output),child=spawn(process.execPath,['--test',file],{cwd:root,env,stdio:['ignore','pipe','pipe']})
+    const flags=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs'].includes(path.basename(file))?['--experimental-transform-types']:[]
+    const out=fs.createWriteStream(output),child=spawn(process.execPath,[...flags,'--test',file],{cwd:root,env,stdio:['ignore','pipe','pipe']})
     let timedOut=false;const timer=setTimeout(()=>{timedOut=true;child.kill('SIGKILL')},timeoutFor(file))
     child.stdout.pipe(out,{end:false});child.stderr.pipe(out,{end:false})
     child.on('error',err=>{clearTimeout(timer);out.end();reject(err)})

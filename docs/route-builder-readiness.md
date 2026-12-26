@@ -437,3 +437,9 @@ Diff приведён целиком в разделе «Полный diff 6e» 
 | 7b | ESTIMATED unpriced PASS; исходный трёхгрузовой план не найден, beam неполон | `tests/route-preparation-postgres.test.mjs:395`, `lib/routing/insertion-beam.ts:16` | Требует решения, параметры поиска не подгонялись |
 | 7c | 13b с `ru_RU.UTF-8`, Europe/Moscow, без TCP guard | `tests/availability-abc-economic-paths-13b.test.mjs` | PASS 5/5, Actions №7 |
 | 10 | `npm run build` на пустой `scratch_build` после db push | `vercel.json:3` | PASS, Actions №7; production deploy-SQL пропущен |
+
+### v13: остаётся не готово
+
+Классификация SQL-only объектов не означает согласия на `db push`: таблицы ledger и миграционные маркеры используются raw SQL, но отсутствуют в Prisma schema. Примеры: `lib/payments/ledger-postgres.ts:25–96`, `lib/payments/ledger-overview.ts:26–29`, `scripts/deploy-payment-ledger.mjs:58–73`, `scripts/deploy-vehicle-expenses.mjs:30–36`. Это не Prisma-модели и они защищены запретом `db push` по существующей базе. В полном diff 6e также остаются FK ledger, индекс Order и default AssistantDraft; новая оценка каждого ещё не завершена.
+
+Воспроизведение всей SQL fixture in-memory, диагностика beam и production build 10b не завершены. Фактическое состояние последнего Actions определяется опубликованной таблицей, а не зелёным статусом job. Preview и merge запрещены.

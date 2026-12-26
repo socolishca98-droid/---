@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,runSqlSuites,compareFailures,compareTscBaseline,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
+import {validateTarget,maskUrl,scrubEnv,main,DRY_RUN_PLAN,SQL_FILES,NODE_EXCLUDED,VITEST_SQL_EXCLUDED,parseTsc,runVerification,runSqlSuites,compareFailures,classifyBaselineFailures,compareTscBaseline,postgresSchema,DRAFT_TABLES,parseBuildObjects,buildObjects,dropBuildSql} from '../scripts/real-env-verify.mjs'
 const local='postgresql://user:pa%40ss@localhost:5432/test_db'
 const env={PATH:'/usr/bin',NODE_ENV:'test',ATI_TOKEN:'secretATI',OSRM_URL:'privateOSRM',PAYMENT_TOKEN:'paymentsecret',DATABASE_URL:'foreignurl'}
 const files=['ok.test.mjs','payment-ledger.test.mjs','db-backup.test.mjs','route-crew-postgres.test.mjs','route-preparation-postgres.test.mjs']
@@ -239,4 +239,14 @@ test('only the two ledger Node files use experimental transform types',async()=>
  const h=harness({opts:{files:['ok.test.mjs','payment-ledger-overview.test.mjs','payment-ledger.test.mjs']}});await runVerification(h.opts)
  const calls=h.calls.filter(c=>c.step===7)
  for(const call of calls){const name=call.args.at(-1);assert.equal(call.args.includes('--experimental-transform-types'),/payment-ledger(?:-overview)?\.test\.mjs$/.test(name))}
+})
+
+
+test('baseline classifications distinguish known, new, regression and unavailable',()=>{
+ const part=(files,fail,available=true)=>({files,fail,available})
+ const baseline={node:part(['known','regression','fixed'],['known','fixed']),main:part([],[]),isolation:part([],[],false)}
+ const current={node:part(['known','regression','new','fixed'],['known','regression','new']),main:part([],[]),isolation:part([],[])}
+ const encoded=Buffer.from(JSON.stringify(baseline)).toString('base64')
+ assert.deepEqual(classifyBaselineFailures(encoded,current),{known:['node / known'],novel:['node / new'],regressions:['node / regression'],unavailable:['isolation']})
+ assert.equal(classifyBaselineFailures('not-json',current),null)
 })
