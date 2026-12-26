@@ -403,3 +403,27 @@ DROP TABLE "VehicleExpenseMigration";
 На `88077ac` отдельная `scratch_suites` прошла проверку пустоты. Все три Vitest-набора — PASS; шесть из семи Node-наборов — PASS, включая оба payment-ledger после исправления тестового loader. `route-preparation-postgres.test.mjs:367` — FAIL: fixture на строке 324 задаёт трём грузам `ESTIMATED`, текущий сервис возвращает их как unpriced и не строит ожидаемый план. Изменение fixture или договорённости о поведении требует отдельного решения; assertions и build SQL не менялись. Полный текст — в комментарии PR.
 
 Isolation после generate: `orders-process:810` ожидал success, получил false; `route-estimate:1042` ожидал 200, получил 422; `route-prepare:47,99` ожидал 200/`load_changed`, получил 409/`confirmation_required`; `routing-assistant:206,243,305,431` получил иные результаты по доступности контакта. Причина этих расхождений отдельно не установлена, assertions не менялись.
+
+### v12 — находки стенда: состав diff 6e
+
+**ОПАСНО: `db push` / `migrate dev` на рабочей БД может удалить эти объекты; запускать запрещено.** Ниже не инструкция по применению diff. Все операции требуют решения, даже если объект отсутствует в Prisma: он может защищать данные, права или целостность.
+
+| Объект из полного diff 6e | Создание build-SQL | В schema.prisma | Обращение к объекту | Класс |
+|---|---|---|---|---|
+| FK `PaymentLedgerEntry_organizationId_orderId_fkey` | `2026-12-11-payment-ledger.postgres.sql:45` | Нет | raw SQL `lib/payments/ledger-postgres.ts:63`; защита связности | Требует решения |
+| FK `PaymentLedgerReview_organizationId_orderId_fkey` | тот же SQL:58 | Нет | raw SQL `lib/payments/ledger-postgres.ts:85`; защита связности | Требует решения |
+| FK `PaymentLedgerState_organizationId_orderId_fkey` | тот же SQL:29 | Нет | raw SQL `lib/payments/ledger-postgres.ts:31`; защита связности | Требует решения |
+| FK `PaymentLedgerVoid_organizationId_orderId_targetEventId_fkey` | `2026-12-12-payment-ledger-corrections.postgres.sql:22–23` | Нет | raw SQL `lib/payments/ledger-postgres.ts:74`; защита связности | Требует решения |
+| Индекс `Order_organizationId_id_ledger_key` | `2026-12-11-payment-ledger.postgres.sql:17` | Нет этого индекса | Обеспечивает ссылочный ключ FK ledger, `2026-12-11-payment-ledger.postgres.sql:29` | Требует решения |
+| Таблица `PaymentLedgerCorrectionMigration` | `2026-12-12-payment-ledger-corrections.postgres.sql:29` | Нет | raw SQL `scripts/deploy-payment-ledger.mjs:69` | Требует решения |
+| Таблица `PaymentLedgerEntry` | `2026-12-11-payment-ledger.postgres.sql:33` | Нет | raw SQL `lib/payments/ledger-postgres.ts:63`, `lib/payments/ledger-overview.ts:27` | Требует решения |
+| Таблица `PaymentLedgerMigration` | `2026-12-11-payment-ledger.postgres.sql:78` | Нет | raw SQL `scripts/deploy-payment-ledger.mjs:67` | Требует решения |
+| Таблица `PaymentLedgerReview` | `2026-12-11-payment-ledger.postgres.sql:49` | Нет | raw SQL `lib/payments/ledger-postgres.ts:79,85` | Требует решения |
+| Таблица `PaymentLedgerState` | `2026-12-11-payment-ledger.postgres.sql:19` | Нет | raw SQL `lib/payments/ledger-postgres.ts:25,31` | Требует решения |
+| Таблица `PaymentLedgerVoid` | `2026-12-12-payment-ledger-corrections.postgres.sql:11` | Нет | raw SQL `lib/payments/ledger-postgres.ts:68,74` | Требует решения |
+| Таблица `VehicleExpenseMigration` | `2026-12-13-vehicle-expenses.postgres.sql:43` | Нет | raw SQL `scripts/deploy-vehicle-expenses.mjs:36` | Требует решения |
+| Default `AssistantDraft.updatedAt` | `2026-12-14-assistant-draft.postgres.sql:12` | Поле есть как `@updatedAt`, DB-default нет: `prisma/schema.prisma:1610` | Prisma `app/api/logist/routing/draft/route.ts:69,78` | Требует решения |
+
+Diff приведён целиком в разделе «Полный diff 6e» выше; таблица перечисляет каждую его операцию. В оценке не предполагается, что сырые объекты лишние.
+
+**Блокеры слияния:** preview не доказан безопасным, PR #60 preview не открывать, main не сливать; остающиеся красные шаги и фактическая проверка сборки определяются последним отчётом Actions, а не этим историческим снимком. Одноразовая БД не заменяет реальные данные и проверку production.

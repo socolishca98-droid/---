@@ -18,6 +18,11 @@ export const SQL_FILES=[
 export const NODE_EXCLUDED=['db-backup-integration.test.mjs','db-backup.test.mjs','payment-ledger-adapter.test.mjs','payment-ledger-schema.test.mjs','payment-ledger-service.test.mjs','route-crew-postgres.test.mjs','route-preparation-postgres.test.mjs']
 export const VITEST_SQL_EXCLUDED=['**/assistant-draft-migration*','**/vehicle-expense-migration*','**/ledger-api-integration*']
 export const KNOWN_NODE=['payment-ledger-overview.test.mjs','payment-ledger.test.mjs','pricing-estimate.test.mjs']
+export const KNOWN_NODE_CAUSES={
+ 'payment-ledger-overview.test.mjs':'прежняя причина: Node strip-only не поддерживал parameter property; теперь применяется transform-types',
+ 'payment-ledger.test.mjs':'прежняя причина: Node strip-only не поддерживал parameter property; теперь применяется transform-types',
+ 'pricing-estimate.test.mjs':'после generate: Cannot redefine property: prisma; до generate встречался отсутствующий Prisma Client; сравнивать причины отдельно',
+}
 export const KNOWN_VITEST=['client-import-transaction.test.ts']
 export const KNOWN_ISOLATION=['api-isolation','client-sync','clients-export','clients','date-inputs','orders-process','payments','reports','route-estimate','route-prepare','routing-assistant','password-reset'].map(x=>x+'.test.ts')
 export const DRAFT_TABLES=['ExternalLoadObservation','AtiBoardsAccessScope','ManualOrderContact','ManualImportedLoad']
@@ -130,6 +135,7 @@ export function baselineFailureTable(encoded,current){
    rows.push(`| ${kind} / ${name} | ${a} | ${b} | ${conclusion} |`)
   }
  }
+ for(const [name,details] of Object.entries(baseline.node?.details??{}))if(details.length)rows.push(`\nBaseline ${name}: ${details.join(' / ')}`)
  return rows.join('\n')
 }
 export async function spawnRunner({command,args,env,cwd=ROOT,timeoutMs=300000,input,signal}){
@@ -244,7 +250,7 @@ export async function runVerification({url,acknowledgeRemote=false,env=process.e
  const summaryStarted=clock()
  const comparison=nodeExecuted&&vitestExecuted?compareFailures(nodeFailures,vitestFailures,{node:nodeObserved,vitest:vitestObserved,isolation:isolationObserved,nodePrior,vitestPrior,isolationPrior},isolationFailures):[]
  steps.push({name:'9. Итог',status:comparison.length?'PASS':'FAIL',ms:Math.max(0,clock()-summaryStarted),output:comparison.length?'Сравнение с известными ошибками включено в отчёт.':'Нет достаточных результатов для сравнения.'})
- const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,'База: одноразовая PostgreSQL (адрес скрыт)','','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные ошибки и ожидаемые улучшения','',...comparison.filter(x=>!x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'','## Новые падения','',...comparison.filter(x=>x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
+ const lines=['# Отчёт проверки тестовой среды','',`Дата: ${new Date(clock()).toISOString()}`,'База: одноразовая PostgreSQL (адрес скрыт)','','| Шаг | Статус | Время, мс |','|---|---|---:|',...steps.map(s=>`| ${s.name} | ${s.status} | ${s.ms} |`),'','## Известные ошибки и ожидаемые улучшения','',...comparison.filter(x=>!x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}${KNOWN_NODE_CAUSES[x.name]?'; '+KNOWN_NODE_CAUSES[x.name]:''}`),'','## Новые падения','',...comparison.filter(x=>x.status.startsWith('НОВОЕ падение')).map(x=>`- ${x.kind}: ${x.name} — ${x.status}`),'']
  const allVitestFiles=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?allVitestFiles(path.join(dir,entry.name)):/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)?[path.join(dir,entry.name)]:[])
  try{
   const all=allVitestFiles(path.join(ROOT,'__tests__')).filter(f=>!/(assistant-draft-migration|vehicle-expense-migration|ledger-api-integration)/.test(f))

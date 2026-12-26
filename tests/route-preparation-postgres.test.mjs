@@ -392,7 +392,10 @@ test(
             entry.orderIds.includes("api-home") &&
             entry.capacity.some((leg) => leg.items.includes("api-nn") && leg.items.includes("api-kzn"))
         )
-      assert.ok(plan, JSON.stringify(proposed.perVehicle))
+      assert.ok(plan, JSON.stringify(proposed.perVehicle.map((entry) => ({
+        variants: entry.variants.map((variant) => ({ model: variant.model, orderIds: variant.orderIds, capacity: variant.capacity })),
+        rejected: entry.rejected, unpriced: entry.unpriced, stats: entry.stats,
+      }))))
 
       const items = loads.map((load) => ({
         source: "cache",

@@ -1039,7 +1039,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
       })
     )
     const data = await jsonOf(res)
-    expect(res.status).toBe(200)
+    expect(res.status, JSON.stringify(data)).toBe(200)
     const saved = memoryDb.rows("manualRoutePlan").find((row) => row.routeId === data.route.id)!
     const snapshot = JSON.parse(saved.payload)
     expect(snapshot.operations).toEqual(operations)
