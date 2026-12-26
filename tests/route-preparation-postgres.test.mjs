@@ -50,7 +50,7 @@ function tableDDL(model) {
 test(
   "Prisma/PostgreSQL: подготовка пакета атомарна, повторяема и не переписывает чужие данные",
   { skip: !url, timeout: 120000 },
-  async () => {
+  async (t) => {
     const parsed = new URL(url)
     assert.ok(["127.0.0.1", "localhost", "::1", "[::1]"].includes(parsed.hostname), "Only local PostgreSQL is allowed")
     const schema = `prepare_test_${randomBytes(8).toString("hex")}`
@@ -321,7 +321,7 @@ test(
             volume: load.volume,
             truckType: "тент",
             price: load.price,
-            priceStatus: "ESTIMATED",
+            priceStatus: "CONFIRMED",
             expiresAt: new Date(Date.now() + 86400000),
           },
         })
@@ -343,6 +343,34 @@ test(
           headers: { cookie: authCookie, ...(body ? { "content-type": "application/json" } : {}) },
           ...(body ? { body: JSON.stringify(body) } : {}),
         })
+      await t.test("оценочные ставки остаются unpriced и не входят в основной план", async () => {
+        await client.atiCache.updateMany({
+          where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
+          data: { priceStatus: "ESTIMATED" },
+        })
+        try {
+          const response = await planPost(request("/api/logist/routing/plan", {
+            source: "ati", selectedIds: loads.map((load) => load.id), poolLimit: 3,
+            horizonHours: 180, vehicleId: vehicle,
+            start: { city: "Ярославль", point: { lat: 57.626, lng: 39.884 } },
+            startRadiusKm: 100, detourKm: 150,
+          }))
+          const result = await response.json()
+          assert.equal(response.status, 200, JSON.stringify(result))
+          assert.equal(result.ok, true, JSON.stringify(result))
+          assert.equal(result.perVehicle.length, 1)
+          const entry = result.perVehicle[0]
+          assert.deepEqual(entry.unpriced.map((item) => [item.orderId, item.status]).sort(),
+            loads.map((load) => [load.id, "ESTIMATED"]).sort())
+          const plans = [...entry.variants, ...(entry.recommended ? [entry.recommended] : [])]
+          for (const plan of plans) for (const load of loads) assert.ok(!plan.orderIds.includes(load.id))
+        } finally {
+          await client.atiCache.updateMany({
+            where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
+            data: { priceStatus: "CONFIRMED" },
+          })
+        }
+      })
       const proposedResponse = await planPost(
         request("/api/logist/routing/plan", {
           source: "ati",
