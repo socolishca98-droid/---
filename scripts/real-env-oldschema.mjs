@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import pg from 'pg'
-import {exerciseOldSchemaHttp} from './real-env-oldschema-http.mjs'
+import {exerciseOldSchemaHttp,compareOldSchemaHttp} from './real-env-oldschema-http.mjs'
 import {ROOT,buildObjects,dropBuildSql,makeRedactor,postgresSchema,scrubEnv,spawnRunner,validateTarget} from './real-env-verify.mjs'
 
 export function validateOldSchemaTarget(raw,env={}) {
@@ -82,9 +82,8 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   logs.push('Production build baseline на той же старой схеме: PASS')
   const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:appEnv,prefix:'v16baseline',password})
   logs.push('HTTP baseline:\n'+oldHttp.map(format).join('\n'))
-  const oldByKey=new Map(oldHttp.map(x=>[x.method+' '+x.path,x]))
-  const regressions=branch.filter(x=>{const prior=oldByKey.get(x.method+' '+x.path);return prior&&prior.status>=200&&prior.status<300&&(x.status<200||x.status>=300)})
-  logs.push('Сопоставление только реально выполненных статусов: '+(regressions.length?regressions.map(format).join('; '):'регрессий по сравнимым статусам не выявлено; пропуски не являются PASS'))
+  const comparison=compareOldSchemaHttp(branch,oldHttp)
+  logs.push('Сопоставление HTTP статусов и ok/success: '+JSON.stringify(comparison)+'; пропуски не являются PASS')
   // Re-generate the branch client before the subsequent feature probes.
   const restore=await run('11-restore-client',process.execPath,[path.join(ROOT,'scripts/prisma-schema.mjs'),'generate'],{extra:{NODE_OPTIONS:`--require=${guard}`}})
   if(restore.code)throw Error('Не удалось восстановить Prisma Client ветки')
@@ -100,11 +99,19 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   logs.push('HTTP с ROUTE_MANUAL_IMPORT=1, ROUTE_MANUAL_IMPORT_STORE=1:\n'+stored.map(format).join('\n'))
   const discovery=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ROUTE_PRELIMINARY_MODE:'1',ATI_BOARDS_OBSERVATIONS:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'ati',selectedIds:['v16flags-cache'],candidateScope:'ORG_CACHE_DISCOVERY',preliminaryMode:true}}]})
   logs.push('HTTP discovery/observations в production NODE_ENV:\n'+discovery.map(format).join('\n'))
+  const probeSeed=await seed('v16probe');if(probeSeed.code)throw Error('Тестовые данные отдельных флагов: FAIL (seed не завершился)')
   for(const flag of ['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ATI_BOARDS_OBSERVATIONS']) {
-   const probe=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16flags-order'],vehicleId:'v16flags-vehicle',...(flag==='ROUTE_MANUAL_ORDER_CONTACTS'?{contactableOnly:true}:{})}}]})
+   const probe=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16probe',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16probe-order'],vehicleId:'v16probe-vehicle',...(flag==='ROUTE_MANUAL_ORDER_CONTACTS'?{contactableOnly:true}:{})}}]})
    logs.push('HTTP только '+flag+'=1:\n'+probe.map(format).join('\n'))
   }
-  logs.push('НЕ ВЫПОЛНЕНО: проверка NEXT_PUBLIC флагов, встроенных при сборке, и запись observations без настоящего ATI. Успешность каждого флага и отсутствие всех регрессий не установлены. Шаг 11 остаётся FAIL.')
+  for(const flag of ['NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE','NEXT_PUBLIC_ROUTE_COMMERCIAL_MODE','NEXT_PUBLIC_ROUTE_ORG_CACHE_DISCOVERY']) {
+   const publicBuild=await run('11-public-build-'+flag,'npm',['run','build'],{extra:{NODE_ENV:undefined,VERCEL_ENV:'production',[flag]:'1',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
+   const observed=[...new Set([...publicBuild.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
+   if(publicBuild.code||!required.every(name=>observed.includes(name))||/migration skipped|protection skipped/i.test(publicBuild.output)) {logs.push('Build '+flag+': FAIL\n'+publicBuild.output.split('\n').slice(-20).join('\n'));continue}
+   const publicHttp=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16probe',password,full:false,checks:[{method:'GET',path:'/lm/routes/assistant'}]})
+   logs.push('Build/HTTP '+flag+'=1 (браузер и гидратация не проверены):\n'+publicHttp.map(format).join('\n'))
+  }
+  logs.push('НЕ ВЫПОЛНЕНО: запись observations на старой схеме без настоящего ATI и браузерное поведение клиентских флагов. Успешность каждого флага и отсутствие всех регрессий не установлены. Шаг 11 остаётся FAIL.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}
  const prior=readFileSync(reportPath,'utf8')

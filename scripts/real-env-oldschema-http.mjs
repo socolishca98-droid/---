@@ -4,7 +4,7 @@ import path from 'node:path'
 import {createServer} from 'node:net'
 export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[]}) {
  const target=new URL(env.DATABASE_URL)
- if(!['v16','v16baseline','v16flags'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/scratch_oldschema'||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
+ if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/scratch_oldschema'||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
  port ??= await new Promise((resolve,reject)=>{const socket=createServer();socket.once('error',reject);socket.listen(0,'127.0.0.1',()=>{const selected=socket.address().port;socket.close(error=>error?reject(error):resolve(selected))})})
  const results=[],origin=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:root,env,stdio:'ignore'})
  let serverError=false;server.on('error',()=>{serverError=true})
@@ -20,7 +20,7 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
     const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
     let data={};if((res.headers.get('content-type')??'').includes('application/json'))data=await res.json()
-    const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&res.status>=400?data.message:typeof data.code==='string'&&res.status>=400?data.code:''
+    const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.message:typeof data.code==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.code:''
     const outcome=typeof data.success==='boolean'?`success=${data.success}`:typeof data.ok==='boolean'?`ok=${data.ok}`:''
     results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome})
     return {status:res.status,data}
@@ -53,4 +53,16 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
   }else results.push({method:'СКИП',path:'/api/routes/estimate и /api/routes',status:0,error:'подготовка не прошла'})
   return results
  } finally {server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null)return resolve();const timeout=setTimeout(resolve,3000);server.once('exit',()=>{clearTimeout(timeout);resolve()})})}
+}
+
+// Compare only executed matching requests; missing or skipped entries remain unknown.
+export function compareOldSchemaHttp(branch,baseline) {
+ const key=x=>x.method+' '+x.path,old=new Map(baseline.filter(x=>x.method!=='СКИП').map(x=>[key(x),x])),current=new Map(branch.filter(x=>x.method!=='СКИП').map(x=>[key(x),x]))
+ const regression=[],missing=[]
+ for(const name of new Set([...old.keys(),...current.keys()])) {
+  const a=old.get(name),b=current.get(name);if(!a||!b||!a.status||!b.status){missing.push(name);continue}
+  const passed=x=>x.status>=200&&x.status<300&&!/^(ok|success)=false$/.test(x.outcome??'')
+  if(passed(a)&&!passed(b))regression.push(name)
+ }
+ return {regression,missing,compared:[...old.keys()].filter(k=>current.has(k)&&old.get(k).status&&current.get(k).status).length}
 }

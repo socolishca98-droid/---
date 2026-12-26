@@ -25,3 +25,9 @@ test('failed push blocks destructive drop and report redacts credentials',async(
   assert.deepEqual(calls,['11-baseline-schema','11-push']);assert.equal(result.ok,false);assert.doesNotMatch(result.report,/fakepassword/);assert.match(result.report,/db push старой схемы: FAIL/)
  }finally{rmSync(dir,{recursive:true,force:true})}
 })
+test('HTTP comparison catches semantic failures and does not hide missing cases',async()=>{
+ const {compareOldSchemaHttp}=await import('../scripts/real-env-oldschema-http.mjs')
+ const old=[{method:'POST',path:'/plan',status:200,outcome:'ok=true'},{method:'GET',path:'/page',status:200}]
+ assert.deepEqual(compareOldSchemaHttp([{method:'POST',path:'/plan',status:200,outcome:'ok=false'}],old),{regression:['POST /plan'],missing:['GET /page'],compared:1})
+ assert.deepEqual(compareOldSchemaHttp([{method:'POST',path:'/plan',status:200,outcome:'ok=true'},{method:'GET',path:'/page',status:200}],old),{regression:[],missing:[],compared:2})
+})
