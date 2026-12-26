@@ -22,11 +22,18 @@ jobs:
     outputs:
       diagnostics: ${{ steps.types.outputs.diagnostics }}
       state: ${{ steps.types.outputs.state }}
+      test_results: ${{ steps.baseline_tests.outputs.results }}
     steps:
       - name: Checkout baseline
         uses: actions/checkout@v4
         with:
           ref: 2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c
+          persist-credentials: false
+      - name: Checkout current diagnostic harness
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: v12-harness
           persist-credentials: false
       - name: Set up Node 22
         uses: actions/setup-node@v4
@@ -50,6 +57,18 @@ jobs:
           echo "Baseline tsc exit: $code"
           echo "diagnostics=$(base64 -w0 "$RUNNER_TEMP/baseline-tsc.txt")" >> "$GITHUB_OUTPUT"
           echo 'state=available' >> "$GITHUB_OUTPUT"
+      - name: Run baseline tests with the current offline harness
+        id: baseline_tests
+        if: ${{ steps.types.outputs.state == 'available' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/v12-harness/scripts" "$RUNNER_TEMP/v12-harness/tests/support"
+          cp v12-harness/scripts/real-env-baseline-tests.mjs "$RUNNER_TEMP/v12-harness/scripts/"
+          cp v12-harness/tests/support/{offline-network-guard.cjs,node-typescript-offline-111.mjs} "$RUNNER_TEMP/v12-harness/tests/support/"
+          rm -rf v12-harness
+          node "$RUNNER_TEMP/v12-harness/scripts/real-env-baseline-tests.mjs" "$RUNNER_TEMP/baseline-tests.json"
+          echo "results=$(base64 -w0 "$RUNNER_TEMP/baseline-tests.json")" >> "$GITHUB_OUTPUT"
   verify:
     needs: baseline-static
     if: always()
@@ -97,6 +116,7 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           BASELINE_TSC_B64: ${{ needs.baseline-static.outputs.diagnostics }}
           BASELINE_STATE: ${{ needs.baseline-static.outputs.state }}
+          BASELINE_TESTS_B64: ${{ needs.baseline-static.outputs.test_results }}
         run: |
           set -euo pipefail
           # Rotate the disposable role via the container's trusted local socket.

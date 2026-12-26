@@ -215,3 +215,11 @@ test('a known file failing for a different reason reports both improvement and n
  const statuses=rows.filter(x=>x.name==='clients.test.ts').map(x=>x.status)
  assert.ok(statuses.some(x=>x.startsWith('ожидаемое улучшение')));assert.ok(statuses.some(x=>x.startsWith('НОВОЕ падение')))
 })
+
+test('baseline file comparison distinguishes old, regression, fixed, missing and unavailable',async()=>{
+ const {baselineFailureTable}=await import('../scripts/real-env-verify.mjs')
+ const old={node:{available:true,files:['old','regression','fixed','removed'],fail:['old','fixed','removed']},main:{available:false},isolation:{available:false}}
+ const now={node:{available:true,files:['old','regression','fixed','new'],fail:['old','regression','new']},main:{available:true},isolation:{available:true}}
+ const text=baselineFailureTable(Buffer.from(JSON.stringify(old)).toString('base64'),now)
+ assert.match(text,/old \| FAIL \| FAIL \| падает на обеих/);assert.match(text,/regression \| PASS \| FAIL \| РЕГРЕССИЯ ВЕТКИ/);assert.match(text,/fixed \| FAIL \| PASS \| исправлено/);assert.match(text,/new \| нет файла \| FAIL \| сравнение недоступно/);assert.match(text,/main \| недоступен/)
+})
