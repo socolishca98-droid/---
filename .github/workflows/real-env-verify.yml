@@ -6,6 +6,8 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - scripts/real-env-verify.mjs
+      - scripts/real-env-oldschema.mjs
+      - scripts/publish-real-env-comment.mjs
       - .github/workflows/real-env-verify.yml
       - 'prisma/**'
       - docs/draft-new-tables.sql
@@ -113,6 +115,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Set up Node 22
         uses: actions/setup-node@v4
@@ -183,6 +186,31 @@ jobs:
           const fs=require('fs'),p='artifacts/real-env-report.md'
           const s=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,'$1| 10b. Production build | FAIL | 0 |\n')
           fs.writeFileSync(p,s+'\n## 10b: FAIL\nПодготовка одноразовой базы или защитный preflight не завершились.\n')
+          NODE
+          fi
+          exit "$result"
+      - name: Old schema production build and partial HTTP
+        if: always()
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set +e
+          result=1
+          if test -f "$RUNNER_TEMP/real-env-password" && test -f artifacts/real-env-report.md; then
+            password="$(cat "$RUNNER_TEMP/real-env-password")"
+            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_oldschema; then
+              DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_oldschema" \
+              DIRECT_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_oldschema" \
+                node scripts/real-env-oldschema.mjs
+              result=$?
+            fi
+          fi
+          if test -f artifacts/real-env-report.md && ! grep -q '^| 11\.' artifacts/real-env-report.md; then
+            node - <<'NODE'
+          const fs=require('fs'),p='artifacts/real-env-report.md'
+          const s=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,'$1| 11. Старая схема и HTTP | FAIL | 0 |\n')
+          fs.writeFileSync(p,s+'\n## 11: FAIL\nШаг старой схемы не завершился.\n')
           NODE
           fi
           exit "$result"

@@ -16,6 +16,10 @@ type Ati = { atiLoadId: string; firmId: string | null; firmName: string | null; 
 type Order = { id: string; source?: string | null; clientId: string | null; clientName: string | null; clientContact: string; atiCacheId: string | null }
 type LinkedCache = { id: string; firmId: string | null; contactPhone: string | null }
 
+export class ManualContactsUnavailable extends Error {
+  constructor() { super("Хранилище ручных контактов недоступно; функция требует отдельного обновления базы."); this.name = "ManualContactsUnavailable" }
+}
+
 export async function resolveRoutePhones(organizationId: string, _ati: Ati[], orders: Order[], _linked: LinkedCache[]) {
   const result = new Map<string, string>()
   for (const row of orders) {
@@ -43,10 +47,17 @@ export async function resolveRoutePhones(organizationId: string, _ati: Ati[], or
   // came from the tenant-scoped, availability-filtered pool.
   if (process.env.ROUTE_MANUAL_ORDER_CONTACTS === "1" && orders.length > 0) {
     const ids = orders.map(row => row.id)
-    const contacts = await prisma.manualOrderContact.findMany({
-      where: { organizationId, orderId: { in: ids } },
-      select: { orderId: true, phone: true },
-    })
+    let contacts: Array<{ orderId: string; phone: string }>
+    try {
+      contacts = await prisma.manualOrderContact.findMany({
+        where: { organizationId, orderId: { in: ids } },
+        select: { orderId: true, phone: true },
+      })
+    } catch (error) {
+      // A missing optional table is not permission to expose legacy contacts.
+      if (error && typeof error === "object" && "code" in error && error.code === "P2021") throw new ManualContactsUnavailable()
+      throw error
+    }
     const allowed = new Set(ids)
     for (const contact of contacts) {
       const phone = allowed.has(contact.orderId) ? availablePhone(contact.phone) : null
