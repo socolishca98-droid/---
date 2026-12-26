@@ -35,6 +35,7 @@ import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
 import { POST as selectOrderClient } from "@/app/api/orders/[id]/client/route"
 import { POST as ordersPost } from "@/app/api/orders/route"
 import { POST as routesPost } from "@/app/api/routes/route"
+import { POST as preparePost } from "@/app/api/routes/prepare/route"
 
 let world: World
 let cookieA: string
@@ -786,26 +787,25 @@ describe("сборка рейса (POST /api/routes)", () => {
   it("груз без заказа создаётся в рейсе и связывается со строкой базы", async () => {
     const cacheId = seedCacheRow("cache7")
 
-    const data = await jsonOf(
-      await routesPost(
-        makeRequest("POST", "/api/routes", {
-          cookie: cookieA,
-          body: {
-            orders: [
-              {
-                atiCacheId: cacheId,
-                routeFrom: "Москва",
-                routeTo: "Казань",
-                distance: 800,
-                weight: 5000,
-                price: 45000,
-                cargo: "Стройматериалы",
-              },
-            ],
-          },
-        })
-      )
-    )
+    // The assistant's two-stage workflow explicitly confirms a rate before
+    // attaching an independent order to a route.
+    const direct = await routesPost(makeRequest("POST", "/api/routes", { cookie: cookieA, body: {
+      orders: [{ atiCacheId: cacheId, routeFrom: "Москва", routeTo: "Казань", distance: 800, weight: 5000, price: 45000, cargo: "Стройматериалы" }],
+    } }))
+    expect(direct.status).toBe(409)
+    expect((await jsonOf(direct)).code).toBe("confirmation_required")
+    const cached = rowOf("atiCache", cacheId)
+    const prepared = await preparePost(makeRequest("POST", "/api/routes/prepare", { cookie: cookieA, body: { items: [{
+      source: "cache", id: cacheId, agreedPrice: 45000,
+      expectedCargo: { routeFrom: "Москва", routeTo: "Казань", weight: 5000, volume: 20,
+        truckType: null, loadingDate: (cached.loadingDate as Date).toISOString() },
+    }] } }))
+    expect(prepared.status).toBe(200)
+    const created = await jsonOf(prepared)
+    expect(created.orders).toHaveLength(1)
+    const data = await jsonOf(await routesPost(makeRequest("POST", "/api/routes", {
+      cookie: cookieA, body: { orderIds: [created.orders[0].id] },
+    })))
 
     expect(data.success).toBe(true)
     const orders = memoryDb.rows("order").filter((row) => row.atiCacheId === cacheId)

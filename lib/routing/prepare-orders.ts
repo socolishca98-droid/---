@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
+import { historicalAtiContact, independentOrderContact } from "../ati/contact-policy"
 
 export type PrepareItem = {
   source: "order" | "cache"
@@ -30,6 +31,8 @@ export class PreparationError extends Error {
 
 const selected = {
   id: true,
+  source: true,
+  atiCacheId: true,
   status: true,
   negotiationStatus: true,
   agreedPrice: true,
@@ -73,8 +76,13 @@ export async function prepareOrders(
     if (item.source === "cache") {
       cache = await tx.atiCache.findFirst({ where: { organizationId, id: item.id } })
       if (!cache) throw new PreparationError("load_unavailable", "Груз не найден в базе вашей организации")
-      if (["expired", "archived"].includes(cache.status))
-        throw new PreparationError("load_unavailable", "Груз снят или неактуален — обновите подбор")
+      if (cache.status !== "new")
+        throw new PreparationError("load_unavailable", "Груз недоступен для нового заказа — обновите подбор")
+      // Cache retention is not the shipper's withdrawal. A boundary value
+      // requires rechecking and cannot be turned into a confirmed order.
+      const expiresAt = cache.expiresAt instanceof Date ? cache.expiresAt.getTime() : NaN
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
+        throw new PreparationError("load_refresh_required", "Срок хранения данных груза истёк или требует проверки — обновите подбор")
       const expected = item.expectedCargo
       if (
         !expected ||
@@ -87,6 +95,11 @@ export async function prepareOrders(
           (cache.loadingDate?.getTime() ?? null)
       )
         throw new PreparationError("load_changed", "Данные груза изменились после подбора. Обновите маршрут")
+      // Compare the snapshot first: a changed load must not be hidden by a
+      // missing confirmation. A client-provided cache/estimated price is never
+      // a substitute for an explicit rate in this preparation request.
+      if (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)
+        throw new PreparationError("confirmation_required", "Укажите согласованную логистом ставку")
       // Lock the source record until commit, conditional on everything used
       // to create the order and on the ETA/point/body data used downstream.
       const locked = await tx.atiCache.updateMany({
@@ -94,6 +107,7 @@ export async function prepareOrders(
           id: cache.id,
           organizationId,
           status: cache.status,
+          expiresAt: { gt: new Date() },
           routeFrom: cache.routeFrom,
           routeTo: cache.routeTo,
           weight: cache.weight,
@@ -157,7 +171,7 @@ export async function prepareOrders(
             priceNegotiable: !cache.price,
             paymentType: cache.paymentType || null,
             clientName: cache.firmName || null,
-            clientContact: cache.contactPhone || "",
+            clientContact: historicalAtiContact() ?? "",
             clientFirmId: cache.firmId || null,
             deadline: null,
             status: "search",
@@ -189,6 +203,8 @@ export async function prepareOrders(
         })
       }
     } else {
+      if (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)
+        throw new PreparationError("confirmation_required", "Укажите согласованную логистом ставку")
       order = await tx.order.findFirst({ where: { organizationId, id: item.id }, select: selected })
       if (!order) throw new PreparationError("order_unavailable", "Заказ не найден")
       if (!item.expectedUpdatedAt || order.updatedAt.toISOString() !== item.expectedUpdatedAt)
@@ -259,7 +275,7 @@ export async function prepareOrders(
       cacheId: cache?.id ?? null,
       clientId: order.clientId,
       clientName: order.clientName,
-      clientContact: order.clientContact,
+      clientContact: independentOrderContact(order) ?? "",
       paymentType: cache?.paymentType ?? null,
       vatIncluded: cache?.vatIncluded ?? false,
     })

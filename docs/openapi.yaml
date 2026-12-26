@@ -1573,11 +1573,65 @@ paths:
           description: Нет сессии или сессия отозвана
         '403':
           description: Недостаточно прав
+  /api/logist/routing/manual-import:
+    get:
+      tags: [logist]
+      summary: logist/routing/manual-import
+      x-source: app/api/logist/routing/manual-import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    post:
+      tags: [logist]
+      summary: logist/routing/manual-import
+      x-source: app/api/logist/routing/manual-import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    delete:
+      tags: [logist]
+      summary: logist/routing/manual-import
+      x-source: app/api/logist/routing/manual-import/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
   /api/logist/routing/plan:
     post:
       tags: [logist]
       summary: logist/routing/plan
       x-source: app/api/logist/routing/plan/route.ts
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/logist/routing/recalculate:
+    post:
+      tags: [logist]
+      summary: logist/routing/recalculate
+      x-source: app/api/logist/routing/recalculate/route.ts
       responses:
         '200':
           description: Успех
@@ -2353,6 +2407,43 @@ paths:
       tags: [orders]
       summary: orders/:id/email
       x-source: app/api/orders/[id]/email/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+  /api/orders/:id/manual-contact:
+    get:
+      tags: [orders]
+      summary: orders/:id/manual-contact
+      x-source: app/api/orders/[id]/manual-contact/route.ts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Успех
+        '400':
+          description: Ошибка валидации (Zod)
+        '401':
+          description: Нет сессии или сессия отозвана
+        '403':
+          description: Недостаточно прав
+    put:
+      tags: [orders]
+      summary: orders/:id/manual-contact
+      x-source: app/api/orders/[id]/manual-contact/route.ts
       parameters:
         - name: id
           in: path

@@ -16,7 +16,42 @@
 // Модуль чистый: ни базы, ни сети, ни текущего времени «из системы» — всё
 // приходит аргументами, поэтому расписание воспроизводимо.
 
-import type { Place, Settings } from "./types"
+import type { LoadOrder, Place, Settings, TimeWindow } from "./types"
+
+/** ISO boundary; null means omitted, NaN means explicitly malformed. */
+export function windowBoundary(value: string | null | undefined): number | null {
+  if (value == null || value === "") return null
+  if (typeof value !== "string") return NaN
+  // A civil date/time without an offset is not an unambiguous instant.
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})$/.exec(value)
+  if (!match) return NaN
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3])
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  if (month < 1 || month > 12 || day < 1 || day > days[month - 1] ||
+      Number(match[4] ?? 0) > 23 || Number(match[5] ?? 0) > 59 || Number(match[6] ?? 0) > 59 ||
+      (match[8] && match[8] !== "Z" && (Number(match[8].slice(1, 3)) > 23 || Number(match[8].slice(4, 6)) > 59))) return NaN
+  return Date.parse(value)
+}
+
+/** Validate before planning. `to` limits the operation start in this routing
+ * contract; it does not prove that completion is within a source deadline.
+ * A missing end is not expiry.
+ */
+export function windowProblem(window: TimeWindow, label: string, now?: Date): string | null {
+  const from = windowBoundary(window.from), to = windowBoundary(window.to)
+  if ((from !== null && !Number.isFinite(from)) || (to !== null && !Number.isFinite(to)))
+    return `некорректная граница окна ${label}`
+  if (from !== null && to !== null && from > to) return `обратный интервал ${label}`
+  if (now && to !== null && to < now.getTime()) return `окно ${label} уже закончилось`
+  return null
+}
+
+export function orderWindowProblem(order: LoadOrder, now: Date): string | null {
+  return order.temporalInputProblems?.join("; ") ||
+    windowProblem(order.window.pickup, "погрузки", now) ||
+    windowProblem(order.window.delivery, "выгрузки")
+}
 
 export interface TimeEngineInput {
   /** Момент выезда (UTC) */
@@ -273,6 +308,16 @@ export function readyFromMs(
 }
 
 /** Позже окна — опоздание: это предупреждение, а не отказ. */
+/** The same pickup-time check is used by sequential and shared materialization. */
+export function pickupTimeProblem(order: LoadOrder, startAt: Date): string | null {
+  if (lateBy(startAt, order.window.pickup.to) !== null) return "окно погрузки закрыто"
+  if (order.availabilityExpiresAt) {
+    const expires = order.availabilityExpiresAt.getTime()
+    if (!Number.isFinite(expires) || expires <= startAt.getTime()) return "срок актуальности груза истёк"
+  }
+  return null
+}
+
 export function lateBy(startAt: Date, windowTo: string | null | undefined): number | null {
   if (!windowTo) return null
   const to = new Date(windowTo)

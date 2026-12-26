@@ -32,7 +32,11 @@ export const VARIANTS_PER_VEHICLE = 3
  */
 export const NOW_PAST_LIMIT_MS = 86_400_000
 
+export type CandidateScope = "SELECTED_ONLY" | "ORG_CACHE_DISCOVERY"
+
 export interface PlanRequest {
+  /** Explicit scope; omitted preserves the legacy request contract. */
+  candidateScope?: CandidateScope
   poolLimit: number
   horizonHours: number
   returnBy?: Date
@@ -88,6 +92,13 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
     return value.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, IDS_MAX)
   }
 
+  // A malformed explicit selection must never become an unrestricted pool,
+  // even when this parser is called outside the HTTP handler.
+  const hasSelection = Object.prototype.hasOwnProperty.call(raw, "selectedIds")
+  const validSelection = Array.isArray(raw.selectedIds) &&
+    raw.selectedIds.every((item: unknown) => typeof item === "string" && item.trim().length > 0)
+  const selectedIds = hasSelection ? (validSelection ? idList(raw.selectedIds) : []) : undefined
+
   const keepIds = idList(raw.keepIds)
   const kept = new Set(keepIds ?? [])
   const agreedPrices = Array.isArray(raw.agreedPrices)
@@ -128,7 +139,9 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
   const optionalRadius = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 5000 ? v : undefined
   return {
-    selectedIds: idList(raw.selectedIds),
+    candidateScope: raw.candidateScope === "SELECTED_ONLY" || raw.candidateScope === "ORG_CACHE_DISCOVERY"
+      ? raw.candidateScope : undefined,
+    selectedIds,
     contactableOnly: raw.contactableOnly === true,
     bodyOverrideIds: idList(raw.bodyOverrideIds),
     start,
@@ -177,9 +190,10 @@ export function serializePlan(plan: RoutePlan) {
 }
 
 /** Одна машина в ответе: рекомендация, варианты для экрана и счёт найденного. */
-export function serializeVehiclePlan(item: PlanResult) {
+export function serializeVehiclePlan(item: PlanResult, strategy?: import("./economic-strategy").EconomicStrategy) {
   return {
     vehicleId: item.vehicleId,
+    ...(strategy ? { economicStrategy: strategy } : {}),
     organisationId: item.organisationId,
     recommended: item.recommended ? serializePlan(item.recommended) : null,
     variants: item.variants.slice(0, VARIANTS_PER_VEHICLE).map(serializePlan),
@@ -209,7 +223,13 @@ export function serializeVehiclePlan(item: PlanResult) {
 export function planResponse(result: OptimizerOutput) {
   const base = {
     readiness: result.readiness,
+    ...(result.reasons ? {reasons:result.reasons} : {}),
     ...(result.contactPhones ? { contactPhones: result.contactPhones } : {}),
+    ...(result.commercial ? { commercial: result.commercial } : {}),
+    ...(process.env.ROUTE_LOGIST_ACTIONS === "1" ? { actions: result.actions ?? [] } : {}),
+    ...(process.env.ROUTE_LEG_RECALC === "1" ? { legRecalcEnabled:true } : {}),
+    ...(process.env.ROUTE_LEG_RECALC === "1" && typeof result.summary.now === "string" ? { planStartAt:result.summary.now } : {}),
+    ...(result.discoveredLoads ? { discoveredLoads: result.discoveredLoads } : {}),
     summary: result.summary,
   }
   if (!result.plan) {
@@ -224,7 +244,7 @@ export function planResponse(result: OptimizerOutput) {
     ok: true as const,
     organisationId: result.plan.organisationId,
     stats: result.plan.stats,
-    perVehicle: result.plan.perVehicle.map(serializeVehiclePlan),
+    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, result.economicStrategies?.[item.vehicleId])),
     // Проверка независимым валидатором — в ответе, а не «в логах»: если правило
     // нарушено, это видно и API, и экрану.
     validations: result.plan.validations.map((entry) => ({

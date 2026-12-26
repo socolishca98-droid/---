@@ -68,9 +68,8 @@ export async function POST(request: NextRequest) {
       !item.id.trim() ||
       item.id.length > 100 ||
       item.id !== item.id.trim() ||
-      !Number.isSafeInteger(item.agreedPrice) ||
-      item.agreedPrice <= 0 ||
-      item.agreedPrice > 2147483647 ||
+      (item.agreedPrice !== undefined && item.agreedPrice !== null &&
+        (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)) ||
       (item.source === "order" &&
         (typeof item.expectedUpdatedAt !== "string" || !Number.isFinite(Date.parse(item.expectedUpdatedAt)))) ||
       (item.source === "cache" && (item.expectedUpdatedAt !== undefined || !validCargo(item.expectedCargo))) ||

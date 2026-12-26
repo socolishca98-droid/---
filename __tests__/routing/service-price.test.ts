@@ -58,12 +58,22 @@ beforeEach(() => {
   vi.clearAllMocks()
   const project =
     (row: Record<string, unknown>) =>
-    async ({ select }: { select: Record<string, boolean> }) => [
-      Object.fromEntries(Object.keys(select).map((key) => [key, row[key] ?? null])),
-    ]
+    async ({ select, where }: { select: Record<string, boolean>; where?: Record<string, any> }) => {
+      // Respect the identity/TTL lookups added to the pool loader; returning
+      // the same row for every query fabricates a collision or stale offer.
+      for (const key of ["id", "atiLoadId", "atiCacheId"]) {
+        const clause = where?.[key]
+        if (clause?.in && !clause.in.includes(row[key])) return []
+        if (clause?.notIn && clause.notIn.includes(row[key])) return []
+      }
+      if (where?.expiresAt?.lte && !(row.expiresAt instanceof Date && row.expiresAt <= where.expiresAt.lte)) return []
+      return [Object.fromEntries(Object.keys(select).map((key) => [key, row[key] ?? null]))]
+    }
   m.ati.mockImplementation(
     project({
+      id: "cache-1",
       atiLoadId: "ati-1",
+      status: "new", scannedAt: new Date(), expiresAt: new Date(Date.now() + 48 * 3600000),
       organizationId: "org-a",
       routeFrom: "Ярославль",
       routeTo: "Тутаев",
@@ -76,7 +86,7 @@ beforeEach(() => {
   )
   m.orders.mockImplementation(
     project({
-      id: "order-1",
+      id: "order-1", status: "search", createdAt: new Date(),
       organizationId: "org-a",
       routeFrom: "Тутаев",
       routeTo: "Ярославль",
@@ -95,7 +105,7 @@ beforeEach(() => {
 it("статус и исходная стоимость доходят из БД до ядра без превращения оценки в подтверждённую ставку", async () => {
   await planForOrganisation({ organisationId: "org-a", source: "both" })
   expect(m.ati.mock.calls[0][0].select).toMatchObject({ priceStatus: true, priceRaw: true })
-  expect(m.orders.mock.calls[0][0].select).toMatchObject({ priceStatus: true })
+  expect(m.orders.mock.calls.some(([query]) => query.select.priceStatus === true)).toBe(true)
   const orders = m.fleet.mock.calls[0][0].orders
   expect(orders.find((o: { id: string }) => o.id === "ati-1").rate.status).toBe("ESTIMATED")
   expect(orders.find((o: { id: string }) => o.id === "order-1").rate.status).toBe("UNKNOWN")

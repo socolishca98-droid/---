@@ -103,6 +103,27 @@ describe("пакетная подготовка заказов для помощ
     expect((await post([{ source: "cache", id, agreedPrice: 60000 }])).status).toBe(400)
   })
 
+  it("не принимает ставку из кеша вместо явной, а изменение груза имеет приоритет", async () => {
+    const id = cache(world.orgA)
+    const missing = await post([{ source: "cache", id, expectedCargo }])
+    expect(missing.status).toBe(409)
+    expect((await jsonOf(missing)).code).toBe("confirmation_required")
+    expect(memoryDb.rows("order").some((row) => row.atiCacheId === id)).toBe(false)
+    memoryDb.find("atiCache", id)!.weight = 5000
+    const changed = await post([{ source: "cache", id, expectedCargo }])
+    expect(changed.status).toBe(409)
+    expect((await jsonOf(changed)).code).toBe("load_changed")
+    expect(memoryDb.rows("order").some((row) => row.atiCacheId === id)).toBe(false)
+  })
+  it("не подготавливает истёкший cache даже с явной ставкой", async () => {
+    const id = cache(world.orgA)
+    memoryDb.find("atiCache", id)!.expiresAt = new Date(Date.now() - 1)
+    const response = await post([{ source: "cache", id, expectedCargo, agreedPrice: 62000 }])
+    expect(response.status).toBe(409)
+    expect((await jsonOf(response)).code).toBe("load_refresh_required")
+    expect(memoryDb.rows("order").some((row) => row.atiCacheId === id)).toBe(false)
+  })
+
   it("проверяет версию существующего заказа и не меняет назначенные", async () => {
     const id = cid("prepareOwn")
     const updatedAt = new Date("2026-01-01T12:00:00.000Z")

@@ -2,8 +2,7 @@
 //
 // Подбор попутных грузов на обратное плечо рейса: загрузка в городе окончания
 // рейса, выгрузка — в городе базы компании. Источники грузов — накопленная
-// база поиска (ATI), статус «new». Только данные своей организации и общая
-// поисковая база: чужих рейсов и заказов здесь нет.
+// база поиска (ATI), статус «new». Доступны только данные своей организации.
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
@@ -66,7 +65,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const returnKm = emptyReturnKm(lastPoint, basePoint)
 
     const loads = await prisma.atiCache.findMany({
-      where: { status: "new" },
+      where: scopedWhere(org.organizationId, { status: "new" }),
       select: {
         id: true,
         routeFrom: true,

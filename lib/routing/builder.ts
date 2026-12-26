@@ -22,7 +22,7 @@
 import { canCarryTogether, capacityProfile, type CapacityMove } from "./capacity"
 import { DistanceEngine, type SegmentInfo } from "./distance"
 import { computeEconomics, driverPay } from "./economics"
-import { driveSegment, lateBy, readyFrom, readyFromMs, type DriveState } from "./time"
+import { driveSegment, lateBy, orderWindowProblem, pickupTimeProblem, readyFrom, readyFromMs, windowBoundary, type DriveState } from "./time"
 import { rateStatus } from "../pricing/status"
 import type {
   CapacityUse,
@@ -46,9 +46,31 @@ export interface BuildContext {
   distance: DistanceEngine
   now: Date
   stats: PlanStats
+  /** Server-reconstructed driving history at the beginning of a continuation. */
+  startDriveState?: DriveState
 }
 
 const MS_HOUR = 3600000
+
+/** One pickup gate shared by all searches and materialization.  `legKm` is
+ * the actual approach from the immediately preceding operation (not a
+ * straight-line approximation). The full completed route still passes the
+ * normal materializer and validator, including delivery and return checks. */
+export function pickupFeasibility(context: BuildContext, input: {
+  order: LoadOrder; first: boolean; legKm: number; startAt: Date; onboard: LoadOrder[]
+}): string | null {
+  const { settings, vehicle, now } = context
+  const radius = input.first ? settings.startRadiusKm : settings.pickupDetourKm
+  if (radius !== undefined && input.legKm > radius + 1e-6) return "превышен радиус подъезда к погрузке"
+  const problem = pickupTimeProblem(input.order, input.startAt)
+  if (problem) return problem
+  const depart = now.getTime() + settings.preparationHours * MS_HOUR
+  if (input.startAt.getTime() - depart > settings.maxRouteHours * MS_HOUR + 1e-6)
+    return "погрузка за пределами горизонта рейса"
+  const moves: CapacityMove[] = [...input.onboard, input.order].map(order => ({ kind: "load", order }))
+  const capacity = capacityProfile(moves, vehicle, { maxConcurrent: settings.maxConcurrentOrders })
+  return capacity.feasible ? null : capacity.violation ?? "превышение вместимости"
+}
 
 /** Часы на погрузку/выгрузку по массе — настраиваемая функция организации. */
 export function handlingHours(weightKg: number | null, settings: Settings): number {
@@ -151,23 +173,11 @@ function takeOrder(context: BuildContext, label: Label, orderIndex: number, mask
     ? { km: 0, hours: 0, source: "estimate" as const }
     : distance.segment(fromPlace, order.pickup, "deadhead")
 
-  // Радиус относится только к НАЧАЛУ маршрута: первый груз ищется от базы.
-  // Дальше порожний подъезд не отсекается — «отклонение ради следующего груза»
-  // оценивается деньгами в поиске, а не запрещается коэффициентом. Именно
-  // жёсткий порог «дальше N км не смотреть» и стоил старому сборщику целых
-  // цепочек: следующий груз в 400 км бывает выгоднее, чем отсутствие груза.
-  if (label.last < 0 && deadhead.km > settings.startRadiusKm + 1e-6) return null
-  if (label.last >= 0 && settings.pickupDetourKm !== undefined && deadhead.km > settings.pickupDetourKm + 1e-6)
-    return null
-
   // Приезд на погрузку
   const driveToPickup = driveSegment(new Date(label.time), deadhead.hours, label.state, settings)
   const ready = readyFrom(driveToPickup.arriveAt, order.pickup, order.window.pickup.from, settings.openingHour)
   const lateWarnings: string[] = []
-  const latePickup = lateBy(ready.startAt, order.window.pickup.to)
-  if (latePickup !== null) {
-    lateWarnings.push(`к погрузке в ${order.pickup.city} опоздание ${latePickup} ч — уточните дату у фрахтователя`)
-  }
+  if (pickupFeasibility(context, { order, first: label.last < 0, legKm: deadhead.km, startAt: ready.startAt, onboard: [] })) return null
 
   const handle = handlingHours(order.weightKg, settings)
   const afterLoad = new Date(ready.startAt.getTime() + handle * MS_HOUR)
@@ -187,9 +197,7 @@ function takeOrder(context: BuildContext, label: Label, orderIndex: number, mask
     settings.openingHour
   )
   const lateDelivery = lateBy(readyDelivery.startAt, order.window.delivery.to)
-  if (lateDelivery !== null) {
-    lateWarnings.push(`выгрузка в ${order.delivery.city} позже окна на ${lateDelivery} ч — нужен звонок фрахтователю`)
-  }
+  if (lateDelivery !== null) return null
   const unloadEnd = new Date(readyDelivery.startAt.getTime() + handle * MS_HOUR)
 
   const revenue = order.rate.basis === "perKm" ? order.rate.amount * loadedKm : order.rate.amount
@@ -342,6 +350,8 @@ export function materialize(
   for (const move of moves) {
     const id = move.order.id
     if (!knownIds.has(id)) return { plan: null, infeasible: `заказ ${id} отсутствует в исходных данных` }
+    const problem = orderWindowProblem(move.order, now)
+    if (problem) return { plan: null, infeasible: `заказ ${id}: ${problem}` }
     if (move.kind === "load") {
       if (loadedIds.has(id) || deliveredIds.has(id)) return { plan: null, infeasible: `заказ ${id} погружен повторно` }
       if (
@@ -368,7 +378,8 @@ export function materialize(
   const departAt = new Date(now.getTime() + settings.preparationHours * MS_HOUR)
   let clock = departAt
   let place: Place = vehicle.homeBase
-  let state: DriveState = { sinceRest: 0, restHours: 0, drivingHours: 0 }
+  const initialDriveState = context.startDriveState ?? { sinceRest: 0, restHours: 0, drivingHours: 0 }
+  let state: DriveState = { ...initialDriveState }
   let km = 0
   let loadedKm = 0
   let liters = 0
@@ -376,7 +387,7 @@ export function materialize(
   // Подтверждённая часть выручки: только заказы с ценой из источника или с
   // согласованной ценой. Остальное — расчёт Loginex, и это не деньги.
   let confirmedRevenue = 0
-  const orderRevenues: Array<{ orderId: string; amount: number }> = []
+  const orderRevenues: NonNullable<RoutePlan["orderRevenues"]> = []
   let waitingHours = 0
   let handlingTotal = 0
   const stops: PlannedStop[] = []
@@ -386,6 +397,7 @@ export function materialize(
   const timeZoneBreaks: string[] = []
   let previousZone = vehicle.homeBase.timeZone ?? null
   let measured = true
+  let pickedCount = 0
 
   /** Что едет в кузове прямо сейчас. Именно это, а не тип операции, решает,
    *  порожний участок или гружёный, и сколько топлива он съел. */
@@ -400,12 +412,16 @@ export function materialize(
     weightKg: number | null
   ): SegmentInfo => {
     const same = samePlaceId(place.id, to.id)
-    const directOrder = orderId ? orders.find((item) => item.id === orderId) : undefined
+    // `orderId` names the next operation, not necessarily the cargo on this
+    // segment: e.g. load C at B's destination before unloading B.  Use the
+    // sole actually carried order for its own pickup→delivery distance.
+    const directOrder = carried.size === 1 ? Array.from(carried.values())[0] : undefined
     const exchangeKm =
       kind === "loaded" &&
       directOrder &&
       carried.size === 1 &&
       carried.has(directOrder.id) &&
+      (carriedDistance.get(directOrder.id) ?? 0) === 0 &&
       samePlaceId(place.id, directOrder.pickup.id) &&
       samePlaceId(to.id, directOrder.delivery.id) &&
       Number.isFinite(directOrder.exchangeKm) &&
@@ -429,6 +445,8 @@ export function materialize(
         hours: Math.round(info.hours * 100) / 100,
         source: info.source,
         tollsRub: info.tollsRub,
+        weightKg,
+        fuelLiters: fuelLiters(info.km, weightKg, vehicle),
       })
       km += info.km
       liters += fuelLiters(info.km, weightKg, vehicle)
@@ -455,13 +473,18 @@ export function materialize(
     const drive = driveSegment(clock, info.hours, state, settings)
     state = drive.state
     const window = move.kind === "load" ? order.window.pickup : order.window.delivery
+    if (window.to && !assumptions.includes("Окна ограничивают начало операций; сроки их завершения требуют уточнения.")) {
+      assumptions.push("Окна ограничивают начало операций; сроки их завершения требуют уточнения.")
+    }
     const ready = readyFrom(drive.arriveAt, target, window.from, settings.openingHour)
     waitingHours += ready.waitingHours
     const late = lateBy(ready.startAt, window.to)
+    if (move.kind === "load") {
+      const problem = pickupFeasibility(context, { order, first: pickedCount === 0, legKm: info.km, startAt: ready.startAt, onboard: [...carried.values()] })
+      if (problem) return { plan: null, infeasible: `погрузка заказа ${order.id}: ${problem}` }
+    }
     if (late !== null) {
-      warnings.push(
-        `${move.kind === "load" ? "погрузка" : "выгрузка"} заказа ${order.id} в ${target.city} позже окна на ${late === 0 ? "менее 0,1" : late} ч`
-      )
+      return { plan: null, infeasible: `${move.kind === "load" ? "погрузка" : "выгрузка"} заказа ${order.id} начинается позже окна` }
     }
     const handle = handlingHours(order.weightKg, settings)
     handlingTotal += handle
@@ -481,6 +504,7 @@ export function materialize(
     place = target
 
     if (move.kind === "load") {
+      pickedCount += 1
       carried.set(order.id, order)
     } else {
       carried.delete(order.id)
@@ -494,7 +518,8 @@ export function materialize(
       const orderKm = carriedDistance.get(order.id) ?? 0
       const orderRevenue = order.rate.basis === "perKm" ? order.rate.amount * Math.max(orderKm, 0) : order.rate.amount
       revenue += orderRevenue
-      orderRevenues.push({ orderId: order.id, amount: orderRevenue })
+      orderRevenues.push({ orderId: order.id, amount: orderRevenue, rateAmount: order.rate.amount,
+        basis: order.rate.basis ?? "perTrip", status: rateStatus(order.rate), source: order.rate.source })
       if (rateStatus(order.rate) === "CONFIRMED") confirmedRevenue += orderRevenue
     }
   }
@@ -563,7 +588,7 @@ export function materialize(
   }
 
   const totalHours = (clock.getTime() - departAt.getTime()) / MS_HOUR
-  if (totalHours > settings.maxRouteHours + 1e-6) {
+  if (totalHours > settings.maxRouteHours) {
     return {
       plan: null,
       infeasible: `не влезает в лимит ${settings.maxRouteHours} ч: получилось ${Math.round(totalHours * 10) / 10} ч`,
@@ -582,13 +607,14 @@ export function materialize(
   for (const note of capacity.unknown) warnings.push(note)
 
   const orderIds = [...new Set(moves.map((move) => move.order.id))]
-  const shift = shiftCount(state.drivingHours, settings.drivingLimitHours)
+  const initialShifts = shiftCount(initialDriveState.drivingHours, settings.drivingLimitHours) - 1
+  const shift = shiftCount(state.drivingHours, settings.drivingLimitHours) - initialShifts
   const schedule: Schedule = {
     events: buildEvents(stops, departAt),
     startAt: departAt,
     endAt: clock,
-    drivingHours: Math.round(state.drivingHours * 10) / 10,
-    restHours: Math.round(state.restHours * 10) / 10,
+    drivingHours: Math.round((state.drivingHours - initialDriveState.drivingHours) * 10) / 10,
+    restHours: Math.round((state.restHours - initialDriveState.restHours) * 10) / 10,
     waitingHours: Math.round(waitingHours * 10) / 10,
     handlingHours: Math.round(handlingTotal * 10) / 10,
     shifts: shift,
@@ -615,10 +641,10 @@ export function materialize(
     const arriveHome = new Date(clock.getTime() + returnLegHours * MS_HOUR)
     const scheduleWith: typeof schedule = {
       ...schedule,
-      drivingHours: Math.round((state.drivingHours + returnLegHours) * 10) / 10,
+      drivingHours: Math.round((state.drivingHours + returnLegHours - initialDriveState.drivingHours) * 10) / 10,
       // Смены пересчитываются: смена — это тоже статья оплаты (за смену и
       // смешанное правило), и обратная дорога может добавить ещё одну.
-      shifts: shiftCount(state.drivingHours + returnLegHours, settings.drivingLimitHours),
+      shifts: shiftCount(state.drivingHours + returnLegHours, settings.drivingLimitHours) - initialShifts,
       endAt: arriveHome,
     }
     const money = (value: { totalKm: number; schedule: typeof schedule }) =>
@@ -648,6 +674,9 @@ export function materialize(
     totalKm: km,
     loadedKm,
     fuelLiters: liters,
+    fuelConsumptionPer100: vehicle.consumptionLPer100,
+    fuelConsumptionEstimated: vehicle.consumptionEstimated,
+    fuelCapacityKg: vehicle.capacityKg,
     // Разметки платных участков в данных нет: передаём null, а не ноль —
     // economics сам запишет это в gaps и не выдаст остаток за прибыль.
     tollsRub: null,
@@ -794,6 +823,7 @@ function buildEvents(stops: PlannedStop[], departAt: Date): Schedule["events"] {
 // Модель А: точный поиск по подмножествам
 // ---------------------------------------------------------------------------
 
+export interface SearchUsage { sequential:number; required:number; free:number }
 export interface SearchOptions {
   maxResults?: number
   /** Предел заказов для точного перебора */
@@ -802,6 +832,16 @@ export interface SearchOptions {
   ordersByLikelihood?: LoadOrder[]
   /** Согласованные заказы обязательны, а не фильтр уже готовых топ-вариантов. */
   requiredIds?: readonly string[]
+  /** Optional shared label budget and forced first load for commercial seeds. */
+  stateBudget?: { left: number }
+  firstId?: string
+  /** Optional measured legacy usage and optional lower internal testing caps. */
+  stateUsage?: SearchUsage
+  testStateCaps?: {sequential?:number; consolidated?:number}
+  /** Seeds only: check the cap before each transition, including within a node. */
+  strictSeedBudget?: boolean
+  /** Separate return-mode budgets: preferred performs two distinct searches. */
+  consolidatedBudgets?: { required: {left:number}; free: {left:number} }
 }
 
 export function searchSequential(context: BuildContext, options: SearchOptions = {}): RoutePlan[] {
@@ -833,7 +873,7 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
     mask: 0,
     last: -1,
     time: context.now.getTime() + settings.preparationHours * MS_HOUR,
-    state: { sinceRest: 0, restHours: 0, drivingHours: 0 },
+    state: { ...(context.startDriveState ?? { sinceRest: 0, restHours: 0, drivingHours: 0 }) },
     km: 0,
     loadedKm: 0,
     revenue: 0,
@@ -852,7 +892,7 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
     6 + (context.vehicle.cost.driverPay.kind === "perHour" ? 0.3 * context.vehicle.cost.driverPay.perHour : 0)
   const completed: Label[] = []
   let guard = 0
-  const maxStates = 400_000
+  const maxStates = options.testStateCaps?.sequential ?? 400_000
   /**
    * Полнота перебора модели А.
    *
@@ -867,11 +907,14 @@ export function searchSequential(context: BuildContext, options: SearchOptions =
     const current = [...layers.values()].flat().filter((label) => label.sequence.length === depth)
     if (current.length === 0) break
     for (const label of current) {
-      if (guard++ > maxStates) {
+      if ((options.stateBudget && options.stateBudget.left <= 0) || guard++ > maxStates) {
         truncatedByStateCap = true
         break
       }
+      if (options.stateBudget) options.stateBudget.left -= 1
+      if (options.stateUsage) options.stateUsage.sequential += 1
       for (const [maskIndex, index] of indices.entries()) {
+        if (label.sequence.length === 0 && options.firstId && orders[index].id !== options.firstId) continue
         if (label.mask & (1 << maskIndex)) continue
         if (label.sequence.length >= settings.maxLegs) break
         const step = takeOrder(context, label, index, maskIndex)
@@ -1196,6 +1239,8 @@ interface ConsolidatedNode {
    * порядок терялся (замер: scattered-113 недобирал 4,5 %).
    */
   drivingHours: number
+  sinceRest: number
+  restHours: number
   kg: number
   m3: number
   /** Сколько грузов едет в кузове прямо сейчас */
@@ -1248,10 +1293,7 @@ function consolidationCandidates(context: BuildContext, now: Date, required: Rea
 
   // Начало окна в прошлом не означает, что окно уже закрыто. Отсекаем
   // только грузы с истекшим концом, как это делает входной фильтр ядра.
-  const alive = orders.filter((order) => {
-    const to = order.window.pickup.to ? new Date(order.window.pickup.to) : null
-    return !to || Number.isNaN(to.getTime()) || to.getTime() >= now.getTime() - 12 * 3600000
-  })
+  const alive = orders.filter((order) => !orderWindowProblem(order, now))
 
   // Маленький пул: география не нужна, перебираем всё. Отбор по близости
   // существует ради больших пулов (сотни грузов по стране), а на десятке
@@ -1541,7 +1583,7 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
   let bestNetSoFar: number | null = null
   let exhaustive = true
   const completeness = { incomplete: false, ambiguousCityOverlap: false }
-  const budget = { left: CONSOLIDATED_STATE_BUDGET }
+  const budget = options.consolidatedBudgets?.[settings.returnMode === "free" ? "free" : "required"] ?? { left: options.testStateCaps?.consolidated ?? CONSOLIDATED_STATE_BUDGET }
   context.stats.consideredGroups = 0
   for (const { group, bound, boundUnsafe } of shortlist) {
     // Отсечение по границе допустимо только для БЕЗОПАСНОЙ границы: для наборов
@@ -1577,7 +1619,11 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
       exactGroups && group.length <= 3,
       bestNetSoFar ?? Number.NEGATIVE_INFINITY,
       budget,
-      completeness
+      completeness,
+      options.firstId,
+      options.strictSeedBudget,
+      options.stateUsage,
+      settings.returnMode === "free" ? "free" : "required"
     )
     if (!best) continue
     plans.push(best)
@@ -1629,8 +1675,8 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
 
 /** Эвристика сокращения больших наборов, не доказательство оптимальности. */
 function heuristicDominatesConsolidated(a: ConsolidatedNode, b: ConsolidatedNode): boolean {
-  if (a.clock > b.clock || a.cost > b.cost || a.drivingHours > b.drivingHours + 1e-9) return false
-  return a.clock < b.clock || a.cost < b.cost || a.drivingHours < b.drivingHours - 1e-9
+  if (a.clock > b.clock || a.cost > b.cost || a.drivingHours > b.drivingHours + 1e-9 || a.sinceRest > b.sinceRest + 1e-9) return false
+  return a.clock < b.clock || a.cost < b.cost || a.drivingHours < b.drivingHours - 1e-9 || a.sinceRest < b.sinceRest - 1e-9
 }
 
 /**
@@ -1673,13 +1719,16 @@ function bestConsolidatedOrder(
   completeness: { incomplete: boolean; ambiguousCityOverlap: boolean } = {
     incomplete: false,
     ambiguousCityOverlap: false,
-  }
+  },
+  firstId?: string,
+  strictSeedBudget?: boolean,
+  stateUsage?: SearchUsage,
+  usageMode: "required" | "free" = "required"
 ): RoutePlan | null {
   if (!exact) completeness.incomplete = true
   const n = group.length
   const { vehicle, settings, distance } = context
   const allDone = (1 << n) - 1
-  const maxConcurrent = Math.max(1, settings.maxConcurrentOrders)
 
   // ── Матрица участков ─────────────────────────────────────────────────────
   //
@@ -1790,7 +1839,9 @@ function bestConsolidatedOrder(
     loadedKm: 0,
     emptyKm: 0,
     cost: 0,
-    drivingHours: 0,
+    drivingHours: context.startDriveState?.drivingHours ?? 0,
+    sinceRest: context.startDriveState?.sinceRest ?? 0,
+    restHours: context.startDriveState?.restHours ?? 0,
     kg: 0,
     m3: 0,
     count: 0,
@@ -1885,6 +1936,7 @@ function bestConsolidatedOrder(
         if (canUnload) kinds.push("unload")
 
         for (const kind of kinds) {
+          if (firstId && node.pickedMask === 0 && kind === "load" && order.id !== firstId) continue
           if (kind === "load" && node.count > 0) {
             const onboard = group.filter((_, i) => node.pickedMask & (1 << i) && !(node.doneMask & (1 << i)))
             if (needsExclusiveCityLeg(order) || onboard.some(needsExclusiveCityLeg)) {
@@ -1895,39 +1947,14 @@ function bestConsolidatedOrder(
               context.stats.prunedStates += 1
               continue
             }
-            if (
-              !(vehicle.capacityKg > 0) ||
-              !(vehicle.capacityM3 > 0) ||
-              [...onboard, order].some(
-                (item) =>
-                  item.weightKg == null ||
-                  item.weightKg <= 0 ||
-                  item.volumeM3 == null ||
-                  item.volumeM3 <= 0 ||
-                  !Number.isFinite(item.weightKg) ||
-                  !Number.isFinite(item.volumeM3)
-              )
-            )
-              continue
           }
+          if (strictSeedBudget && budget.left <= 0) { truncated = true; break }
           const weightAfter = node.kg + (kind === "load" ? (order.weightKg ?? 0) : -(order.weightKg ?? 0))
           const volumeAfter = node.m3 + (kind === "load" ? (order.volumeM3 ?? 0) : -(order.volumeM3 ?? 0))
           const countAfter = node.count + (kind === "load" ? 1 : -1)
           context.stats.consideredStates += 1
           budget.left -= 1
-
-          // Профиль загрузки: и то, что уже едет, и то, что будет после операции.
-          if (weightAfter > vehicle.capacityKg + 1e-6 || volumeAfter > vehicle.capacityM3 + 1e-6) {
-            context.stats.prunedStates += 1
-            continue
-          }
-          // Сколько грузов едет одновременно — настройка организации, а не
-          // следствие массы: три паллеты в фуре остаются тремя грузами, даже
-          // если по весу влезло бы пять.
-          if (countAfter > maxConcurrent) {
-            context.stats.prunedStates += 1
-            continue
-          }
+          if (stateUsage) stateUsage[usageMode] += 1
 
           const target = pointOf(index, kind)
           // Неизвестные вес и объём не означают пустой кузов.
@@ -1950,13 +1977,6 @@ function bestConsolidatedOrder(
             legKm = direct.km
             legHours = direct.hours
           }
-          if (kind === "load") {
-            const radius = node.pickedMask === 0 ? settings.startRadiusKm : settings.pickupDetourKm
-            if (radius !== undefined && legKm > radius + 1e-6) {
-              context.stats.prunedStates += 1
-              continue
-            }
-          }
 
           // Отсечение по границе: если даже при самом коротком продолжении
           // путь выйдет не короче уже найденного — ветку не развиваем.
@@ -1974,19 +1994,25 @@ function bestConsolidatedOrder(
           // открывается позже суток. Иначе — чистая арифметика: проверка
           // местного времени (перевод в часовой пояс) на сотнях тысяч
           // состояний обходится дороже всего остального поиска.
-          const windowFrom = kind === "load" ? order.window.pickup.from : order.window.delivery.from
+          const window = kind === "load" ? order.window.pickup : order.window.delivery
           const handle = handlingHours(order.weightKg, settings)
-          const arrivalMs = node.clock + legHours * MS_HOUR
-          const clock =
-            windowFrom || settings.openingHour > 0
-              ? readyFromMs(
-                  arrivalMs,
-                  (kind === "load" ? order.pickup : order.delivery).timeZone,
-                  windowFrom,
-                  settings.openingHour
-                ).startMs +
-                handle * MS_HOUR
-              : arrivalMs + handle * MS_HOUR
+          const drive = driveSegment(new Date(node.clock), legHours,
+            { sinceRest: node.sinceRest, restHours: node.restHours, drivingHours: node.drivingHours }, settings)
+          const arrivalMs = drive.arriveAt.getTime()
+          const startMs = window.from || settings.openingHour > 0
+            ? readyFromMs(arrivalMs, (kind === "load" ? order.pickup : order.delivery).timeZone,
+                window.from, settings.openingHour).startMs
+            : arrivalMs
+          const latestStart = windowBoundary(window.to)
+          const pickupProblem = kind === "load" ? pickupFeasibility(context, {
+            order, first: node.pickedMask === 0, legKm, startAt: new Date(startMs),
+            onboard: group.filter((_, i) => Boolean(node.pickedMask & (1 << i)) && !(node.doneMask & (1 << i))),
+          }) : null
+          if (pickupProblem || (kind === "unload" && latestStart !== null && (!Number.isFinite(latestStart) || startMs > latestStart))) {
+            context.stats.prunedStates += 1
+            continue
+          }
+          const clock = startMs + handle * MS_HOUR
 
           const candidate: ConsolidatedNode = {
             pickedMask: kind === "load" ? node.pickedMask | bit : node.pickedMask,
@@ -2002,7 +2028,9 @@ function bestConsolidatedOrder(
               node.cost +
               legKm * perKmCost +
               fuelLiters(legKm, node.count > 0 ? node.kg : null, vehicle) * vehicle.cost.fuelPricePerL,
-            drivingHours: node.drivingHours + legHours,
+            drivingHours: drive.state.drivingHours,
+            sinceRest: drive.state.sinceRest,
+            restHours: drive.state.restHours,
             kg: weightAfter,
             m3: volumeAfter,
             count: countAfter,

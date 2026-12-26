@@ -382,6 +382,11 @@ describe("автоматический помощник: серверный ко
       nameKey: "казань",
     })
     Object.assign(memoryDb.find("vehicle", world.vehicleA)!, { capacity: 10000, volume: 40 })
+    // Legacy Order.clientContact has no provenance. Link these three own orders
+    // to an independently maintained client instead of trusting that field.
+    const chainClient = cid("chainClient")
+    memoryDb.insert("client", { id: chainClient, organizationId: world.orgA,
+      name: "Клиент цепочки", nameKey: "клиент цепочки", phone: "+79161234567", phones: null })
     const a = order("chainNn", world.orgA, {
       routeTo: "Нижний Новгород",
       weight: 4000,
@@ -389,6 +394,7 @@ describe("автоматический помощник: серверный ко
       distance: 500,
       price: 70000,
       agreedPrice: 70000,
+      clientId: chainClient,
       clientContact: "+79161234567",
     })
     const b = order("chainKazan", world.orgA, {
@@ -398,6 +404,7 @@ describe("автоматический помощник: серверный ко
       distance: 1100,
       price: 110000,
       agreedPrice: 110000,
+      clientId: chainClient,
       clientContact: "+79161234567",
     })
     const c = order("chainReturn", world.orgA, {
@@ -408,6 +415,7 @@ describe("автоматический помощник: серверный ко
       distance: 1100,
       price: 120000,
       agreedPrice: 120000,
+      clientId: chainClient,
       clientContact: "+79161234567",
     })
     const noPhone = order("chainNoPhone", world.orgA, {

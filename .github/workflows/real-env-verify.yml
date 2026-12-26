@@ -1,0 +1,254 @@
+name: real-env-verify
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - scripts/real-env-verify.mjs
+      - .github/workflows/real-env-verify.yml
+      - 'prisma/**'
+      - docs/draft-new-tables.sql
+      - 'tests/**'
+      - '__tests__/schema-constraint-names.test.mjs'
+      - 'scripts/real-env-baseline-tests.mjs'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  baseline-static:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    outputs:
+      diagnostics: ${{ steps.types.outputs.diagnostics }}
+      state: ${{ steps.types.outputs.state }}
+      test_results: ${{ steps.baseline_tests.outputs.results }}
+    steps:
+      - name: Checkout diagnostic harness
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c
+          path: baseline-v13-temporary
+          persist-credentials: false
+      - name: Move baseline outside workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/baseline"
+          mv baseline-v13-temporary "$RUNNER_TEMP/baseline"
+          test -z "$(git -C "$RUNNER_TEMP/baseline" status --porcelain --untracked-files=all)"
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate client and collect baseline diagnostics
+        id: types
+        shell: bash
+        working-directory: ${{ runner.temp }}/baseline
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          unset DATABASE_URL DIRECT_URL POSTGRES_URL
+          if ! node scripts/prisma-schema.mjs generate; then
+            echo 'state=generate_failed' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          test -z "$(git status --porcelain --untracked-files=all)" || { echo 'Baseline checkout is not clean'; exit 1; }
+          set +e
+          ./node_modules/.bin/tsc --noEmit > "$RUNNER_TEMP/baseline-tsc.txt" 2>&1
+          code=$?
+          set -e
+          echo "Baseline tsc exit: $code"
+          echo "diagnostics=$(base64 -w0 "$RUNNER_TEMP/baseline-tsc.txt")" >> "$GITHUB_OUTPUT"
+          echo 'state=available' >> "$GITHUB_OUTPUT"
+      - name: Run baseline tests with the current offline harness
+        id: baseline_tests
+        if: ${{ steps.types.outputs.state == 'available' }}
+        shell: bash
+        working-directory: ${{ runner.temp }}/baseline
+        run: |
+          set -euo pipefail
+          node "$GITHUB_WORKSPACE/scripts/real-env-baseline-tests.mjs" "$RUNNER_TEMP/baseline-tests.json"
+          echo "results=$(base64 -w0 "$RUNNER_TEMP/baseline-tests.json")" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: baseline-static
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          # Generated inside the service by the kernel, not in workflow logs.
+          POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
+          POSTGRES_DB: scratch_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d scratch_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 6
+    steps:
+      - name: Check environment names
+        shell: bash
+        run: |
+          for name in $(compgen -e); do
+            case "$name" in
+              DATABASE_URL|DIRECT_URL|POSTGRES_URL|VERCEL*|SUPABASE*|ATI*|OSRM*)
+                echo "Forbidden environment variable present: $name" >&2
+                exit 1
+                ;;
+            esac
+          done
+          echo 'env check: DATABASE_URL production не задан'
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run isolated verification
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          BASELINE_TSC_B64: ${{ needs.baseline-static.outputs.diagnostics }}
+          BASELINE_STATE: ${{ needs.baseline-static.outputs.state }}
+          BASELINE_TESTS_B64: ${{ needs.baseline-static.outputs.test_results }}
+        run: |
+          set -euo pipefail
+          # Rotate the disposable role via the container's trusted local socket.
+          # Never display the generated value or the SQL sent on stdin.
+          password="$(openssl rand -hex 32)"
+          test -n "$password" || { echo '::error::Cannot create disposable credential'; exit 1; }
+          echo "::add-mask::$password"
+          umask 077
+          printf %s "$password" > "$RUNNER_TEMP/real-env-password"
+          if ! printf "ALTER ROLE postgres PASSWORD '%s';\n" "$password" | docker exec -i --user postgres "$POSTGRES_CONTAINER" psql -U postgres -d scratch_test -v ON_ERROR_STOP=1 >/dev/null; then
+            echo '::error::Cannot initialize disposable PostgreSQL credential'
+            exit 1
+          fi
+          node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" --ci-report-only --summary-file=artifacts/real-env-summary.md
+          if grep -qE '^6f: (расхождений нет|НАХОДКА)' artifacts/real-env-report.md; then
+            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_suites; then
+              node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_suites" --with-sql-suites --sql-suites-only --ci-report-only
+            else
+              echo '::error::Could not create isolated scratch_suites'
+              exit 1
+            fi
+          else
+            printf '\n## 7b/8b: SKIP\nШаг 6f не достигнут; SQL-наборы не запускались.\n' >> artifacts/real-env-report.md
+          fi
+      - name: Build on a third empty database
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          password="$(cat "$RUNNER_TEMP/real-env-password")"
+          if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_build; then
+            node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_build" --build-only --ci-report-only
+          else
+            echo '::error::Could not create isolated scratch_build'
+            exit 1
+          fi
+      - name: Production builds on a fourth empty database
+        if: always()
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set +e
+          result=1
+          if test -f "$RUNNER_TEMP/real-env-password" && test -f artifacts/real-env-report.md; then
+            password="$(cat "$RUNNER_TEMP/real-env-password")"
+            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_buildprod; then
+              node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_buildprod" --buildprod-only --ci-report-only
+              result=$?
+            fi
+          fi
+          # A setup failure must never disappear from the published table.
+          if test "$result" -ne 0 && test -f artifacts/real-env-report.md && ! grep -q '^| 10b\.' artifacts/real-env-report.md; then
+            node - <<'NODE'
+          const fs=require('fs'),p='artifacts/real-env-report.md'
+          const s=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,'$1| 10b. Production build | FAIL | 0 |\n')
+          fs.writeFileSync(p,s+'\n## 10b: FAIL\nПодготовка одноразовой базы или защитный preflight не завершились.\n')
+          NODE
+          fi
+          exit "$result"
+      - name: Synthetic 13b in Moscow and Russian locale
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p artifacts
+          sudo locale-gen ru_RU.UTF-8 > "$RUNNER_TEMP/locale-13b.log" 2>&1
+          locale_status=$?
+          if [ "$locale_status" -eq 0 ] && locale -a | grep -qi '^ru_RU\.utf8$'; then
+            # No TCP guard is loaded. This synthetic fixture injects mock fetches,
+            # sets no endpoints and uses a zero request budget; it makes no external calls.
+            env -u NODE_OPTIONS -u DATABASE_URL -u DIRECT_URL -u POSTGRES_URL \
+              LANG=ru_RU.UTF-8 TZ=Europe/Moscow NODE_ENV=test OSRM_PUBLIC=off \
+              node --import=./tests/support/node-typescript-offline-111.mjs --test tests/availability-abc-economic-paths-13b.test.mjs > "$RUNNER_TEMP/13b.log" 2>&1
+            result=$?
+          else
+            printf 'ru_RU.UTF-8 locale unavailable; synthetic test not run.\n' > "$RUNNER_TEMP/13b.log"
+            result=1
+          fi
+          RESULT="$result" REPORT_LOG="$RUNNER_TEMP/13b.log" node - <<'NODE'
+          const fs=require('fs');const p='artifacts/real-env-report.md';if(!fs.existsSync(p))process.exit(0)
+          const status=process.env.RESULT==='0'?'PASS':'FAIL';const log=fs.readFileSync(process.env.REPORT_LOG,'utf8').split('\n').slice(-60).join('\n')
+          const report=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,`| 7c. Synthetic 13b ru/Moscow | ${status} | 0 |\n$1`)
+          fs.writeFileSync(p,report+`\n## Synthetic 13b: ru_RU.UTF-8, Europe/Moscow, без TCP guard\n\`\`\`\n${log}\n\`\`\`\n`)
+          NODE
+      - name: Publish summary
+        if: always()
+        shell: bash
+        run: |
+          if test -f artifacts/real-env-report.md; then
+            cat artifacts/real-env-report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Отчёт не создан: проверьте шаги job и его журнал.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Publish report annotations
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p = Path('artifacts/real-env-report.md')
+          if p.is_file():
+              text = p.read_text(encoding='utf-8')
+              chunks = [text[i:i+1200] for i in range(0, len(text), 1200)]
+              for i, chunk in enumerate(chunks, 1):
+                  safe = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print(f'::notice title=real-env-report {i} of {len(chunks)}::{safe}')
+          PYCODE
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-env-report
+          path: |
+            artifacts/real-env-report.md
+            artifacts/real-env-summary.md
+          if-no-files-found: warn
+      - name: Publish PR comment
+        if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          REAL_ENV_PASSWORD_FILE: ${{ runner.temp }}/real-env-password
+        run: node scripts/publish-real-env-comment.mjs

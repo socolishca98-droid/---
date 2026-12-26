@@ -14,6 +14,13 @@ import { compatible } from "./compatibility"
 import { DistanceEngine, straightKm, type DistanceCacheStore, type RouterEndpoint } from "./distance"
 import { rankVariants, explainRejections } from "./optimizer"
 import { validatePlan, type ValidationResult } from "./validator"
+import { orderWindowProblem } from "./time"
+import { sharedContinuations } from "./shared-continuations"
+import { insertionBeam } from "./insertion-beam"
+import { remainingCommercialSeedBudget } from "./commercial-seed-budget"
+import { sequentialCommercialSeeds, consolidatedCommercialSeeds } from "./commercial-sequential-seeds"
+import type { CommercialCandidate } from "./commercial"
+import { filterLabourPlans } from "./labour-advisory"
 import { rateStatus } from "../pricing/status"
 import type { LoadOrder, Place, PlanResult, PlanStats, RegionParams, RoutePlan, Settings, Vehicle } from "./types"
 
@@ -63,6 +70,9 @@ export interface PlanInput {
   settings: Settings
   regions: RegionParams[]
   now: Date
+  /** Optional empty-vehicle start for a continuation. The caller must bound
+   * the remaining horizon and validate the combined route separately. */
+  startState?: { place: Place; availableAt: Date; driveState?: import("./time").DriveState }
   /** Адрес СВОЕГО OSRM; пусто — своего сервера нет */
   osrmUrl?: string | null
   /**
@@ -78,8 +88,28 @@ export interface PlanInput {
   exactLimit?: number
   /** Обязательные согласованные заказы в каждом предлагаемом варианте. */
   requiredIds?: readonly string[]
+  /** Internal opt-in; this estimate is not a legal compliance judgement. */
+  labourEnforce?: boolean
   fetchImpl?: typeof fetch
+  /** Internal, per-calculation handoff. Never serialized or persisted. */
+  onDistanceReady?: (vehicleId: string, distance: DistanceEngine) => void
+  /** Optional internal search diagnostics, no effect on the candidate set. */
+  onSearchDiagnostics?: (diagnostics:{sequential:{states:number;candidates:number};consolidated:{states:number;candidates:number;groups:number}})=>void
+  /** Internal commercial-only inputs; never from the public API directly. */
+  commercialSeedCandidates?: CommercialCandidate[]
+  commercialAvailabilityNow?: () => number
+  /** Internal test-only caps, never parsed from a public request. */
+  testStateCaps?: {sequential?:number;consolidated?:number}
+  onCommercialSeedResults?: (vehicleId: string, result: CommercialSeedResults) => void
 }
+
+export interface CommercialSeedBudgetReport {
+ ordinaryByPass:number[];seedUsed:number;totalPerPass:number;selected:number;checked:number
+ consolidatedOrdinaryByPass:Array<{required:number;free:number}>;consolidatedSeedUsed:{required:number;free:number}
+ seedCap:number;consolidatedSeedCap:{required:number;free:number};consolidatedTotalPerPass:number
+ commercialSeedsSkipped?:Array<{generator:string;returnMode:string;reason:string;used:number;budget:number}>
+}
+export interface CommercialSeedResults extends CommercialSeedBudgetReport {plans:Map<string,RoutePlan>;seedFailed?:boolean}
 
 export interface FleetPlan {
   organisationId: string
@@ -109,11 +139,7 @@ function emptyStats(exactLimit = 12): PlanStats {
 export function filterOrders(orders: LoadOrder[], organisationId: string, now: Date): LoadOrder[] {
   return orders.filter((order) => {
     if (order.organisationId !== organisationId) return false
-    if (order.window.pickup.to) {
-      const to = new Date(order.window.pickup.to)
-      if (!Number.isNaN(to.getTime()) && to.getTime() < now.getTime() - 12 * 3600000) return false
-    }
-    return true
+    return !orderWindowProblem(order, now)
   })
 }
 
@@ -139,6 +165,19 @@ function likelyPairs(orders: LoadOrder[], vehicles: Vehicle[]) {
 
 /** План для одной машины. */
 export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<PlanResult> {
+  if (input.startState) {
+    const { place, availableAt, driveState } = input.startState
+    if (!place || !(availableAt instanceof Date) || !Number.isFinite(availableAt.getTime())) throw new Error("invalid_start_state")
+    // A continuation must carry a coherent server-reconstructed state. An
+    // impossible sinceRest could otherwise make driveSegment move backwards.
+    if (driveState && (![driveState.sinceRest, driveState.restHours, driveState.drivingHours].every(Number.isFinite) ||
+      driveState.sinceRest < 0 || driveState.restHours < 0 || driveState.drivingHours < 0 ||
+      driveState.sinceRest > Math.max(1, input.settings.drivingLimitHours) + 1e-9 ||
+      driveState.sinceRest > driveState.drivingHours + 1e-9)) throw new Error("invalid_start_drive_state")
+    // Preserve the actual destination when the continuation starts elsewhere.
+    vehicle = { ...vehicle, homeBase: place, returnBase: vehicle.returnBase ?? vehicle.homeBase }
+    input = { ...input, now: availableAt, settings: { ...input.settings, preparationHours: 0 } }
+  }
   const startedAt = Date.now()
   const exactLimit = Math.min(20, Math.max(1, Math.floor(input.exactLimit ?? 12)))
   const stats = emptyStats(exactLimit)
@@ -196,6 +235,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     distance,
     now: input.now,
     stats,
+    ...(input.startState?.driveState ? { startDriveState: { ...input.startState.driveState } } : {}),
   }
 
   // 4. Поиск: модель А (точно) и модель Б (сборные)
@@ -209,12 +249,32 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   // вариантов и пересчитываем. Не больше одного лишнего прохода — расчёт не
   // должен зависеть от того, как долго отвечает сеть.
   const byLikelihood = [...compatibleOrders].sort((a, b) => scoreForConsolidation(b) - scoreForConsolidation(a))
-  const runSearch = () => ({
-    sequential: searchSequential(context, { exactLimit, requiredIds: input.requiredIds }),
-    // Сборная модель считает сначала самые перспективные по деньгам заказы,
-    // а не первые попавшиеся из пула.
-    consolidated: searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds }),
-  })
+  const seedEnabled = (input.commercialSeedCandidates?.length ?? 0) > 0 && !!input.onCommercialSeedResults
+  const sequentialNominal = input.testStateCaps?.sequential ?? 400_000
+  const ordinaryByPass: number[] = []
+  const consolidatedOrdinaryByPass: Array<{required:number;free:number}> = []
+  const consolidatedNominal = input.testStateCaps?.consolidated ?? 250_000
+  const runSearch = () => {
+    const usage = {sequential:0,required:0,free:0}
+    // Preserve the original 40 candidates per return mode; the combined
+    // pre-ranking budget is applied only after shared candidates are added.
+    const beforeSequential=stats.consideredStates
+    const sequential = searchSequential(context, {
+      exactLimit, requiredIds: input.requiredIds, maxResults: 40,
+      ...(seedEnabled ? {stateUsage:usage} : {}), ...(input.testStateCaps ? {testStateCaps:input.testStateCaps} : {}),
+    })
+    const sequentialStates=stats.consideredStates-beforeSequential
+    if (seedEnabled) ordinaryByPass.push(usage.sequential)
+    const beforeConsolidated=stats.consideredStates
+    const consolidated = searchConsolidated(context, { ordersByLikelihood: byLikelihood, requiredIds: input.requiredIds,
+      ...(seedEnabled ? {stateUsage:usage} : {}), ...(input.testStateCaps ? {testStateCaps:input.testStateCaps} : {}) })
+    const consolidatedStates=stats.consideredStates-beforeConsolidated
+    input.onSearchDiagnostics?.({sequential:{states:sequentialStates,candidates:sequential.length},consolidated:{states:consolidatedStates,candidates:consolidated.length,groups:stats.consideredGroups??0}})
+    if(seedEnabled)consolidatedOrdinaryByPass.push({required:usage.required,free:usage.free})
+    const shared = sharedContinuations(context, sequential)
+    const inserted = insertionBeam(context, [sequential, consolidated, shared], byLikelihood)
+    return { sequential, consolidated: [...consolidated, ...shared, ...inserted] }
+  }
   let search = runSearch()
   // Проходов не больше трёх. Измеряем ровно те плечи, которые ПОНАДОБИЛИСЬ
   // ПОИСКУ, а не только попавшие в готовый маршрут: поиск сравнивает варианты
@@ -241,8 +301,24 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
       }
     }
   }
-  const { sequential, consolidated } = search
-  const all = [...sequential, ...consolidated]
+  const candidates = [...search.sequential, ...search.consolidated]
+  // Same committed-net criterion used to shortlist sequential materializations.
+  // Stable ties preserve search order. No candidate type receives reserved slots.
+  let all = candidates.length <= 100 ? candidates : [...candidates]
+    .sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub)
+    .slice(0, 100)
+  if (all.length < candidates.length) {
+    stats.truncations.push(`до ранжирования: оставлено ${all.length} из ${candidates.length} по остатка с возвратом`)
+  }
+  if (input.labourEnforce) {
+    const filtered = filterLabourPlans(all, input.settings, vehicle.homeBase.timeZone ?? "UTC")
+    all = filtered.accepted
+    const counts = filtered.counts
+    stats.labourFilter = counts
+    stats.truncations.push(`оценка вождения: исключено ${counts.excluded}; сутки ${counts.daily}, неделя ${counts.weekly}, 14 дней ${counts.twoWeeks}; не восстановлено ${counts.unavailable}; не юридическая проверка`)
+  }
+  const sequential = all.filter(plan => plan.model === "sequential")
+  const consolidated = all.filter(plan => plan.model === "consolidated")
 
   // 5. Сравнение моделей — ДО ранжирования, чтобы рекомендация могла сказать,
   // почему выбрана именно эта модель, а не «так вышло».
@@ -261,6 +337,38 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
 
   // 6. Ранжирование
   const { variants, recommended } = rankVariants(all, input.settings)
+
+  if (seedEnabled && input.onCommercialSeedResults) {
+    // Only the final ordinary pass shares its per-generator nominal cap with seeds.
+    const ordinary=ordinaryByPass.at(-1) ?? 0
+    const consolidatedOrdinary=consolidatedOrdinaryByPass.at(-1) ?? {required:0,free:0}
+    const seedCap=remainingCommercialSeedBudget(sequentialNominal,ordinary)
+    const consolidatedSeedCap={required:remainingCommercialSeedBudget(consolidatedNominal,consolidatedOrdinary.required),free:remainingCommercialSeedBudget(consolidatedNominal,consolidatedOrdinary.free)}
+    const budget={left:seedCap}
+    const consolidatedBudgets={required:{left:consolidatedSeedCap.required},free:{left:consolidatedSeedCap.free}}
+    const skipped:Array<{generator:string;returnMode:string;reason:string;used:number;budget:number}>=[]
+    if(!seedCap)skipped.push({generator:'sequential',returnMode:input.settings.returnMode,reason:'бюджет исчерпан обычным поиском',used:ordinary,budget:sequentialNominal})
+    for(const mode of (input.settings.returnMode === 'free' ? ['free'] : input.settings.returnMode === 'required' ? ['required'] : ['required','free']) as Array<'required'|'free'>)
+      if(input.settings.consolidationEnabled && !consolidatedSeedCap[mode])skipped.push({generator:'consolidated',returnMode:mode,reason:'бюджет исчерпан обычным поиском',used:consolidatedOrdinary[mode],budget:consolidatedNominal})
+    const report=()=>({ordinaryByPass,seedUsed:seedCap-budget.left,totalPerPass:sequentialNominal,seedCap,consolidatedSeedCap,consolidatedTotalPerPass:consolidatedNominal,
+      consolidatedOrdinaryByPass,consolidatedSeedUsed:{required:consolidatedSeedCap.required-consolidatedBudgets.required.left,free:consolidatedSeedCap.free-consolidatedBudgets.free.left},
+      ...(skipped.length ? {commercialSeedsSkipped:skipped} : {})})
+    try {
+    const found=recommended ? sequentialCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
+      input.commercialSeedCandidates ?? [], budget, input.commercialAvailabilityNow ?? Date.now, input.requiredIds)
+      : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
+    const sharedFound=recommended && input.settings.consolidationEnabled ? consolidatedCommercialSeeds({ ...context, distance:distance.forkLocal() }, recommended,
+      input.commercialSeedCandidates ?? [],consolidatedBudgets,input.commercialAvailabilityNow ?? Date.now,input.requiredIds) : {plans:new Map<string,RoutePlan>(),selected:0,checked:0}
+    for(const [id,plan] of sharedFound.plans){const previous=found.plans.get(id);if(!previous||plan.economics.netCommittedRub>previous.economics.netCommittedRub)found.plans.set(id,plan)}
+    input.onCommercialSeedResults(vehicle.id,{...found,...report()})
+    } catch {
+      // Log only a stable public code: dependency errors may contain secrets.
+      console.warn('[routing] commercial seed search failed', {code:'commercial_seed_failed'})
+      // Commercial suggestions are optional. Never fail the ordinary route.
+      // Report incomplete even if the observer itself was the failing code.
+      try { input.onCommercialSeedResults(vehicle.id,{plans:new Map(),...report(),selected:0,checked:0,seedFailed:true}) } catch { /* optional observer */ }
+    }
+  }
 
   // «Оптимум модели доказан» = лучший вариант этой модели помечен proven.
   //
@@ -321,6 +429,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
   stats.distanceCalls = distance.calls
   stats.distanceCacheHits = distance.hits
   stats.elapsedMs = Date.now() - startedAt
+  input.onDistanceReady?.(vehicle.id, distance)
 
   return {
     organisationId: vehicle.organisationId,
@@ -328,7 +437,11 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
     variants,
     recommended,
     unpriced,
-    rejected: explainRejections(
+    rejected: [...input.orders.flatMap((order) => {
+      if (order.organisationId !== vehicle.organisationId) return []
+      const reason = orderWindowProblem(order, input.now)
+      return reason ? [{ orderId: order.id, reason }] : []
+    }), ...explainRejections(
       priced,
       all,
       new Set(compatibleOrders.map((order) => order.id)),
@@ -380,7 +493,7 @@ export async function planVehicle(input: PlanInput, vehicle: Vehicle): Promise<P
           emptyKm: Math.round(single.plan.economics.emptyKm),
         }
       }
-    ),
+    )],
     stats,
   }
 }

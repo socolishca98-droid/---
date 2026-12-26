@@ -1,9 +1,8 @@
 // app/api/ati/debug-dump/route.ts
 import { requireStaffAuth } from "@/lib/api-auth"
-import {requireStaffOrganization} from "@/lib/org"
+import {requireStaffOrganization, scopedWhere} from "@/lib/org"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { safeJsonParse } from "@/lib/safe-json"
 
 export async function GET(req: NextRequest) {
   const __auth = await requireStaffAuth(req);
@@ -16,20 +15,12 @@ export async function GET(req: NextRequest) {
   const mode = url.searchParams.get("mode")
 
   if (mode === "raw") {
-    const last = await prisma.atiCache.findFirst({
-      orderBy: { scannedAt: "desc" },
-    })
-
-    if (!last?.rawJson) {
-      return NextResponse.json({ error: "no rawJson" }, { status: 404 })
-    }
-
-    // ✅ ИСПРАВЛЕНО: безопасный парсинг
-    const parsed = safeJsonParse(last.rawJson, { error: "Invalid JSON" })
-    return NextResponse.json(parsed)
+    // Raw supplier payloads may contain protected contact information.
+    return NextResponse.json({ error: "Сырые данные ATI недоступны" }, { status: 403 })
   }
 
   const items = await prisma.atiCache.findMany({
+    where: scopedWhere(__org.organizationId),
     take: 50,
     orderBy: { scannedAt: "desc" },
     select: {

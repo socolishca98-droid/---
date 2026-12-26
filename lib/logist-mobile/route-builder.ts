@@ -19,6 +19,9 @@
 // Модуль чистый (без Next, Prisma, React) — его проверяет юнит-тест
 // tests/logist-mobile-route-builder.test.mjs.
 
+import type { Economics, ReturnOption, RoutePlan } from "../routing/types"
+import type { CommercialReport } from "../routing/commercial"
+import { preliminaryPool } from "../routing/preliminary-pool"
 import { estimateFuelL } from "../fleet/fuel"
 import { cityGenitive } from "./city-case"
 import { normalizeCityKey, samePlace } from "./city-norm"
@@ -71,6 +74,19 @@ export interface BuilderLoad {
   contactPhone: string | null
   /** Когда это объявление в последний раз было в полученной выборке. */
   scannedAt?: string | Date | null
+  /** Technical cache retention, not proof that the offer remains available. */
+  expiresAt?: string | Date | null
+  /** Origin is explicit; an omitted value is not proof of an external load. */
+  organizationId?: string | null
+  availabilityOrigin?: "external" | "own"
+  ownOrderStatus?: string
+  ownRouteId?: string | null
+  ownArchivedAt?: string | null
+  ownAtiCacheId?: string | null
+  ownAssignedDriverId?: string | null
+  ownAssignedVehicleId?: string | null
+  /** Only independently established instant boundaries belong here. */
+  pickupWindow?: { from?: string | null; to?: string | null }
   /** Дата загрузки (ISO) — просроченные грузы не берём */
   loadingDate: string | null
   status: string
@@ -89,6 +105,9 @@ export interface BuilderLoad {
   bodyOverride?: boolean
   /** Собственный заказ компании (не с биржи ATI). */
   isOwnOrder?: boolean
+  serverDiscovered?: boolean
+  /** Independent customer import, never an ATI contact. */
+  manualImport?: boolean
 }
 
 /** Машина автопарка, какая нужна билдеру. */
@@ -123,6 +142,16 @@ export interface BuilderVehicle {
 }
 
 export interface BuildRouteOptions {
+  /** Explicit opt-in: proposals only, never execution authorization. */
+  preliminaryMode?: boolean
+  manualImportLoads?: readonly import("../import/orders-csv").ManualImportLoad[]
+  confirmedPickupIds?: readonly string[]
+  candidateScope?: "SELECTED_ONLY" | "ORG_CACHE_DISCOVERY"
+  commercialMode?: boolean
+  preliminaryOrganizationId?: string
+  preliminaryUserId?: string
+  /** In-memory identity for the currently mounted authenticated session. */
+  preliminarySession?: object
   /** Служебное: не проверять подсказку «поставьте срок N» повторной сборкой */
   skipGrowthCheck?: boolean
   /** Newly fetched loads, to retain them when the server pool is capped. */
@@ -267,6 +296,25 @@ export interface ExcludedLoad {
 }
 
 export interface BuiltRoute {
+  /** Server-provided ID/timing claims; timestamps are comparison-only. */
+  recalculation?: { planStartAt:string; planOptions?:Record<string,unknown>; keepIds?:string[]; agreedPrices?:Array<{id:string;amount:number}>; vehicleId:string; selectedIds:string[]; includeReturn:boolean; operations:Array<{kind:"load"|"unload";orderId:string;startAt:string;endAt:string}> }
+  economicStrategy?: import("../routing/economic-strategy").EconomicStrategy
+  /** Read-only opportunities for this exact server plan, never a dispatchable plan. */
+  commercial?: CommercialReport
+  /** Серверная детализация; отсутствует у локальной упрощённой модели. */
+  economicsDetails?: {
+    economics: Omit<Economics, "fixedContributionRub"> & { fixedContributionRub?: number }
+    drivingHours?: number
+    waitingHours?: number
+    restHours?: number
+    loadingHours: number | null
+    unloadingHours: number | null
+    returned: ReturnOption
+    segments: Array<{ from: string; to: string; km: number; kind: "loaded" | "deadhead"; source: string; weightKg?: number | null; fuelLiters?: number }>
+    orderRevenues: NonNullable<RoutePlan["orderRevenues"]>
+  }
+  /** A proposal, not permission to prepare or dispatch orders. */
+  preliminary?: boolean
   /** Стабильный ключ для React и кэша */
   id: string
   startCity: string
@@ -762,15 +810,19 @@ function dayStart(date: Date): number {
 }
 
 /** Дата загрузки груза, если она озвучена и её можно прочитать. */
-function loadDate(load: BuilderLoad): Date | null {
-  if (!load.loadingDate) return null
-  const date = new Date(load.loadingDate)
-  return Number.isNaN(date.getTime()) ? null : date
+function loadDate(load: BuilderLoad, preliminaryMode = false): Date | null {
+  const candidates = [load.loadingDate, ...(preliminaryMode ? [load.pickupWindow?.from] : [])]
+    .flatMap((value) => {
+      if (!value) return []
+      const date = new Date(value)
+      return Number.isFinite(date.getTime()) ? [date] : []
+    })
+  return candidates.length ? new Date(Math.max(...candidates.map((date) => date.getTime()))) : null
 }
 
-/** Дата загрузки как момент времени; груз без даты — «уже готов». */
-function loadMoment(load: BuilderLoad): Date {
-  return loadDate(load) ?? new Date(0)
+/** An unknown start remains unknown; it is not a synthetic epoch. */
+function loadMoment(load: BuilderLoad, preliminaryMode = false): Date | null {
+  return loadDate(load, preliminaryMode)
 }
 
 /**
@@ -878,6 +930,7 @@ function findBackHomeLeg(input: {
   /** Часы вождения с последнего отдыха к моменту поиска обратки */
   driveAfterRest?: number
   departAt: Date
+  preliminaryMode?: boolean
 }): RouteLeg | null {
   const {
     legs,
@@ -983,8 +1036,8 @@ function findBackHomeLeg(input: {
 
     const arriveHours = clock + deadheadKm / AVG_DEADHEAD_KMH
     const etaAt = new Date(departAt.getTime() + arriveHours * 3600000)
-    const loadsAt = loadDate(load)
-    const lateRisk = loadsAt ? dayStart(etaAt) > dayStart(loadsAt) : false
+    const loadsAt = loadDate(load, input.preliminaryMode)
+    const lateRisk = !input.preliminaryMode && loadsAt ? dayStart(etaAt) > dayStart(loadsAt) : false
     // Опоздавшую обратку не берём: уехавший груз не купить никакой ставкой.
     // У обычных плеч эта проверка есть в цепочке, а обратка шла мимо неё —
     // живой замер (К215СТ790, лимит 120 ч): вторым плечом вставал
@@ -1129,7 +1182,7 @@ function beamChains(
   keepIds: readonly string[],
   departAt: Date,
   freshAt: Date,
-  options: { width: number; branch: number; chains: number; operatingCostPerKm: number }
+  options: { width: number; branch: number; chains: number; operatingCostPerKm: number; preliminaryMode?: boolean }
 ): RouteLeg[][] {
   const startKey = normalizeCityKey(startCity)
   const opRate = options.operatingCostPerKm
@@ -1187,7 +1240,7 @@ function beamChains(
       if (st.used.has(load.id)) continue
       if (!loadFitsVehicle(load, vehicle)) continue
       if (loadPrice(load) <= 0) continue
-      if (!isFresh(load, freshAt)) continue
+      if (!options.preliminaryMode && !isFresh(load, freshAt)) continue
       if (st.usedFrom.has(normalizeCityKey(load.fromCity))) continue
       const sameCity = normalizeCityKey(load.fromCity) === st.currentKey
       if (!sameCity) {
@@ -1200,8 +1253,8 @@ function beamChains(
       const hours = legHours(deadheadKm, loadedKm, load.weightKg, st.driveSinceRest)
       const arriveHours = st.clock + deadheadKm / AVG_DEADHEAD_KMH
       const etaAt = new Date(departAt.getTime() + arriveHours * 3600000)
-      const loadsAt = loadDate(load)
-      const lateRisk = loadsAt ? dayStart(etaAt) > dayStart(loadsAt) : false
+      const loadsAt = loadDate(load, options.preliminaryMode)
+      const lateRisk = !options.preliminaryMode && loadsAt ? dayStart(etaAt) > dayStart(loadsAt) : false
       if (st.legs.length > 0 && !keepIds.includes(load.id) && lateRisk) continue
       const waitHours = loadsAt ? Math.max(0, hoursBetween(etaAt, loadsAt)) : 0
       const home = samePlace(load.toCity, startCity)
@@ -1359,7 +1412,8 @@ function buildChain(
   startRadiusKm: number,
   maxHours: number,
   keepIds: readonly string[],
-  departAt: Date
+  departAt: Date,
+  preliminaryMode = false
 ): { legs: RouteLeg[]; stop: ChainStop } {
   const legs: RouteLeg[] = []
   const used = new Set<string>()
@@ -1466,6 +1520,7 @@ function buildChain(
 
     /** Приедем ли мы к дате загрузки: сравниваем календарные дни. */
     function isLate(load: BuilderLoad): boolean {
+      if (preliminaryMode) return false
       const date = loadDate(load)
       if (!date) return false
       return dayStart(arriveAt(clock)) > dayStart(date)
@@ -1473,7 +1528,7 @@ function buildChain(
 
     /** Сколько суток ждать загрузки от нашего приезда. 0 — груз готов. */
     function waitDays(load: BuilderLoad): number {
-      const date = loadDate(load)
+      const date = loadDate(load, preliminaryMode)
       if (!date) return 0
       const diff = Math.round((dayStart(date) - dayStart(arriveAt(clock))) / 86400000)
       return diff > 0 ? diff : 0
@@ -1535,7 +1590,8 @@ function buildChain(
       // бюджета, и в итоге маршрута. Раньше проверка брала сутки «с
       // запасом», а итог — факт: маршрут вылезал за лимит (72.6 ч при
       // лимите 72), а «дома ≈» врало на сутки.
-      const waitHours = Math.max(0, hoursBetween(arriveAt(clock + deadheadKm / AVG_DEADHEAD_KMH), loadMoment(load)))
+      const moment = loadMoment(load, preliminaryMode)
+      const waitHours = moment ? Math.max(0, hoursBetween(arriveAt(clock + deadheadKm / AVG_DEADHEAD_KMH), moment)) : 0
       // Плечо, к загрузке которого мы уже не успеваем, не берём — кроме
       // первого (машина может выехать прямо сейчас) и согласованного звонком.
       //
@@ -1595,8 +1651,8 @@ function buildChain(
     const deadheadHours = best.deadheadKm / AVG_DEADHEAD_KMH
     const arriveHours = clock + deadheadHours
     const etaAt = new Date(departAt.getTime() + arriveHours * 3600000)
-    const loadsAt = loadDate(best.load)
-    const lateRisk = loadsAt ? dayStart(etaAt) > dayStart(loadsAt) : false
+    const loadsAt = loadDate(best.load, preliminaryMode)
+    const lateRisk = !preliminaryMode && loadsAt ? dayStart(etaAt) > dayStart(loadsAt) : false
     const startHours =
       loadsAt && !lateRisk && hoursBetween(departAt, loadsAt) > arriveHours
         ? hoursBetween(departAt, loadsAt)
@@ -1634,7 +1690,7 @@ function buildChain(
     // приехали — выезд закончился, следующий считается отдельно. Иначе экран
     // показывал «домой с грузом» и приписывал к этой поездке чужой заработок.
     // Счётчик вождения: отдых уже заложен в часы плеча, поэтому после
-    // длинного отрезка начинаем считать с нуля.
+    // длинного отрезка начинаем новый подсчёт.
     driveSinceRest = restForSegment(driveSinceRest, driveHours(best.deadheadKm, best.loadedKm)).driveAfter
     currentKey = normalizeCityKey(best.load.toCity)
     // Точку выгрузки геокодер не знает — где машина после плеча, мы не знаем.
@@ -1671,7 +1727,12 @@ function buildChain(
 const DEPART_DELAY_HOURS = 2
 
 export function buildRoute(options: BuildRouteOptions): BuiltRoute | null {
-  return buildRouteFor(options, options.maxHours)
+  const route = buildRouteFor(options, options.maxHours)
+  if (route && options.preliminaryMode) {
+    route.preliminary = true
+    route.reasons.unshift("Предварительный маршрут — необходимо подтвердить возможность погрузки")
+  }
+  return route
 }
 
 // ---------------------------------------------------------------------------
@@ -1985,6 +2046,10 @@ export function buildRouteVariants(options: BuildRouteOptions): RouteVariant[] {
   for (const plan of plans) {
     const route = buildRouteFor(options, plan.hours)
     if (!route) continue
+    if (options.preliminaryMode) {
+      route.preliminary = true
+      route.reasons.unshift("Предварительный маршрут — необходимо подтвердить возможность погрузки")
+    }
     if (seen.has(route.id)) continue
     seen.add(route.id)
     variants.push({
@@ -2026,7 +2091,12 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
   const preExcluded: ExcludedLoad[] = []
   const pool: BuilderLoad[] = []
 
-  for (const load of options.loads) {
+  // Until the fallback can independently reconstruct arrival including all
+  // rest, do not promise a route for a known pickup end.
+  const candidates = options.preliminaryMode
+    ? preliminaryPool(options.loads.filter((load) => !!options.preliminaryOrganizationId && load.organizationId === options.preliminaryOrganizationId), now, excludeIds).filter((load) => load.pickupWindow?.to == null)
+    : options.loads
+  for (const load of candidates) {
     if (load.status !== "new") {
       preExcluded.push({ load, reason: "груз уже не в бирже" })
       continue
@@ -2047,7 +2117,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
       preExcluded.push({ load, reason: "погрузка и выгрузка в одном городе" })
       continue
     }
-    if (!isFresh(load, now)) {
+    if (!options.preliminaryMode && !isFresh(load, now)) {
       preExcluded.push({ load, reason: "дата загрузки прошла" })
       continue
     }
@@ -2090,7 +2160,8 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
       startRadiusKm,
       maxHours,
       keepIds,
-      departAt
+      departAt,
+      options.preliminaryMode === true
     )
     /**
      * Довести цепочку до готового маршрута.
@@ -2151,6 +2222,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
             clock: legs.reduce((sum, leg) => sum + leg.hours + leg.waitHours, 0),
             driveAfterRest: legs[legs.length - 1].driveAfterRest ?? 0,
             departAt,
+            preliminaryMode: options.preliminaryMode,
           })
       if (backLeg) {
         legs.push(backLeg)
@@ -2275,6 +2347,7 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
             departAt,
             now,
             {
+              preliminaryMode: options.preliminaryMode,
               width: options.beam?.width ?? BEAM_WIDTH,
               branch: options.beam?.branch ?? BEAM_BRANCH,
               chains: options.beam?.chains ?? BEAM_CHAINS,
@@ -2881,6 +2954,7 @@ export interface FailureReason {
 
 /** Разбор провала по городу старта. null — город пустой. */
 export function explainFailure(options: {
+  preliminaryMode?: boolean
   startCity: string
   loads: BuilderLoad[]
   vehicles: BuilderVehicle[]
@@ -2966,7 +3040,7 @@ export function explainFailure(options: {
       buckets.noPrice += 1
       continue
     }
-    if (!isFresh(load, now)) {
+    if (!options.preliminaryMode && !isFresh(load, now)) {
       buckets.overdue += 1
       continue
     }
@@ -2985,7 +3059,7 @@ export function explainFailure(options: {
     // Ожидание даты загрузки входит в срок маршрута: груз с загрузкой через
     // четыре дня в трёхдневный рейс не встаёт. Сначала — «дорога сама не
     // влезает», и только потом «дорога влезает, а ожидание даты — нет».
-    const date = loadDate(load)
+    const date = loadDate(load, options.preliminaryMode)
     const waitHours = date ? Math.max(0, (date.getTime() - now.getTime()) / 3600000) : 0
     const travelHours = legHours(0, km)
     if (travelHours > maxHours) {

@@ -18,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { historicalAtiContact, independentOrderContact } from "@/lib/ati/contact-policy"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { CALL_OUTCOMES, callHistory, recordPriceCall, type CallOutcome } from "@/lib/pricing/service"
@@ -39,7 +40,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Нужен refId" }, { status: 400 })
   }
   const calls = await callHistory(org.organizationId, refKind, refId)
-  return NextResponse.json({ success: true, calls, outcomes: CALL_OUTCOMES })
+  // Historical call records do not prove provenance of their stored phone.
+  return NextResponse.json({ success: true, calls: calls.map((call: { contactPhone: string | null }) => ({ ...call, contactPhone: null })), outcomes: CALL_OUTCOMES })
 }
 
 export async function POST(request: NextRequest) {
@@ -108,16 +110,16 @@ export async function POST(request: NextRequest) {
       if (!cache) {
         return NextResponse.json({ success: false, error: "Груз не найден" }, { status: 404 })
       }
-      contactPhone = cache.contactPhone ?? null
+      contactPhone = historicalAtiContact()
     } else {
       const order = await prisma.order.findFirst({
         where: scopedWhere(org.organizationId, { id: orderId }),
-        select: { id: true, clientContact: true },
+        select: { id: true, source: true, atiCacheId: true, clientContact: true },
       })
       if (!order) {
         return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
       }
-      contactPhone = order.clientContact || null
+      contactPhone = independentOrderContact(order)
     }
 
     const saved = await recordPriceCall({

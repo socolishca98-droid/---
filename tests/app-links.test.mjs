@@ -89,7 +89,12 @@ test("внутренние переходы ведут на существующ
 
     for (const route of collectLinks(source)) {
       const candidate = normalize(route)
-      if (!pages.has(candidate)) {
+      // Public assets (e.g. downloadable CSV examples) are served by Next.js
+      // directly and are not App Router pages. Require an actual file.
+      const publicDir = path.join(root, "public")
+      const asset = path.resolve(publicDir, `.${route}`)
+      const isPublicFile = asset.startsWith(publicDir + path.sep) && fs.existsSync(asset) && fs.statSync(asset).isFile()
+      if (!pages.has(candidate) && !isPublicFile) {
         broken.push(`${path.relative(root, file)} → ${route}`)
       }
     }

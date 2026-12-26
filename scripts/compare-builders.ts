@@ -21,6 +21,7 @@ import { fuelPriceForRegion } from "@/lib/fleet/fuel-price"
 import { buildRouteVariants, type BuilderLoad, type BuilderVehicle } from "@/lib/logist-mobile/route-builder"
 import { baseFromSettings, cityKey, placeFromCity, type CityRow, type FleetSettingsRow } from "@/lib/routing/adapter"
 import { planForOrganisation } from "@/lib/routing/service"
+import { planLoadedAti } from "./route-script-selection"
 
 type Point = { lat: number; lng: number }
 
@@ -204,7 +205,7 @@ async function main() {
   console.log(`машин: ${oldVehicles.length}\n`)
 
   // ── НОВЫЙ расчёт (серверный, тем же путём, что и API) ────────────────────
-  const fresh = await planForOrganisation({ organisationId: orgId, source: "ati", poolLimit: 120 })
+  const fresh = await planLoadedAti(atiRows, orgId, planForOrganisation)
   if (!fresh.readiness.ok || !fresh.plan) {
     console.log("новый сборщик: расчёт невозможен —", fresh.readiness.blockers.join("; "))
   }

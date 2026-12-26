@@ -261,6 +261,9 @@ export function buildDutyFeedDetailed(input: DutyFeedInput): {
   let farCount = 0
 
   for (const load of input.loads ?? []) {
+    // Until a confirmation workflow exists, the experimental mode must not
+    // turn conditional proposals into unattended duty notifications.
+    if (process.env.ROUTE_PRELIMINARY_MODE === "1" || process.env.NEXT_PUBLIC_ROUTE_PRELIMINARY_MODE === "1") continue
     if (!isFresh(load, now)) continue
     const revenue = loadPrice(load)
     if (revenue <= 0) continue
