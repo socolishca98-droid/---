@@ -49,3 +49,9 @@ test('selection still required and expired persisted rows are not returned',asyn
  const bad=await plan({json:async()=>({manualImportLoads:[]})});assert.equal(bad.status,400);assert.equal(bad.body.code,'selection_required')
  state.push({organizationId:'a',source:'manual_import',expiresAt:new Date(0),payload:'{}'});assert.equal((await GET(req())).body.accepted.length,0);state.length=0
 })
+
+test('missing storage is explained without leaking database diagnostics',async()=>{
+ process.env.ROUTE_MANUAL_IMPORT='1';process.env.ROUTE_MANUAL_IMPORT_STORE='1';globalThis.__csvAuth.organizationId='a'
+ const old=model.findMany;model.findMany=async()=>{throw Error('SECRET_DB_DIAGNOSTIC')}
+ try{const result=await GET(req());assert.equal(result.status,503);assert.equal(result.body.code,'manual_store_unavailable');assert.match(result.body.message,/обновление базы/);assert.doesNotMatch(JSON.stringify(result.body),/SECRET_DB_DIAGNOSTIC/)}finally{model.findMany=old}
+})

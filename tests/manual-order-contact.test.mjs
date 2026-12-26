@@ -56,6 +56,6 @@ test('storage errors are generic and never return submitted contact or database 
  process.env.ROUTE_MANUAL_ORDER_CONTACTS='1';state.org='a'
  const old=globalThis.__manualDb.manualOrderContact.upsert
  globalThis.__manualDb.manualOrderContact.upsert=async()=>{throw Error('SECRET_DB_DIAGNOSTIC')}
- try{const res=await PUT(req({phone:'+7 900 123-45-67'}),ctx('own'));assert.equal(res.status,503);assert.doesNotMatch(JSON.stringify(res.body),/SECRET_DB_DIAGNOSTIC|900/)}
+ try{const res=await PUT(req({phone:'+7 900 123-45-67'}),ctx('own'));assert.equal(res.status,503);assert.match(res.body.message,/обновление базы/);assert.doesNotMatch(JSON.stringify(res.body),/SECRET_DB_DIAGNOSTIC|900/)}
  finally{globalThis.__manualDb.manualOrderContact.upsert=old}
 })

@@ -64,7 +64,7 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   logs.push('Тестовые данные ветки созданы только в scratch_oldschema: PASS')
   const appEnv={...safe,...db,NODE_ENV:'production',AUTH_SECRET:secret,NODE_OPTIONS:`--require=${guard}`}
   const branch=await exerciseOldSchemaHttp({root:ROOT,env:appEnv,prefix:'v16',password})
-  const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.error?'; ошибка: '+r.error:''}`
+  const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.outcome?'; '+r.outcome:''}${r.error?'; ошибка: '+r.error:''}`
   logs.push('HTTP ветки:\n'+branch.map(format).join('\n'))
 
   // Archive, never checkout/switch a branch. The baseline uses exactly the
@@ -100,7 +100,11 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   logs.push('HTTP с ROUTE_MANUAL_IMPORT=1, ROUTE_MANUAL_IMPORT_STORE=1:\n'+stored.map(format).join('\n'))
   const discovery=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ROUTE_PRELIMINARY_MODE:'1',ATI_BOARDS_OBSERVATIONS:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'ati',selectedIds:['v16flags-cache'],candidateScope:'ORG_CACHE_DISCOVERY',preliminaryMode:true}}]})
   logs.push('HTTP discovery/observations в production NODE_ENV:\n'+discovery.map(format).join('\n'))
-  logs.push('НЕ ВЫПОЛНЕНО: изолированная HTTP-проверка каждого флага, реальная ATI-запись observations и пересчёт созданного рейса. Шаг 11 остаётся FAIL.')
+  for(const flag of ['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ATI_BOARDS_OBSERVATIONS']) {
+   const probe=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16flags-order'],vehicleId:'v16flags-vehicle',...(flag==='ROUTE_MANUAL_ORDER_CONTACTS'?{contactableOnly:true}:{})}}]})
+   logs.push('HTTP только '+flag+'=1:\n'+probe.map(format).join('\n'))
+  }
+  logs.push('НЕ ВЫПОЛНЕНО: проверка NEXT_PUBLIC флагов, встроенных при сборке, и запись observations без настоящего ATI. Успешность каждого флага и отсутствие всех регрессий не установлены. Шаг 11 остаётся FAIL.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}
  const prior=readFileSync(reportPath,'utf8')

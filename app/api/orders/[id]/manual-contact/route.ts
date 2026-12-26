@@ -36,7 +36,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     })
     return NextResponse.json({ success: true, phone: contact?.phone ?? null, origin: contact ? "MANUAL" : null }, { headers })
   } catch {
-    return NextResponse.json({ success: false, code: "manual_contacts_unavailable" }, { status: 503, headers })
+    return NextResponse.json({ success: false, code: "manual_contacts_unavailable", message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления." }, { status: 503, headers })
   }
 }
 
@@ -65,6 +65,6 @@ export async function PUT(request: NextRequest, { params }: Params) {
     return NextResponse.json({ success: true, phone: contact.phone, origin: "MANUAL" }, { headers })
   } catch {
     // Errors can contain query parameters: never log or return them here.
-    return NextResponse.json({ success: false, code: "manual_contacts_unavailable" }, { status: 503, headers })
+    return NextResponse.json({ success: false, code: "manual_contacts_unavailable", message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления." }, { status: 503, headers })
   }
 }

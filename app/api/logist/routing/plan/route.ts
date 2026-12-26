@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
           const stored = rows.flatMap((row:{loadId:string;payload:string})=>{try { const value:unknown=JSON.parse(row.payload); return value && typeof value === "object" && (value as {organizationId?:unknown}).organizationId===org.organizationId ? [value] : [] } catch { return [] }})
           const storedIds = new Set(rows.map((row:{loadId:string})=>row.loadId))
           manualImportLoads = [...stored, ...submitted.filter(value => !storedIds.has((value as {id:string}).id))]
-        } catch { return NextResponse.json({ok:false,code:"manual_store_unavailable"},{status:503}) }
+        } catch { return NextResponse.json({ok:false,code:"manual_store_unavailable",message:"Хранение импортированных грузов недоступно: требуется обновление базы."},{status:503}) }
       }
       if (manualImportLoads.length > 200) return NextResponse.json({ok:false,message:"Слишком много импортированных грузов"},{status:400})
     }

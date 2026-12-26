@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       select:{payload:true}, orderBy:[{importedAt:"desc"},{id:"desc"}], take:200 })
     const accepted=rows.flatMap((row:{payload:string})=>{try { const value: unknown=JSON.parse(row.payload); return value && typeof value==='object' && (value as ManualImportLoad).organizationId===scope.organizationId ? [value] : [] } catch { return [] }})
     return reply({enabled:true,stored:true,accepted,maxBytes:ORDERS_CSV_MAX_BYTES})
-  } catch { return reply({enabled:true,ok:false,code:"manual_store_unavailable"},503) }
+  } catch { return reply({enabled:true,ok:false,code:"manual_store_unavailable",message:"Хранение импортированных грузов недоступно: требуется обновление базы."},503) }
 }
 export async function POST(request: NextRequest) {
   const scope=await authorize(request); if (!scope.ok) return scope.response
@@ -89,5 +89,5 @@ export async function DELETE(request: NextRequest) {
   try {
     await prisma.manualImportedLoad.deleteMany({where:{organizationId:scope.organizationId,source:"manual_import"}})
     return reply({ok:true,stored:true})
-  } catch { return reply({ok:false,code:"manual_store_unavailable"},503) }
+  } catch { return reply({ok:false,code:"manual_store_unavailable",message:"Хранение импортированных грузов недоступно: требуется обновление базы."},503) }
 }

@@ -13,17 +13,18 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
   for(let i=0;i<45;i++){if(serverError||server.exitCode!==null)break;try{await fetch(origin+'/login',{redirect:'manual',signal:AbortSignal.timeout(1000)});ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
   if(!ready)return [{method:'START',path:'/login',status:0,error:'сервер не запустился'}]
   let csrf='',cookies=new Map()
-  const request=async(method,pathname,body)=>{
+  const request=async(method,pathname,body,reportPath=pathname)=>{
    const headers={};if(cookies.size)headers.cookie=[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
    if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf}
    try {
     const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
     let data={};if((res.headers.get('content-type')??'').includes('application/json'))data=await res.json()
-    const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&res.status>=400?data.message:''
-    results.push({method,path:pathname,status:res.status,error:error.replaceAll(password,'[скрыто]')})
+    const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&res.status>=400?data.message:typeof data.code==='string'&&res.status>=400?data.code:''
+    const outcome=typeof data.success==='boolean'?`success=${data.success}`:typeof data.ok==='boolean'?`ok=${data.ok}`:''
+    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome})
     return {status:res.status,data}
-   }catch{results.push({method,path:pathname,status:0,error:'HTTP недоступен'});return {status:0,data:{}}}
+   }catch{results.push({method,path:reportPath,status:0,error:'HTTP недоступен'});return {status:0,data:{}}}
   }
   await request('GET','/login')
   const token=await request('GET','/api/auth/csrf');csrf=token.data.csrfToken??''
@@ -42,7 +43,12 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
    if(estimate.data.success&&estimate.data.plan&&estimate.data.orderPlaces?.[orderId]){
     const e=estimate.data.plan.economics,expectedQuote={revenue:Math.round(e.revenue),knownCostRub:Math.round(e.knownCostRub),netCommittedRub:Math.round(e.netCommittedRub),totalKm:Math.round(e.totalKm),status:e.status}
     const expectedPoints=ops.map(op=>({...op,point:op.kind==='load'?estimate.data.orderPlaces[op.orderId].fromPoint:estimate.data.orderPlaces[op.orderId].toPoint}))
-    await request('POST','/api/routes',{orderIds:[orderId],vehicleId:`${prefix}-vehicle`,driverId:`${prefix}-driver`,manualRoute:{operations:ops,expectedPoints,expectedQuote,expectedWarnings:estimate.data.plan.warnings,returnToBase:true,maxHours:180,start:planRequest.start}})
+    const created=await request('POST','/api/routes',{orderIds:[orderId],vehicleId:`${prefix}-vehicle`,driverId:`${prefix}-driver`,manualRoute:{operations:ops,expectedPoints,expectedQuote,expectedWarnings:estimate.data.plan.warnings,returnToBase:true,maxHours:180,start:planRequest.start}})
+    const routeId=created.data.route?.id
+    if(routeId){
+     await request('PATCH',`/api/routes/${routeId}`,{notes:'Одноразовая проверка пересчёта'},'/api/routes/{routeId}')
+     await request('POST',`/api/routes/${routeId}/rebuild`,{},'/api/routes/{routeId}/rebuild')
+    }else results.push({method:'СКИП',path:'/api/routes/{routeId}',status:0,error:'рейс не создан'})
    }else results.push({method:'СКИП',path:'/api/routes',status:0,error:'предварительный расчёт не прошёл'})
   }else results.push({method:'СКИП',path:'/api/routes/estimate и /api/routes',status:0,error:'подготовка не прошла'})
   return results
