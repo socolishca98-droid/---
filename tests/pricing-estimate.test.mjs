@@ -13,9 +13,26 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
-import { createRequire } from "node:module"
+import { createRequire, registerHooks } from "node:module"
 
 const require = createRequire(import.meta.url)
+// Only the pricing service receives this explicit test double. Its exported
+// ESM namespace is never mutated; the forwarding proxy changes per scenario.
+let pricingStub = null
+const pricingProxy = new Proxy({}, {get(_target, key) {
+  if (!pricingStub || !(key in pricingStub)) throw new Error(`Unexpected pricing Prisma access: ${String(key)}`)
+  return pricingStub[key]
+}})
+globalThis.__pricingEstimateTestProxy = pricingProxy
+registerHooks({resolve(specifier, context, nextResolve) {
+  if (specifier === '../prisma' && context.parentURL?.endsWith('/lib/pricing/service.ts'))
+    return nextResolve('data:text/javascript,' + encodeURIComponent('export const prisma=globalThis.__pricingEstimateTestProxy'), context)
+  try { return nextResolve(specifier, context) } catch (error) {
+    if ((specifier.startsWith('.') || specifier.startsWith('file:')) && !/\.[a-z]+$/i.test(specifier))
+      return nextResolve(specifier + '.ts', context)
+    throw error
+  }
+}})
 // This file exercises pricing with explicit per-test database stubs. Avoid
 // creating a real Prisma client as a side effect before those stubs are set.
 // Unexpected database use fails loudly rather than opening a connection.
@@ -369,15 +386,8 @@ test("S8: подтверждённая цена становится деньг�
       },
     },
   }
-  const PRISMA = require("../.test-build/lib/prisma.js")
-  const original = PRISMA.prisma
-  const SERVICE_PATH = require.resolve("../.test-build/lib/pricing/service.js")
-  delete require.cache[SERVICE_PATH]
-  const serviceModule = require(SERVICE_PATH)
-  // Подмена клиента — только внутри теста: боевой код не меняется.
-  Object.defineProperty(PRISMA, "prisma", { value: prismaStub, configurable: true, writable: true })
-  delete require.cache[SERVICE_PATH]
-  const service = require(SERVICE_PATH)
+  pricingStub = prismaStub
+  const service = await import('../lib/pricing/service.ts')
   try {
     const result = await service.recordPriceCall({
       organizationId: "org-1",
@@ -394,28 +404,18 @@ test("S8: подтверждённая цена становится деньг�
     assert.equal(updates[0].where.organizationId, "org-1", "чужой заказ не тронут")
     assert.equal(result.confirmedOrder, true)
   } finally {
-    Object.defineProperty(PRISMA, "prisma", { value: original, configurable: true, writable: true })
-    delete require.cache[SERVICE_PATH]
-    void serviceModule
+    pricingStub = null
   }
 })
 
 test("S8: «не дозвонились» не подменяет цену и не меняет заказ", async () => {
   const calls = []
   const updates = []
-  const PRISMA = require("../.test-build/lib/prisma.js")
-  const original = PRISMA.prisma
-  Object.defineProperty(PRISMA, "prisma", {
-    value: {
-      priceCall: { create: async ({ data }) => (calls.push(data), { id: "c", ...data, createdAt: NOW }) },
-      order: { updateMany: async (args) => (updates.push(args), { count: 1 }) },
-    },
-    configurable: true,
-    writable: true,
-  })
-  const SERVICE_PATH = require.resolve("../.test-build/lib/pricing/service.js")
-  delete require.cache[SERVICE_PATH]
-  const service = require(SERVICE_PATH)
+  pricingStub = {
+    priceCall: { create: async ({ data }) => (calls.push(data), { id: "c", ...data, createdAt: NOW }) },
+    order: { updateMany: async (args) => (updates.push(args), { count: 1 }) },
+  }
+  const service = await import('../lib/pricing/service.ts')
   try {
     const result = await service.recordPriceCall({
       organizationId: "org-1",
@@ -428,8 +428,7 @@ test("S8: «не дозвонились» не подменяет цену и н
     assert.equal(updates.length, 0, "заказ не тронут")
     assert.equal(result.confirmedOrder, false)
   } finally {
-    Object.defineProperty(PRISMA, "prisma", { value: original, configurable: true, writable: true })
-    delete require.cache[SERVICE_PATH]
+    pricingStub = null
   }
 })
 
@@ -618,25 +617,17 @@ test("S12: расчётная цена нигде не сохраняется к
 // ── Сценарий 13. Миграция не применена: экран не падает ─────────────────────
 
 test("S13: если таблиц истории цен ещё нет, оценка честно отказывает, а не падает", async () => {
-  const PRISMA = require("../.test-build/lib/prisma.js")
-  const original = PRISMA.prisma
   const boom = async () => {
     throw new Error("The table `main.PriceEstimate` does not exist in the current database.")
   }
-  Object.defineProperty(PRISMA, "prisma", {
-    value: {
+  pricingStub = {
       priceEstimate: { create: boom, createMany: boom, findFirst: boom },
       priceCall: { create: boom, findMany: boom },
       atiCache: { findMany: boom },
       order: { findMany: boom, updateMany: boom },
       fleetSettings: { findFirst: boom },
-    },
-    configurable: true,
-    writable: true,
-  })
-  const SERVICE_PATH = require.resolve("../.test-build/lib/pricing/service.js")
-  delete require.cache[SERVICE_PATH]
-  const service = require(SERVICE_PATH)
+  }
+  const service = await import('../lib/pricing/service.ts')
   try {
     const quotes = await service.quoteMany("org-1", [
       {
@@ -662,7 +653,6 @@ test("S13: если таблиц истории цен ещё нет, оценк
     const call = await service.callHistory("org-1", "ati", "ati-1")
     assert.deepEqual(call, [], "история звонков пустая, а не ошибка экрана")
   } finally {
-    Object.defineProperty(PRISMA, "prisma", { value: original, configurable: true, writable: true })
-    delete require.cache[SERVICE_PATH]
+    pricingStub = null
   }
 })
