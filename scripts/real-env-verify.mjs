@@ -358,7 +358,7 @@ export async function runBuildProdCheck({url,env=process.env,runner=spawnRunner,
  if(!guard.ok||!parsed||!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname)||parsed.pathname!=='/scratch_buildprod'||parsed.search||parsed.hash||
     (env.DATABASE_URL && env.DATABASE_URL!==url)||(env.DIRECT_URL && env.DIRECT_URL!==url))return {ok:false,error:'scratch_buildprod_local_only'}
  const redact=makeRedactor(url,env),safe=scrubEnv(env),cli=path.join(ROOT,'node_modules/prisma/build/index.js'),probe=path.join(ROOT,'scripts/real-env-buildprod-probe.mjs')
- const db={DATABASE_URL:url,DIRECT_URL:url},run=async(step,command,args,extra={})=>{try{const r=await runner({step,command,args,cwd:ROOT,env:{...safe,...db,...extra},timeoutMs:900000});return {code:r?.code??1,output:redact(r?.output??'')}}catch(e){return {code:1,output:redact(String(e))}}}
+ const db={DATABASE_URL:url,DIRECT_URL:url},run=async(step,command,args,extra={},input)=>{try{const r=await runner({step,command,args,input,cwd:ROOT,env:{...safe,...db,...extra},timeoutMs:900000});return {code:r?.code??1,output:redact(r?.output??'')}}catch(e){return {code:1,output:redact(String(e))}}}
  const logs=[];let status='FAIL',tmp,schema;const builds=[]
  try{
   const empty=await run('10b-preflight',process.execPath,[probe,'--empty'])
@@ -370,6 +370,11 @@ export async function runBuildProdCheck({url,env=process.env,runner=spawnRunner,
    if(push.code)logs.push(`db push FAIL:\n${push.output}`)
    else {
     logs.push('db push PASS')
+    const objects=buildObjects()
+    if(!objects.tables.length)throw Error('10b: CREATE TABLE не найден; DROP и сборки запрещены')
+    const drop=await run('10b-drop',process.execPath,[cli,'db','execute','--stdin','--url',url],{},dropBuildSql(objects))
+    if(drop.code)throw Error(`10b DROP FAIL: ${drop.output}`)
+    logs.push(`10b R4 DROP PASS: ${JSON.stringify(objects)}`)
     const before=await run('10b-before',process.execPath,[probe,'--inventory'])
     logs.push(`Объекты после db push: ${before.code?'FAIL':before.output}`)
     let inventoriesOk=before.code===0

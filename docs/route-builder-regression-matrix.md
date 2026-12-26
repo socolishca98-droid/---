@@ -309,3 +309,10 @@ Actions #1 `252fe4b`: P1012, отчёт прочитан через PR. #2 `e0a7
 | `routing-assistant.test.ts:243` | `expected ... to contain 'телефоном'` | `planForOrganisation`, `lib/routing/service.ts:980–984` | Контакт не подтверждён → текст уточняет отсутствие доступного телефона, не раскрывая его. PASS. |
 | `routing-assistant.test.ts:305` | `expected false to be true` | `resolveRoutePhones`, `lib/routing/contactable.ts:19–20`; `POST`, `app/api/ati/loads/contacts/route.ts:99–127` | Старый телефон другой cache-строки → доступ без отдельной записи нажатия невозможен. FAIL; хранение provenance в действующей схеме не реализовано. |
 | `routing-assistant.test.ts:431` | `expected false to be true` | `loadPool`/`resolveRoutePhones`, `lib/routing/service.ts:579–592` | `chainNn`, `chainKazan`, `chainReturn` отсеивались по недоказанному источнику `Order.clientContact`; `chainNoPhone` тоже без контакта. Те же три заказа связаны с собственным Client, `chainNoPhone` остаётся исключённым; география/цены/массы и assertions не изменены. PASS. |
+
+### v15: согласованные изменения ожиданий
+
+| Сценарий | Было | Стало | Причина |
+|---|---|---|---|
+| `tests/route-preparation-postgres.test.mjs` | Fixture TTL 24 часа и ожидание многодневной обратки | Явный `expiresAt` на 8 суток в основной fixture; тот же план и assertions. Отдельный случай 24 часа не включает обратку и проверяет предупреждение. | TTL: `pickupTimeProblem` проверяет срок на момент погрузки. Значение по умолчанию и код проверки не менялись. |
+| `__tests__/isolation/routing-assistant.test.ts` | Ожидался исторический номер из другой cache-строки той же организации | Ожидается отказ, причина, действие открыть контакт и отсутствие обоих номеров во всём ответе. | Контакты: запись cache не доказывает осознанное открытие; новая таблица/поле не добавлены. |

@@ -322,7 +322,8 @@ test(
             truckType: "тент",
             price: load.price,
             priceStatus: "CONFIRMED",
-            expiresAt: new Date(Date.now() + 86400000),
+            // Explicit cache lifetime for this multi-day fixture; production TTL is unchanged.
+            expiresAt: new Date(Date.now() + 8 * 86400000),
           },
         })
       async function cookie(userId, role, kind, driverId) {
@@ -369,6 +370,27 @@ test(
             where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
             data: { priceStatus: "CONFIRMED" },
           })
+        }
+      })
+      await t.test("при 24-часовом TTL обратка не в плане и требует перепроверки", async () => {
+        await client.atiCache.updateMany({where:{organizationId:org,id:{in:loads.map(load=>load.id)}},data:{expiresAt:new Date(Date.now()+86400000)}})
+        const previousFlag=process.env.ROUTE_LOGIST_ACTIONS
+        try {
+          process.env.ROUTE_LOGIST_ACTIONS="1"
+          const response=await planPost(request("/api/logist/routing/plan",{
+            source:"ati",selectedIds:loads.map(load=>load.id),poolLimit:3,horizonHours:180,vehicleId:vehicle,
+            start:{city:"Ярославль",point:{lat:57.626,lng:39.884}},startRadiusKm:100,detourKm:150,
+          }))
+          const result=await response.json()
+          assert.equal(response.status,200,JSON.stringify(result));assert.equal(result.ok,true,JSON.stringify(result))
+          const entry=result.perVehicle[0]
+          for(const plan of [...entry.variants,...(entry.recommended?[entry.recommended]:[])]) assert.ok(!plan.orderIds.includes("api-home"))
+          assert.ok(entry.rejected.some(item=>item.orderId==="api-home" && item.reason),JSON.stringify(entry.rejected))
+          const action=result.actions.find(item=>item.orderId==="api-home" && /Перепроверить груз перед погрузкой/.test(item.what))
+          assert.ok(action,JSON.stringify(result.actions));assert.match(action.what,/срок актуальности/);assert.equal(action.netIfDone,null)
+        } finally {
+          if(previousFlag===undefined) delete process.env.ROUTE_LOGIST_ACTIONS;else process.env.ROUTE_LOGIST_ACTIONS=previousFlag
+          await client.atiCache.updateMany({where:{organizationId:org,id:{in:loads.map(load=>load.id)}},data:{expiresAt:new Date(Date.now()+8*86400000)}})
         }
       })
       const proposedResponse = await planPost(

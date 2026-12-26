@@ -26,6 +26,7 @@ export interface ActionsInput {
   confirmedPickupIds?: readonly string[]
   contactableIds?: readonly string[]
   unpricedIds?: readonly string[]
+  rejectedIds?: readonly string[]
   now: Date
 }
 function sameLeg(a:RoutePlan,b:RoutePlan,id:string):boolean {
@@ -57,6 +58,13 @@ export function logistActions(input:ActionsInput):LogistAction[] {
    push('confirm_pickup',id,'Подтвердить возможность погрузки: запас окна или TTL мал')
   if(contacts.has(id))push('obtain_contact',id,'Использовать подтверждённый по политике контакт')
   if(!agreed.has(id))push('agree_manually',id,'Согласовать условия перевозки вручную')
+ }
+ // A rejected candidate may be picked up after the shown route's last stop. This
+ // is a risk notice, not proof of why every search path rejected that candidate.
+ const end=plan.stops.reduce((latest,stop)=>Math.max(latest,stop.endAt.getTime()),-Infinity)
+ for(const id of input.rejectedIds??[]){const order=orders.get(id),expires=order?.availabilityExpiresAt?.getTime()
+  if(order&&!plan.orderIds.includes(id)&&typeof expires==='number'&&Number.isFinite(expires)&&expires<=end)
+   push('confirm_pickup',id,'Перепроверить груз перед погрузкой: срок актуальности истекает не позднее окончания маршрута; после истечения погрузка недопустима',null)
  }
  for(const id of input.unpricedIds??[]){const order=orders.get(id);if(!order||plan.orderIds.includes(id))continue
   if(['UNKNOWN','NEGOTIATION_REQUIRED','ESTIMATED'].includes(rateStatus(order.rate)))push('clarify_rate',id,'Уточнить ставку; до согласования остаток неизвестен',null)

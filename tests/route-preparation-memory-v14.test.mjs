@@ -54,3 +54,11 @@ test('diagnostic only: longer cache retention compared to original 24-hour fixtu
  console.log('MEMORY-LONG-TTL',JSON.stringify({target:!!target,rejected:entry.rejected,orderIds:entry.variants.map(x=>x.orderIds),homePickup:target?.stops.find(s=>s.kind==='load'&&s.orderId==='api-home')?.startAt}))
  assert.ok(target, 'diagnostic long retention must reproduce the requested plan')
 })
+
+test('flagged TTL warning for rejected candidate does not add it to any plan',async()=>{
+ const old=process.env.ROUTE_LOGIST_ACTIONS
+ try {process.env.ROUTE_LOGIST_ACTIONS='1';seed();const response=await POST({json:async()=>body});assert.equal(response.body.ok,true)
+ const entry=response.body.perVehicle[0];assert.ok(entry.variants.every(p=>!p.orderIds.includes('api-home')))
+ const action=response.body.actions.find(x=>x.orderId==='api-home'&&/Перепроверить груз перед погрузкой/.test(x.what));assert.ok(action,JSON.stringify(response.body.actions));assert.match(action.what,/срок актуальности/);assert.equal(action.netIfDone,null)
+ } finally {if(old===undefined)delete process.env.ROUTE_LOGIST_ACTIONS;else process.env.ROUTE_LOGIST_ACTIONS=old}
+})

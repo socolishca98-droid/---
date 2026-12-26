@@ -266,7 +266,7 @@ describe("автоматический помощник: серверный ко
     expect(result.data.contactPhones).toEqual([])
   })
 
-  it("находит ранее открытый телефон ATI по коду фирмы и не тянет чужой", async () => {
+  it("скрывает исторический телефон ATI без доказательства открытия и предлагает открыть контакт", async () => {
     const makeCache = (slug: string, org: string, firmId: string, phone: string | null) => {
       const id = cid(slug)
       memoryDb.insert("atiCache", {
@@ -302,11 +302,12 @@ describe("автоматический помощник: серверный ко
       start,
       allowOneWay: true,
     })
-    expect(result.data.ok).toBe(true)
-    expect(result.data.contactPhones).toEqual([{ id: "selectedphone", phone: "+79161234567" }])
-    const plans = result.data.perVehicle.flatMap((entry: any) => entry.variants)
-    expect(plans.length).toBeGreaterThan(0)
-    expect(plans.every((plan: any) => !plan.orderIds.includes("selectedforeign"))).toBe(true)
+    expect(result.data.ok).toBe(false)
+    expect(result.data.contactPhones).toEqual([])
+    expect(result.data.message).toMatch(/контактов не подтверждена/)
+    expect(result.data.message).toMatch(/откройте контакт/)
+    expect(JSON.stringify(result.data)).not.toMatch(/916\D*123\D*45\D*67|999\D*123\D*45\D*67/)
+    expect(result.data.perVehicle ?? []).toEqual([])
   })
 
   it("включает согласованный заказ до ограничения пула серверного расчёта", async () => {

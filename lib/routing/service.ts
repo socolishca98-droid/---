@@ -979,7 +979,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
 
   if (input.contactableOnly && pool.withoutPhone > 0 && pool.orders.length === 0) {
     check.blockers.unshift(
-      "Нет грузов с подтверждённым доступным телефоном. Могут быть подходящие грузы, но доступность их контактов не подтверждена; отключите фильтр для рассмотрения."
+      "Нет грузов с подтверждённым доступным телефоном. Доступность контактов не подтверждена; откройте контакт груза или отключите фильтр для рассмотрения."
     )
     check.ok = false
   }
@@ -1225,7 +1225,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     const unique = [...new Map(visible.map(p => [p.id,p])).values()]
     return unique.flatMap(chosen => logistActions({plan:chosen, alternatives:item.variants, orders:usableOrders,
       agreedIds:[...keepIds], confirmedPickupIds:input.confirmedPickupIds, contactableIds:pool.contactPhones.map(value=>value.id),
-      unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], now}))
+      unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], rejectedIds:item.rejected.map(value=>value.orderId), now}))
   }) : undefined
   const noPlan = !plan.perVehicle.some(item => item.variants.length > 0)
   const reasons = noPlan ? emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,

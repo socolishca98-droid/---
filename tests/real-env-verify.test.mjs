@@ -266,7 +266,11 @@ test('10b allows only an empty, exact local fourth scratch DB and production onl
  assert.equal(blocked.ok,false);assert.deepEqual(calls.map(c=>c.step),['10b-preflight']);assert.match(writes[0],/\| 10b\. Production build \| FAIL/)
  calls.length=0
  const result=await runBuildProdCheck({...base,url});assert.equal(result.ok,true)
- assert.deepEqual(calls.map(c=>c.step),['10b-preflight','10b-push','10b-before','10b-build-1','10b-after-1','10b-build-2','10b-after-2'])
+ assert.deepEqual(calls.map(c=>c.step),['10b-preflight','10b-push','10b-drop','10b-before','10b-build-1','10b-after-1','10b-build-2','10b-after-2'])
+ const {dropBuildSql,buildObjects}=await import('../scripts/real-env-verify.mjs')
+ assert.equal(calls.find(c=>c.step==='10b-drop').input,dropBuildSql(buildObjects()))
+ const dropFail=await runBuildProdCheck({...base,url,runner:async c=>{calls.push(c);return {code:c.step==='10b-drop'?1:0,output:'failed'}}})
+ assert.equal(dropFail.ok,false);assert.match(dropFail.report,/10b DROP FAIL/);assert.equal(calls.at(-1).step,'10b-drop')
  for(const c of calls){assert.equal(c.env.DATABASE_URL,url);assert.equal(c.env.DIRECT_URL,url)}
  for(const c of calls.filter(c=>c.step.startsWith('10b-build-'))){assert.equal(c.env.VERCEL_ENV,'production');assert.equal(c.env.NODE_ENV,undefined);assert.match(c.env.NODE_OPTIONS,/offline-network-guard/)}
  assert.doesNotMatch(writes[1],/secretfake|postgresql:\/\//)
