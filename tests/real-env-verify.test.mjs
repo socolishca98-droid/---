@@ -223,3 +223,14 @@ test('baseline file comparison distinguishes old, regression, fixed, missing and
  const text=baselineFailureTable(Buffer.from(JSON.stringify(old)).toString('base64'),now)
  assert.match(text,/old \| FAIL \| FAIL \| падает на обеих/);assert.match(text,/regression \| PASS \| FAIL \| РЕГРЕССИЯ ВЕТКИ/);assert.match(text,/fixed \| FAIL \| PASS \| исправлено/);assert.match(text,/new \| нет файла \| FAIL \| сравнение недоступно/);assert.match(text,/main \| недоступен/)
 })
+
+test('step 10 refuses remote, wrong-name, production and nonempty targets before build',async()=>{
+ const {runBuildCheck}=await import('../scripts/real-env-verify.mjs')
+ const calls=[],writes=[],runner=async c=>{calls.push(c);return {code:0,output:'ok'}}
+ const options={env,runner,readReport:async()=>'| 9. Итог | PASS | 0 |\n',writeReport:async(p,s)=>writes.push(s),prepareSchema:async()=>'/tmp/fake/schema.prisma'}
+ for(const url of ['postgresql://u:p@remote/scratch_build','postgresql://u:p@localhost/db','postgresql://u:p@localhost/scratch_suites'])assert.equal((await runBuildCheck({...options,url})).error,'scratch_build_local_only')
+ assert.equal((await runBuildCheck({...options,url:'postgresql://u:p@localhost/scratch_build',env:{...env,NODE_ENV:'production'}})).error,'scratch_build_local_only');assert.equal(calls.length,0)
+ const url='postgresql://u:longfakepass@localhost/scratch_build'
+ const blocked=await runBuildCheck({...options,url,runner:async c=>{calls.push(c);return {code:2,output:'not empty'}}});assert.equal(blocked.ok,false);assert.equal(calls.length,1);assert.match(writes[0],/\| 10\. Сборка \| FAIL/)
+ calls.length=0;const success=await runBuildCheck({...options,url});assert.equal(success.ok,true);assert.deepEqual(calls.map(x=>x.step),['10-preflight','10-push','10-build']);assert.deepEqual(calls[2].args,['run','build']);assert.doesNotMatch(writes[1],/longfakepass/)
+})

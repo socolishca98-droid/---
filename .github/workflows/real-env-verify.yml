@@ -141,6 +141,19 @@ jobs:
           else
             printf '\n## 7b/8b: SKIP\nШаг 6f не достигнут; SQL-наборы не запускались.\n' >> artifacts/real-env-report.md
           fi
+      - name: Build on a third empty database
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          password="$(cat "$RUNNER_TEMP/real-env-password")"
+          if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_build; then
+            node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_build" --build-only --ci-report-only
+          else
+            echo '::error::Could not create isolated scratch_build'
+            exit 1
+          fi
       - name: Publish summary
         if: always()
         shell: bash
