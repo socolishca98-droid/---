@@ -1355,3 +1355,5 @@ Actions #5 `caccf02`: baseline 0, 2 новых диагностики; SQL-на�
 | Ledger Node runner | `06a197d`: для двух файлов используется transform-types, после generate в Actions №5 оба проходят. |
 
 Preview не доказан безопасным: PR #60 preview не открывать, main не сливать. Одноразовая БД не заменяет проверку реальных данных и production.
+
+Actions №7 (`5218af5`): 7/8/7b FAIL; 7c (13b в Moscow / ru_RU.UTF-8 без TCP guard), 8b и 10 PASS. Fixture isolation выбрала Москву стартом и Ярославль погрузкой за радиусом; обновление fixture описано в regression-matrix, статус смотреть в последнем отчёте. Пустая БД не заменяет реальные данные и production.

@@ -427,3 +427,13 @@ Isolation после generate: `orders-process:810` ожидал success, пол
 Diff приведён целиком в разделе «Полный diff 6e» выше; таблица перечисляет каждую его операцию. В оценке не предполагается, что сырые объекты лишние.
 
 **Блокеры слияния:** preview не доказан безопасным, PR #60 preview не открывать, main не сливать; остающиеся красные шаги и фактическая проверка сборки определяются последним отчётом Actions, а не этим историческим снимком. Одноразовая БД не заменяет реальные данные и проверку production.
+
+### v12: уточнения Actions №7 (`5218af5`)
+
+| Шаг | Находка | Файл:строка | Статус / commit |
+|---|---|---|---|
+| 7 | `pricing-estimate` после generate: `Cannot redefine property: prisma` и на baseline | `tests/pricing-estimate.test.mjs:626` | Старое; не исправлялось |
+| 8 | Четыре файла isolation проходят baseline и падают на ветке | `app/api/routes/route.ts:662`, `app/api/routes/prepare/route.ts:101`, `lib/routing/builder.ts:61–64`, `lib/routing/service.ts:982` | Разные причины; политика и валидатор не менялись |
+| 7b | ESTIMATED unpriced PASS; исходный трёхгрузовой план не найден, beam неполон | `tests/route-preparation-postgres.test.mjs:395`, `lib/routing/insertion-beam.ts:16` | Требует решения, параметры поиска не подгонялись |
+| 7c | 13b с `ru_RU.UTF-8`, Europe/Moscow, без TCP guard | `tests/availability-abc-economic-paths-13b.test.mjs` | PASS 5/5, Actions №7 |
+| 10 | `npm run build` на пустой `scratch_build` после db push | `vercel.json:3` | PASS, Actions №7; production deploy-SQL пропущен |
