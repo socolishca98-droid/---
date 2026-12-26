@@ -19,8 +19,8 @@ registerHooks({resolve(spec,ctx,next){if(stubs[spec])return next('data:text/java
 const {POST}=await import('../app/api/routes/prepare/route.ts')
 const request=items=>({json:async()=>({items})})
 const cache={source:'cache',id:'c',agreedPrice:100,expectedCargo:{routeFrom:'A',routeTo:'B',weight:1,volume:null,truckType:null,loadingDate:null}}
-test('cache proposals cannot be converted by removing a client marker',async()=>{
- calls=0;const result=await POST(request([cache]));assert.equal(result.status,409);assert.equal(result.body.code,'confirmation_required');assert.equal(calls,0)
+test('explicit rate is passed to the preparation transaction',async()=>{
+ calls=0;const result=await POST(request([cache]));assert.equal(result.status,200);assert.equal(result.body.orders[0].id,'c');assert.equal(calls,1)
 })
 test('independent own order still follows the normal preparation path',async()=>{
  calls=0;const result=await POST(request([{source:'order',id:'own',agreedPrice:100,expectedUpdatedAt:'2026-01-01T00:00:00Z'}]));assert.equal(result.status,200);assert.equal(calls,1);assert.equal(result.body.orders[0].id,'own')

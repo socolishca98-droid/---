@@ -979,7 +979,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
 
   if (input.contactableOnly && pool.withoutPhone > 0 && pool.orders.length === 0) {
     check.blockers.unshift(
-      "Нет грузов с подтверждённым доступным контактом. Могут быть подходящие грузы, но доступность их контактов не подтверждена; отключите фильтр для рассмотрения."
+      "Нет грузов с подтверждённым доступным телефоном. Могут быть подходящие грузы, но доступность их контактов не подтверждена; отключите фильтр для рассмотрения."
     )
     check.ok = false
   }

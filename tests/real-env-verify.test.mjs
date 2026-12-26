@@ -250,3 +250,24 @@ test('baseline classifications distinguish known, new, regression and unavailabl
  assert.deepEqual(classifyBaselineFailures(encoded,current),{known:['node / known'],novel:['node / new'],regressions:['node / regression'],unavailable:['isolation']})
  assert.equal(classifyBaselineFailures('not-json',current),null)
 })
+
+test('10b allows only an empty, exact local fourth scratch DB and production only in build children',async()=>{
+ const {runBuildProdCheck}=await import('../scripts/real-env-verify.mjs')
+ const calls=[],writes=[]
+ const runner=async c=>{calls.push(c);return {code:0,output:c.step.includes('before')||c.step.includes('after')?'[]':'ok'}}
+ const base={env:{PATH:'/usr/bin',NODE_ENV:'test'},runner,readReport:async()=>'| 9. Итог | PASS | 0 |\n',writeReport:async(_p,s)=>writes.push(s),prepareSchema:async()=>'/tmp/schema.prisma'}
+ const url='postgresql://u:secretfake@127.0.0.1:5432/scratch_buildprod'
+ for(const bad of ['postgresql://u:p@remote/scratch_buildprod','postgresql://u:p@127.0.0.1/db','postgresql://u:p@localhost/scratch_build','postgresql://u:p@localhost/scratch_buildprod?host=remote'])
+  assert.equal((await runBuildProdCheck({...base,url:bad})).error,'scratch_buildprod_local_only')
+ for(const extra of [{NODE_ENV:'production'},{VERCEL_ENV:'production'},{DIRECT_URL:'postgresql://u:p@remote/production'},{DATABASE_URL:'postgresql://u:p@remote/production'}])
+  assert.equal((await runBuildProdCheck({...base,url,env:{...base.env,...extra}})).error,'scratch_buildprod_local_only')
+ assert.equal(calls.length,0)
+ const blocked=await runBuildProdCheck({...base,url,runner:async c=>{calls.push(c);return {code:3,output:'not empty'}}})
+ assert.equal(blocked.ok,false);assert.deepEqual(calls.map(c=>c.step),['10b-preflight']);assert.match(writes[0],/\| 10b\. Production build \| FAIL/)
+ calls.length=0
+ const result=await runBuildProdCheck({...base,url});assert.equal(result.ok,true)
+ assert.deepEqual(calls.map(c=>c.step),['10b-preflight','10b-push','10b-before','10b-build-1','10b-after-1','10b-build-2','10b-after-2'])
+ for(const c of calls){assert.equal(c.env.DATABASE_URL,url);assert.equal(c.env.DIRECT_URL,url)}
+ for(const c of calls.filter(c=>c.step.startsWith('10b-build-'))){assert.equal(c.env.VERCEL_ENV,'production');assert.equal(c.env.NODE_ENV,undefined);assert.match(c.env.NODE_OPTIONS,/offline-network-guard/)}
+ assert.doesNotMatch(writes[1],/secretfake|postgresql:\/\//)
+})

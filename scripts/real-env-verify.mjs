@@ -350,6 +350,49 @@ export async function runBuildCheck({url,env=process.env,runner=spawnRunner,repo
  if(writeReport)await writeReport(reportPath,report);else writeFileSync(reportPath,report)
  return {ok:status==='PASS',status,report}
 }
+// No real production target is accepted: production is enabled only inside
+// two child builds, after strict URL and empty-catalog guards on the fourth DB.
+export async function runBuildProdCheck({url,env=process.env,runner=spawnRunner,reportPath=path.join(ROOT,'artifacts/real-env-report.md'),readReport,writeReport,prepareSchema}={}){
+ const guard=validateTarget(url,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??''})
+ let parsed;try{parsed=new URL(url)}catch{}
+ if(!guard.ok||!parsed||!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname)||parsed.pathname!=='/scratch_buildprod'||parsed.search||parsed.hash||
+    (env.DATABASE_URL && env.DATABASE_URL!==url)||(env.DIRECT_URL && env.DIRECT_URL!==url))return {ok:false,error:'scratch_buildprod_local_only'}
+ const redact=makeRedactor(url,env),safe=scrubEnv(env),cli=path.join(ROOT,'node_modules/prisma/build/index.js'),probe=path.join(ROOT,'scripts/real-env-buildprod-probe.mjs')
+ const db={DATABASE_URL:url,DIRECT_URL:url},run=async(step,command,args,extra={})=>{try{const r=await runner({step,command,args,cwd:ROOT,env:{...safe,...db,...extra},timeoutMs:900000});return {code:r?.code??1,output:redact(r?.output??'')}}catch(e){return {code:1,output:redact(String(e))}}}
+ const logs=[];let status='FAIL',tmp,schema;const builds=[]
+ try{
+  const empty=await run('10b-preflight',process.execPath,[probe,'--empty'])
+  if(empty.code)logs.push(`Проверка пустоты FAIL; db push и сборки не запускались.\n${empty.output}`)
+  else {
+   logs.push('Пустота каталога scratch_buildprod подтверждена.')
+   if(prepareSchema)schema=await prepareSchema();else{mkdirSync(path.join(ROOT,'artifacts'),{recursive:true});tmp=mkdtempSync(path.join(ROOT,'artifacts/real-env-buildprod-schema-'));schema=path.join(tmp,'schema.prisma');writeFileSync(schema,postgresSchema(readFileSync(path.join(ROOT,'prisma/schema.prisma'),'utf8')))}
+   const push=await run('10b-push',process.execPath,[cli,'db','push','--skip-generate','--schema',schema])
+   if(push.code)logs.push(`db push FAIL:\n${push.output}`)
+   else {
+    logs.push('db push PASS')
+    const before=await run('10b-before',process.execPath,[probe,'--inventory'])
+    logs.push(`Объекты после db push: ${before.code?'FAIL':before.output}`)
+    let inventoriesOk=before.code===0
+    for(let i=1;i<=2;i++){
+     const build=await run(`10b-build-${i}`,'npm',['run','build'],{NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${path.join(ROOT,'tests/support/offline-network-guard.cjs')} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`})
+     builds.push(build.code===0)
+     const entries=[...new Set([...build.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
+     logs.push(`Сборка ${i}: ${build.code?'FAIL':'PASS'}; вход в deploy-скрипты по выводу: ${entries.join(', ')||'не зафиксирован'}. Последние 80 строк:\n${build.output.split(/\r?\n/).slice(-80).join('\n')}`)
+     const inventory=await run(`10b-after-${i}`,process.execPath,[probe,'--inventory'])
+     if(inventory.code)inventoriesOk=false
+     logs.push(`Объекты после сборки ${i}: ${inventory.code?'FAIL':inventory.output}`)
+     if(!before.code&&!inventory.code){try{const old=new Set(JSON.parse(before.output).map(x=>JSON.stringify(x)));const added=JSON.parse(inventory.output).filter(x=>!old.has(JSON.stringify(x)));logs.push(`Новые объекты после сборки ${i}: ${JSON.stringify(added)}`)}catch{inventoriesOk=false;logs.push('Не удалось сравнить каталоги.')}}
+    }
+    if(builds.length===2&&builds.every(Boolean)&&inventoriesOk)status='PASS'
+   }
+  }
+ }catch(e){logs.push(`Ошибка шага 10b: ${redact(String(e))}`)}finally{if(tmp)rmSync(tmp,{recursive:true,force:true})}
+ const prior=readReport?await readReport(reportPath):readFileSync(reportPath,'utf8')
+ if(!/\| 9\. Итог \|[^\n]*\n/.test(prior))throw Error('missing report table')
+ const report=redact(prior.replace(/(\| 9\. Итог \|[^\n]*\n)/,`$1| 10b. Production build | ${status} | 0 |\n`)+`\n## 10b. Две production-сборки на scratch_buildprod\n\`\`\`\n${logs.join('\n\n')}\n\`\`\`\n`)
+ if(writeReport)await writeReport(reportPath,report);else writeFileSync(reportPath,report)
+ return {ok:status==='PASS',status,builds,report}
+}
 export async function availablePort(){
  const server=createServer();return await new Promise((resolve,reject)=>{
   server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const address=server.address();server.close(err=>err?reject(err):resolve(address.port))})
@@ -407,10 +450,10 @@ async function dockerVerification(env,flags,io,deps){
  return cleanupFailed?1:exit
 }
 export async function main(args,env=process.env,io={log:console.log,error:console.error},deps={}){
- const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db','--start-docker','--ci-report-only','--sql-suites-only','--build-only'])
+ const flags=new Set(args.filter(x=>x.startsWith('--')&&!x.includes('='))),allowed=new Set(['--skip-install','--with-sql-suites','--dry-run','--i-know-this-is-a-throwaway-db','--start-docker','--ci-report-only','--sql-suites-only','--build-only','--buildprod-only'])
  if([...flags].some(x=>!allowed.has(x))||args.some(x=>!x.startsWith('--'))||args.some(x=>x.includes('=')&&!x.startsWith('--database-url=')&&!x.startsWith('--summary-file='))){io.error('Неизвестный аргумент.');return 2}
  const urls=args.filter(x=>x.startsWith('--database-url=')),summaries=args.filter(x=>x.startsWith('--summary-file=')),useDocker=flags.has('--start-docker')
- if(summaries.length>1||(summaries.length===1&&!summaries[0].slice('--summary-file='.length))||(useDocker&&(summaries.length||flags.has('--ci-report-only')||flags.has('--sql-suites-only')||flags.has('--build-only')))){io.error('Некорректные параметры отчёта.');return 2}
+ if(summaries.length>1||(summaries.length===1&&!summaries[0].slice('--summary-file='.length))||(useDocker&&(summaries.length||flags.has('--ci-report-only')||flags.has('--sql-suites-only')||flags.has('--build-only')||flags.has('--buildprod-only')))){io.error('Некорректные параметры отчёта.');return 2}
  const summaryPath=summaries.length?summaries[0].slice('--summary-file='.length):undefined
  if((useDocker&&urls.length)||(!useDocker&&urls.length!==1)){io.error('Выберите ровно один из --start-docker и --database-url.');return 2}
  const url=useDocker?'postgresql://postgres:placeholder@127.0.0.1:5432/scratch_test':urls[0].slice('--database-url='.length)
@@ -418,6 +461,7 @@ export async function main(args,env=process.env,io={log:console.log,error:consol
  if(!guard.ok){io.error(`Отказ защиты: ${guard.reason}.`);return 2}
  if(flags.has('--dry-run')){if(useDocker)io.log('Docker: version → run postgres:16 → pg_isready → проверка → stop → rm (dry-run).');for(const line of DRY_RUN_PLAN)io.log(line);return 0}
  if(useDocker)return await dockerVerification(env,flags,io,deps)
+ if(flags.has('--buildprod-only')){const result=await runBuildProdCheck({...deps,url,env});if(result.error){io.error(`Отказ защиты: ${result.error}.`);return 2}io.log('Production-сборки записаны в отчёт.');return result.ok||flags.has('--ci-report-only')?0:1}
  if(flags.has('--build-only')){const result=await runBuildCheck({...deps,url,env});if(result.error){io.error(`Отказ защиты: ${result.error}.`);return 2}io.log('Сборка записана в отчёт.');return result.ok||flags.has('--ci-report-only')?0:1}
  if(flags.has('--sql-suites-only')){if(!flags.has('--with-sql-suites')){io.error('SQL-наборы требуют явного разрешения.');return 2}const result=await runSqlSuites({...deps,url,env});if(result.error){io.error(`Отказ защиты: ${result.error}.`);return 2}io.log('SQL-наборы записаны в отчёт.');return result.ok||flags.has('--ci-report-only')?0:1}
  const r=await runVerification({...deps,url,acknowledgeRemote:ack,env,skipInstall:flags.has('--skip-install'),withSqlSuites:flags.has('--with-sql-suites'),summaryPath})

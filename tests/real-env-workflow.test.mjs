@@ -26,3 +26,11 @@ test('baseline tsc runs in a clean checkout outside the harness workspace',()=>{
  assert.match(workflow,/git status --porcelain --untracked-files=all/)
  assert.ok(workflow.indexOf('git status --porcelain --untracked-files=all')<workflow.indexOf('tsc --noEmit'))
 })
+
+test('10b uses the fourth database of the existing service and always reports failures',()=>{
+ const workflow=readFileSync('.github/workflows/real-env-verify.yml','utf8')
+ const section=workflow.split('- name: Production builds on a fourth empty database')[1].split('- name: Synthetic 13b')[0]
+ assert.match(section,/job.services.postgres.id/);assert.match(section,/createdb -U postgres scratch_buildprod/)
+ assert.match(section,/--buildprod-only --ci-report-only/);assert.match(section,/10b\. Production build \| FAIL/)
+ assert.doesNotMatch(section,/secrets\.|pull_request_target|contents:\s*write/i)
+})

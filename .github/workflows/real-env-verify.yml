@@ -162,6 +162,30 @@ jobs:
             echo '::error::Could not create isolated scratch_build'
             exit 1
           fi
+      - name: Production builds on a fourth empty database
+        if: always()
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set +e
+          result=1
+          if test -f "$RUNNER_TEMP/real-env-password" && test -f artifacts/real-env-report.md; then
+            password="$(cat "$RUNNER_TEMP/real-env-password")"
+            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_buildprod; then
+              node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_buildprod" --buildprod-only --ci-report-only
+              result=$?
+            fi
+          fi
+          # A setup failure must never disappear from the published table.
+          if test "$result" -ne 0 && test -f artifacts/real-env-report.md && ! grep -q '^| 10b\.' artifacts/real-env-report.md; then
+            node - <<'NODE'
+          const fs=require('fs'),p='artifacts/real-env-report.md'
+          const s=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,'$1| 10b. Production build | FAIL | 0 |\n')
+          fs.writeFileSync(p,s+'\n## 10b: FAIL\nПодготовка одноразовой базы или защитный preflight не завершились.\n')
+          NODE
+          fi
+          exit "$result"
       - name: Synthetic 13b in Moscow and Russian locale
         if: always()
         shell: bash

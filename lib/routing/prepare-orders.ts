@@ -95,6 +95,11 @@ export async function prepareOrders(
           (cache.loadingDate?.getTime() ?? null)
       )
         throw new PreparationError("load_changed", "Данные груза изменились после подбора. Обновите маршрут")
+      // Compare the snapshot first: a changed load must not be hidden by a
+      // missing confirmation. A client-provided cache/estimated price is never
+      // a substitute for an explicit rate in this preparation request.
+      if (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)
+        throw new PreparationError("confirmation_required", "Укажите согласованную логистом ставку")
       // Lock the source record until commit, conditional on everything used
       // to create the order and on the ETA/point/body data used downstream.
       const locked = await tx.atiCache.updateMany({
@@ -198,6 +203,8 @@ export async function prepareOrders(
         })
       }
     } else {
+      if (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)
+        throw new PreparationError("confirmation_required", "Укажите согласованную логистом ставку")
       order = await tx.order.findFirst({ where: { organizationId, id: item.id }, select: selected })
       if (!order) throw new PreparationError("order_unavailable", "Заказ не найден")
       if (!item.expectedUpdatedAt || order.updatedAt.toISOString() !== item.expectedUpdatedAt)
