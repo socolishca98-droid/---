@@ -18,3 +18,11 @@ test('13b uses Moscow/Russian locale with synthetic mocked networking and no TCP
  assert.match(section,/env -u NODE_OPTIONS/);assert.doesNotMatch(section,/--require=.*offline-network-guard/)
  assert.match(section,/availability-abc-economic-paths-13b\.test\.mjs/)
 })
+
+test('baseline tsc runs in a clean checkout outside the harness workspace',()=>{
+ const workflow=readFileSync('.github/workflows/real-env-verify.yml','utf8').split('  verify:')[0]
+ assert.match(workflow,/mv baseline-v13-temporary "\$RUNNER_TEMP\/baseline"/)
+ assert.match(workflow,/working-directory: \$\{\{ runner.temp \}\}\/baseline/)
+ assert.match(workflow,/git status --porcelain --untracked-files=all/)
+ assert.ok(workflow.indexOf('git status --porcelain --untracked-files=all')<workflow.indexOf('tsc --noEmit'))
+})
