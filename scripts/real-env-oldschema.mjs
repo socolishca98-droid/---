@@ -2,7 +2,7 @@
 // It intentionally reports FAIL until the complete baseline/flag/mutation HTTP
 // matrix is implemented. Never use this script against an existing database.
 import {randomBytes} from 'node:crypto'
-import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync,symlinkSync} from 'node:fs'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -68,13 +68,13 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   logs.push('HTTP ветки:\n'+branch.map(format).join('\n'))
 
   // Archive, never checkout/switch a branch. The baseline uses exactly the
-  // same lockfile and a temporary symlink to already installed dependencies.
+  // same lockfile and a temporary local copy of installed dependencies.
   const baseline=path.join(tmp,'baseline'),archive=path.join(tmp,'baseline.tar')
   const archived=await run('11-baseline-archive','git',['archive','--format=tar','-o',archive,'2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c'])
   if(archived.code)throw Error('Baseline исходники недоступны')
   mkdirSync(baseline);const extracted=await run('11-baseline-extract','tar',['-xf',archive,'-C',baseline]);if(extracted.code)throw Error('Baseline архив не распакован')
   if(readFileSync(path.join(ROOT,'package-lock.json'),'utf8')!==readFileSync(path.join(baseline,'package-lock.json'),'utf8'))throw Error('Baseline lockfile отличается; совместное использование зависимостей запрещено')
-  symlinkSync(path.join(ROOT,'node_modules'),path.join(baseline,'node_modules'),'dir')
+  const copied=await run('11-baseline-dependencies','cp',['-a',path.join(ROOT,'node_modules'),baseline]);if(copied.code)throw Error('Не удалось скопировать зависимости baseline')
   const baselineSeed=await seed('v16baseline');if(baselineSeed.code)throw Error('Тестовые данные baseline: FAIL (seed не завершился)')
   const oldBuild=await run('11-baseline-build','npm',['run','build'],{cwd:baseline,extra:{NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
   const oldEntries=[...new Set([...oldBuild.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
@@ -85,8 +85,7 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   const oldByKey=new Map(oldHttp.map(x=>[x.method+' '+x.path,x]))
   const regressions=branch.filter(x=>{const prior=oldByKey.get(x.method+' '+x.path);return prior&&prior.status>=200&&prior.status<300&&(x.status<200||x.status>=300)})
   logs.push('Сопоставление только реально выполненных статусов: '+(regressions.length?regressions.map(format).join('; '):'регрессий по сравнимым статусам не выявлено; пропуски не являются PASS'))
-  // Baseline Prisma generate used the shared dependencies; restore the branch
-  // client before running the branch server again.
+  // Re-generate the branch client before the subsequent feature probes.
   const restore=await run('11-restore-client',process.execPath,[path.join(ROOT,'scripts/prisma-schema.mjs'),'generate'],{extra:{NODE_OPTIONS:`--require=${guard}`}})
   if(restore.code)throw Error('Не удалось восстановить Prisma Client ветки')
   const flagsSeed=await seed('v16flags');if(flagsSeed.code)throw Error('Тестовые данные флагов: FAIL (seed не завершился)')
