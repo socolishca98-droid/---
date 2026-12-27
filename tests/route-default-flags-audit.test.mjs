@@ -76,14 +76,20 @@ test('all new-table callsites are enumerated with their feature gates',()=>{
   'lib/ati/boards-observation.ts:atiBoardsAccessScope.findFirst',
   'lib/ati/boards-observation.ts:atiBoardsAccessScope.updateMany',
   'lib/ati/boards-observation.ts:externalLoadObservation.createMany',
+  'lib/ati/boards-observation.ts:externalLoadObservation.findMany',
   'lib/routing/candidate-discovery.ts:atiBoardsAccessScope.findFirst',
   'lib/routing/candidate-discovery.ts:externalLoadObservation.findMany',
   'lib/routing/candidate-discovery.ts:externalLoadObservation.findMany',
   'lib/routing/candidate-discovery.ts:externalLoadObservation.findMany',
   'lib/routing/candidate-discovery.ts:externalLoadObservation.groupBy',
   'lib/routing/contactable.ts:manualOrderContact.findMany',
+  // v18: explicitly guarded disposable-DB-only integration probe.
+  'scripts/real-env-observation-v18.mjs:atiBoardsAccessScope.create',
+  'scripts/real-env-observation-v18.mjs:externalLoadObservation.count',
+  'scripts/real-env-observation-v18.mjs:externalLoadObservation.count',
  ].sort())
  const file=p=>readFileSync(p,'utf8')
+ assert.match(file('scripts/real-env-observation-v18.mjs'),/validateOldSchemaTarget/);assert.match(file('scripts/real-env-observation-v18.mjs'),/scratch_old_branch/);assert.match(file('scripts/real-env-observation-v18.mjs'),/scratch_new_tables/);assert.match(file('scripts/real-env-observation-v18.mjs'),/process\.env\.NODE_ENV!==['"]test['"]/)
  assert.match(file('lib/ati/boards-observation.ts'),/ATI_BOARDS_OBSERVATIONS !== "1"/)
  assert.match(file('lib/routing/candidate-discovery.ts'),/await requireDiscoveryScope\(scope\.organizationId/)
  assert.match(file('lib/routing/contactable.ts'),/ROUTE_MANUAL_ORDER_CONTACTS === "1"/)

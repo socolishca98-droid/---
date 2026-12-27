@@ -107,3 +107,8 @@ test('new-table target must be same local service and empty before any push',asy
   assert.equal(result.ok,false);assert.equal(calls,0);assert.match(result.report,/Каталог не пуст/)
  }finally{rmSync(dir,{recursive:true,force:true})}
 })
+test('HTTP probe serializes JSON login and sends CSV raw',async()=>{
+ const {requestPayload}=await import('../scripts/real-env-oldschema-http.mjs')
+ assert.equal(requestPayload({email:'fixture@example.invalid',password:'fixture'}),' {"email":"fixture@example.invalid","password":"fixture"}'.trim())
+ assert.equal(requestPayload('откуда;куда\nA;B','text/csv'),'откуда;куда\nA;B')
+})

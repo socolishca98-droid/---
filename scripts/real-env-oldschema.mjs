@@ -36,7 +36,7 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   const result=await runner({step,command:cmd,args,input,cwd,env:{...safe,...db,...extra},timeoutMs:900000})
   return {code:result.code,output:redact(result.output??'')}
  }
- const logs=[];let tmp;const evidence={separateDatabases:false,contentCompared:false,flagPathsOld:false,flagPathsNew:false,observationFallback:false}
+ const logs=[];let tmp;const evidence={separateDatabases:false,contentCompared:false,flagPathsOld:false,flagPathsNew:false,observationFallback:false,flags:[]};const flagMatrix=new Map();let newContact,newImport,newCounts
  try {
   if(!(await probe(url))||!(await probe(baselineUrl))||(newTablesUrl&&!(await probe(newTablesUrl))))throw Error('Каталог не пуст; db push, DROP и сборка запрещены')
   logs.push('Каталоги scratch_old_branch и scratch_old_base пусты: PASS')
@@ -112,15 +112,17 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
    const contacts=await exerciseOldSchemaHttp({root:ROOT,env:newEnv,prefix:'v16',password,full:false,checks:[{method:'PUT',path:'/api/orders/v16-order/manual-contact',body:{phone:'+79991112233'}},{method:'GET',path:'/api/orders/v16-order/manual-contact'}]})
    logs.push('scratch_new_tables: ручной контакт PUT/GET\n'+contacts.map(format).join('\n'))
    const contactGet=contacts.findLast(r=>r.method==='GET'&&r.path.endsWith('/manual-contact'))
-   logs.push('Признак контакта: '+JSON.stringify({origin:contactGet?.response?.value?.origin??null,phoneMatches:contactGet?.response?.value?.phone==='+79991112233'}))
+   newContact={executed:!!contactGet?.status,proof:contactGet?.status===200&&contactGet.response?.value?.origin==='MANUAL'&&contactGet.response?.value?.phone==='+79991112233'}
+   logs.push('Признак контакта: '+JSON.stringify(newContact))
    const day=new Date(Date.parse(fixtureNow)+3*86400000).toISOString().slice(0,10)
    const csv=`откуда;куда;дата погрузки с;вес т;ставка ₽;внешний номер\nЯрославль;Нижний Новгород;${day};4;75000;v18-import-1`
    const imported=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,DATABASE_URL:newTablesUrl,DIRECT_URL:newTablesUrl,ROUTE_MANUAL_IMPORT:'1',ROUTE_MANUAL_IMPORT_STORE:'1'},prefix:'v16',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/manual-import',body:csv,contentType:'text/csv'},{method:'GET',path:'/api/logist/routing/manual-import'}]})
    logs.push('scratch_new_tables: импорт POST/GET\n'+imported.map(format).join('\n'))
    const getImport=imported.findLast(r=>r.method==='GET'&&r.path.endsWith('/manual-import'))
-   logs.push('Признак импорта: '+JSON.stringify({stored:getImport?.response?.value?.stored??null,accepted:Array.isArray(getImport?.response?.value?.accepted)?getImport.response.value.accepted.length:null}))
+   newImport={executed:!!getImport?.status,proof:getImport?.status===200&&getImport.response?.value?.stored===true&&Array.isArray(getImport.response?.value?.accepted)&&getImport.response.value.accepted.length>0}
+   logs.push('Признак импорта: '+JSON.stringify(newImport))
    const client=new pg.Client({connectionString:newTablesUrl})
-   try{await client.connect();const count=await client.query('SELECT (SELECT count(*)::int FROM "ManualOrderContact" WHERE "organizationId"=$1) AS contacts, (SELECT count(*)::int FROM "ManualImportedLoad" WHERE "organizationId"=$1) AS imports',['v16-org']);logs.push('Количество строк своей организации: '+JSON.stringify(count.rows[0]))}finally{await client.end()}
+   try{await client.connect();const count=await client.query('SELECT (SELECT count(*)::int FROM "ManualOrderContact" WHERE "organizationId"=$1) AS contacts, (SELECT count(*)::int FROM "ManualImportedLoad" WHERE "organizationId"=$1) AS imports',['v16-org']);newCounts=count.rows[0];logs.push('Количество строк своей организации: '+JSON.stringify(newCounts))}finally{await client.end()}
   }
   const flagsSeed=await seed('v16flags');if(flagsSeed.code)throw Error('Тестовые данные флагов: FAIL (seed не завершился)')
   const safeFlags={ROUTE_PRELIMINARY_MODE:'1',ROUTE_COMMERCIAL_MODE:'1',ROUTE_RATE_ESTIMATE:'1',ROUTE_LABOUR_ADVISORY:'1',ROUTE_LABOUR_ENFORCE:'1',ROUTE_LEG_RECALC:'1',ROUTE_LOGIST_ACTIONS:'1',ROUTE_MANUAL_IMPORT:'1'}
@@ -130,8 +132,16 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
     {method:'GET',path:'/api/orders/v16flags-order/manual-contact'},
     {method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16flags-order'],contactableOnly:true,vehicleId:'v16flags-vehicle'}}]})
   logs.push('HTTP с ROUTE_MANUAL_ORDER_CONTACTS=1:\n'+manual.map(format).join('\n'))
-  const stored=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_IMPORT:'1',ROUTE_MANUAL_IMPORT_STORE:'1'},prefix:'v16flags',password,full:false,checks:[{method:'GET',path:'/api/logist/routing/manual-import'}]})
+  const oldContact=manual.find(r=>r.path.endsWith('/manual-contact'));if(oldContact&&newContact){newContact.proof&&=Number(newCounts?.contacts)>0;flagMatrix.set('ROUTE_MANUAL_ORDER_CONTACTS',{name:'ROUTE_MANUAL_ORDER_CONTACTS',old:{executed:!!oldContact.status,status:oldContact.status},new:newContact})}
+  const oldDay=new Date(Date.parse(fixtureNow)+3*86400000).toISOString().slice(0,10)
+  const oldCsv=`откуда;куда;дата погрузки с;вес т;ставка ₽;внешний номер\nЯрославль;Нижний Новгород;${oldDay};4;75000;v18-import-1`
+  const oldImport=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_IMPORT:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/manual-import',body:oldCsv,contentType:'text/csv'}]})
+  logs.push('HTTP ROUTE_MANUAL_IMPORT=1, POST text/csv, без хранения:\n'+oldImport.map(format).join('\n'))
+  const oldImportPost=oldImport.find(r=>r.method==='POST'&&r.path.endsWith('/manual-import'))
+  if(oldImportPost&&newImport){const body=oldImportPost.response?.value;const oldProof=oldImportPost.status===200&&body?.ok===true&&Array.isArray(body.accepted)&&body.accepted.length>0;if(oldProof)flagMatrix.set('ROUTE_MANUAL_IMPORT',{name:'ROUTE_MANUAL_IMPORT',old:{executed:true,status:oldImportPost.status},new:newImport})}
+  const stored=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_IMPORT:'1',ROUTE_MANUAL_IMPORT_STORE:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/manual-import',body:oldCsv,contentType:'text/csv'},{method:'GET',path:'/api/logist/routing/manual-import'}]})
   logs.push('HTTP с ROUTE_MANUAL_IMPORT=1, ROUTE_MANUAL_IMPORT_STORE=1:\n'+stored.map(format).join('\n'))
+  const oldStore=stored.find(r=>r.path.endsWith('/manual-import'));if(oldStore&&newImport){newImport.proof&&=Number(newCounts?.imports)>0;flagMatrix.set('ROUTE_MANUAL_IMPORT_STORE',{name:'ROUTE_MANUAL_IMPORT_STORE',old:{executed:!!oldStore.status,status:oldStore.status},new:newImport})}
   const discovery=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ROUTE_PRELIMINARY_MODE:'1',ATI_BOARDS_OBSERVATIONS:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'ati',selectedIds:['v16flags-cache'],candidateScope:'ORG_CACHE_DISCOVERY',preliminaryMode:true}}]})
   logs.push('HTTP discovery/observations в production NODE_ENV:\n'+discovery.map(format).join('\n'))
   const probeSeed=await seed('v16probe');if(probeSeed.code)throw Error('Тестовые данные отдельных флагов: FAIL (seed не завершился)')
@@ -147,6 +157,13 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
    const rows=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,DATABASE_URL:target,DIRECT_URL:target,...active},prefix,password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body},{method:'POST',path:'/api/logist/routing/recalculate',body:{}}]})
    const value=rows.find(x=>x.path==='/api/logist/routing/plan')?.response?.value??{}
    const markers={ROUTE_PRELIMINARY_MODE:value.preliminaryMode===true,ROUTE_COMMERCIAL_MODE:Object.hasOwn(value,'commercial'),ROUTE_LEG_RECALC:value.legRecalcEnabled===true,ROUTE_LOGIST_ACTIONS:Array.isArray(value.actions),ROUTE_LABOUR_ADVISORY:Array.isArray(value.perVehicle)&&value.perVehicle.some(x=>(x.variants??[]).some(v=>v.advisory)),ROUTE_LABOUR_ENFORCE:Array.isArray(value.perVehicle)&&value.perVehicle.some(x=>x.stats&&Object.hasOwn(x.stats,'labourFilter')),ROUTE_RATE_ESTIMATE:JSON.stringify(value.commercial??{}).includes('rateEstimate')}
+   const planResult=rows.find(x=>x.path==='/api/logist/routing/plan')
+   for(const name of Object.keys(markers)){
+    const row=flagMatrix.get(name)??{name}
+    if(label==='old'&&markers[name]===true)row.old={executed:!!planResult?.status,status:planResult?.status}
+    if(label==='new')row.new=markers[name]===true?{executed:!!planResult?.status,proof:true}:{executed:!!planResult?.status,proof:false,reason:'наблюдаемый признак не получен'}
+    flagMatrix.set(name,row)
+   }
    logs.push('Параметры: POST /api/logist/routing/plan '+JSON.stringify(body)+'; POST /api/logist/routing/recalculate {} ('+label+')\n'+rows.map(format).join('\n')+'\nНаблюдаемые признаки: '+JSON.stringify(markers)+'; false означает не доказано.')
   }
   for(const flag of ['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ATI_BOARDS_OBSERVATIONS']) {
@@ -160,6 +177,10 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
    const publicHttp=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16probe',password,full:false,checks:[{method:'GET',path:'/lm/routes/assistant'}]})
    logs.push('Build/HTTP '+flag+'=1 (браузер и гидратация не проверены):\n'+publicHttp.map(format).join('\n'))
   }
+  evidence.flags=[...flagMatrix.values()]
+  evidence.flagPathsOld=V18_SERVER_FLAGS.every(name=>{const row=flagMatrix.get(name);return row?.old?.executed===true&&Number.isInteger(row.old.status)&&row.old.status>=100&&row.old.status<500})
+  evidence.flagPathsNew=V18_SERVER_FLAGS.every(name=>{const row=flagMatrix.get(name);return row?.new?.executed===true&&(row.new.proof===true||(typeof row.new.reason==='string'&&row.new.reason.trim().length>0))})
+  logs.push('Собранные признаки флагов: '+JSON.stringify(evidence.flags))
   logs.push('НЕ ВЫПОЛНЕНО: матрица реальных путей каждого флага на старой и новой схеме, неблокирующая запись observations и браузерное поведение. Неподтверждённые условия не считаются PASS.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}

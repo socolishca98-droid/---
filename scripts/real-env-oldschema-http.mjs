@@ -2,6 +2,7 @@
 import {spawn} from 'node:child_process'
 import path from 'node:path'
 import {createServer} from 'node:net'
+export const requestPayload=(body,contentType='application/json')=>contentType==='text/csv'?body:JSON.stringify(body)
 export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[]}) {
  const target=new URL(env.DATABASE_URL)
  if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||!['/scratch_old_base','/scratch_old_branch','/scratch_new_tables'].includes(target.pathname)||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
@@ -17,12 +18,12 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
    const headers={};if(cookies.size)headers.cookie=[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
    if(body!==undefined){headers['content-type']=contentType;headers['x-csrf-token']=csrf}
    try {
-    const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:contentType==='text/csv'?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
+    const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:requestPayload(body,contentType)}:{}),signal:AbortSignal.timeout(30000)})
     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
-    let data={},bodyText='';const contentType=res.headers.get('content-type')??'';if(contentType.includes('application/json'))data=await res.json();else bodyText=await res.text()
+    let data={},bodyText='';const responseType=res.headers.get('content-type')??'';if(responseType.includes('application/json'))data=await res.json();else bodyText=await res.text()
     const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.message:typeof data.code==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.code:''
     const outcome=typeof data.success==='boolean'?`success=${data.success}`:typeof data.ok==='boolean'?`ok=${data.ok}`:''
-    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome,code:typeof data.code==='string'?data.code:'',response:contentType.includes('application/json')?{kind:'json',value:data}:{kind:'html',value:bodyText}})
+    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome,code:typeof data.code==='string'?data.code:'',response:responseType.includes('application/json')?{kind:'json',value:data}:{kind:'html',value:bodyText}})
     return {status:res.status,data}
    }catch{results.push({method,path:reportPath,status:0,error:'HTTP недоступен'});return {status:0,data:{}}}
   }

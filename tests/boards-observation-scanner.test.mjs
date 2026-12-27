@@ -11,7 +11,7 @@ const db={
  atiConnection:{updateMany:async({where})=>({count:Number(state.active&&state.generation===where.id&&state.org===where.organizationId)}),findFirst:async()=>({firmId:state.firm??'firm-a',contactId:state.contact??'contact-a'})},
  atiBoardsAccessScope:{findFirst:async({where})=>state.scope&&where.organizationId===state.org&&where.connectionGeneration===state.generation?{id:'scope-a',firmId:'firm-a',contactId:'contact-a'}:null,updateMany:async({where})=>({count:Number(state.scope&&where.connectionGeneration===state.generation)})},
  atiCache:{findMany:async({where})=>state.cache.filter(r=>r.organizationId===where.organizationId&&where.atiLoadId.in.includes(r.atiLoadId)),createMany:async({data})=>{for(const row of data)state.cache.push({...row,id:'cache-'+row.atiLoadId});return {count:data.length}}},
- externalLoadObservation:{createMany:async({data})=>{state.observations.push(...data);return {count:data.length}}},
+ externalLoadObservation:{findMany:async({where})=>state.observations.filter(r=>r.organizationId===where.organizationId&&r.connectionGeneration===where.connectionGeneration&&r.accessScope===where.accessScope&&r.source===where.source&&r.observedAt.getTime()===where.observedAt.getTime()&&where.externalId.in.includes(r.externalId)),createMany:async({data})=>{state.observations.push(...data);return {count:data.length}}},
 }
 db.$transaction=async fn=>fn(db);globalThis.__obsDb=db
 const mocks={
@@ -90,4 +90,12 @@ test('only specifically missing new observation tables qualify for fallback',asy
  assert.equal(f({code:'P2021',meta:{table:'public.AtiCache'}}),false)
  assert.equal(f({code:'P2010',meta:{code:'42501',message:'permission denied for AtiBoardsAccessScope'}}),false)
  assert.equal(f(new Error('boards_scope_unverified')),false)
+})
+
+test('retry at the same observation time is idempotent; changed payload fails closed',async()=>{
+ process.env.ATI_BOARDS_OBSERVATIONS='1';state.cache=[];state.observations=[];state.active=true;state.scope=true;state.generation='gen-a'
+ const at=new Date('2026-12-01T00:00:00Z'),row={id:'retry',loading:{location:{city:'Москва'}},unloading:{location:{city:'Рязань'}},load:{weight:4},rate:{price:50000}}
+ const input={organizationId:'org-a',connectionGeneration:'gen-a',startedAt:at,loads:[row]}
+ await saveBoardObservations(input);await saveBoardObservations(input);assert.equal(state.observations.length,1)
+ await assert.rejects(()=>saveBoardObservations({...input,loads:[{...row,rate:{price:60000}}]}),/boards_observation_conflict/);assert.equal(state.observations.length,1)
 })

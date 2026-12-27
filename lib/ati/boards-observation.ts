@@ -96,7 +96,29 @@ export async function saveBoardObservations(input: {
       return [{ ...row, organizationId: input.organizationId, cacheId: cache.id, source: "ATI_BOARDS", connectionGeneration: input.connectionGeneration,
         accessScope: scope.id, state: "OBSERVED", observedAt: input.startedAt }]
     })
-    for (let i = 0; i < records.length; i += 40) await tx.externalLoadObservation.createMany({ data: records.slice(i, i + 40) })
+    // A retry of the same captured observation must not create another row.
+    // The connection update above locks this generation through the transaction,
+    // so two writers for the same connection cannot both pass this check.
+    const previous = await tx.externalLoadObservation.findMany({ where: {
+      organizationId: input.organizationId, connectionGeneration: input.connectionGeneration,
+      accessScope: scope.id, source: "ATI_BOARDS", observedAt: input.startedAt,
+      externalId: { in: records.map(row => row.externalId) },
+    } })
+    const byId = new Map<string, typeof previous[number]>()
+    for (const row of previous) {
+      if (byId.has(row.externalId)) throw new Error("boards_observation_duplicate")
+      byId.set(row.externalId, row)
+    }
+    const equal = (a: unknown, b: unknown) => a instanceof Date && b instanceof Date
+      ? a.getTime() === b.getTime() : Object.is(a, b)
+    const pending = records.filter(row => {
+      const existing = byId.get(row.externalId)
+      if (!existing) return true
+      if (Object.entries(row).some(([key, value]) => !equal(value, existing[key as keyof typeof existing])))
+        throw new Error("boards_observation_conflict")
+      return false
+    })
+    for (let i = 0; i < pending.length; i += 40) await tx.externalLoadObservation.createMany({ data: pending.slice(i, i + 40) })
     // A scope can expire while this batch is being written. Roll back rather
     // than report successful persistence after that boundary.
     const stillValid = await tx.atiBoardsAccessScope.findFirst({ where: { id: scope.id, organizationId: input.organizationId,
