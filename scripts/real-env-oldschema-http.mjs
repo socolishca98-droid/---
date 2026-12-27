@@ -109,7 +109,11 @@ export function normalizeHtml(html) {
   .replace(/(\/_next\/static\/)([^"'\s?<>]+)/g,(_all,prefix,asset)=>{
     const segments=asset.split('/')
     if(segments.length>1&&!['chunks','css','media'].includes(segments[0])&&/^[_A-Za-z0-9-]{8,}$/.test(segments[0]))segments[0]='[buildId]'
-    return prefix+segments.join('/').replace(/(^|[.\/-])[a-f0-9]{4,}(?=\.(?:js|css|woff2?|map)(?:$|\?))/gi,'$1[hash]')
+    return prefix+segments.join('/')
+      // Turbopack emits 13-character base36-style content hashes (not just
+      // hexadecimal); require a digit so ordinary named chunks remain visible.
+      .replace(/(^|\/)(?=[a-z0-9_-]{13}\.(?:js|css|woff2?|map)$)(?=[a-z0-9_-]*\d)[a-z0-9_-]{13}(?=\.(?:js|css|woff2?|map)$)/gi,'$1[hash]')
+      .replace(/(^|[.\/-])[a-f0-9]{4,}(?=\.(?:js|css|woff2?|map)(?:$|\?))/gi,'$1[hash]')
   })
  return {markup,text,staticCount}
 }

@@ -84,6 +84,12 @@ test('v18 HTML ignores chunks and Flight but retains text and static link count'
  assert.equal(compareHttpBodies([r(x)],[r(y)]).different.length,0)
  assert.equal(compareHttpBodies([r(x)],[r(y.replace('Привет','Пока'))]).different.length,1)
  assert.equal(compareHttpBodies([r(x)],[r(y.replace('/_next/static/bbbb.js','/other.js'))]).different.length,1)
+ const turboA='<link rel="stylesheet" href="/_next/static/chunks/3q0l-64djybag.css" data-precedence="next"/>'
+ const turboB=turboA.replace('3q0l-64djybag','39hw98kdw1rnb')
+ assert.equal(compareHttpBodies([r(turboA)],[r(turboB)]).different.length,0)
+ assert.equal(compareHttpBodies([r(turboA)],[r(turboB.replace('data-precedence="next"','data-precedence="other"'))]).different.length,1)
+ const named=turboA.replace('3q0l-64djybag','named-styles')
+ assert.equal(compareHttpBodies([r(named)],[r(named.replace('named-styles','other-styles'))]).different.length,1)
 })
 test('v18 ID references and dictionary keys use the same per-response map',async()=>{
  const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
