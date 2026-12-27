@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
         skip: offset,
         // Телефон клиента нужен кнопке «позвонить и согласовать груз»: без него
         // логист ищет контакт в другом экране. Это один join, данных мало.
-        include: { client: { select: { id: true, name: true, phone: true } } },
+        include: { client: { select: { id: true, name: true, phone: true, organizationId: true } } },
       }),
       prisma.order.count({ where: scopedWhere(org.organizationId, where) }),
     ])
@@ -59,9 +59,10 @@ export async function GET(request: NextRequest) {
     // отдельное поле, чтобы не разбирать вложенность в каждом месте.
     const flatOrders = orders.map((order) => {
       const { client, ...rest } = order
-      // A linked client may have inherited a legacy ATI phone, even when the
-      // order itself was entered manually. Its provenance is not established.
-      return { ...rest, clientContact: independentOrderContact(order) ?? "", clientPhone: null }
+      // A linked Client owned by this organization is explicitly trusted. A
+      // foreign relation, legacy ATI cache, or unlinked order is not.
+      const clientPhone = client?.organizationId === org.organizationId ? client.phone : null
+      return { ...rest, clientContact: independentOrderContact(order) ?? "", clientPhone: clientPhone ?? null }
     })
 
     return NextResponse.json({

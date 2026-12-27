@@ -10,7 +10,7 @@ test('comment has fail verdict and splits into marked bounded parts',()=>{
  const parts=commentParts(report,{sha:'abcdef012345',runId:'42'})
  assert.equal(parts.length,3);assert.ok(parts.every(x=>x.startsWith('<!-- real-env-verify -->\n')));assert.match(parts[0],/abcdef0.*КРАСНЫЙ \(1 FAIL-шагов\).*часть 1 из 3/)
  assert.match(commentParts('| 1. OK | PASS | 0 |',{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ.*неполная таблица/)
- const complete=['1','2','3','4','5','6','7','8','9','7b','8b','10','10b','11'].map(n=>`| ${n}. OK | PASS | 0 |`).join('\n')
+ const complete=['1','2','3','4','5','6','7','8','9','7b','8b','10','10b','11','11a'].map(n=>`| ${n}. OK | PASS | 0 |`).join('\n')
  assert.match(commentParts(complete,{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ/)
  assert.match(commentParts(complete+'\nОГРАНИЧЕНИЯ ШАГА 11: ["нет признака"]',{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ С ОГРАНИЧЕНИЯМИ.*маркер успеха недопустим/)
  assert.match(commentParts(complete.replace('| 11. OK | PASS |','| 11. OK | SKIP |'),{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ/)
@@ -25,4 +25,10 @@ test('publish deletes marked comments, redacts and skips fork',()=>{
  const result=publish({env,exec,reportPath:file,log(){}});assert.equal(result.parts,1);assert.match(calls[1].args.join(' '),/DELETE.*11/);assert.doesNotMatch(calls[2].input,/plain-secret|ghp_123456/)
  const n=calls.length;assert.equal(publish({env:{...env,PR_HEAD_REPO:'fork/b'},exec,reportPath:file,log(){}}).skipped,true);assert.equal(calls.length,n)
  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+
+test('11a gates the report, informative 11b never blocks',()=>{
+ const complete=['1','2','3','4','5','6','7','8','9','7b','8b','10','10b','11','11a'].map(n=>`| ${n}. OK | PASS | 0 |`).join('\n')+'\n| 11b. Flags | INFO | 0 |\n11b: доказано 1 из 13'
+ assert.match(commentParts(complete,{sha:'abc',runId:'1'})[0],/ЗЕЛЁНЫЙ/)
+ assert.match(commentParts(complete.replace('| 11a. OK | PASS |','| 11a. OK | FAIL |'),{sha:'abc',runId:'1'})[0],/КРАСНЫЙ/)
 })

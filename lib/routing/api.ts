@@ -220,7 +220,20 @@ export function serializeVehiclePlan(item: PlanResult, strategy?: import("./econ
  *  · план есть — отдаём машины, проверку независимым валидатором и сводку.
  * Пустого ответа «200 и ничего» не бывает: если маршрута нет, сказано почему.
  */
-export function planResponse(result: OptimizerOutput) {
+/** The additional strategy metadata is opt-in on the HTTP boundary. */
+export function wantsModernStrategy(body: unknown): boolean {
+  const flags = ["ATI_BOARDS_OBSERVATIONS", "ROUTE_MANUAL_ORDER_CONTACTS", "ROUTE_MANUAL_IMPORT",
+    "ROUTE_MANUAL_IMPORT_STORE", "ROUTE_ORG_CACHE_DISCOVERY", "ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY",
+    "ROUTE_PRELIMINARY_MODE", "ROUTE_COMMERCIAL_MODE", "ROUTE_RATE_ESTIMATE", "ROUTE_LABOUR_ADVISORY",
+    "ROUTE_LABOUR_ENFORCE", "ROUTE_LEG_RECALC", "ROUTE_LOGIST_ACTIONS"]
+  if (flags.some(flag => process.env[flag] === "1")) return true
+  if (!body || typeof body !== "object") return false
+  const request = body as Record<string, unknown>
+  return request.preliminaryMode === true || request.commercialMode === true ||
+    request.candidateScope === "ORG_CACHE_DISCOVERY" || Array.isArray(request.manualImportLoads) ||
+    Array.isArray(request.confirmedPickupIds)
+}
+export function planResponse(result: OptimizerOutput, options: { includeEconomicStrategy?: boolean } = {}) {
   const base = {
     readiness: result.readiness,
     ...(result.reasons ? {reasons:result.reasons} : {}),
@@ -244,7 +257,7 @@ export function planResponse(result: OptimizerOutput) {
     ok: true as const,
     organisationId: result.plan.organisationId,
     stats: result.plan.stats,
-    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, result.economicStrategies?.[item.vehicleId])),
+    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, options.includeEconomicStrategy === false ? undefined : result.economicStrategies?.[item.vehicleId])),
     // Проверка независимым валидатором — в ответе, а не «в логах»: если правило
     // нарушено, это видно и API, и экрану.
     validations: result.plan.validations.map((entry) => ({

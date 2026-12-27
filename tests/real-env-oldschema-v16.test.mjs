@@ -137,3 +137,26 @@ test('old 503 is accepted only for documented protective errors',async()=>{
  for(const old of [{executed:true,status:503},{executed:true,status:500,code:'manual_contacts_unavailable'},{executed:true,status:503,code:'unexpected'},{executed:false,status:503,code:'manual_contacts_unavailable'}])assert.equal(validOldFlagResponse('ROUTE_MANUAL_ORDER_CONTACTS',old),false)
  assert.equal(validOldFlagResponse('ROUTE_RATE_ESTIMATE',{executed:true,status:503,code:'manual_contacts_unavailable'}),false)
 })
+
+test('HTML comparison retains ordinary class, href and data attributes',async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'GET',path:'/lm',status:200,response:{kind:'html',value}})
+ const base='<a class="one" href="/orders" data-state="new" nonce="abc">Открыть</a>'
+ for(const altered of [base.replace('one','two'),base.replace('/orders','/routes'),base.replace('data-state="new"','data-state="old"')])assert.equal(compareHttpBodies([r(base)],[r(altered)]).different.length,1)
+ assert.equal(compareHttpBodies([r(base)],[r(base.replace('nonce="abc"','nonce="xyz"'))]).different.length,0)
+})
+test('fixed diagnostic clock covers Date call, constructor and now only in child process',async()=>{
+ const {spawnSync}=await import('node:child_process')
+ const result=spawnSync(process.execPath,['--require','./scripts/real-env-fixed-clock.cjs','-e',`console.log(JSON.stringify([Date.now(),new Date().toISOString(),new Date(0).toISOString(),Date()]))`],{env:{...process.env,V19_FIXED_NOW:'2026-12-28T10:00:00.000Z'},encoding:'utf8'})
+ assert.equal(result.status,0,result.stderr);const value=JSON.parse(result.stdout);assert.equal(value[0],Date.parse('2026-12-28T10:00:00.000Z'));assert.equal(value[1],'2026-12-28T10:00:00.000Z');assert.equal(value[2],'1970-01-01T00:00:00.000Z');assert.match(value[3],/2026/)
+})
+
+test('11a independently requires databases, coverage, status, pages and classified differences',async()=>{
+ const {oldSchemaVerdictA,flagEvidence11B}=await import('../scripts/real-env-oldschema.mjs')
+ const good={separateDatabases:true,bodyCoverage:true,statusesOK:true,lmPagesOK:true,bodyDifferences:[]}
+ assert.deepEqual(oldSchemaVerdictA(good),{ok:true,failed:[]})
+ for(const key of ['separateDatabases','bodyCoverage','statusesOK','lmPagesOK'])assert.deepEqual(oldSchemaVerdictA({...good,[key]:false}).failed,[key])
+ for(const diff of [[{classification:'г',proof:'регрессия'}],[{classification:'а',proof:''}],[{classification:null,proof:null}]])assert.deepEqual(oldSchemaVerdictA({...good,bodyDifferences:diff}).failed,['bodyDifferences'])
+ assert.equal(oldSchemaVerdictA({...good,bodyDifferences:[{classification:'а',proof:'доказанное время'}]}).ok,true)
+ assert.equal(flagEvidence11B([]).filter(x=>x.proven).length,0);assert.equal(oldSchemaVerdictA(good).ok,true)
+})

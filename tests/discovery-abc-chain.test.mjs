@@ -22,6 +22,7 @@ const match=(row,w)=>Object.entries(w).every(([k,v])=>{
  return v instanceof Date?row[k]?.getTime()===v.getTime():row[k]===v
 })
 const db={
+ $queryRaw:async()=>[{locked:""}],
  atiConnection:{updateMany:async({where})=>({count:Number(state.active&&where.id===state.generation&&where.organizationId==='synthetic')}),findFirst:async({where})=>state.active&&where.organizationId==='synthetic'&&(!where.id||where.id===state.generation)&&(!where.status||where.status==='active')?{id:state.generation,firmId:'firm',contactId:'contact'}:null},
  atiBoardsAccessScope:{findFirst:async({where})=>state.approved&&where.organizationId==='synthetic'&&where.connectionGeneration===state.generation&&(!where.firmId||where.firmId==='firm')&&(!where.contactId||where.contactId==='contact')&&where.status==='APPROVED'&&new Date('2027-01-01T00:00:00Z')>where.validUntil.gt?{id:'scope-a',firmId:'firm',contactId:'contact'}:null,updateMany:async()=>({count:Number(state.approved)})},
  atiCache:{createMany:async({data})=>{for(const row of data)state.cache.push({...row,id:'cache-'+row.atiLoadId});return{count:data.length}},findMany:async({where,select,take})=>state.cache.filter(row=>match(row,where)).slice(0,take??state.cache.length).map(row=>project(row,select))},

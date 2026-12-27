@@ -87,6 +87,8 @@ test('all new-table callsites are enumerated with their feature gates',()=>{
   'scripts/real-env-observation-v18.mjs:atiBoardsAccessScope.create',
   'scripts/real-env-observation-v18.mjs:externalLoadObservation.count',
   'scripts/real-env-observation-v18.mjs:externalLoadObservation.count',
+  'scripts/real-env-observation-v18.mjs:externalLoadObservation.count',
+  'scripts/real-env-observation-v18.mjs:externalLoadObservation.count',
  ].sort())
  const file=p=>readFileSync(p,'utf8')
  assert.match(file('scripts/real-env-observation-v18.mjs'),/validateOldSchemaTarget/);assert.match(file('scripts/real-env-observation-v18.mjs'),/scratch_old_branch/);assert.match(file('scripts/real-env-observation-v18.mjs'),/scratch_new_tables/);assert.match(file('scripts/real-env-observation-v18.mjs'),/process\.env\.NODE_ENV!==['"]test['"]/)

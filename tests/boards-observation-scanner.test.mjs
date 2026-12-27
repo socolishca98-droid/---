@@ -8,6 +8,7 @@ import path from 'node:path'
 const state={generation:'gen-a',active:true,scope:true,org:'org-a',cache:[],observations:[],boards:[],exchange:[],queries:[],defer:null}
 globalThis.__obs=state
 const db={
+ $queryRaw:async()=>[{locked:""}],
  atiConnection:{updateMany:async({where})=>({count:Number(state.active&&state.generation===where.id&&state.org===where.organizationId)}),findFirst:async()=>({firmId:state.firm??'firm-a',contactId:state.contact??'contact-a'})},
  atiBoardsAccessScope:{findFirst:async({where})=>state.scope&&where.organizationId===state.org&&where.connectionGeneration===state.generation?{id:'scope-a',firmId:'firm-a',contactId:'contact-a'}:null,updateMany:async({where})=>({count:Number(state.scope&&where.connectionGeneration===state.generation)})},
  atiCache:{findMany:async({where})=>state.cache.filter(r=>r.organizationId===where.organizationId&&where.atiLoadId.in.includes(r.atiLoadId)),createMany:async({data})=>{for(const row of data)state.cache.push({...row,id:'cache-'+row.atiLoadId});return {count:data.length}}},

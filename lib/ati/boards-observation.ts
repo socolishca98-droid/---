@@ -58,6 +58,10 @@ export async function saveBoardObservations(input: {
   if (unique.length === 0) return { rows: [], created: 0, updated: 0 }
   if (unique.length > 2000) throw new Error("boards_batch_limit")
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    // Transaction-scoped PostgreSQL advisory lock survives transaction pooling:
+    // it is released on COMMIT/ROLLBACK, never stored on the pooled session.
+    const lockKey = JSON.stringify([input.organizationId, input.connectionGeneration])
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text AS locked`
     const connection = await tx.atiConnection.updateMany({
       where: { organizationId: input.organizationId, id: input.connectionGeneration, status: "active" },
       data: { status: "active" },
@@ -97,8 +101,8 @@ export async function saveBoardObservations(input: {
         accessScope: scope.id, state: "OBSERVED", observedAt: input.startedAt }]
     })
     // A retry of the same captured observation must not create another row.
-    // The connection update above locks this generation through the transaction,
-    // so two writers for the same connection cannot both pass this check.
+    // The transaction-scoped advisory lock serializes this generation, so two
+    // cooperating writers cannot both pass the check before committing.
     const previous = await tx.externalLoadObservation.findMany({ where: {
       organizationId: input.organizationId, connectionGeneration: input.connectionGeneration,
       accessScope: scope.id, source: "ATI_BOARDS", observedAt: input.startedAt,

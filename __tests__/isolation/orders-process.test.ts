@@ -33,7 +33,7 @@ import { GET as sandboxGet, DELETE as sandboxDelete } from "@/app/api/ati/sandbo
 import { GET as negotiationGet, POST as negotiationPost } from "@/app/api/orders/[id]/negotiation/route"
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
 import { POST as selectOrderClient } from "@/app/api/orders/[id]/client/route"
-import { POST as ordersPost } from "@/app/api/orders/route"
+import { GET as ordersGet, POST as ordersPost } from "@/app/api/orders/route"
 import { POST as routesPost } from "@/app/api/routes/route"
 import { POST as preparePost } from "@/app/api/routes/prepare/route"
 
@@ -1020,5 +1020,26 @@ describe("заказ заводит карточку клиента (POST /api/o
     const b = memoryDb.rows("client").filter((row) => row.organizationId === world.orgB)
     expect(a).toHaveLength(0)
     expect(b).toHaveLength(1)
+  })
+})
+
+describe("контакт связанного клиента в списке заказов", () => {
+  it("показывает своего клиента, не раскрывая ATI и чужого клиента", async () => {
+    const own = cid("ownclientphone"), foreign = cid("foreignclientphone")
+    memoryDb.insert("client", { id: own, organizationId: world.orgA, name: "Свой", nameKey: "свой", phone: "+70000000111" })
+    memoryDb.insert("client", { id: foreign, organizationId: world.orgB, name: "Чужой", nameKey: "чужой", phone: "+70000000222" })
+    const cacheId = seedCacheRow("cachePhoneOnly", { contactPhone: "+70000000333" })
+    const ownOrder = seedOrder("ownphone", world.orgA, { clientId: own })
+    const cacheOrder = seedOrder("cachephone", world.orgA, { clientId: null, atiCacheId: cacheId, source: "ATI" })
+    const foreignOrder = seedOrder("foreignphone", world.orgA, { clientId: foreign })
+    const response = await ordersGet(makeRequest("GET", "/api/orders", { cookie: cookieA }))
+    expect(response.status).toBe(200)
+    const body = await jsonOf(response)
+    const byId = new Map(body.orders.map((order: any) => [order.id, order])) as Map<string, any>
+    expect(byId.get(ownOrder).clientPhone).toBe("+70000000111")
+    expect(byId.get(cacheOrder).clientPhone).toBeNull()
+    expect(byId.get(foreignOrder).clientPhone).toBeNull()
+    expect(JSON.stringify(body)).not.toContain("+70000000222")
+    expect(JSON.stringify(body)).not.toContain("+70000000333")
   })
 })

@@ -31,7 +31,7 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
   const token=await request('GET','/api/auth/csrf');csrf=token.data.csrfToken??''
   const login=await request('POST','/api/auth/login',{email:`${prefix}@example.invalid`,password})
   if(login.status!==200||login.data.success!==true){results.push({method:'СКИП',path:'authenticated',status:0,error:'вход не прошёл'});return results}
-  for(const check of checks)await request(check.method,check.path,check.body,check.reportPath??check.path,check.contentType)
+  for(const check of checks)await request(check.method,check.path,typeof check.body==='function'?check.body(results):check.body,check.reportPath??check.path,check.contentType)
   if(!full)return results
   for(const p of ['/api/vehicles','/api/drivers','/api/clients','/api/orders','/api/routes','/api/payments','/api/reports'])await request('GET',p)
   for(const p of ['/lm','/lm/fleet','/lm/drivers','/lm/clients','/lm/orders','/lm/routes','/lm/routes/assistant','/lm/payments','/lm/reports'])await request('GET',p)
@@ -81,14 +81,28 @@ const typeOf=v=>v===undefined?'отсутствует':v===null?'null':Array.isA
 const preview=(value,redact)=>{if(value===undefined)return '[отсутствует]';const text=JSON.stringify(value);return redact(text===undefined?String(value):text).slice(0,200)}
 const entityDecode=s=>s.replace(/&#(?:x([\da-f]+)|(\d+));/gi,(_,hex,dec)=>{const code=parseInt(hex||dec,hex?16:10);return Number.isFinite(code)&&code>=0&&code<=0x10ffff?String.fromCodePoint(code):'�'})
  .replace(/&(?:nbsp|amp|lt|gt|quot|apos);/gi,x=>({'&nbsp;':' ','&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"})[x.toLowerCase()]??x)
-// Best-effort HTML text extraction, not a browser or CSS visibility check.
-// Script/style/head blocks (including RSC/Flight) are removed. Only the count
-// of /_next/static/ src/href attributes is compared, never their build hashes.
+// Compare markup as well as approximate visible text. Only the explicitly
+// enumerated build noise is changed; ordinary attributes remain significant.
 export function normalizeHtml(html) {
- const staticCount=[...String(html).matchAll(/\b(?:src|href)\s*=\s*["']([^"']*)["']/gi)].filter(m=>/\/_next\/static\//.test(m[1])).length
- const text=entityDecode(String(html).replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim()
- return {text,staticCount}
+ const raw=String(html)
+ const staticCount=[...raw.matchAll(/\b(?:src|href)\s*=\s*["']([^"']*)["']/gi)].filter(m=>/\/_next\/static\//.test(m[1])).length
+ const text=entityDecode(raw.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim()
+ let markup=raw
+  .replace(/<script\b[^>]*>\s*self\.__next_f\.push\([\s\S]*?<\/script\s*>/gi,'<script>[RSC/Flight]</script>')
+  .replace(/(?:<script>\[RSC\/Flight\]<\/script>\s*)+/g,'<script>[RSC/Flight]</script>')
+  .replace(/(\bnonce\s*=\s*)(["'])[^"']*\2/gi,'$1$2[nonce]$2')
+  .replace(/([?&](?:amp;)?dpl=)[^&#"'\s<>]+/gi,'$1[dpl]')
+  .replace(/(\bdata-(?:dpl|deployment-id)\s*=\s*)(["'])[^"']*\2/gi,'$1$2[dpl]$2')
+  .replace(/("buildId"\s*:\s*")[^"]*(")/g,'$1[buildId]$2')
+  .replace(/(\/_next\/data\/)[^/"'?]+/g,'$1[buildId]')
+  .replace(/(\/_next\/static\/)([^"'\s?<>]+)/g,(_all,prefix,asset)=>{
+    const segments=asset.split('/')
+    if(segments.length>1&&!['chunks','css','media'].includes(segments[0])&&/^[_A-Za-z0-9-]{8,}$/.test(segments[0]))segments[0]='[buildId]'
+    return prefix+segments.join('/').replace(/(^|[.\/-])[a-f0-9]{4,}(?=\.(?:js|css|woff2?|map)(?:$|\?))/gi,'$1[hash]')
+  })
+ return {markup,text,staticCount}
 }
+
 function jsonDifferences(branch,baseline,redact) {
  const diffs=[],forward=new Map(),reverse=new Map()
  const keyOf=x=>typeof x+':'+x

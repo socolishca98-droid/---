@@ -8,8 +8,14 @@ process.env.ATI_BOARDS_OBSERVATIONS='1'
 process.env.ROUTE_ORG_CACHE_DISCOVERY='1'
 process.env.ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY='1'
 process.env.ROUTE_PRELIMINARY_MODE='1'
+const {PrismaClient}=await import('@prisma/client')
+const queries=[]
+const queryClient=new PrismaClient({log:[{emit:'event',level:'query'}]})
+queryClient.$on('query',event=>queries.push(event.query))
+globalThis.prisma=queryClient
 const {prisma}=await import('../lib/prisma.ts')
 const {saveBoardsWithUnavailableFallback}=await import('../lib/ati-client.ts')
+const {saveBoardObservations}=await import('../lib/ati/boards-observation.ts')
 const {requireDiscoveryScope,discoverCandidates}=await import('../lib/routing/candidate-discovery.ts')
 const org=mode==='old'?'v16probe-org':'v16-org', connection=`v18-${mode}-connection`, now=new Date()
 const load={id:`v18-${mode}-observation`,loading:{location:{city:'Ярославль'},point:{lat:57.626,lng:39.884}},unloading:{location:{city:'Нижний Новгород'},point:{lat:56.3269,lng:44.0059}},rate:{price:75000},load:{weight:4,volume:15},route:{distance:360}}
@@ -30,9 +36,22 @@ try {
   const before=await prisma.externalLoadObservation.count({where:{organizationId:org,externalId:load.id}})
   await saveBoardsWithUnavailableFallback({organizationId:org,connectionGeneration:connection,startedAt:now,loads:[load]})
   const after=await prisma.externalLoadObservation.count({where:{organizationId:org,externalId:load.id}})
+  await Promise.all(Array.from({length:10},()=>saveBoardsWithUnavailableFallback({organizationId:org,connectionGeneration:connection,startedAt:now,loads:[load]})))
+  const afterConcurrent=await prisma.externalLoadObservation.count({where:{organizationId:org,externalId:load.id}})
+  assert.equal(afterConcurrent,1,'same observation must stay unique under concurrency')
+  const distinct=Array.from({length:10},(_,i)=>({...load,id:`v19-distinct-${i}`}))
+  await Promise.all(distinct.map(item=>saveBoardsWithUnavailableFallback({organizationId:org,connectionGeneration:connection,startedAt:now,loads:[item]})))
+  const distinctCount=await prisma.externalLoadObservation.count({where:{organizationId:org,externalId:{in:distinct.map(item=>item.id)}}})
+  assert.equal(distinctCount,10,'distinct observations must all be saved')
+  process.env.ATI_BOARDS_OBSERVATIONS='0'
+  const queryStart=queries.length
+  await assert.rejects(()=>saveBoardObservations({organizationId:org,connectionGeneration:connection,startedAt:now,loads:[load]}),/boards_observations_disabled/)
+  const offQueries=queries.slice(queryStart).filter(q=>/ExternalLoadObservation|AtiBoardsAccessScope/i.test(q)).length
+  assert.equal(offQueries,0,'disabled direct observation must issue no protected-table queries')
+  process.env.ATI_BOARDS_OBSERVATIONS='1'
   const scope=await requireDiscoveryScope(org,new Date())
   const result=await discoverCandidates(scope,[load.id],[],new Date(),150,new Date(now.getTime()+86400000))
-  console.log(JSON.stringify({mode,cacheSaved:!!cache,returned:first.rows.length,observationsBeforeRepeat:before,observationsAfterRepeat:after,idempotent:before===after,discoveryVisible:result.observations.some(x=>x.externalId===load.id),warnings:warnings.length}))
+  console.log(JSON.stringify({mode,cacheSaved:!!cache,returned:first.rows.length,observationsBeforeRepeat:before,observationsAfterRepeat:after,idempotent:before===after,concurrentSame:afterConcurrent,concurrentDistinct:distinctCount,offDirectQueries:offQueries,discoveryVisible:result.observations.some(x=>x.externalId===load.id),warnings:warnings.length}))
  }
 } catch(error) {console.warn=oldWarn;console.error('observation probe failed',error?.name??'Error',error?.code??'');process.exitCode=1}
 finally {console.warn=oldWarn;await prisma.$disconnect()}

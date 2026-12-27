@@ -19,7 +19,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization } from "@/lib/org"
 import { captureRouteError } from "@/lib/sentry"
-import { IDS_MAX, parsePlanRequest, planResponse } from "@/lib/routing/api"
+import { IDS_MAX, parsePlanRequest, planResponse, wantsModernStrategy } from "@/lib/routing/api"
 import { planForOrganisation } from "@/lib/routing/service"
 
 export const dynamic = "force-dynamic"
@@ -132,7 +132,7 @@ export async function POST(request: NextRequest) {
     })
 
     // Нет плана — объясняем, почему. Пустой ответ без причины не отдаём.
-    return NextResponse.json({ ...planResponse(result), ...(body?.preliminaryMode === true ? { preliminaryMode: true, preliminaryOrganizationId: org.organizationId, preliminaryUserId: org.userId } : {}) }, { status: 200 })
+    return NextResponse.json({ ...planResponse(result, { includeEconomicStrategy: wantsModernStrategy(body) }), ...(body?.preliminaryMode === true ? { preliminaryMode: true, preliminaryOrganizationId: org.organizationId, preliminaryUserId: org.userId } : {}) }, { status: 200 })
   } catch (error) {
     if (error instanceof Error && error.name === "ManualContactsUnavailable") return NextResponse.json({ ok: false, code: "manual_contacts_unavailable", message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления." }, { status: 503 })
     if (error instanceof Error && error.name === "DiscoveryError") return NextResponse.json({ ok: false, code: "candidate_scope_unverified", message: "Расширенный поиск недоступен: область доступа не подтверждена." }, { status: 409 })

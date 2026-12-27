@@ -2,7 +2,7 @@
 // It intentionally reports FAIL until the complete baseline/flag/mutation HTTP
 // matrix is implemented. Never use this script against an existing database.
 import {randomBytes} from 'node:crypto'
-import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from 'node:fs'
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync,readdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -31,12 +31,12 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
  const redactBranch=makeRedactor(url,env),redactBase=makeRedactor(baselineUrl,env),redact=x=>redactBase(redactBranch(x)),safe=scrubEnv(env)
  for(const key of Object.keys(safe))if(/^(ROUTE_|NEXT_PUBLIC_ROUTE_|VERCEL)/.test(key))delete safe[key]
  delete safe.OLD_BASE_DATABASE_URL
- const db={DATABASE_URL:url,DIRECT_URL:url},guard=path.join(ROOT,'tests/support/offline-network-guard.cjs')
+ const db={DATABASE_URL:url,DIRECT_URL:url},guard=path.join(ROOT,'tests/support/offline-network-guard.cjs'),fixedClock=path.join(ROOT,'scripts/real-env-fixed-clock.cjs')
  const run=async(step,cmd,args,{input,extra={},cwd=ROOT}={})=>{
   const result=await runner({step,command:cmd,args,input,cwd,env:{...safe,...db,...extra},timeoutMs:900000})
   return {code:result.code,output:redact(result.output??'')}
  }
- const logs=[];let tmp;const evidence={separateDatabases:false,contentCompared:false,flagPathsOld:false,flagPathsNew:false,observationFallback:false,flags:[]};const flagMatrix=new Map();let newContact,newImport,newCounts
+ const logs=[];let tmp;const evidence={separateDatabases:false,contentCompared:false,flagPathsOld:false,flagPathsNew:false,observationFallback:false,flags:[],bodyCoverage:false,statusesOK:false,lmPagesOK:false,bodyDifferences:[]};const flagMatrix=new Map();let newContact,newImport,newCounts
  try {
   if(!(await probe(url))||!(await probe(baselineUrl))||(newTablesUrl&&!(await probe(newTablesUrl))))throw Error('Каталог не пуст; db push, DROP и сборка запрещены')
   logs.push('Каталоги scratch_old_branch и scratch_old_base пусты: PASS')
@@ -62,8 +62,8 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   if(!buildOk)throw Error(build.output.split('\n').slice(-35).join('\n'))
   // Disposable credentials are never printed. Two tenants use the same old
   // schema so neither scenario can mutate the other tenant's fixture.
-  const secret=randomBytes(32).toString('hex'),password=randomBytes(24).toString('hex'),fixtureNow=new Date().toISOString()
-  const seed=async (prefix,target=url)=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{DATABASE_URL:target,DIRECT_URL:target,V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,V16_FIXTURE_NOW:fixtureNow,NODE_OPTIONS:`--require=${guard}`}})
+  const secret=randomBytes(32).toString('hex'),password=randomBytes(24).toString('hex'),fixtureNow='2026-12-28T10:00:00.000Z'
+  const seed=async (prefix,target=url)=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{DATABASE_URL:target,DIRECT_URL:target,V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,V16_FIXTURE_NOW:fixtureNow,V19_FIXED_NOW:fixtureNow,NODE_OPTIONS:`--require=${guard} --require=${fixedClock}`}})
   const firstSeed=await seed('v16')
   if(firstSeed.code)throw Error('Тестовые данные ветки: FAIL (seed не завершился)')
   logs.push('Тестовые данные ветки созданы только в scratch_old_branch: PASS')
@@ -77,7 +77,9 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
    logs.push('scratch_new_tables: тот же db push, R4, build, seed; черновик четырёх новых таблиц применён только там: PASS')
   }else logs.push('scratch_new_tables не предоставлена: матрица новых таблиц не проверена')
   const appEnv={...safe,...db,NODE_ENV:'production',AUTH_SECRET:secret,NODE_OPTIONS:`--require=${guard}`}
-  const branch=await exerciseOldSchemaHttp({root:ROOT,env:appEnv,prefix:'v16',password})
+  const comparisonEnv={...appEnv,V19_FIXED_NOW:fixtureNow,NODE_OPTIONS:`--require=${guard} --require=${fixedClock}`}
+  logs.push('Часы сравнительного стенда: '+fixtureNow+' (Date.now и new Date без аргументов; время PostgreSQL и performance не заморожены)')
+  const branch=await exerciseOldSchemaHttp({root:ROOT,env:comparisonEnv,prefix:'v16',password})
   const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.outcome?'; '+r.outcome:''}${r.code?'; код: '+r.code:''}${r.error?'; ошибка: '+r.error:''}`
   logs.push('HTTP ветки:\n'+branch.map(format).join('\n'))
 
@@ -94,16 +96,31 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   const oldEntries=[...new Set([...oldBuild.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
   if(oldBuild.code||!required.every(x=>oldEntries.includes(x))||/migration skipped|protection skipped/i.test(oldBuild.output))throw Error('Production build baseline: FAIL\n'+oldBuild.output.split('\n').slice(-25).join('\n'))
   logs.push('Production build baseline на отдельной старой БД: PASS')
-  const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:{...appEnv,DATABASE_URL:baselineUrl,DIRECT_URL:baselineUrl},prefix:'v16',password})
+  const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:{...comparisonEnv,DATABASE_URL:baselineUrl,DIRECT_URL:baselineUrl},prefix:'v16',password})
   logs.push('HTTP baseline:\n'+oldHttp.map(format).join('\n'))
   evidence.separateDatabases=true
   const reportRedact=x=>redact(String(x)).split(secret).join('[REDACTED]').split(password).join('[REDACTED]')
   const bodies=compareHttpBodies(branch,oldHttp,{redact:reportRedact})
   logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; имена ключей сохраняются; id сопоставляются по первому появлению с проверкой ссылок; порядок массивов сохраняется. HTML: text без head/script/style/комментариев и нормализованные пробелы; сравнивается число src/href на /_next/static/, а не хеши, buildId, nonce, dpl и RSC/Flight.')
   logs.push('Сопоставление тел: '+JSON.stringify(bodies))
+  const baselinePlan=oldHttp.find(row=>row.method==='POST'&&row.path==='/api/logist/routing/plan')
+  if(baselinePlan?.status===200&&baselinePlan.response?.kind==='json')logs.push('V19_BASELINE_PLAN_FIXTURE: '+reportRedact(JSON.stringify(baselinePlan.response.value)))
   evidence.contentCompared=bodies.compared>=25&&!bodies.missing.length&&!bodies.different.length
   const comparison=compareOldSchemaHttp(branch,oldHttp)
   logs.push('Сопоставление HTTP статусов и ok/success: '+JSON.stringify(comparison)+'; пропуски не являются PASS')
+  evidence.bodyCoverage=bodies.compared>=25&&!bodies.missing.length
+  // No unreviewed difference is implicitly assigned an acceptable class.
+  evidence.bodyDifferences=bodies.different.map(item=>({request:item.request,classification:null,proof:null}))
+  evidence.statusesOK=branch.every(row=>row.method!=='СКИП'&&Number.isInteger(row.status)&&row.status>=100&&row.status<500)&&oldHttp.every(row=>row.method!=='СКИП'&&Number.isInteger(row.status)&&row.status>=100&&row.status<500)&&!comparison.regression.length&&!comparison.missing.length
+  const paths=[]
+  const walkLm=(dir,relative='')=>{for(const entry of readdirSync(dir,{withFileTypes:true})){if(entry.isDirectory())walkLm(path.join(dir,entry.name),relative+'/'+entry.name);else if(entry.name==='page.tsx')paths.push('/lm'+relative)}}
+  walkLm(path.join(ROOT,'app/lm'))
+  const resolvePage=template=>template.replace('[driverId]','v16-driver').replace('[id]',template.startsWith('/lm/clients/')?'v16-client':template.startsWith('/lm/drivers/')?'v16-driver':template.startsWith('/lm/fleet/')?'v16-vehicle':template.startsWith('/lm/orders/')?'v16-order':'v16-route')
+  const pageChecks=paths.map(template=>({method:'GET',path:resolvePage(template),reportPath:template}))
+  const pageResults=await exerciseOldSchemaHttp({root:ROOT,env:comparisonEnv,prefix:'v16',password,full:false,checks:pageChecks})
+  logs.push('Страницы /lm и вложенные (параметры — синтетические ID):\n'+pageResults.map(format).join('\n'))
+  evidence.lmPagesOK=paths.length>0&&paths.every(p=>{const row=pageResults.find(r=>r.path===p);return row&&row.status>=200&&row.status<500})
+
   // Re-generate the branch client before the subsequent feature probes.
   const restore=await run('11-restore-client',process.execPath,[path.join(ROOT,'scripts/prisma-schema.mjs'),'generate'],{extra:{NODE_OPTIONS:`--require=${guard}`}})
   if(restore.code)throw Error('Не удалось восстановить Prisma Client ветки')
@@ -166,6 +183,23 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
    }
    logs.push('Параметры: POST /api/logist/routing/plan '+JSON.stringify(body)+'; POST /api/logist/routing/recalculate {} ('+label+')\n'+rows.map(format).join('\n')+'\nНаблюдаемые признаки: '+JSON.stringify(markers)+'; false означает не доказано.')
   }
+  // Attempt a real prefix recalculation with only its flag enabled. The
+  // confirmed stops and planning instant come from this server's own plan.
+  for(const [label,target,prefix] of [['old',url,'v16probe'],...(newTablesUrl?[['new',newTablesUrl,'v16']]:[])]) {
+   const selectedIds=[`${prefix}-order`,`${prefix}-cache`],vehicleId=`${prefix}-vehicle`
+   const planBody={source:'both',selectedIds,vehicleId}
+   let recalcBody
+   const rows=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,DATABASE_URL:target,DIRECT_URL:target,ROUTE_LEG_RECALC:'1'},prefix,password,full:false,checks:[
+    {method:'POST',path:'/api/logist/routing/plan',body:planBody},
+    {method:'POST',path:'/api/logist/routing/recalculate',body:results=>{
+     const value=results.find(x=>x.path==='/api/logist/routing/plan')?.response?.value
+     const currentPlan=value?.perVehicle?.[0]?.recommended
+     recalcBody={selectedIds,vehicleId,planStartAt:value?.planStartAt,planOptions:{source:'both'},currentPlan,confirmedLegs:[1],rejectedIds:[]}
+     return recalcBody
+    }}]})
+   const attempt=rows.find(x=>x.path==='/api/logist/routing/recalculate')
+   logs.push('Изолированный ROUTE_LEG_RECALC ('+label+'): план '+JSON.stringify(planBody)+'; пересчёт '+JSON.stringify(recalcBody)+'\n'+rows.map(format).join('\n')+'\nТело пересчёта: '+JSON.stringify(attempt?.response?.value??null))
+  }
   for(const flag of ['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ATI_BOARDS_OBSERVATIONS']) {
    const probe=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16probe',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16probe-order'],vehicleId:'v16probe-vehicle',...(flag==='ROUTE_MANUAL_ORDER_CONTACTS'?{contactableOnly:true}:{})}}]})
    logs.push('HTTP только '+flag+'=1:\n'+probe.map(format).join('\n'))
@@ -184,14 +218,32 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   logs.push('НЕ ВЫПОЛНЕНО: матрица реальных путей каждого флага на старой и новой схеме, неблокирующая запись observations и браузерное поведение. Неподтверждённые условия не считаются PASS.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}
- const verdict=oldSchemaVerdict(evidence);logs.push('Условия шага 11: '+JSON.stringify(verdict));if(verdict.limitations?.length)logs.push('ОГРАНИЧЕНИЯ ШАГА 11: '+JSON.stringify(verdict.limitations))
+ const verdict=oldSchemaVerdictA(evidence), flagReport=flagEvidence11B(evidence.flags)
+ logs.push('Условия шага 11a: '+JSON.stringify(verdict))
+ logs.push('11b: доказано '+flagReport.filter(x=>x.proven).length+' из '+V18_SERVER_FLAGS.length+'\n'+flagReport.map(x=>x.name+': '+(x.proven?'доказано':'не доказано')+' — '+x.reason).join('\n'))
  const prior=readFileSync(reportPath,'utf8')
  if(!/\| 9\. Итог \|[^\n]*\n/.test(prior))throw Error('missing report table')
- const report=redact(prior.replace(/(\| 9\. Итог \|[^\n]*\n)/,`$1| 11. Старая схема и HTTP | ${verdict.ok?'PASS':'FAIL'} | 0 |\n`)+'\n## 11. Старая схема и HTTP — неполная проверка\n```\n'+logs.join('\n')+'\n```\n')
+ const status=verdict.ok?'PASS':'FAIL'
+ const report=redact(prior.replace(/(\| 9\. Итог \|[^\n]*\n)/,`$1| 11. Старая схема и HTTP | ${status} | 0 |\n| 11a. Сравнение без флагов | ${status} | 0 |\n| 11b. Флаги (информация) | INFO | 0 |\n`)+'\n## 11a и 11b. Старая схема и HTTP\n```\n'+logs.join('\n')+'\n```\n')
  writeFileSync(reportPath,report)
  return {ok:verdict.ok,report}
 }
 export const V18_SERVER_FLAGS=['ATI_BOARDS_OBSERVATIONS','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS']
+export function oldSchemaVerdictA(evidence={}) {
+ const failed=['separateDatabases','bodyCoverage','statusesOK','lmPagesOK'].filter(key=>evidence[key]!==true)
+ if(!Array.isArray(evidence.bodyDifferences)||evidence.bodyDifferences.some(item=>!['а','б','в'].includes(item?.classification)||typeof item.proof!=='string'||!item.proof.trim()))failed.push('bodyDifferences')
+ return {ok:failed.length===0,failed}
+}
+export function flagEvidence11B(flags=[]) {
+ return V18_SERVER_FLAGS.map(name=>{
+  const row=flags.find(item=>item?.name===name)
+  // The contact probe is independent on each schema; grouped plan markers
+  // are not isolated flag executions and therefore do not prove a flag.
+  const proven=name==='ROUTE_MANUAL_ORDER_CONTACTS'&&validOldFlagResponse(name,row?.old)&&row?.new?.executed===true&&row.new.proof===true
+  return {name,proven,reason:proven?'отдельный HTTP и строки организации':'нет изолированного полного доказательства на двух схемах'}
+ })
+}
+
 export function validOldFlagResponse(flag,old) {
  if(old?.executed!==true||!Number.isInteger(old.status))return false
  if(old.status>=100&&old.status<500)return true
