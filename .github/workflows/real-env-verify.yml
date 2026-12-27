@@ -199,9 +199,10 @@ jobs:
           result=1
           if test -f "$RUNNER_TEMP/real-env-password" && test -f artifacts/real-env-report.md; then
             password="$(cat "$RUNNER_TEMP/real-env-password")"
-            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_oldschema; then
-              DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_oldschema" \
-              DIRECT_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_oldschema" \
+            if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_old_base && docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_old_branch; then
+              OLD_BASE_DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_old_base" \
+              DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_old_branch" \
+              DIRECT_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_old_branch" \
                 node scripts/real-env-oldschema.mjs
               result=$?
             fi

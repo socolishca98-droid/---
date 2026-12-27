@@ -449,7 +449,7 @@ export async function scanAtiLoads(params?: any) {
 
     let created: number, updated: number
     if (process.env.ATI_BOARDS_OBSERVATIONS === "1") {
-      const boardsSaved = await saveBoardObservations({ ...boardsContext, loads: boardPicked })
+      const boardsSaved = await saveBoardsWithUnavailableFallback({ ...boardsContext, loads: boardPicked })
       const exchangeSaved = await saveUnverifiedCache(exchangePicked, organizationId, boardsContext)
       created = boardsSaved.created + exchangeSaved.created
       updated = boardsSaved.updated + exchangeSaved.updated
@@ -552,7 +552,7 @@ async function manualSearch(
   }
 
   const { rows: saved, created, updated } = process.env.ATI_BOARDS_OBSERVATIONS === "1"
-    ? await saveBoardObservations({ ...boardsContext, loads: allLoads })
+    ? await saveBoardsWithUnavailableFallback({ ...boardsContext, loads: allLoads })
     : await saveToCache(allLoads, organizationId)
   return {
     success: true,
@@ -675,6 +675,31 @@ function findCityIdByName(name: unknown): number | null {
 // =============================================================================
 // СОХРАНЕНИЕ В КЭШ (без rawJson и без контактов)
 // =============================================================================
+
+/** Only absence of the two new tables is recoverable. Never treat a missing
+ * legacy table, permissions error, or revoked scope as an availability issue. */
+export function isMissingBoardObservationStorage(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false
+  const e = error as { code?: unknown; message?: unknown; meta?: { table?: unknown; code?: unknown; message?: unknown } }
+  const detail = [e.message, e.meta?.table, e.meta?.message].filter(x => typeof x === "string").join(" ")
+  if (!/\b(?:AtiBoardsAccessScope|ExternalLoadObservation)\b/i.test(detail)) return false
+  if (e.code === "P2021") return true
+  return (e.code === "P2010" || e.code === "42P01" || e.meta?.code === "42P01" || e.code === undefined) && /relation[\s\S]*does not exist/i.test(detail)
+}
+
+async function saveBoardsWithUnavailableFallback(context: {
+  organizationId: string; connectionGeneration: string; startedAt: Date; loads: readonly unknown[]
+}) {
+  try {
+    return await saveBoardObservations(context)
+  } catch (error) {
+    if (!isMissingBoardObservationStorage(error)) throw error
+    // No new observation or scope is invented. The old cache path locks the
+    // current connection generation before persisting and hides old contacts.
+    console.warn("[ATI] Наблюдения недоступны: требуется обновление базы; сбор продолжен без наблюдений.")
+    return saveUnverifiedCache([...context.loads], context.organizationId, context)
+  }
+}
 
 /** The unverified source never receives boards provenance. When observations
  * are enabled, reject responses from a replaced/disconnected connection before

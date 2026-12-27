@@ -4,7 +4,7 @@ import path from 'node:path'
 import {createServer} from 'node:net'
 export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[]}) {
  const target=new URL(env.DATABASE_URL)
- if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||target.pathname!=='/scratch_oldschema'||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
+ if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||!['/scratch_old_base','/scratch_old_branch'].includes(target.pathname)||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
  port ??= await new Promise((resolve,reject)=>{const socket=createServer();socket.once('error',reject);socket.listen(0,'127.0.0.1',()=>{const selected=socket.address().port;socket.close(error=>error?reject(error):resolve(selected))})})
  const results=[],origin=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:root,env,stdio:'ignore'})
  let serverError=false;server.on('error',()=>{serverError=true})
@@ -19,10 +19,10 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
    try {
     const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
-    let data={};if((res.headers.get('content-type')??'').includes('application/json'))data=await res.json()
+    let data={},bodyText='';const contentType=res.headers.get('content-type')??'';if(contentType.includes('application/json'))data=await res.json();else bodyText=await res.text()
     const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.message:typeof data.code==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.code:''
     const outcome=typeof data.success==='boolean'?`success=${data.success}`:typeof data.ok==='boolean'?`ok=${data.ok}`:''
-    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome})
+    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome,response:contentType.includes('application/json')?{kind:'json',value:data}:{kind:'html',value:bodyText}})
     return {status:res.status,data}
    }catch{results.push({method,path:reportPath,status:0,error:'HTTP недоступен'});return {status:0,data:{}}}
   }
@@ -65,4 +65,37 @@ export function compareOldSchemaHttp(branch,baseline) {
   if(passed(a)&&!passed(b))regression.push(name)
  }
  return {regression,missing,compared:[...old.keys()].filter(k=>current.has(k)&&old.get(k).status&&current.get(k).status).length}
+}
+
+// No array sorting: route and plan order can be meaningful. Never emit bodies or
+// credentials. HTML is compared without removing potentially semantic markup.
+export const volatileFields=['id','createdAt','updatedAt','csrfToken','token','accessToken','refreshToken','password','passwordHash','passwordSalt','planTimeMs','durationMs']
+export function normalizeHttpBody(value) {
+ if(Array.isArray(value))return value.map(normalizeHttpBody)
+ if(value && typeof value==='object')return Object.fromEntries(Object.keys(value).sort().filter(k=>!volatileFields.includes(k)).map(k=>[k,normalizeHttpBody(value[k])]))
+ return value
+}
+const visibleDiffKeys=new Set(['success','ok','plan','summary','economics','status','price','agreedPrice','revenue','knownCostRub','netCommittedRub','totalKm','orders','routes','operations','warnings','blockers','items','count','found','type','kind','message','error','code','from','to'])
+function firstBodyDifference(a,b,path='$') {
+ if(JSON.stringify(a)===JSON.stringify(b))return null
+ if(Array.isArray(a)&&Array.isArray(b)) {
+  for(let i=0;i<Math.max(a.length,b.length);i++){const found=firstBodyDifference(a[i],b[i],`${path}[${i}]`);if(found)return found}
+ } else if(a&&b&&typeof a==='object'&&typeof b==='object') {
+  for(const key of [...new Set([...Object.keys(a),...Object.keys(b)])].sort()){const found=firstBodyDifference(a[key],b[key],`${path}.${visibleDiffKeys.has(key)?key:'[поле]'}`);if(found)return found}
+ }
+ const kind=v=>v===undefined?'нет поля':v===null?'null':Array.isArray(v)?'массив':typeof v
+ return `${path}: ветка=${kind(a)}, baseline=${kind(b)} (значения скрыты)`
+}
+export function compareHttpBodies(branch,baseline) {
+ const key=x=>x.method+' '+x.path, a=new Map(branch.filter(x=>x.method!=='СКИП').map(x=>[key(x),x])), b=new Map(baseline.filter(x=>x.method!=='СКИП').map(x=>[key(x),x]))
+ const missing=[],different=[];let compared=0
+ for(const name of new Set([...a.keys(),...b.keys()])) {
+  const x=a.get(name),y=b.get(name);if(!x?.status||!y?.status||!x.response||!y.response){missing.push(name);continue}
+  compared++
+  if(x.status!==y.status||x.response.kind!==y.response.kind){different.push({request:name,fragment:'[различается статус или тип ответа]'});continue}
+  const xx=x.response.kind==='json'?normalizeHttpBody(x.response.value):x.response.value
+  const yy=y.response.kind==='json'?normalizeHttpBody(y.response.value):y.response.value
+  if(JSON.stringify(xx)!==JSON.stringify(yy))different.push({request:name,fragment:x.response.kind==='html'?'HTML различается; значения скрыты':firstBodyDifference(xx,yy)})
+ }
+ return {compared,missing,different}
 }

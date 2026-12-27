@@ -72,3 +72,22 @@ test('snapshot refuses malformed inputs and never infers the board identity',()=
  const mapped={id:'x',loading:{location:{city:'X'}},unloading:{location:{city:'Y'}},load:{},rate:{}}
  const s=boardSnapshot(mapped,new Date());assert.equal(s.boardId,null);assert.equal(s.price,null);assert.equal(s.distance,null)
 })
+test('missing new tables fall back to generation-locked legacy cache without observations',async()=>{
+ process.env.ATI_BOARDS_OBSERVATIONS='1';state.boards=[item('fallback')];state.cache=[];state.observations=[];state.generation='gen-a';state.active=true
+ const old=db.atiBoardsAccessScope.findFirst;db.atiBoardsAccessScope.findFirst=async()=>{throw Object.assign(new Error('sensitive diagnostic'),{code:'P2021',meta:{table:'public.AtiBoardsAccessScope'}})}
+ try{
+  const result=await scan();assert.equal(result.success,true);assert.equal(state.cache.length,1);assert.equal(state.observations.length,0);assert.equal(state.cache[0].contactPhone,null)
+  state.cache=[];const manual=await scanAtiLoads({token:'synthetic',organizationId:'org-a',connectionGeneration:'gen-a',source:'boards',manualMode:true,filters:{}})
+  assert.equal(manual.success,true);assert.equal(state.cache.length,1);assert.equal(state.observations.length,0);assert.equal(manual.loads[0].contactPhone,null)
+ }finally{db.atiBoardsAccessScope.findFirst=old}
+})
+test('only specifically missing new observation tables qualify for fallback',async()=>{
+ const {isMissingBoardObservationStorage:f}=await import('../lib/ati-client.ts')
+ assert.equal(f({code:'P2021',meta:{table:'public.ExternalLoadObservation'}}),true)
+ assert.equal(f({code:'P2010',meta:{code:'42P01',message:'relation "AtiBoardsAccessScope" does not exist'}}),true)
+ assert.equal(f({code:'42P01',message:'relation "ExternalLoadObservation" does not exist'}),true)
+ assert.equal(f(new Error('relation "ExternalLoadObservation" does not exist')),true)
+ assert.equal(f({code:'P2021',meta:{table:'public.AtiCache'}}),false)
+ assert.equal(f({code:'P2010',meta:{code:'42501',message:'permission denied for AtiBoardsAccessScope'}}),false)
+ assert.equal(f(new Error('boards_scope_unverified')),false)
+})

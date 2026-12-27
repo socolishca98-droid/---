@@ -7,16 +7,16 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import pg from 'pg'
-import {exerciseOldSchemaHttp,compareOldSchemaHttp} from './real-env-oldschema-http.mjs'
+import {exerciseOldSchemaHttp,compareOldSchemaHttp,compareHttpBodies,volatileFields} from './real-env-oldschema-http.mjs'
 import {ROOT,buildObjects,dropBuildSql,makeRedactor,postgresSchema,scrubEnv,spawnRunner,validateTarget} from './real-env-verify.mjs'
 
 export function validateOldSchemaTarget(raw,env={}) {
  const guard=validateTarget(raw,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??''})
  let parsed;try{parsed=new URL(raw)}catch{return false}
- return Boolean(guard.ok && ['127.0.0.1','localhost','[::1]'].includes(parsed.hostname) && parsed.pathname==='/scratch_oldschema' && !parsed.search && !parsed.hash && (!env.DATABASE_URL || env.DATABASE_URL===raw) && (!env.DIRECT_URL || env.DIRECT_URL===raw))
+ return Boolean(guard.ok && ['127.0.0.1','localhost','[::1]'].includes(parsed.hostname) && ['/scratch_old_base','/scratch_old_branch'].includes(parsed.pathname) && !parsed.search && !parsed.hash && (!env.DATABASE_URL || env.DATABASE_URL===raw) && (!env.DIRECT_URL || env.DIRECT_URL===raw))
 }
 export async function isEmptyOldSchema(url) {
- if (!validateOldSchemaTarget(url,process.env)) throw Error('scratch_oldschema_local_only')
+ if (!validateOldSchemaTarget(url,{NODE_ENV:process.env.NODE_ENV,VERCEL_ENV:process.env.VERCEL_ENV})) throw Error('scratch_oldschema_local_only')
  const client=new pg.Client({connectionString:url})
  try {
   await client.connect()
@@ -24,31 +24,35 @@ export async function isEmptyOldSchema(url) {
   return rows.length===0
  } finally {await client.end().catch(()=>{})}
 }
-export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe=isEmptyOldSchema,reportPath=path.join(ROOT,'artifacts/real-env-report.md')}={}) {
- if(!validateOldSchemaTarget(url,env))return {ok:false,error:'scratch_oldschema_local_only'}
- const redact=makeRedactor(url,env),safe=scrubEnv(env)
+export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawnRunner,probe=isEmptyOldSchema,reportPath=path.join(ROOT,'artifacts/real-env-report.md')}={}) {
+ if(!validateOldSchemaTarget(url,env)||!validateOldSchemaTarget(baselineUrl,{NODE_ENV:env.NODE_ENV,VERCEL_ENV:env.VERCEL_ENV}) || new URL(url).pathname!=='/scratch_old_branch' || new URL(baselineUrl).pathname!=='/scratch_old_base')return {ok:false,error:'scratch_oldschema_local_only'}
+ const b=new URL(baselineUrl),a=new URL(url);if(a.protocol!==b.protocol||a.host!==b.host||a.username!==b.username||a.password!==b.password)return {ok:false,error:'scratch_oldschema_local_only'}
+ const redactBranch=makeRedactor(url,env),redactBase=makeRedactor(baselineUrl,env),redact=x=>redactBase(redactBranch(x)),safe=scrubEnv(env)
  for(const key of Object.keys(safe))if(/^(ROUTE_|NEXT_PUBLIC_ROUTE_|VERCEL)/.test(key))delete safe[key]
+ delete safe.OLD_BASE_DATABASE_URL
  const db={DATABASE_URL:url,DIRECT_URL:url},guard=path.join(ROOT,'tests/support/offline-network-guard.cjs')
  const run=async(step,cmd,args,{input,extra={},cwd=ROOT}={})=>{
   const result=await runner({step,command:cmd,args,input,cwd,env:{...safe,...db,...extra},timeoutMs:900000})
   return {code:result.code,output:redact(result.output??'')}
  }
- const logs=[];let tmp
+ const logs=[];let tmp;const evidence={separateDatabases:false,contentCompared:false,flagPathsOld:false,flagPathsNew:false,observationFallback:false}
  try {
-  if(!(await probe(url)))throw Error('Каталог не пуст; db push, DROP и сборка запрещены')
-  logs.push('Каталог scratch_oldschema пуст: PASS')
+  if(!(await probe(url))||!(await probe(baselineUrl)))throw Error('Каталог не пуст; db push, DROP и сборка запрещены')
+  logs.push('Каталоги scratch_old_branch и scratch_old_base пусты: PASS')
   const old=await run('11-baseline-schema','git',['show','2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c:prisma/schema.prisma'])
   if(old.code)throw Error('Схема baseline недоступна в checkout')
   tmp=mkdtempSync(path.join(tmpdir(),'old-schema-v16-'));const schema=path.join(tmp,'schema.prisma')
   writeFileSync(schema,postgresSchema(old.output))
   const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
-  const push=await run('11-push',process.execPath,[cli,'db','push','--skip-generate','--schema',schema])
-  if(push.code)throw Error('db push старой схемы: FAIL\n'+push.output.split('\n').slice(-25).join('\n'))
-  logs.push('db push схемы 2f8e6ee: PASS')
   const objects=buildObjects();if(!objects.tables.length)throw Error('Список build-SQL объектов пуст; DROP запрещён')
-  const drop=await run('11-drop',process.execPath,[cli,'db','execute','--stdin','--url',url],{input:dropBuildSql(objects)})
-  if(drop.code)throw Error('R4 DROP: FAIL\n'+drop.output.split('\n').slice(-25).join('\n'))
-  logs.push('R4 DROP объектов пяти build-SQL: PASS')
+  for(const target of [url,baselineUrl]) {
+   const targetEnv={DATABASE_URL:target,DIRECT_URL:target}
+   const push=await run('11-push',process.execPath,[cli,'db','push','--skip-generate','--schema',schema],{extra:targetEnv})
+   if(push.code)throw Error('db push старой схемы: FAIL\n'+push.output.split('\n').slice(-25).join('\n'))
+   const drop=await run('11-drop',process.execPath,[cli,'db','execute','--stdin','--url',target],{input:dropBuildSql(objects),extra:targetEnv})
+   if(drop.code)throw Error('R4 DROP: FAIL\n'+drop.output.split('\n').slice(-25).join('\n'))
+  }
+  logs.push('Обе базы: db push схемы 2f8e6ee и R4 DROP объектов пяти build-SQL: PASS')
   const build=await run('11-build','npm',['run','build'],{extra:{NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
   const entries=[...new Set([...build.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
   const required=['deploy-payment-ledger.mjs','deploy-vehicle-expenses.mjs','deploy-route-crew-uniqueness.mjs','deploy-assistant-draft.mjs']
@@ -58,10 +62,10 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   // Disposable credentials are never printed. Two tenants use the same old
   // schema so neither scenario can mutate the other tenant's fixture.
   const secret=randomBytes(32).toString('hex'),password=randomBytes(24).toString('hex')
-  const seed=async prefix=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,NODE_OPTIONS:`--require=${guard}`}})
+  const seed=async (prefix,target=url)=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{DATABASE_URL:target,DIRECT_URL:target,V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,NODE_OPTIONS:`--require=${guard}`}})
   const firstSeed=await seed('v16')
   if(firstSeed.code)throw Error('Тестовые данные ветки: FAIL (seed не завершился)')
-  logs.push('Тестовые данные ветки созданы только в scratch_oldschema: PASS')
+  logs.push('Тестовые данные ветки созданы только в scratch_old_branch: PASS')
   const appEnv={...safe,...db,NODE_ENV:'production',AUTH_SECRET:secret,NODE_OPTIONS:`--require=${guard}`}
   const branch=await exerciseOldSchemaHttp({root:ROOT,env:appEnv,prefix:'v16',password})
   const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.outcome?'; '+r.outcome:''}${r.error?'; ошибка: '+r.error:''}`
@@ -75,13 +79,18 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
   mkdirSync(baseline);const extracted=await run('11-baseline-extract','tar',['-xf',archive,'-C',baseline]);if(extracted.code)throw Error('Baseline архив не распакован')
   if(readFileSync(path.join(ROOT,'package-lock.json'),'utf8')!==readFileSync(path.join(baseline,'package-lock.json'),'utf8'))throw Error('Baseline lockfile отличается; совместное использование зависимостей запрещено')
   const copied=await run('11-baseline-dependencies','cp',['-a',path.join(ROOT,'node_modules'),baseline]);if(copied.code)throw Error('Не удалось скопировать зависимости baseline')
-  const baselineSeed=await seed('v16baseline');if(baselineSeed.code)throw Error('Тестовые данные baseline: FAIL (seed не завершился)')
-  const oldBuild=await run('11-baseline-build','npm',['run','build'],{cwd:baseline,extra:{NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
+  const baselineSeed=await seed('v16',baselineUrl);if(baselineSeed.code)throw Error('Тестовые данные baseline: FAIL (seed не завершился)')
+  const oldBuild=await run('11-baseline-build','npm',['run','build'],{cwd:baseline,extra:{DATABASE_URL:baselineUrl,DIRECT_URL:baselineUrl,NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
   const oldEntries=[...new Set([...oldBuild.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
   if(oldBuild.code||!required.every(x=>oldEntries.includes(x))||/migration skipped|protection skipped/i.test(oldBuild.output))throw Error('Production build baseline: FAIL\n'+oldBuild.output.split('\n').slice(-25).join('\n'))
-  logs.push('Production build baseline на той же старой схеме: PASS')
-  const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:appEnv,prefix:'v16baseline',password})
+  logs.push('Production build baseline на отдельной старой БД: PASS')
+  const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:{...appEnv,DATABASE_URL:baselineUrl,DIRECT_URL:baselineUrl},prefix:'v16',password})
   logs.push('HTTP baseline:\n'+oldHttp.map(format).join('\n'))
+  evidence.separateDatabases=true
+  const bodies=compareHttpBodies(branch,oldHttp)
+  logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; порядок массивов сохраняется; HTML сравнивается без нормализации.')
+  logs.push('Сопоставление тел: '+JSON.stringify(bodies))
+  evidence.contentCompared=bodies.compared>=25&&!bodies.missing.length&&!bodies.different.length
   const comparison=compareOldSchemaHttp(branch,oldHttp)
   logs.push('Сопоставление HTTP статусов и ok/success: '+JSON.stringify(comparison)+'; пропуски не являются PASS')
   // Re-generate the branch client before the subsequent feature probes.
@@ -111,15 +120,21 @@ export async function runOldSchema({url,env=process.env,runner=spawnRunner,probe
    const publicHttp=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16probe',password,full:false,checks:[{method:'GET',path:'/lm/routes/assistant'}]})
    logs.push('Build/HTTP '+flag+'=1 (браузер и гидратация не проверены):\n'+publicHttp.map(format).join('\n'))
   }
-  logs.push('НЕ ВЫПОЛНЕНО: запись observations на старой схеме без настоящего ATI и браузерное поведение клиентских флагов. Успешность каждого флага и отсутствие всех регрессий не установлены. Шаг 11 остаётся FAIL.')
+  logs.push('НЕ ВЫПОЛНЕНО: матрица реальных путей каждого флага на старой и новой схеме, неблокирующая запись observations и браузерное поведение. Неподтверждённые условия не считаются PASS.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}
+ const verdict=oldSchemaVerdict(evidence);logs.push('Условия шага 11: '+JSON.stringify(verdict))
  const prior=readFileSync(reportPath,'utf8')
  if(!/\| 9\. Итог \|[^\n]*\n/.test(prior))throw Error('missing report table')
- const report=redact(prior.replace(/(\| 9\. Итог \|[^\n]*\n)/,'$1| 11. Старая схема и HTTP | FAIL | 0 |\n')+'\n## 11. Старая схема и HTTP — неполная проверка\n```\n'+logs.join('\n')+'\n```\n')
+ const report=redact(prior.replace(/(\| 9\. Итог \|[^\n]*\n)/,`$1| 11. Старая схема и HTTP | ${verdict.ok?'PASS':'FAIL'} | 0 |\n`)+'\n## 11. Старая схема и HTTP — неполная проверка\n```\n'+logs.join('\n')+'\n```\n')
  writeFileSync(reportPath,report)
- return {ok:false,report}
+ return {ok:verdict.ok,report}
+}
+export function oldSchemaVerdict(evidence={}) {
+ const names=['separateDatabases','contentCompared','flagPathsOld','flagPathsNew','observationFallback']
+ const failed=names.filter(name=>evidence[name]!==true)
+ return {ok:failed.length===0,failed}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href) {
- runOldSchema({url:process.env.DATABASE_URL??''}).then(r=>{if(r.error){console.error('Отказ защиты шага 11:',r.error);process.exitCode=2}}).catch(()=>{console.error('Шаг 11 не завершён');process.exitCode=1})
+ runOldSchema({url:process.env.DATABASE_URL??'',baselineUrl:process.env.OLD_BASE_DATABASE_URL??''}).then(r=>{if(r.error){console.error('Отказ защиты шага 11:',r.error);process.exitCode=2}}).catch(()=>{console.error('Шаг 11 не завершён');process.exitCode=1})
 }
