@@ -40,8 +40,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Нужен refId" }, { status: 400 })
   }
   const calls = await callHistory(org.organizationId, refKind, refId)
-  // Historical call records do not prove provenance of their stored phone.
-  return NextResponse.json({ success: true, calls: calls.map((call: { contactPhone: string | null }) => ({ ...call, contactPhone: null })), outcomes: CALL_OUTCOMES })
+  // A historical number is exposed only if it matches the currently linked
+  // tenant Client. Never replace a historical number with a different one.
+  const order = refKind === "order" ? await prisma.order.findFirst({
+    where: scopedWhere(org.organizationId, { id: refId }),
+    select: { client: { select: { organizationId: true, phone: true } } },
+  }) : null
+  const phone = linkedClientPhone(org.organizationId, order?.client)
+  return NextResponse.json({ success: true, calls: calls.map((call: { contactPhone: string | null }) => ({ ...call, contactPhone: phone && call.contactPhone === phone ? phone : null })), outcomes: CALL_OUTCOMES })
 }
 
 export async function POST(request: NextRequest) {

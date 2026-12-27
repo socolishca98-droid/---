@@ -118,12 +118,40 @@ export function normalizeHtml(html) {
  return {markup,text,staticCount}
 }
 
-function jsonDifferences(branch,baseline,redact) {
+// Wildcards match only a single numeric array index, never a property name.
+function allowMatcher(entries,request) {
+ const patterns=entries.filter(entry=>entry?.request===request&&typeof entry.path==='string').map(entry=>entry.path)
+ return path=>patterns.some(pattern=>pattern===path.replace(/\[\d+\]/g,'[*]'))
+}
+function approvedAddition(value,path,allows) {
+ if(!allows(path))return false
+ if(Array.isArray(value))return value.every((child,index)=>child&&typeof child==='object' ? approvedAddition(child,`${path}[${index}]`,allows) : true)
+ if(value&&typeof value==='object')return Object.keys(value).every(key=>approvedAddition(value[key],`${path}.${key}`,allows))
+ return true
+}
+const CHECKBOX_LABEL='<label class="m-3 block text-sm"><input type="checkbox"/> Только грузы с подтверждённым доступным контактом</label>'
+function approvedHtml(branch,baseline,request,entries) {
+ if(!entries.some(entry=>entry?.request===request&&entry.kind==='contactable-checkbox-unchecked-v1'))return branch
+ if(branch.split(CHECKBOX_LABEL).length!==2||baseline.includes(CHECKBOX_LABEL))return branch
+ return branch.replace(CHECKBOX_LABEL,'')
+}
+
+function jsonDifferences(branch,baseline,redact,allows=()=>false) {
  const diffs=[],forward=new Map(),reverse=new Map()
  const keyOf=x=>typeof x+':'+x
  const bind=(a,b)=>{const ak=keyOf(a),bk=keyOf(b);if(!forward.has(ak)&&!reverse.has(bk)){forward.set(ak,bk);reverse.set(bk,ak)}}
- // Discover IDs on structurally corresponding fields first; mappings can then
- // safely resolve dictionary keys and reference arrays elsewhere in this body.
+ // Equal identifiers are anchors, even if their containing arrays were
+ // reordered. Do not permit the positional mapper to swap known identities.
+ const ids=(node,key='',idContext=false,out=new Set())=>{
+  if(node==null)return out
+  if((identifier(key)||idContext)&&(typeof node==='string'||typeof node==='number'))out.add(keyOf(node))
+  else if(Array.isArray(node))node.forEach(child=>ids(child,'',idContext||/Ids$/.test(key),out))
+  else if(typeof node==='object')for(const [k,v] of Object.entries(node))ids(v,k,false,out)
+  return out
+ }
+ const aIds=ids(branch),bIds=ids(baseline)
+ for(const k of aIds)if(bIds.has(k)){forward.set(k,k);reverse.set(k,k)}
+ // Discover remaining IDs on structurally corresponding fields first.
  const collect=(a,b,key='',idContext=false)=>{
   if(a==null||b==null||typeOf(a)!==typeOf(b)||volatile.has(key))return
   if((identifier(key)||idContext)&&(typeof a==='string'||typeof a==='number')){bind(a,b);return}
@@ -140,7 +168,7 @@ function jsonDifferences(branch,baseline,redact) {
   diffs.push({path,kind,branch:{type:typeOf(a),value:preview(a,redact)},baseline:{type:typeOf(b),value:preview(b,redact)}})
  }
  const walk=(a,b,path,key='',idContext=false)=>{
-  if(a===undefined||b===undefined){if(a!==b)add(path,a===undefined?'поле только в baseline':'поле только в ветке',a,b);return}
+  if(a===undefined||b===undefined){if(a!==b&&!(b===undefined&&a!==undefined&&approvedAddition(a,path,allows)))add(path,a===undefined?'поле только в baseline':'поле только в ветке',a,b);return}
   if(typeOf(a)!==typeOf(b)){add(path,'разные типы',a,b);return}
   if(volatile.has(key))return
   if((typeof a==='string'||typeof a==='number')&&(identifier(key)||idContext||forward.has(keyOf(a))||reverse.has(keyOf(b)))){
@@ -166,7 +194,8 @@ function jsonDifferences(branch,baseline,redact) {
  walk(branch,baseline,'$')
  return diffs
 }
-export function compareHttpBodies(branch,baseline,{redact=x=>String(x)}={}) {
+export function compareHttpBodies(branch,baseline,{redact=x=>String(x),allowlist={json:[],html:[]}}={}) {
+ if(!Array.isArray(allowlist?.json)||!Array.isArray(allowlist?.html))throw Error('invalid additive allowlist')
  const key=x=>x.method+' '+x.path,a=new Map(branch.filter(x=>x.method!=='СКИП').map(x=>[key(x),x])),b=new Map(baseline.filter(x=>x.method!=='СКИП').map(x=>[key(x),x]))
  const missing=[],different=[];let compared=0
  for(const name of new Set([...a.keys(),...b.keys()])) {
@@ -174,8 +203,8 @@ export function compareHttpBodies(branch,baseline,{redact=x=>String(x)}={}) {
   compared++
   if(x.status!==y.status||x.response.kind!==y.response.kind){different.push({request:name,diffs:[{path:'$response',kind:'разные типы или статус',branch:{type:x.response.kind,value:String(x.status)},baseline:{type:y.response.kind,value:String(y.status)}}]});continue}
   let diffs
-  if(x.response.kind==='html') {const xx=normalizeHtml(x.response.value),yy=normalizeHtml(y.response.value);diffs=jsonDifferences(xx,yy,redact)}
-  else diffs=jsonDifferences(x.response.value,y.response.value,redact)
+  if(x.response.kind==='html') {const xx=normalizeHtml(approvedHtml(x.response.value,y.response.value,name,allowlist.html)),yy=normalizeHtml(y.response.value);diffs=jsonDifferences(xx,yy,redact)}
+  else diffs=jsonDifferences(x.response.value,y.response.value,redact,allowMatcher(allowlist.json,name))
   if(diffs.length)different.push({request:name,diffs})
  }
  return {compared,missing,different}

@@ -20,6 +20,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
 import { historicalAtiContact, independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
@@ -48,13 +49,15 @@ function publicOrder(order: {
   cargoType: string
   clientName: string | null
   clientContact: string
+  clientId?: string | null
   deadline: Date | null
   createdAt: Date
-}) {
+}, linkedPhone?: string) {
   const status = normalizeOrderStatus(order.status) ?? "search"
+  const { clientId: _clientId, ...publicFields } = order
   return {
-    ...order,
-    clientContact: independentOrderContact(order) ?? "",
+    ...publicFields,
+    clientContact: linkedPhone ?? independentOrderContact(order) ?? "",
     status,
     stage: orderStageOf(status),
     statusLabel: orderStatusLabel(status),
@@ -113,6 +116,7 @@ export async function POST(request: NextRequest) {
           cargoType: true,
           clientName: true,
           clientContact: true,
+          clientId: true,
           deadline: true,
           createdAt: true,
         },
@@ -120,7 +124,7 @@ export async function POST(request: NextRequest) {
       if (ownOrder) {
         return NextResponse.json({
           success: true,
-          order: publicOrder(ownOrder),
+          order: publicOrder(ownOrder, (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id)),
           message: "Это уже заказ вашей организации — рейс собирается из него",
         })
       }
@@ -152,6 +156,7 @@ export async function POST(request: NextRequest) {
         cargoType: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
         deadline: true,
         createdAt: true,
       },
@@ -162,7 +167,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Этот груз уже взят в работу вашей организацией",
           code: "already_taken",
-          order: publicOrder(existing),
+          order: publicOrder(existing, (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id)),
         },
         { status: 409 }
       )
@@ -224,6 +229,7 @@ export async function POST(request: NextRequest) {
         cargoType: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
         deadline: true,
         createdAt: true,
       },
@@ -232,6 +238,7 @@ export async function POST(request: NextRequest) {
     // Клиентская база: заказ из общей базы тоже заводит недостающую карточку
     // (владелец: «создаётся заказ — создаётся карточка клиента»). Сбой не роняет.
     let clientWarning: string | undefined
+    let linkedClientId: string | null = created.clientId ?? null
     if (created.clientName) {
       try {
         const linked = await ensureOrderClient({
@@ -243,6 +250,7 @@ export async function POST(request: NextRequest) {
           paymentType: cache.paymentType || null,
           vatType: cache.vatIncluded ? "included" : null,
         })
+        linkedClientId = linked
         if (!linked) clientWarning = "Заказ сохранён без привязки к клиенту. Проверьте карточку клиента."
       } catch (clientError) {
         console.error("[orders/from-cache] не удалось привязать клиента к заказу:", clientError)
@@ -269,7 +277,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      order: publicOrder(created),
+      order: publicOrder(created, (await linkedOrderClientPhones(org.organizationId, [{id:created.id,clientId:linkedClientId}])).get(created.id)),
       ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {
         name: contactName,

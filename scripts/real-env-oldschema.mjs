@@ -2,7 +2,6 @@
 // It intentionally reports FAIL until the complete baseline/flag/mutation HTTP
 // matrix is implemented. Never use this script against an existing database.
 import {randomBytes} from 'node:crypto'
-import {isDeepStrictEqual} from 'node:util'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync,readdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -101,17 +100,18 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   logs.push('HTTP baseline:\n'+oldHttp.map(format).join('\n'))
   evidence.separateDatabases=true
   const reportRedact=x=>redact(String(x)).split(secret).join('[REDACTED]').split(password).join('[REDACTED]')
-  const bodies=compareHttpBodies(branch,oldHttp,{redact:reportRedact})
+  const allowlist=JSON.parse(readFileSync(path.join(ROOT,'docs/route-builder-additive-fields.json'),'utf8'))
+  const bodies=compareHttpBodies(branch,oldHttp,{redact:reportRedact,allowlist})
   logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; имена ключей сохраняются; id сопоставляются по первому появлению с проверкой ссылок; порядок массивов сохраняется. HTML: сравниваются нормализованная разметка, видимый текст и число static-ссылок; удаляется только перечисленный шум buildId, hashes, nonce, dpl и RSC/Flight.')
   logs.push('Сопоставление тел: '+JSON.stringify(bodies))
   const baselinePlan=oldHttp.find(row=>row.method==='POST'&&row.path==='/api/logist/routing/plan')
   if(baselinePlan?.status===200&&baselinePlan.response?.kind==='json')logs.push('V19_BASELINE_PLAN_FIXTURE: '+reportRedact(JSON.stringify(baselinePlan.response.value)))
   const golden=JSON.parse(readFileSync(path.join(ROOT,'tests/fixtures/route-plan-baseline-2f8e6ee-fixed.json'),'utf8'))
   const goldenRow={method:'POST',path:'/api/logist/routing/plan',status:200,response:{kind:'json',value:golden}}
-  const goldenComparison=compareHttpBodies(branch.filter(row=>row.method===goldenRow.method&&row.path===goldenRow.path),[goldenRow],{redact:reportRedact})
+  const goldenComparison=compareHttpBodies(branch.filter(row=>row.method===goldenRow.method&&row.path===goldenRow.path),[goldenRow],{redact:reportRedact,allowlist})
   const branchPlan=branch.find(row=>row.method===goldenRow.method&&row.path===goldenRow.path)
-  const goldenExact=branchPlan?.status===200&&branchPlan.response?.kind==='json'&&isDeepStrictEqual(branchPlan.response.value,golden)
-  logs.push('Golden полный JSON без флагов (baseline 2f8e6ee, фиксированное время): точное равенство='+goldenExact+'; диагностические отличия='+JSON.stringify(goldenComparison))
+  const goldenExact=branchPlan?.status===200&&branchPlan.response?.kind==='json'&&goldenComparison.compared===1&&!goldenComparison.missing.length&&!goldenComparison.different.length
+  logs.push('Golden полный JSON без флагов (baseline 2f8e6ee, фиксированное время): совпадение с allowlist='+goldenExact+'; диагностические отличия='+JSON.stringify(goldenComparison))
   evidence.contentCompared=bodies.compared>=25&&!bodies.missing.length&&!bodies.different.length
   const comparison=compareOldSchemaHttp(branch,oldHttp)
   logs.push('Сопоставление HTTP статусов и ok/success: '+JSON.stringify(comparison)+'; пропуски не являются PASS')
@@ -194,14 +194,15 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   // confirmed stops and planning instant come from this server's own plan.
   for(const [label,target,prefix] of [['old',url,'v16probe'],...(newTablesUrl?[['new',newTablesUrl,'v16']]:[])]) {
    const selectedIds=[`${prefix}-order`,`${prefix}-cache`],vehicleId=`${prefix}-vehicle`
-   const planBody={source:'both',selectedIds,vehicleId}
+   // One completed order leaves the independently selected cache load for continuation.
+   const planBody={source:'orders',selectedIds:[`${prefix}-order`],vehicleId,horizonHours:168}
    let recalcBody
    const rows=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,DATABASE_URL:target,DIRECT_URL:target,ROUTE_LEG_RECALC:'1'},prefix,password,full:false,checks:[
     {method:'POST',path:'/api/logist/routing/plan',body:planBody},
     {method:'POST',path:'/api/logist/routing/recalculate',body:results=>{
      const value=results.find(x=>x.path==='/api/logist/routing/plan')?.response?.value
      const currentPlan=value?.perVehicle?.[0]?.recommended
-     recalcBody={selectedIds,vehicleId,planStartAt:value?.planStartAt,planOptions:{source:'both'},currentPlan,confirmedLegs:Array.from({length:(currentPlan?.stops??[]).filter(stop=>stop.kind==='unload').length},(_,index)=>index+1),rejectedIds:[]}
+     recalcBody={selectedIds,vehicleId,planStartAt:value?.planStartAt,planOptions:{source:'both',horizonHours:168},currentPlan,confirmedLegs:Array.from({length:(currentPlan?.stops??[]).filter(stop=>stop.kind==='unload').length},(_,index)=>index+1),rejectedIds:[]}
      return recalcBody
     }}]})
    const attempt=rows.find(x=>x.path==='/api/logist/routing/recalculate')

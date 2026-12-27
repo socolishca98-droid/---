@@ -1,0 +1,390 @@
+{
+  "json": [
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.fuelLiters"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.fuelPricePerL"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.fuelConsumptionPer100"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.fuelConsumptionEstimated"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.fuelCapacityKg"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.driverPayKind"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.maintenancePerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.fuelPricePerL"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.maintenancePerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.combinedPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.tiresPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.tollsPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.otherPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.fixedPerDay"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.gaps"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay.kind"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay.perShift"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay.perKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay.perHour"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay.perTrip"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.driverPay.basePerShift"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.gaps[*].article"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.gaps[*].reason"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.gaps[*].estimateRub"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.economics.appliedCost.gaps[*].inNet"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.orderRevenues[*].basis"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.orderRevenues[*].rateAmount"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.orderRevenues[*].source"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.orderRevenues[*].status"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.segments[*].fuelLiters"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].recommended.segments[*].weightKg"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.fuelLiters"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.fuelPricePerL"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.fuelConsumptionPer100"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.fuelConsumptionEstimated"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.fuelCapacityKg"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.driverPayKind"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.maintenancePerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.fuelPricePerL"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.maintenancePerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.combinedPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.tiresPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.tollsPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.otherPerKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.fixedPerDay"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.gaps"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay.kind"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay.perShift"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay.perKm"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay.perHour"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay.perTrip"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.driverPay.basePerShift"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.gaps[*].article"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.gaps[*].reason"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.gaps[*].estimateRub"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].economics.appliedCost.gaps[*].inNet"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].orderRevenues[*].basis"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].orderRevenues[*].rateAmount"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].orderRevenues[*].source"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].orderRevenues[*].status"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].segments[*].fuelLiters"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].variants[*].segments[*].weightKg"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.fuelLiters"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.fuelPricePerL"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.fuelConsumptionPer100"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.fuelConsumptionEstimated"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.fuelCapacityKg"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.driverPayKind"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.maintenancePerKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.fuelPricePerL"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.maintenancePerKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.combinedPerKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.tiresPerKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.tollsPerKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.otherPerKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.fixedPerDay"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.gaps"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay.kind"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay.perShift"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay.perKm"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay.perHour"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay.perTrip"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.driverPay.basePerShift"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.gaps[*].article"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.gaps[*].reason"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.gaps[*].estimateRub"
+    },
+    {
+      "request": "POST /api/routes/estimate",
+      "path": "$.plan.economics.appliedCost.gaps[*].inNet"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.summary.incomplete"
+    },
+    {
+      "request": "POST /api/logist/routing/plan",
+      "path": "$.perVehicle[*].stats.insertionBeamDiagnostic"
+    }
+  ],
+  "html": [
+    {
+      "request": "GET /lm/routes/assistant",
+      "kind": "contactable-checkbox-unchecked-v1"
+    }
+  ]
+}

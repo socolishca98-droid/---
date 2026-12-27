@@ -1058,6 +1058,14 @@ describe("контакт связанного клиента в списке з�
     for (const response of [list, detail, patch, history]) expect(response.status).toBe(200)
     const listRoute = (await jsonOf(list)).routes.find((route: any) => route.id === world.routeA)
     const historyRoute = (await jsonOf(history)).routes.find((route: any) => route.id === world.routeA)
+    const historyById = new Map(historyRoute.orders.map((order: any) => [order.id, order])) as Map<string, any>
+    expect(historyById.get(ownOrder).client.phone).toBe("+70000000111")
+    expect(historyById.get(foreignOrder).client.phone).toBeNull()
+    for (const [id, expected] of [[ownOrder, "+70000000111"], [foreignOrder, ""]] as const) {
+      const fromCache = await takeFromCachePost(makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId: id } }))
+      expect(fromCache.status).toBe(200)
+      expect((await jsonOf(fromCache)).order.clientContact).toBe(expected)
+    }
     for (const orders of [listRoute.orders, (await jsonOf(detail)).route.orders, (await jsonOf(patch)).route.orders, historyRoute.orders]) {
       const byId = new Map(orders.map((order: any) => [order.id, order])) as Map<string, any>
       expect(byId.get(ownOrder).clientContact).toBe("+70000000111")

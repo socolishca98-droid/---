@@ -190,7 +190,11 @@ export function serializePlan(plan: RoutePlan) {
 }
 
 /** Одна машина в ответе: рекомендация, варианты для экрана и счёт найденного. */
-export function serializeVehiclePlan(item: PlanResult, strategy?: import("./economic-strategy").EconomicStrategy) {
+export function serializeVehiclePlan(item: PlanResult, strategy?: import("./economic-strategy").EconomicStrategy, legacyStats = false) {
+  // The insertion search is unchanged. Keep its diagnostic available as an
+  // additive field, without inserting a new element into the legacy array.
+  const beam = legacyStats ? item.stats.truncations?.filter(message => message.startsWith("вставки beam:")) ?? [] : []
+  const stats = beam.length ? { ...item.stats, truncations: item.stats.truncations.filter(message => !message.startsWith("вставки beam:")), insertionBeamDiagnostic: beam.join("\n") } : item.stats
   return {
     vehicleId: item.vehicleId,
     ...(strategy ? { economicStrategy: strategy } : {}),
@@ -208,7 +212,7 @@ export function serializeVehiclePlan(item: PlanResult, strategy?: import("./econ
      * не бесплатная перевозка, а неизвестная.
      */
     unpriced: item.unpriced,
-    stats: item.stats,
+    stats,
   }
 }
 
@@ -257,7 +261,7 @@ export function planResponse(result: OptimizerOutput, options: { includeEconomic
     ok: true as const,
     organisationId: result.plan.organisationId,
     stats: result.plan.stats,
-    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, options.includeEconomicStrategy === false ? undefined : result.economicStrategies?.[item.vehicleId])),
+    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, options.includeEconomicStrategy === false ? undefined : result.economicStrategies?.[item.vehicleId], options.includeEconomicStrategy === false)),
     // Проверка независимым валидатором — в ответе, а не «в логах»: если правило
     // нарушено, это видно и API, и экрану.
     validations: result.plan.validations.map((entry) => ({

@@ -22,3 +22,10 @@ test('HTTP projection suppresses strategy unless a new flag or parameter is pres
   assert.deepEqual(planResponse(result,{includeEconomicStrategy:true}).perVehicle[0].economicStrategy,strategy)
  } finally {for(const [i,key] of keys.entries())saved[i]===undefined?delete process.env[key]:process.env[key]=saved[i]}
 })
+
+test('legacy output preserves truncation order and exposes beam diagnostic separately without changing source',()=>{
+ const stats={truncations:['старое первое','вставки beam: основ 1/8','старое последнее']}; const vehicle={vehicleId:'v',organisationId:'o',recommended:null,variants:[],rejected:[],unpriced:[],stats}
+ const legacy=serializeVehiclePlan(vehicle,undefined,true),modern=serializeVehiclePlan(vehicle)
+ assert.deepEqual(legacy.stats.truncations,['старое первое','старое последнее']);assert.equal(legacy.stats.insertionBeamDiagnostic,'вставки beam: основ 1/8')
+ assert.deepEqual(modern.stats.truncations,stats.truncations);assert.deepEqual(stats.truncations,['старое первое','вставки beam: основ 1/8','старое последнее'])
+})

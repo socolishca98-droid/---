@@ -52,3 +52,9 @@ test('call to linked order uses only its tenant Client contact',async()=>{
  state.org='A';manual.client={organizationId:'A',phone:'+70000000002'};imported.client={organizationId:'B',phone:'+70000000003'}
  try{assert.equal((await call(request({orderId:'order-own',outcome:'unanswered'}))).body.contactPhone,'+70000000002');assert.equal(state.record.contactPhone,'+70000000002');assert.equal((await call(request({orderId:'order-imported',outcome:'unanswered'}))).body.contactPhone,null)}finally{delete manual.client;delete imported.client}
 })
+
+test('historical order call reveals only matching phone of linked tenant Client',async()=>{
+ state.org='A';manual.client={organizationId:'A',phone:'+70000000001'}
+ const req={url:'https://example.invalid/api?refKind=order&refId=order-own'}
+ try{assert.equal((await history(req)).body.calls[0].contactPhone,'+70000000001');manual.client.phone='+70000000002';assert.equal((await history(req)).body.calls[0].contactPhone,null);manual.client.organizationId='B';manual.client.phone='+70000000001';assert.equal((await history(req)).body.calls[0].contactPhone,null)}finally{delete manual.client}
+})

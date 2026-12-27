@@ -179,3 +179,25 @@ test('11A accepts only documented 503 and golden fixture keeps full JSON fields'
  const mutated=structuredClone(fixture);mutated.extraGoldenField=true
  assert.equal(compareHttpBodies([row(mutated)],[row(fixture)]).different.length,1)
 })
+
+test('v20 allowlist admits only documented extra object fields; old data, types and arrays stay strict', async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'POST',path:'/plan',status:200,response:{kind:'json',value}})
+ const allowlist={json:[{request:'POST /plan',path:'$.extra'},{request:'POST /plan',path:'$.extra.known'}],html:[]}
+ const cmp=(a,b)=>compareHttpBodies([r(a)],[r(b)],{allowlist}).different
+ const base={price:7,ordered:[1,2],obj:{required:true}}
+ assert.equal(cmp({...base,extra:{known:1}},base).length,0)
+ for(const a of [{...base,unlisted:1},{...base,extra:{known:1,unknown:2}},{...base,price:8},{...base,price:'7'},{...base,ordered:[2,1]},{price:7,ordered:[1,2],obj:{}}])assert.equal(cmp(a,base).length,1)
+ assert.equal(cmp({items:[{id:'B'},{id:'A'}]},{items:[{id:'A'},{id:'B'}]}).length,1)
+ assert.equal(compareHttpBodies([{...r({...base,extra:{known:1}}),path:'/other'}],[{...r(base),path:'/other'}],{allowlist}).different.length,1)
+})
+test('v20 exact unchecked contact control is the only approved HTML addition',async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'GET',path:'/lm/routes/assistant',status:200,response:{kind:'html',value}})
+ const label='<label class="m-3 block text-sm"><input type="checkbox"/> Только грузы с подтверждённым доступным контактом</label>'
+ const base='<main><p>Текст</p></main>',branch=base.replace('<p>',label+'<p>')
+ const allowlist={json:[],html:[{request:'GET /lm/routes/assistant',kind:'contactable-checkbox-unchecked-v1'}]}
+ const cmp=(a,b)=>compareHttpBodies([r(a)],[r(b)],{allowlist}).different.length
+ assert.equal(cmp(branch,base),0);assert.equal(cmp(branch.replace('type="checkbox"','type="checkbox" checked=""'),base),1)
+ assert.equal(cmp(branch.replace('m-3','m-4'),base),1);assert.equal(cmp(branch.replace('Текст','Иной текст'),base),1);assert.equal(cmp(branch+label,base),1)
+})

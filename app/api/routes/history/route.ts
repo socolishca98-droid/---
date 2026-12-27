@@ -146,6 +146,7 @@ export async function GET(request: NextRequest) {
       .map((route) => {
         const orders = historyOrdersInOrder(route as unknown as HistoryRoute).map((order) => {
           const payment = orderPaymentState(annotate(order), now)
+          const client = (order as unknown as { client?: Record<string, unknown> | null }).client
           return {
             id: order.id,
             routeSequence: (order as { routeSequence?: number | null }).routeSequence ?? null,
@@ -158,7 +159,7 @@ export async function GET(request: NextRequest) {
             statusLabel: orderStatusLabel(order.status),
             clientName: order.clientName,
             clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order as HistoryOrder & { source?: string | null; atiCacheId?: string | null }),
-            client: (order as { client?: unknown }).client ?? null,
+            client: client ? { ...client, phone: linkedPhones.get(order.id) ?? null } : null,
             price: (order as { price?: number | null }).price ?? null,
             agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,
             payment,
