@@ -45,7 +45,9 @@ test('v17 content comparison preserves array order and detects missing and diffe
  assert.deepEqual(compareHttpBodies([r({id:'a',createdAt:'x',items:[1,2],n:3})],[r({id:'b',createdAt:'y',n:3,items:[1,2]})]),{compared:1,missing:[],different:[]})
  assert.equal(compareHttpBodies([r({items:[2,1]})],[r({items:[1,2]})]).different.length,1)
  assert.deepEqual(compareHttpBodies([],[r({})]).missing,['POST /plan'])
- assert.doesNotMatch(JSON.stringify(compareHttpBodies([r({token:'secret',value:'secret'})],[r({token:'other',value:'other'})])),/secret|other/)
+ // v18 requires visible differences; pass the same kind of redactor as the report.
+ const redactor=x=>x.replace(/secret|other/g,'[REDACTED]')
+ assert.doesNotMatch(JSON.stringify(compareHttpBodies([r({token:'secret',value:'secret'})],[r({token:'other',value:'other'})],{redact:redactor})),/secret|other/)
 })
 test('v17 paired targets reject wrong database, different service and production before probes',async()=>{
  for(const pair of [
@@ -54,4 +56,27 @@ test('v17 paired targets reject wrong database, different service and production
   {url,baselineUrl:baselineUrl.replace('fakepassword','other')},
   {url:baselineUrl,baselineUrl:url},
  ]){let touched=false;const result=await runOldSchema({...pair,env:{NODE_ENV:'test'},probe:async()=>{touched=true},runner:async()=>{touched=true}});assert.equal(result.error,'scratch_oldschema_local_only');assert.equal(touched,false)}
+})
+test('v18 JSON comparator retains field existence and reports all paths and values',async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'POST',path:'/plan',status:200,response:{kind:'json',value}})
+ const result=compareHttpBodies([r({extra:1,createdAt:'now',price:7})],[r({price:8})])
+ assert.equal(result.different.length,1)
+ assert.deepEqual(result.different[0].diffs.map(d=>[d.path,d.kind]),[['$.createdAt','поле только в ветке'],['$.extra','поле только в ветке'],['$.price','значения различаются']])
+ assert.equal(result.different[0].diffs[2].branch.value,'7');assert.equal(result.different[0].diffs[2].baseline.value,'8')
+})
+test('v18 detects inconsistent repeated identifiers',async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'POST',path:'/plan',status:200,response:{kind:'json',value}})
+ assert.equal(compareHttpBodies([r({id:'A',orderId:'A'})],[r({id:'B',orderId:'B'})]).different.length,0)
+ assert.equal(compareHttpBodies([r({id:'A',orderId:'A'})],[r({id:'B',orderId:'C'})]).different[0].diffs[0].kind,'нарушено соответствие id')
+})
+test('v18 HTML ignores chunks and Flight but retains text and static link count',async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'GET',path:'/lm',status:200,response:{kind:'html',value}})
+ const x='<head><script src="/_next/static/aaaa.js"></script></head><main>Привет</main><script>self.__next_f.push("secret")</script>'
+ const y='<head><script src="/_next/static/bbbb.js"></script></head><main>Привет</main><script>self.__next_f.push("other")</script>'
+ assert.equal(compareHttpBodies([r(x)],[r(y)]).different.length,0)
+ assert.equal(compareHttpBodies([r(x)],[r(y.replace('Привет','Пока'))]).different.length,1)
+ assert.equal(compareHttpBodies([r(x)],[r(y.replace('/_next/static/bbbb.js','/other.js'))]).different.length,1)
 })

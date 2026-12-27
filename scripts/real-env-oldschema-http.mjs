@@ -67,35 +67,61 @@ export function compareOldSchemaHttp(branch,baseline) {
  return {regression,missing,compared:[...old.keys()].filter(k=>current.has(k)&&old.get(k).status&&current.get(k).status).length}
 }
 
-// No array sorting: route and plan order can be meaningful. Never emit bodies or
-// credentials. HTML is compared without removing potentially semantic markup.
-export const volatileFields=['id','createdAt','updatedAt','csrfToken','token','accessToken','refreshToken','password','passwordHash','passwordSalt','planTimeMs','durationMs']
+// Volatile values are replaced, not removed: a missing field remains visible.
+export const volatileFields=['createdAt','updatedAt','csrfToken','token','accessToken','refreshToken','password','passwordHash','passwordSalt','planTimeMs','durationMs']
+const volatile=new Set(volatileFields)
+const identifier=k=>k==='id'||/Id$/.test(k)||/Ids$/.test(k)
 export function normalizeHttpBody(value) {
  if(Array.isArray(value))return value.map(normalizeHttpBody)
- if(value && typeof value==='object')return Object.fromEntries(Object.keys(value).sort().filter(k=>!volatileFields.includes(k)).map(k=>[k,normalizeHttpBody(value[k])]))
+ if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,volatile.has(k)?'[переменное значение]':normalizeHttpBody(value[k])]))
  return value
 }
-const visibleDiffKeys=new Set(['success','ok','plan','summary','economics','status','price','agreedPrice','revenue','knownCostRub','netCommittedRub','totalKm','orders','routes','operations','warnings','blockers','items','count','found','type','kind','message','error','code','from','to'])
-function firstBodyDifference(a,b,path='$') {
- if(JSON.stringify(a)===JSON.stringify(b))return null
- if(Array.isArray(a)&&Array.isArray(b)) {
-  for(let i=0;i<Math.max(a.length,b.length);i++){const found=firstBodyDifference(a[i],b[i],`${path}[${i}]`);if(found)return found}
- } else if(a&&b&&typeof a==='object'&&typeof b==='object') {
-  for(const key of [...new Set([...Object.keys(a),...Object.keys(b)])].sort()){const found=firstBodyDifference(a[key],b[key],`${path}.${visibleDiffKeys.has(key)?key:'[поле]'}`);if(found)return found}
- }
- const kind=v=>v===undefined?'нет поля':v===null?'null':Array.isArray(v)?'массив':typeof v
- return `${path}: ветка=${kind(a)}, baseline=${kind(b)} (значения скрыты)`
+const typeOf=v=>v===undefined?'отсутствует':v===null?'null':Array.isArray(v)?'array':typeof v
+const preview=(value,redact)=>{if(value===undefined)return '[отсутствует]';const text=JSON.stringify(value);return redact(text===undefined?String(value):text).slice(0,200)}
+const entityDecode=s=>s.replace(/&#(?:x([\da-f]+)|(\d+));/gi,(_,hex,dec)=>{const code=parseInt(hex||dec,hex?16:10);return Number.isFinite(code)&&code>=0&&code<=0x10ffff?String.fromCodePoint(code):'�'})
+ .replace(/&(?:nbsp|amp|lt|gt|quot|apos);/gi,x=>({'&nbsp;':' ','&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"})[x.toLowerCase()]??x)
+// Best-effort HTML text extraction, not a browser or CSS visibility check.
+// Script/style/head blocks (including RSC/Flight) are removed. Only the count
+// of /_next/static/ src/href attributes is compared, never their build hashes.
+export function normalizeHtml(html) {
+ const staticCount=[...String(html).matchAll(/\b(?:src|href)\s*=\s*["']([^"']*)["']/gi)].filter(m=>/\/_next\/static\//.test(m[1])).length
+ const text=entityDecode(String(html).replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim()
+ return {text,staticCount}
 }
-export function compareHttpBodies(branch,baseline) {
- const key=x=>x.method+' '+x.path, a=new Map(branch.filter(x=>x.method!=='СКИП').map(x=>[key(x),x])), b=new Map(baseline.filter(x=>x.method!=='СКИП').map(x=>[key(x),x]))
+function jsonDifferences(branch,baseline,redact) {
+ const diffs=[],forward=new Map(),reverse=new Map()
+ const add=(path,kind,a,b)=>diffs.push({path,kind,branch:{type:typeOf(a),value:preview(a,redact)},baseline:{type:typeOf(b),value:preview(b,redact)}})
+ const walk=(a,b,path,key='',idContext=false)=>{
+  if(a===undefined||b===undefined){if(a!==b)add(path,a===undefined?'поле только в baseline':'поле только в ветке',a,b);return}
+  if(typeOf(a)!==typeOf(b)){add(path,'разные типы',a,b);return}
+  if(volatile.has(key))return
+  if((identifier(key)||idContext)&&(typeof a==='string'||typeof a==='number')){
+   const ak=typeof a+':'+a,bk=typeof b+':'+b
+   if((forward.has(ak)&&forward.get(ak)!==bk)||(reverse.has(bk)&&reverse.get(bk)!==ak))add(path,'нарушено соответствие id',a,b)
+   else {forward.set(ak,bk);reverse.set(bk,ak)}
+   return
+  }
+  if(Array.isArray(a)){for(let i=0;i<Math.max(a.length,b.length);i++)walk(a[i],b[i],`${path}[${i}]`,'',idContext||/Ids$/.test(key));return}
+  if(a&&typeof a==='object'){
+   for(const name of [...new Set([...Object.keys(a),...Object.keys(b)])].sort())walk(a[name],b[name],`${path}.${name}`,name)
+   return
+  }
+  if(!Object.is(a,b))add(path,'значения различаются',a,b)
+ }
+ walk(branch,baseline,'$')
+ return diffs
+}
+export function compareHttpBodies(branch,baseline,{redact=x=>String(x)}={}) {
+ const key=x=>x.method+' '+x.path,a=new Map(branch.filter(x=>x.method!=='СКИП').map(x=>[key(x),x])),b=new Map(baseline.filter(x=>x.method!=='СКИП').map(x=>[key(x),x]))
  const missing=[],different=[];let compared=0
  for(const name of new Set([...a.keys(),...b.keys()])) {
   const x=a.get(name),y=b.get(name);if(!x?.status||!y?.status||!x.response||!y.response){missing.push(name);continue}
   compared++
-  if(x.status!==y.status||x.response.kind!==y.response.kind){different.push({request:name,fragment:'[различается статус или тип ответа]'});continue}
-  const xx=x.response.kind==='json'?normalizeHttpBody(x.response.value):x.response.value
-  const yy=y.response.kind==='json'?normalizeHttpBody(y.response.value):y.response.value
-  if(JSON.stringify(xx)!==JSON.stringify(yy))different.push({request:name,fragment:x.response.kind==='html'?'HTML различается; значения скрыты':firstBodyDifference(xx,yy)})
+  if(x.status!==y.status||x.response.kind!==y.response.kind){different.push({request:name,diffs:[{path:'$response',kind:'разные типы или статус',branch:{type:x.response.kind,value:String(x.status)},baseline:{type:y.response.kind,value:String(y.status)}}]});continue}
+  let diffs
+  if(x.response.kind==='html') {const xx=normalizeHtml(x.response.value),yy=normalizeHtml(y.response.value);diffs=jsonDifferences(xx,yy,redact)}
+  else diffs=jsonDifferences(x.response.value,y.response.value,redact)
+  if(diffs.length)different.push({request:name,diffs})
  }
  return {compared,missing,different}
 }

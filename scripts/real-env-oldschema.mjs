@@ -87,8 +87,9 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
   const oldHttp=await exerciseOldSchemaHttp({root:baseline,env:{...appEnv,DATABASE_URL:baselineUrl,DIRECT_URL:baselineUrl},prefix:'v16',password})
   logs.push('HTTP baseline:\n'+oldHttp.map(format).join('\n'))
   evidence.separateDatabases=true
-  const bodies=compareHttpBodies(branch,oldHttp)
-  logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; порядок массивов сохраняется; HTML сравнивается без нормализации.')
+  const reportRedact=x=>redact(String(x)).split(secret).join('[REDACTED]').split(password).join('[REDACTED]')
+  const bodies=compareHttpBodies(branch,oldHttp,{redact:reportRedact})
+  logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; имена ключей сохраняются; id сопоставляются по первому появлению с проверкой ссылок; порядок массивов сохраняется. HTML: text без head/script/style/комментариев и нормализованные пробелы; сравнивается число src/href на /_next/static/, а не хеши, buildId, nonce, dpl и RSC/Flight.')
   logs.push('Сопоставление тел: '+JSON.stringify(bodies))
   evidence.contentCompared=bodies.compared>=25&&!bodies.missing.length&&!bodies.different.length
   const comparison=compareOldSchemaHttp(branch,oldHttp)
