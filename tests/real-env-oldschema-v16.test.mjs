@@ -112,3 +112,28 @@ test('HTTP probe serializes JSON login and sends CSV raw',async()=>{
  assert.equal(requestPayload({email:'fixture@example.invalid',password:'fixture'}),' {"email":"fixture@example.invalid","password":"fixture"}'.trim())
  assert.equal(requestPayload('откуда;куда\nA;B','text/csv'),'откуда;куда\nA;B')
 })
+
+test('HTTP helper executes login and CSV requests with no network',async()=>{
+ const {exerciseOldSchemaHttp}=await import('../scripts/real-env-oldschema-http.mjs')
+ const requests=[];let killed=false
+ const server={exitCode:null,on(){},kill(){killed=true;this.exitCode=0}}
+ const response=data=>({status:200,headers:{get:()=> 'application/json',getSetCookie:()=>[]},json:async()=>data})
+ const fetchImpl=async(address,options)=>{
+  const u=new URL(address);requests.push({path:u.pathname,...options})
+  if(u.pathname==='/api/auth/csrf')return response({csrfToken:'fake-csrf'})
+  if(u.pathname==='/api/auth/login')return response({success:true})
+  return response({ok:true})
+ }
+ const csv='откуда;куда\nA;B'
+ const result=await exerciseOldSchemaHttp({root:process.cwd(),env:{DATABASE_URL:url,DIRECT_URL:url},prefix:'v16',password:'dummy',port:12345,full:false,checks:[{method:'POST',path:'/csv',body:csv,contentType:'text/csv'}],spawnProcess:()=>server,fetchImpl})
+ assert.equal(killed,true);assert.equal(result.find(x=>x.path==='/api/auth/login').status,200);assert.equal(result.find(x=>x.path==='/csv').status,200)
+ const login=requests.find(x=>x.path==='/api/auth/login');assert.equal(login.headers['content-type'],'application/json');assert.deepEqual(JSON.parse(login.body),{email:'v16@example.invalid',password:'dummy'});assert.equal(login.headers['x-csrf-token'],'fake-csrf')
+ const post=requests.find(x=>x.path==='/csv');assert.equal(post.headers['content-type'],'text/csv');assert.equal(post.body,csv)
+})
+test('old 503 is accepted only for documented protective errors',async()=>{
+ const {validOldFlagResponse}=await import('../scripts/real-env-oldschema.mjs')
+ assert.equal(validOldFlagResponse('ROUTE_MANUAL_ORDER_CONTACTS',{executed:true,status:503,code:'manual_contacts_unavailable'}),true)
+ assert.equal(validOldFlagResponse('ROUTE_MANUAL_IMPORT_STORE',{executed:true,status:503,code:'manual_import_unavailable'}),true)
+ for(const old of [{executed:true,status:503},{executed:true,status:500,code:'manual_contacts_unavailable'},{executed:true,status:503,code:'unexpected'},{executed:false,status:503,code:'manual_contacts_unavailable'}])assert.equal(validOldFlagResponse('ROUTE_MANUAL_ORDER_CONTACTS',old),false)
+ assert.equal(validOldFlagResponse('ROUTE_RATE_ESTIMATE',{executed:true,status:503,code:'manual_contacts_unavailable'}),false)
+})

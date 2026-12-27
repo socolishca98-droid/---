@@ -132,7 +132,7 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
     {method:'GET',path:'/api/orders/v16flags-order/manual-contact'},
     {method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16flags-order'],contactableOnly:true,vehicleId:'v16flags-vehicle'}}]})
   logs.push('HTTP с ROUTE_MANUAL_ORDER_CONTACTS=1:\n'+manual.map(format).join('\n'))
-  const oldContact=manual.find(r=>r.path.endsWith('/manual-contact'));if(oldContact&&newContact){newContact.proof&&=Number(newCounts?.contacts)>0;flagMatrix.set('ROUTE_MANUAL_ORDER_CONTACTS',{name:'ROUTE_MANUAL_ORDER_CONTACTS',old:{executed:!!oldContact.status,status:oldContact.status},new:newContact})}
+  const oldContact=manual.find(r=>r.path.endsWith('/manual-contact'));if(oldContact&&newContact){newContact.proof&&=Number(newCounts?.contacts)>0;flagMatrix.set('ROUTE_MANUAL_ORDER_CONTACTS',{name:'ROUTE_MANUAL_ORDER_CONTACTS',old:{executed:!!oldContact.status,status:oldContact.status,code:oldContact.code},new:newContact})}
   const oldDay=new Date(Date.parse(fixtureNow)+3*86400000).toISOString().slice(0,10)
   const oldCsv=`откуда;куда;дата погрузки с;вес т;ставка ₽;внешний номер\nЯрославль;Нижний Новгород;${oldDay};4;75000;v18-import-1`
   const oldImport=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_IMPORT:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/manual-import',body:oldCsv,contentType:'text/csv'}]})
@@ -141,7 +141,7 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   if(oldImportPost&&newImport){const body=oldImportPost.response?.value;const oldProof=oldImportPost.status===200&&body?.ok===true&&Array.isArray(body.accepted)&&body.accepted.length>0;if(oldProof)flagMatrix.set('ROUTE_MANUAL_IMPORT',{name:'ROUTE_MANUAL_IMPORT',old:{executed:true,status:oldImportPost.status},new:newImport})}
   const stored=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_MANUAL_IMPORT:'1',ROUTE_MANUAL_IMPORT_STORE:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/manual-import',body:oldCsv,contentType:'text/csv'},{method:'GET',path:'/api/logist/routing/manual-import'}]})
   logs.push('HTTP с ROUTE_MANUAL_IMPORT=1, ROUTE_MANUAL_IMPORT_STORE=1:\n'+stored.map(format).join('\n'))
-  const oldStore=stored.find(r=>r.path.endsWith('/manual-import'));if(oldStore&&newImport){newImport.proof&&=Number(newCounts?.imports)>0;flagMatrix.set('ROUTE_MANUAL_IMPORT_STORE',{name:'ROUTE_MANUAL_IMPORT_STORE',old:{executed:!!oldStore.status,status:oldStore.status},new:newImport})}
+  const oldStore=stored.find(r=>r.path.endsWith('/manual-import'));if(oldStore&&newImport){newImport.proof&&=Number(newCounts?.imports)>0;flagMatrix.set('ROUTE_MANUAL_IMPORT_STORE',{name:'ROUTE_MANUAL_IMPORT_STORE',old:{executed:!!oldStore.status,status:oldStore.status,code:oldStore.code},new:newImport})}
   const discovery=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ROUTE_PRELIMINARY_MODE:'1',ATI_BOARDS_OBSERVATIONS:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'ati',selectedIds:['v16flags-cache'],candidateScope:'ORG_CACHE_DISCOVERY',preliminaryMode:true}}]})
   logs.push('HTTP discovery/observations в production NODE_ENV:\n'+discovery.map(format).join('\n'))
   const probeSeed=await seed('v16probe');if(probeSeed.code)throw Error('Тестовые данные отдельных флагов: FAIL (seed не завершился)')
@@ -178,7 +178,7 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
    logs.push('Build/HTTP '+flag+'=1 (браузер и гидратация не проверены):\n'+publicHttp.map(format).join('\n'))
   }
   evidence.flags=[...flagMatrix.values()]
-  evidence.flagPathsOld=V18_SERVER_FLAGS.every(name=>{const row=flagMatrix.get(name);return row?.old?.executed===true&&Number.isInteger(row.old.status)&&row.old.status>=100&&row.old.status<500})
+  evidence.flagPathsOld=V18_SERVER_FLAGS.every(name=>{const row=flagMatrix.get(name);return validOldFlagResponse(name,row?.old)})
   evidence.flagPathsNew=V18_SERVER_FLAGS.every(name=>{const row=flagMatrix.get(name);return row?.new?.executed===true&&(row.new.proof===true||(typeof row.new.reason==='string'&&row.new.reason.trim().length>0))})
   logs.push('Собранные признаки флагов: '+JSON.stringify(evidence.flags))
   logs.push('НЕ ВЫПОЛНЕНО: матрица реальных путей каждого флага на старой и новой схеме, неблокирующая запись observations и браузерное поведение. Неподтверждённые условия не считаются PASS.')
@@ -192,6 +192,11 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
  return {ok:verdict.ok,report}
 }
 export const V18_SERVER_FLAGS=['ATI_BOARDS_OBSERVATIONS','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS']
+export function validOldFlagResponse(flag,old) {
+ if(old?.executed!==true||!Number.isInteger(old.status))return false
+ if(old.status>=100&&old.status<500)return true
+ return old.status===503&&((flag==='ROUTE_MANUAL_ORDER_CONTACTS'&&old.code==='manual_contacts_unavailable')||(flag==='ROUTE_MANUAL_IMPORT_STORE'&&['manual_import_unavailable','manual_store_unavailable'].includes(old.code)))
+}
 export function oldSchemaVerdict(evidence={}) {
  const names=['separateDatabases','contentCompared','flagPathsOld','flagPathsNew','observationFallback']
  const failed=names.filter(name=>evidence[name]!==true), limitations=[]
@@ -200,7 +205,7 @@ export function oldSchemaVerdict(evidence={}) {
   const rows=flags.filter(item=>item?.name===flag)
   if(rows.length!==1){failed.push('flag:'+flag);continue}
   const row=rows[0]
-  if(row.old?.executed!==true||!Number.isInteger(row.old.status)||row.old.status<100||row.old.status>=500){failed.push('old:'+flag);continue}
+  if(!validOldFlagResponse(flag,row.old)){failed.push('old:'+flag);continue}
   if(row.new?.executed!==true){failed.push('new:'+flag);continue}
   if(row.new.proof!==true){if(typeof row.new.reason==='string'&&row.new.reason.trim())limitations.push(flag+': '+row.new.reason.trim());else failed.push('proof:'+flag)}
  }

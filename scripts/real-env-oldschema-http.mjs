@@ -3,22 +3,22 @@ import {spawn} from 'node:child_process'
 import path from 'node:path'
 import {createServer} from 'node:net'
 export const requestPayload=(body,contentType='application/json')=>contentType==='text/csv'?body:JSON.stringify(body)
-export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[]}) {
+export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[],spawnProcess=spawn,fetchImpl=fetch}) {
  const target=new URL(env.DATABASE_URL)
  if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||!['/scratch_old_base','/scratch_old_branch','/scratch_new_tables'].includes(target.pathname)||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
  port ??= await new Promise((resolve,reject)=>{const socket=createServer();socket.once('error',reject);socket.listen(0,'127.0.0.1',()=>{const selected=socket.address().port;socket.close(error=>error?reject(error):resolve(selected))})})
- const results=[],origin=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:root,env,stdio:'ignore'})
+ const results=[],origin=`http://127.0.0.1:${port}`,server=spawnProcess(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:root,env,stdio:'ignore'})
  let serverError=false;server.on('error',()=>{serverError=true})
  try {
   let ready=false
-  for(let i=0;i<45;i++){if(serverError||server.exitCode!==null)break;try{await fetch(origin+'/login',{redirect:'manual',signal:AbortSignal.timeout(1000)});ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
+  for(let i=0;i<45;i++){if(serverError||server.exitCode!==null)break;try{await fetchImpl(origin+'/login',{redirect:'manual',signal:AbortSignal.timeout(1000)});ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
   if(!ready)return [{method:'START',path:'/login',status:0,error:'сервер не запустился'}]
   let csrf='',cookies=new Map()
   const request=async(method,pathname,body,reportPath=pathname,contentType='application/json')=>{
    const headers={};if(cookies.size)headers.cookie=[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
    if(body!==undefined){headers['content-type']=contentType;headers['x-csrf-token']=csrf}
    try {
-    const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:requestPayload(body,contentType)}:{}),signal:AbortSignal.timeout(30000)})
+    const res=await fetchImpl(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:requestPayload(body,contentType)}:{}),signal:AbortSignal.timeout(30000)})
     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
     let data={},bodyText='';const responseType=res.headers.get('content-type')??'';if(responseType.includes('application/json'))data=await res.json();else bodyText=await res.text()
     const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.message:typeof data.code==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.code:''
