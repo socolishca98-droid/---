@@ -2,12 +2,13 @@
 // It intentionally reports FAIL until the complete baseline/flag/mutation HTTP
 // matrix is implemented. Never use this script against an existing database.
 import {randomBytes} from 'node:crypto'
+import {isDeepStrictEqual} from 'node:util'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync,readdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import pg from 'pg'
-import {exerciseOldSchemaHttp,compareOldSchemaHttp,compareHttpBodies,volatileFields} from './real-env-oldschema-http.mjs'
+import {exerciseOldSchemaHttp,compareOldSchemaHttp,compareHttpBodies,volatileFields,expectedHttpStatus} from './real-env-oldschema-http.mjs'
 import {ROOT,buildObjects,dropBuildSql,makeRedactor,postgresSchema,scrubEnv,spawnRunner,validateTarget} from './real-env-verify.mjs'
 
 export function validateOldSchemaTarget(raw,env={}) {
@@ -101,17 +102,23 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
   evidence.separateDatabases=true
   const reportRedact=x=>redact(String(x)).split(secret).join('[REDACTED]').split(password).join('[REDACTED]')
   const bodies=compareHttpBodies(branch,oldHttp,{redact:reportRedact})
-  logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; имена ключей сохраняются; id сопоставляются по первому появлению с проверкой ссылок; порядок массивов сохраняется. HTML: text без head/script/style/комментариев и нормализованные пробелы; сравнивается число src/href на /_next/static/, а не хеши, buildId, nonce, dpl и RSC/Flight.')
+  logs.push('Нормализуемые JSON-поля: '+volatileFields.join(', ')+'; имена ключей сохраняются; id сопоставляются по первому появлению с проверкой ссылок; порядок массивов сохраняется. HTML: сравниваются нормализованная разметка, видимый текст и число static-ссылок; удаляется только перечисленный шум buildId, hashes, nonce, dpl и RSC/Flight.')
   logs.push('Сопоставление тел: '+JSON.stringify(bodies))
   const baselinePlan=oldHttp.find(row=>row.method==='POST'&&row.path==='/api/logist/routing/plan')
   if(baselinePlan?.status===200&&baselinePlan.response?.kind==='json')logs.push('V19_BASELINE_PLAN_FIXTURE: '+reportRedact(JSON.stringify(baselinePlan.response.value)))
+  const golden=JSON.parse(readFileSync(path.join(ROOT,'tests/fixtures/route-plan-baseline-2f8e6ee-fixed.json'),'utf8'))
+  const goldenRow={method:'POST',path:'/api/logist/routing/plan',status:200,response:{kind:'json',value:golden}}
+  const goldenComparison=compareHttpBodies(branch.filter(row=>row.method===goldenRow.method&&row.path===goldenRow.path),[goldenRow],{redact:reportRedact})
+  const branchPlan=branch.find(row=>row.method===goldenRow.method&&row.path===goldenRow.path)
+  const goldenExact=branchPlan?.status===200&&branchPlan.response?.kind==='json'&&isDeepStrictEqual(branchPlan.response.value,golden)
+  logs.push('Golden полный JSON без флагов (baseline 2f8e6ee, фиксированное время): точное равенство='+goldenExact+'; диагностические отличия='+JSON.stringify(goldenComparison))
   evidence.contentCompared=bodies.compared>=25&&!bodies.missing.length&&!bodies.different.length
   const comparison=compareOldSchemaHttp(branch,oldHttp)
   logs.push('Сопоставление HTTP статусов и ok/success: '+JSON.stringify(comparison)+'; пропуски не являются PASS')
   evidence.bodyCoverage=bodies.compared>=25&&!bodies.missing.length
   // No unreviewed difference is implicitly assigned an acceptable class.
-  evidence.bodyDifferences=bodies.different.map(item=>({request:item.request,classification:null,proof:null}))
-  evidence.statusesOK=branch.every(row=>row.method!=='СКИП'&&Number.isInteger(row.status)&&row.status>=100&&row.status<500)&&oldHttp.every(row=>row.method!=='СКИП'&&Number.isInteger(row.status)&&row.status>=100&&row.status<500)&&!comparison.regression.length&&!comparison.missing.length
+  evidence.bodyDifferences=bodies.different.map(item=>({request:item.request,classification:null,proof:null})); if(!goldenExact||goldenComparison.compared!==1||goldenComparison.missing.length||goldenComparison.different.length)evidence.bodyDifferences.push({request:'golden plan',classification:null,proof:null})
+  evidence.statusesOK=branch.every(row=>row.method!=='СКИП'&&Number.isInteger(row.status)&&expectedHttpStatus(row))&&oldHttp.every(row=>row.method!=='СКИП'&&Number.isInteger(row.status)&&expectedHttpStatus(row))&&!comparison.regression.length&&!comparison.missing.length
   const paths=[]
   const walkLm=(dir,relative='')=>{for(const entry of readdirSync(dir,{withFileTypes:true})){if(entry.isDirectory())walkLm(path.join(dir,entry.name),relative+'/'+entry.name);else if(entry.name==='page.tsx')paths.push('/lm'+relative)}}
   walkLm(path.join(ROOT,'app/lm'))
@@ -194,7 +201,7 @@ export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env
     {method:'POST',path:'/api/logist/routing/recalculate',body:results=>{
      const value=results.find(x=>x.path==='/api/logist/routing/plan')?.response?.value
      const currentPlan=value?.perVehicle?.[0]?.recommended
-     recalcBody={selectedIds,vehicleId,planStartAt:value?.planStartAt,planOptions:{source:'both'},currentPlan,confirmedLegs:[1],rejectedIds:[]}
+     recalcBody={selectedIds,vehicleId,planStartAt:value?.planStartAt,planOptions:{source:'both'},currentPlan,confirmedLegs:Array.from({length:(currentPlan?.stops??[]).filter(stop=>stop.kind==='unload').length},(_,index)=>index+1),rejectedIds:[]}
      return recalcBody
     }}]})
    const attempt=rows.find(x=>x.path==='/api/logist/routing/recalculate')

@@ -9,6 +9,7 @@ import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-c
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -216,6 +217,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           }
         : calculatedEconomics
 
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, route.orders)
     return NextResponse.json({
       success: true,
       route: {
@@ -223,7 +225,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         statusLabel: routeStatusLabel(route.status),
         driver: route.driver,
         vehicle: route.vehicle,
-        orders: route.orders.map((order: { source?: string | null; atiCacheId?: string | null; clientContact?: string | null }) => ({ ...order, clientContact: independentOrderContact(order) ?? "" })),
+        orders: route.orders.map((order: { id: string; source?: string | null; atiCacheId?: string | null; clientContact?: string | null }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })),
         manualWaypoints,
         manualReturnBy: plan?.returnBy ?? null,
         stats,
@@ -468,6 +470,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!updated) {
       return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
     }
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, updated.orders)
 
     return NextResponse.json({
       success: true,
@@ -475,7 +478,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       route: {
         ...serializeRoute(updated),
         statusLabel: routeStatusLabel(updated.status),
-        orders: updated.orders.map((order: { source?: string | null; atiCacheId?: string | null; clientContact?: string | null }) => ({ ...order, clientContact: independentOrderContact(order) ?? "" })),
+        orders: updated.orders.map((order: { id: string; source?: string | null; atiCacheId?: string | null; clientContact?: string | null }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })),
         stats: buildStats(updated.orders),
       },
       summary,

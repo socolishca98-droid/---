@@ -31,10 +31,12 @@ import {
 import { POST as takeFromCachePost } from "@/app/api/orders/from-cache/route"
 import { GET as sandboxGet, DELETE as sandboxDelete } from "@/app/api/ati/sandbox/route"
 import { GET as negotiationGet, POST as negotiationPost } from "@/app/api/orders/[id]/negotiation/route"
-import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
+import { GET as orderGet, PATCH as orderPatch } from "@/app/api/orders/[id]/route"
 import { POST as selectOrderClient } from "@/app/api/orders/[id]/client/route"
 import { GET as ordersGet, POST as ordersPost } from "@/app/api/orders/route"
-import { POST as routesPost } from "@/app/api/routes/route"
+import { GET as routesGet, POST as routesPost } from "@/app/api/routes/route"
+import { GET as routeGet, PATCH as routePatch } from "@/app/api/routes/[routeId]/route"
+import { GET as routesHistoryGet } from "@/app/api/routes/history/route"
 import { POST as preparePost } from "@/app/api/routes/prepare/route"
 
 let world: World
@@ -1029,9 +1031,9 @@ describe("контакт связанного клиента в списке з�
     memoryDb.insert("client", { id: own, organizationId: world.orgA, name: "Свой", nameKey: "свой", phone: "+70000000111" })
     memoryDb.insert("client", { id: foreign, organizationId: world.orgB, name: "Чужой", nameKey: "чужой", phone: "+70000000222" })
     const cacheId = seedCacheRow("cachePhoneOnly", { contactPhone: "+70000000333" })
-    const ownOrder = seedOrder("ownphone", world.orgA, { clientId: own })
-    const cacheOrder = seedOrder("cachephone", world.orgA, { clientId: null, atiCacheId: cacheId, source: "ATI" })
-    const foreignOrder = seedOrder("foreignphone", world.orgA, { clientId: foreign })
+    const ownOrder = seedOrder("ownphone", world.orgA, { clientId: own, routeId: world.routeA })
+    const cacheOrder = seedOrder("cachephone", world.orgA, { clientId: null, atiCacheId: cacheId, source: "ATI", routeId: world.routeA })
+    const foreignOrder = seedOrder("foreignphone", world.orgA, { clientId: foreign, routeId: world.routeA })
     const response = await ordersGet(makeRequest("GET", "/api/orders", { cookie: cookieA }))
     expect(response.status).toBe(200)
     const body = await jsonOf(response)
@@ -1041,5 +1043,28 @@ describe("контакт связанного клиента в списке з�
     expect(byId.get(foreignOrder).clientPhone).toBeNull()
     expect(JSON.stringify(body)).not.toContain("+70000000222")
     expect(JSON.stringify(body)).not.toContain("+70000000333")
+    for (const [id, expected] of [[ownOrder, "+70000000111"], [cacheOrder, ""], [foreignOrder, ""]] as const) {
+      const detail = await orderGet(makeRequest("GET", `/api/orders/${id}`, { cookie: cookieA }), routeContext({ id }))
+      const negotiation = await negotiationGet(makeRequest("GET", `/api/orders/${id}/negotiation`, { cookie: cookieA }), routeContext({ id }))
+      expect(detail.status).toBe(200)
+      expect(negotiation.status).toBe(200)
+      expect((await jsonOf(detail)).order.clientContact).toBe(expected)
+      expect((await jsonOf(negotiation)).order.clientContact).toBe(expected)
+    }
+    const list = await routesGet(makeRequest("GET", "/api/routes?includeClosed=1", { cookie: cookieA }))
+    const detail = await routeGet(makeRequest("GET", `/api/routes/${world.routeA}`, { cookie: cookieA }), routeContext({routeId: world.routeA}))
+    const patch = await routePatch(makeRequest("PATCH", `/api/routes/${world.routeA}`, { cookie: cookieA, body: {notes: "тест"} }), routeContext({routeId: world.routeA}))
+    const history = await routesHistoryGet(makeRequest("GET", "/api/routes/history?days=0", { cookie: cookieA }))
+    for (const response of [list, detail, patch, history]) expect(response.status).toBe(200)
+    const listRoute = (await jsonOf(list)).routes.find((route: any) => route.id === world.routeA)
+    const historyRoute = (await jsonOf(history)).routes.find((route: any) => route.id === world.routeA)
+    for (const orders of [listRoute.orders, (await jsonOf(detail)).route.orders, (await jsonOf(patch)).route.orders, historyRoute.orders]) {
+      const byId = new Map(orders.map((order: any) => [order.id, order])) as Map<string, any>
+      expect(byId.get(ownOrder).clientContact).toBe("+70000000111")
+      expect(byId.get(cacheOrder).clientContact ?? "").toBe("")
+      expect(byId.get(foreignOrder).clientContact ?? "").toBe("")
+      expect(JSON.stringify(orders)).not.toContain("+70000000222")
+      expect(JSON.stringify(orders)).not.toContain("+70000000333")
+    }
   })
 })

@@ -160,3 +160,16 @@ test('11a independently requires databases, coverage, status, pages and classifi
  assert.equal(oldSchemaVerdictA({...good,bodyDifferences:[{classification:'а',proof:'доказанное время'}]}).ok,true)
  assert.equal(flagEvidence11B([]).filter(x=>x.proven).length,0);assert.equal(oldSchemaVerdictA(good).ok,true)
 })
+
+test('11A accepts only documented 503 and golden fixture keeps full JSON fields',async()=>{
+ const {expectedHttpStatus,compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ assert.equal(expectedHttpStatus({status:503,path:'/api/logist/routing/plan',code:'manual_contacts_unavailable'}),true)
+ assert.equal(expectedHttpStatus({status:503,path:'/api/logist/routing/manual-import',code:'manual_store_unavailable'}),true)
+ for(const row of [{status:500,path:'/lm'},{status:503,path:'/lm',code:'manual_contacts_unavailable'},{status:503,path:'/api/logist/routing/plan',code:'unknown'},{status:0}])assert.equal(expectedHttpStatus(row),false)
+ const fixture=JSON.parse(readFileSync('tests/fixtures/route-plan-baseline-2f8e6ee-fixed.json','utf8'))
+ assert.equal(fixture.summary.now,'2026-12-28T10:00:00.000Z')
+ const row=value=>({method:'POST',path:'/api/logist/routing/plan',status:200,response:{kind:'json',value}})
+ assert.equal(compareHttpBodies([row(fixture)],[row(fixture)]).different.length,0)
+ const mutated=structuredClone(fixture);mutated.extraGoldenField=true
+ assert.equal(compareHttpBodies([row(mutated)],[row(fixture)]).different.length,1)
+})

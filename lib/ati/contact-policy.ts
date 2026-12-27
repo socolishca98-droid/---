@@ -15,3 +15,11 @@ export function independentOrderContact(order: {
   void order
   return null
 }
+
+/** A Client phone is trusted only through an explicit tenant-owned relation. */
+export function linkedClientPhone(organizationId: string, client: {
+  organizationId: string | null
+  phone: string | null
+} | null | undefined): string | null {
+  return client?.organizationId === organizationId ? client.phone : null
+}

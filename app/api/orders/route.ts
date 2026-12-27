@@ -8,7 +8,7 @@ import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { clientNameKey } from "@/lib/clients/normalize"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
       const { client, ...rest } = order
       // A linked Client owned by this organization is explicitly trusted. A
       // foreign relation, legacy ATI cache, or unlinked order is not.
-      const clientPhone = client?.organizationId === org.organizationId ? client.phone : null
+      const clientPhone = linkedClientPhone(org.organizationId, client)
       return { ...rest, clientContact: independentOrderContact(order) ?? "", clientPhone: clientPhone ?? null }
     })
 

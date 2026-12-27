@@ -42,3 +42,13 @@ test('new order is created without moving legacy cache contact into order or cli
  state.org='A';state.created=null;const result=await take(request({cacheId:'cache-A'}));assert.equal(result.status,200,JSON.stringify(result.body));assert.equal(state.created.clientContact,'');assert.equal(result.body.order.clientContact,'');assert.equal(result.body.contacts.phone,null)
  state.org='B';assert.equal((await take(request({cacheId:'cache-A'}))).status,404);state.org='A'
 })
+
+test('draft contact uses only an explicitly linked tenant Client',async()=>{
+ state.org='A';manual.client={organizationId:'A',phone:'+70000000002'};imported.client={organizationId:'B',phone:'+70000000003'}
+ try{const result=await draft(request({ids:['order-own','order-imported','cache-A']}));assert.equal(result.status,200);const by=new Map(result.body.loads.map(x=>[x.id,x]));assert.equal(by.get('order-own').contactPhone,'+70000000002');assert.equal(by.get('order-imported').contactPhone,null);assert.equal(by.get('cache-A').contactPhone,null)}finally{delete manual.client;delete imported.client}
+})
+
+test('call to linked order uses only its tenant Client contact',async()=>{
+ state.org='A';manual.client={organizationId:'A',phone:'+70000000002'};imported.client={organizationId:'B',phone:'+70000000003'}
+ try{assert.equal((await call(request({orderId:'order-own',outcome:'unanswered'}))).body.contactPhone,'+70000000002');assert.equal(state.record.contactPhone,'+70000000002');assert.equal((await call(request({orderId:'order-imported',outcome:'unanswered'}))).body.contactPhone,null)}finally{delete manual.client;delete imported.client}
+})

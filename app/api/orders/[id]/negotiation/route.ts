@@ -18,7 +18,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { DISPATCH_KIND, DISPATCH_CANCEL_KIND } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { NEGOTIATION_KIND_LABELS, isNegotiationKind, type NegotiationKind } from "@/lib/orders/stages"
@@ -45,6 +45,7 @@ const ORDER_SELECT = {
   routeTo: true,
   clientName: true,
   clientContact: true,
+  client: { select: { organizationId: true, phone: true } },
   nextFollowUpAt: true,
 } as const
 
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         routeFrom: order.routeFrom,
         routeTo: order.routeTo,
         clientName: order.clientName,
-        clientContact: independentOrderContact(order) ?? "",
+        clientContact: linkedClientPhone(org.organizationId, order.client) ?? independentOrderContact(order) ?? "",
         nextFollowUpAt: order.nextFollowUpAt ? new Date(order.nextFollowUpAt).toISOString() : null,
       },
       entries: entries.map(describeEntry),

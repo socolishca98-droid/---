@@ -56,6 +56,17 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
  } finally {server.kill('SIGTERM');await new Promise(resolve=>{if(server.exitCode!==null)return resolve();const timeout=setTimeout(resolve,3000);server.once('exit',()=>{clearTimeout(timeout);resolve()})})}
 }
 
+// Only named, documented fail-closed 503 responses are expected; all other
+// 5xx (including any HTML page) must block the no-flags comparison.
+export function expectedHttpStatus(row) {
+ if(!Number.isInteger(row?.status)||row.status<100)return false
+ if(row.status<500)return true
+ return row.status===503&&(
+  (row.path==='/api/logist/routing/plan'&&row.code==='manual_contacts_unavailable') ||
+  (row.path==='/api/logist/routing/manual-import'&&['manual_import_unavailable','manual_store_unavailable'].includes(row.code))
+ )
+}
+
 // Compare only executed matching requests; missing or skipped entries remain unknown.
 export function compareOldSchemaHttp(branch,baseline) {
  const key=x=>x.method+' '+x.path,old=new Map(baseline.filter(x=>x.method!=='СКИП').map(x=>[key(x),x])),current=new Map(branch.filter(x=>x.method!=='СКИП').map(x=>[key(x),x]))
@@ -116,7 +127,14 @@ function jsonDifferences(branch,baseline,redact) {
   if(typeof a==='object')for(const k of Object.keys(a))if(Object.hasOwn(b,k))collect(a[k],b[k],k)
  }
  collect(branch,baseline)
- const add=(path,kind,a,b)=>diffs.push({path,kind,branch:{type:typeOf(a),value:preview(a,redact)},baseline:{type:typeOf(b),value:preview(b,redact)}})
+ const add=(path,kind,a,b)=>{
+  if(path==='$.markup'&&typeof a==='string'&&typeof b==='string'){
+   let i=0;while(i<Math.min(a.length,b.length)&&a[i]===b[i])i++
+   const fragment=s=>redact(s.slice(Math.max(0,i-80),i+160))
+   diffs.push({path,kind,offset:i,branch:{type:'string',value:fragment(a)},baseline:{type:'string',value:fragment(b)}});return
+  }
+  diffs.push({path,kind,branch:{type:typeOf(a),value:preview(a,redact)},baseline:{type:typeOf(b),value:preview(b,redact)}})
+ }
  const walk=(a,b,path,key='',idContext=false)=>{
   if(a===undefined||b===undefined){if(a!==b)add(path,a===undefined?'поле только в baseline':'поле только в ветке',a,b);return}
   if(typeOf(a)!==typeOf(b)){add(path,'разные типы',a,b);return}

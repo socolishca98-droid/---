@@ -13,6 +13,7 @@ import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
 import { normalizeCity } from "@/lib/routes/optimizer"
 import { factFuelLiters, fuelAuditDiffPct, fuelAuditFlag } from "@/lib/fleet/fuel-audit"
@@ -281,6 +282,7 @@ export async function GET(request: NextRequest) {
         })
     }
 
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, rows.flatMap(route => route.orders))
     const routes = (rows as RouteListRow[]).map((route) => {
       // ── Обратное плечо: конец рейса против базы компании ──
       const endpointCity = routeEndpointCity(route.orders)
@@ -361,7 +363,7 @@ export async function GET(request: NextRequest) {
         ...serializeRoute(route),
         driver: route.driver,
         vehicle: route.vehicle,
-        orders: route.orders.map((order) => ({ ...order, clientContact: independentOrderContact(order) ?? "" })),
+        orders: route.orders.map((order) => ({ ...order, clientContact: (order.id ? linkedPhones.get(order.id) : undefined) ?? independentOrderContact(order) ?? "" })),
         stats,
         backhaul,
         fuelAudit,

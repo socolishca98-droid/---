@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
-import { historicalAtiContact, independentOrderContact } from "@/lib/ati/contact-policy"
+import { historicalAtiContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { CALL_OUTCOMES, callHistory, recordPriceCall, type CallOutcome } from "@/lib/pricing/service"
@@ -114,12 +114,12 @@ export async function POST(request: NextRequest) {
     } else {
       const order = await prisma.order.findFirst({
         where: scopedWhere(org.organizationId, { id: orderId }),
-        select: { id: true, source: true, atiCacheId: true, clientContact: true },
+        select: { id: true, source: true, atiCacheId: true, clientContact: true, client: { select: { organizationId: true, phone: true } } },
       })
       if (!order) {
         return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
       }
-      contactPhone = independentOrderContact(order)
+      contactPhone = linkedClientPhone(org.organizationId, order.client) ?? independentOrderContact(order)
     }
 
     const saved = await recordPriceCall({

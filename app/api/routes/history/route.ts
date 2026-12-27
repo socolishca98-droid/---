@@ -22,6 +22,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { routeOrdersOrderBy } from "@/lib/routes/service"
@@ -125,6 +126,7 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, rows.flatMap(route => route.orders))
     const now = new Date()
     const ledger = await loadLedgerForClassification(prisma, org.organizationId)
     const annotate = (order: HistoryOrder): HistoryOrder => ({
@@ -155,7 +157,7 @@ export async function GET(request: NextRequest) {
             status: order.status,
             statusLabel: orderStatusLabel(order.status),
             clientName: order.clientName,
-            clientContact: independentOrderContact(order as HistoryOrder & { source?: string | null; atiCacheId?: string | null }),
+            clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order as HistoryOrder & { source?: string | null; atiCacheId?: string | null }),
             client: (order as { client?: unknown }).client ?? null,
             price: (order as { price?: number | null }).price ?? null,
             agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,

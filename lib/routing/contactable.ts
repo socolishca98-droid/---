@@ -1,5 +1,6 @@
 // Only independently identified, tenant-scoped contacts may be returned.
 // Historical ATI and ambiguous order phone fields are never used.
+import { clientPhones } from "@/lib/clients/phones"
 import { extractPhones } from "@/lib/clients/normalize"
 import { independentOrderContact } from "../ati/contact-policy"
 import { prisma } from "@/lib/prisma"
@@ -33,10 +34,10 @@ export async function resolveRoutePhones(organizationId: string, _ati: Ati[], or
   if (clientIds.length > 0) {
     const clients = await prisma.client.findMany({
       where: { organizationId, id: { in: clientIds } },
-      select: { id: true, organizationId: true, phone: true },
+      select: { id: true, organizationId: true, phone: true, phones: true },
     })
     const byId = new Map(clients.filter(client => client.organizationId === organizationId && clientIds.includes(client.id))
-      .map(client => [client.id, availablePhone(client.phone)]))
+      .map(client => [client.id, availablePhone(...clientPhones(client), client.phone)]))
     for (const row of orders) {
       const phone = row.clientId ? byId.get(row.clientId) : null
       if (phone) result.set(row.id, phone)

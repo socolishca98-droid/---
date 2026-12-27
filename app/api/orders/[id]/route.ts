@@ -5,7 +5,8 @@ import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { prisma } from "@/lib/prisma"
 import { decideOrderDeletion } from "@/lib/orders/archive-policy"
 import { canAssignToDriver, needsOwnRoute } from "@/lib/orders/route-link"
@@ -110,7 +111,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     // чужой заказ не отличим от несуществующего: ищем внутри своей организации
     const order = await prisma.order.findFirst({
       where: scopedWhere(__org.organizationId, { id }),
-      include: { client: { select: { clientKind: true } } },
+      include: { client: { select: { clientKind: true, organizationId: true, phone: true } } },
     })
 
     if (!order) {
@@ -118,7 +119,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     const { client, ...rest } = order
-    return NextResponse.json({ success: true, order: { ...rest, clientContact: independentOrderContact(order) ?? "", clientKind: client?.clientKind ?? null } })
+    return NextResponse.json({ success: true, order: { ...rest, clientContact: linkedClientPhone(__org.organizationId, client) ?? independentOrderContact(order) ?? "", clientKind: client?.organizationId === __org.organizationId ? client.clientKind : null } })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order GET error"
     console.error("[Order API] GET Error:", message)
@@ -693,9 +694,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const linkedPhones = await linkedOrderClientPhones(__org.organizationId, [updatedOrder])
     return NextResponse.json({
       success: true,
-      order: { ...updatedOrder, clientContact: independentOrderContact(updatedOrder) ?? "" },
+      order: { ...updatedOrder, clientContact: linkedPhones.get(updatedOrder.id) ?? independentOrderContact(updatedOrder) ?? "" },
       ...(clientWarning ? { warning: clientWarning } : {}),
     })
   } catch (error) {
