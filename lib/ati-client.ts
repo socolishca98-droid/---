@@ -687,7 +687,7 @@ export function isMissingBoardObservationStorage(error: unknown): boolean {
   return (e.code === "P2010" || e.code === "42P01" || e.meta?.code === "42P01" || e.code === undefined) && /relation[\s\S]*does not exist/i.test(detail)
 }
 
-async function saveBoardsWithUnavailableFallback(context: {
+export async function saveBoardsWithUnavailableFallback(context: {
   organizationId: string; connectionGeneration: string; startedAt: Date; loads: readonly unknown[]
 }) {
   try {

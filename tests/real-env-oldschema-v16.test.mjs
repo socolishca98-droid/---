@@ -33,11 +33,16 @@ test('HTTP comparison catches semantic failures and does not hide missing cases'
  assert.deepEqual(compareOldSchemaHttp([{method:'POST',path:'/plan',status:200,outcome:'ok=true'},{method:'GET',path:'/page',status:200}],old),{regression:[],missing:[],compared:2})
 })
 test('v17 verdict requires every independent condition',async()=>{
- const {oldSchemaVerdict}=await import('../scripts/real-env-oldschema.mjs')
- const good={separateDatabases:true,contentCompared:true,flagPathsOld:true,flagPathsNew:true,observationFallback:true}
+ const {oldSchemaVerdict,V18_SERVER_FLAGS}=await import('../scripts/real-env-oldschema.mjs')
+ const good={separateDatabases:true,contentCompared:true,flagPathsOld:true,flagPathsNew:true,observationFallback:true,flags:V18_SERVER_FLAGS.map(name=>({name,old:{executed:true,status:200},new:{executed:true,proof:true}}))}
  assert.deepEqual(oldSchemaVerdict(good),{ok:true,failed:[]})
- for(const key of Object.keys(good)){const result=oldSchemaVerdict({...good,[key]:false});assert.equal(result.ok,false);assert.deepEqual(result.failed,[key])}
- assert.equal(oldSchemaVerdict({}).failed.length,5)
+ for(const key of Object.keys(good).filter(key=>key!=='flags')){const result=oldSchemaVerdict({...good,[key]:false});assert.equal(result.ok,false);assert.deepEqual(result.failed,[key])}
+ assert.equal(oldSchemaVerdict({}).failed.length,5+V18_SERVER_FLAGS.length)
+ for(let i=0;i<good.flags.length;i++){const flags=good.flags.map((row,j)=>i===j?{...row,old:{executed:true,status:500}}:row);assert.equal(oldSchemaVerdict({...good,flags}).ok,false)}
+ const limited=good.flags.map((row,i)=>i===0?{...row,new:{executed:true,proof:false,reason:'нет признака'}}:row)
+ assert.deepEqual(oldSchemaVerdict({...good,flags:limited}),{ok:true,failed:[],limitations:[V18_SERVER_FLAGS[0]+': нет признака']})
+ const unproved=good.flags.map((row,i)=>i===0?{...row,new:{executed:true,proof:false}}:row)
+ assert.equal(oldSchemaVerdict({...good,flags:unproved}).ok,false)
 })
 test('v17 content comparison preserves array order and detects missing and differing bodies',async()=>{
  const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
@@ -79,4 +84,26 @@ test('v18 HTML ignores chunks and Flight but retains text and static link count'
  assert.equal(compareHttpBodies([r(x)],[r(y)]).different.length,0)
  assert.equal(compareHttpBodies([r(x)],[r(y.replace('Привет','Пока'))]).different.length,1)
  assert.equal(compareHttpBodies([r(x)],[r(y.replace('/_next/static/bbbb.js','/other.js'))]).different.length,1)
+})
+test('v18 ID references and dictionary keys use the same per-response map',async()=>{
+ const {compareHttpBodies}=await import('../scripts/real-env-oldschema-http.mjs')
+ const r=value=>({method:'POST',path:'/estimate',status:200,response:{kind:'json',value}})
+ const branch={operations:[{orderId:'A'}],orderPlaces:{A:{city:'Ярославль'}},capacity:[{items:['A']}]}
+ const baseline={operations:[{orderId:'B'}],orderPlaces:{B:{city:'Ярославль'}},capacity:[{items:['B']}]}
+ assert.deepEqual(compareHttpBodies([r(branch)],[r(baseline)]).different,[])
+ baseline.capacity[0].items[0]='C'
+ assert.ok(compareHttpBodies([r(branch)],[r(baseline)]).different.length)
+})
+test('new-table target must be same local service and empty before any push',async()=>{
+ const dir=mkdtempSync(path.join(os.tmpdir(),'oldschema-third-')),reportPath=path.join(dir,'report')
+ const third=baselineUrl.replace('/scratch_old_base','/scratch_new_tables')
+ try{
+  for(const bad of [url,third.replace('5432','5433'),third.replace('127.0.0.1','external.example'),third+'?host=external.example']){
+   let touched=false;const result=await runOldSchema({url,baselineUrl,newTablesUrl:bad,env:{NODE_ENV:'test'},reportPath,probe:async()=>{touched=true},runner:async()=>{touched=true}})
+   assert.equal(result.error,'scratch_oldschema_local_only');assert.equal(touched,false)
+  }
+  writeFileSync(reportPath,'| 9. Итог | PASS | 0 |\n');let calls=0
+  const result=await runOldSchema({url,baselineUrl,newTablesUrl:third,env:{NODE_ENV:'test'},reportPath,probe:async target=>target!==third,runner:async()=>{calls++}})
+  assert.equal(result.ok,false);assert.equal(calls,0);assert.match(result.report,/Каталог не пуст/)
+ }finally{rmSync(dir,{recursive:true,force:true})}
 })

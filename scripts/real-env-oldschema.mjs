@@ -13,7 +13,7 @@ import {ROOT,buildObjects,dropBuildSql,makeRedactor,postgresSchema,scrubEnv,spaw
 export function validateOldSchemaTarget(raw,env={}) {
  const guard=validateTarget(raw,{nodeEnv:env.NODE_ENV??'',vercelEnv:env.VERCEL_ENV??''})
  let parsed;try{parsed=new URL(raw)}catch{return false}
- return Boolean(guard.ok && ['127.0.0.1','localhost','[::1]'].includes(parsed.hostname) && ['/scratch_old_base','/scratch_old_branch'].includes(parsed.pathname) && !parsed.search && !parsed.hash && (!env.DATABASE_URL || env.DATABASE_URL===raw) && (!env.DIRECT_URL || env.DIRECT_URL===raw))
+ return Boolean(guard.ok && ['127.0.0.1','localhost','[::1]'].includes(parsed.hostname) && ['/scratch_old_base','/scratch_old_branch','/scratch_new_tables'].includes(parsed.pathname) && !parsed.search && !parsed.hash && (!env.DATABASE_URL || env.DATABASE_URL===raw) && (!env.DIRECT_URL || env.DIRECT_URL===raw))
 }
 export async function isEmptyOldSchema(url) {
  if (!validateOldSchemaTarget(url,{NODE_ENV:process.env.NODE_ENV,VERCEL_ENV:process.env.VERCEL_ENV})) throw Error('scratch_oldschema_local_only')
@@ -24,9 +24,10 @@ export async function isEmptyOldSchema(url) {
   return rows.length===0
  } finally {await client.end().catch(()=>{})}
 }
-export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawnRunner,probe=isEmptyOldSchema,reportPath=path.join(ROOT,'artifacts/real-env-report.md')}={}) {
+export async function runOldSchema({url,baselineUrl,newTablesUrl,env=process.env,runner=spawnRunner,probe=isEmptyOldSchema,reportPath=path.join(ROOT,'artifacts/real-env-report.md')}={}) {
  if(!validateOldSchemaTarget(url,env)||!validateOldSchemaTarget(baselineUrl,{NODE_ENV:env.NODE_ENV,VERCEL_ENV:env.VERCEL_ENV}) || new URL(url).pathname!=='/scratch_old_branch' || new URL(baselineUrl).pathname!=='/scratch_old_base')return {ok:false,error:'scratch_oldschema_local_only'}
  const b=new URL(baselineUrl),a=new URL(url);if(a.protocol!==b.protocol||a.host!==b.host||a.username!==b.username||a.password!==b.password)return {ok:false,error:'scratch_oldschema_local_only'}
+ if(newTablesUrl){if(!validateOldSchemaTarget(newTablesUrl,{NODE_ENV:env.NODE_ENV,VERCEL_ENV:env.VERCEL_ENV}))return {ok:false,error:'scratch_oldschema_local_only'};const n=new URL(newTablesUrl);if(n.pathname!=='/scratch_new_tables'||a.protocol!==n.protocol||a.host!==n.host||a.username!==n.username||a.password!==n.password)return {ok:false,error:'scratch_oldschema_local_only'}}
  const redactBranch=makeRedactor(url,env),redactBase=makeRedactor(baselineUrl,env),redact=x=>redactBase(redactBranch(x)),safe=scrubEnv(env)
  for(const key of Object.keys(safe))if(/^(ROUTE_|NEXT_PUBLIC_ROUTE_|VERCEL)/.test(key))delete safe[key]
  delete safe.OLD_BASE_DATABASE_URL
@@ -37,7 +38,7 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
  }
  const logs=[];let tmp;const evidence={separateDatabases:false,contentCompared:false,flagPathsOld:false,flagPathsNew:false,observationFallback:false}
  try {
-  if(!(await probe(url))||!(await probe(baselineUrl)))throw Error('Каталог не пуст; db push, DROP и сборка запрещены')
+  if(!(await probe(url))||!(await probe(baselineUrl))||(newTablesUrl&&!(await probe(newTablesUrl))))throw Error('Каталог не пуст; db push, DROP и сборка запрещены')
   logs.push('Каталоги scratch_old_branch и scratch_old_base пусты: PASS')
   const old=await run('11-baseline-schema','git',['show','2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c:prisma/schema.prisma'])
   if(old.code)throw Error('Схема baseline недоступна в checkout')
@@ -45,7 +46,7 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
   writeFileSync(schema,postgresSchema(old.output))
   const cli=path.join(ROOT,'node_modules/prisma/build/index.js')
   const objects=buildObjects();if(!objects.tables.length)throw Error('Список build-SQL объектов пуст; DROP запрещён')
-  for(const target of [url,baselineUrl]) {
+  for(const target of [url,baselineUrl,...(newTablesUrl?[newTablesUrl]:[])]) {
    const targetEnv={DATABASE_URL:target,DIRECT_URL:target}
    const push=await run('11-push',process.execPath,[cli,'db','push','--skip-generate','--schema',schema],{extra:targetEnv})
    if(push.code)throw Error('db push старой схемы: FAIL\n'+push.output.split('\n').slice(-25).join('\n'))
@@ -61,14 +62,23 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
   if(!buildOk)throw Error(build.output.split('\n').slice(-35).join('\n'))
   // Disposable credentials are never printed. Two tenants use the same old
   // schema so neither scenario can mutate the other tenant's fixture.
-  const secret=randomBytes(32).toString('hex'),password=randomBytes(24).toString('hex')
-  const seed=async (prefix,target=url)=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{DATABASE_URL:target,DIRECT_URL:target,V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,NODE_OPTIONS:`--require=${guard}`}})
+  const secret=randomBytes(32).toString('hex'),password=randomBytes(24).toString('hex'),fixtureNow=new Date().toISOString()
+  const seed=async (prefix,target=url)=>run('11-seed-'+prefix,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-oldschema-seed.mjs')],{extra:{DATABASE_URL:target,DIRECT_URL:target,V16_TEST_PASSWORD:password,V16_FIXTURE_PREFIX:prefix,V16_FIXTURE_NOW:fixtureNow,NODE_OPTIONS:`--require=${guard}`}})
   const firstSeed=await seed('v16')
   if(firstSeed.code)throw Error('Тестовые данные ветки: FAIL (seed не завершился)')
   logs.push('Тестовые данные ветки созданы только в scratch_old_branch: PASS')
+  if(newTablesUrl){
+   const newBuild=await run('11-new-build','npm',['run','build'],{extra:{DATABASE_URL:newTablesUrl,DIRECT_URL:newTablesUrl,NODE_ENV:undefined,VERCEL_ENV:'production',NODE_OPTIONS:`--require=${guard} --require=${path.join(ROOT,'tests/support/production-build-trace.cjs')}`}})
+   const newEntries=[...new Set([...newBuild.output.matchAll(/\[10b\] deploy-entry (deploy-[a-z-]+\.mjs)/g)].map(m=>m[1]))]
+   if(newBuild.code||!required.every(x=>newEntries.includes(x))||/migration skipped|protection skipped/i.test(newBuild.output))throw Error('Production build scratch_new_tables: FAIL')
+   const newSeed=await seed('v16',newTablesUrl);if(newSeed.code)throw Error('Данные scratch_new_tables: FAIL')
+   const draft=await run('11-new-draft',process.execPath,[cli,'db','execute','--file',path.join(ROOT,'docs/draft-new-tables.sql'),'--url',newTablesUrl],{extra:{DATABASE_URL:newTablesUrl,DIRECT_URL:newTablesUrl}})
+   if(draft.code)throw Error('Черновик SQL только на scratch_new_tables: FAIL\n'+draft.output.split('\n').slice(-12).join('\n'))
+   logs.push('scratch_new_tables: тот же db push, R4, build, seed; черновик четырёх новых таблиц применён только там: PASS')
+  }else logs.push('scratch_new_tables не предоставлена: матрица новых таблиц не проверена')
   const appEnv={...safe,...db,NODE_ENV:'production',AUTH_SECRET:secret,NODE_OPTIONS:`--require=${guard}`}
   const branch=await exerciseOldSchemaHttp({root:ROOT,env:appEnv,prefix:'v16',password})
-  const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.outcome?'; '+r.outcome:''}${r.error?'; ошибка: '+r.error:''}`
+  const format=r=>`${r.method} ${r.path}: HTTP ${r.status||'нет'}${r.outcome?'; '+r.outcome:''}${r.code?'; код: '+r.code:''}${r.error?'; ошибка: '+r.error:''}`
   logs.push('HTTP ветки:\n'+branch.map(format).join('\n'))
 
   // Archive, never checkout/switch a branch. The baseline uses exactly the
@@ -97,6 +107,21 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
   // Re-generate the branch client before the subsequent feature probes.
   const restore=await run('11-restore-client',process.execPath,[path.join(ROOT,'scripts/prisma-schema.mjs'),'generate'],{extra:{NODE_OPTIONS:`--require=${guard}`}})
   if(restore.code)throw Error('Не удалось восстановить Prisma Client ветки')
+  if(newTablesUrl){
+   const newEnv={...appEnv,DATABASE_URL:newTablesUrl,DIRECT_URL:newTablesUrl,ROUTE_MANUAL_ORDER_CONTACTS:'1'}
+   const contacts=await exerciseOldSchemaHttp({root:ROOT,env:newEnv,prefix:'v16',password,full:false,checks:[{method:'PUT',path:'/api/orders/v16-order/manual-contact',body:{phone:'+79991112233'}},{method:'GET',path:'/api/orders/v16-order/manual-contact'}]})
+   logs.push('scratch_new_tables: ручной контакт PUT/GET\n'+contacts.map(format).join('\n'))
+   const contactGet=contacts.findLast(r=>r.method==='GET'&&r.path.endsWith('/manual-contact'))
+   logs.push('Признак контакта: '+JSON.stringify({origin:contactGet?.response?.value?.origin??null,phoneMatches:contactGet?.response?.value?.phone==='+79991112233'}))
+   const day=new Date(Date.parse(fixtureNow)+3*86400000).toISOString().slice(0,10)
+   const csv=`откуда;куда;дата погрузки с;вес т;ставка ₽;внешний номер\nЯрославль;Нижний Новгород;${day};4;75000;v18-import-1`
+   const imported=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,DATABASE_URL:newTablesUrl,DIRECT_URL:newTablesUrl,ROUTE_MANUAL_IMPORT:'1',ROUTE_MANUAL_IMPORT_STORE:'1'},prefix:'v16',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/manual-import',body:csv,contentType:'text/csv'},{method:'GET',path:'/api/logist/routing/manual-import'}]})
+   logs.push('scratch_new_tables: импорт POST/GET\n'+imported.map(format).join('\n'))
+   const getImport=imported.findLast(r=>r.method==='GET'&&r.path.endsWith('/manual-import'))
+   logs.push('Признак импорта: '+JSON.stringify({stored:getImport?.response?.value?.stored??null,accepted:Array.isArray(getImport?.response?.value?.accepted)?getImport.response.value.accepted.length:null}))
+   const client=new pg.Client({connectionString:newTablesUrl})
+   try{await client.connect();const count=await client.query('SELECT (SELECT count(*)::int FROM "ManualOrderContact" WHERE "organizationId"=$1) AS contacts, (SELECT count(*)::int FROM "ManualImportedLoad" WHERE "organizationId"=$1) AS imports',['v16-org']);logs.push('Количество строк своей организации: '+JSON.stringify(count.rows[0]))}finally{await client.end()}
+  }
   const flagsSeed=await seed('v16flags');if(flagsSeed.code)throw Error('Тестовые данные флагов: FAIL (seed не завершился)')
   const safeFlags={ROUTE_PRELIMINARY_MODE:'1',ROUTE_COMMERCIAL_MODE:'1',ROUTE_RATE_ESTIMATE:'1',ROUTE_LABOUR_ADVISORY:'1',ROUTE_LABOUR_ENFORCE:'1',ROUTE_LEG_RECALC:'1',ROUTE_LOGIST_ACTIONS:'1',ROUTE_MANUAL_IMPORT:'1'}
   const flagRun=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,...safeFlags},prefix:'v16flags',password})
@@ -110,6 +135,20 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
   const discovery=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,ROUTE_ORG_CACHE_DISCOVERY:'1',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',ROUTE_PRELIMINARY_MODE:'1',ATI_BOARDS_OBSERVATIONS:'1'},prefix:'v16flags',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'ati',selectedIds:['v16flags-cache'],candidateScope:'ORG_CACHE_DISCOVERY',preliminaryMode:true}}]})
   logs.push('HTTP discovery/observations в production NODE_ENV:\n'+discovery.map(format).join('\n'))
   const probeSeed=await seed('v16probe');if(probeSeed.code)throw Error('Тестовые данные отдельных флагов: FAIL (seed не завершился)')
+  for(const [mode,target] of [['old',url],...(newTablesUrl?[['new',newTablesUrl]]:[])]) {
+   const observation=await run('11-observations-'+mode,process.execPath,['--import',path.join(ROOT,'tests/support/node-typescript-offline-111.mjs'),path.join(ROOT,'scripts/real-env-observation-v18.mjs')],{extra:{DATABASE_URL:target,DIRECT_URL:target,NODE_ENV:'test',V18_PROBE_MODE:mode,NODE_OPTIONS:`--require=${guard}`}})
+   logs.push('PostgreSQL observations '+mode+': '+(observation.code?'FAIL':'результат')+'\n'+observation.output.trim())
+  }
+  // Actual opt-in parameters and observable response markers; do not infer a
+  // flag's execution from a 200. Both databases get equivalent requests.
+  for(const [label,target,prefix] of [['old',url,'v16probe'],...(newTablesUrl?[['new',newTablesUrl,'v16']]:[])]) {
+   const active={ROUTE_PRELIMINARY_MODE:'1',ROUTE_COMMERCIAL_MODE:'1',ROUTE_RATE_ESTIMATE:'1',ROUTE_LABOUR_ADVISORY:'1',ROUTE_LABOUR_ENFORCE:'1',ROUTE_LEG_RECALC:'1',ROUTE_LOGIST_ACTIONS:'1'}
+   const body={source:'orders',selectedIds:[`${prefix}-order`],vehicleId:`${prefix}-vehicle`,preliminaryMode:true,commercialMode:true,confirmedPickupIds:[`${prefix}-order`]}
+   const rows=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,DATABASE_URL:target,DIRECT_URL:target,...active},prefix,password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body},{method:'POST',path:'/api/logist/routing/recalculate',body:{}}]})
+   const value=rows.find(x=>x.path==='/api/logist/routing/plan')?.response?.value??{}
+   const markers={ROUTE_PRELIMINARY_MODE:value.preliminaryMode===true,ROUTE_COMMERCIAL_MODE:Object.hasOwn(value,'commercial'),ROUTE_LEG_RECALC:value.legRecalcEnabled===true,ROUTE_LOGIST_ACTIONS:Array.isArray(value.actions),ROUTE_LABOUR_ADVISORY:Array.isArray(value.perVehicle)&&value.perVehicle.some(x=>(x.variants??[]).some(v=>v.advisory)),ROUTE_LABOUR_ENFORCE:Array.isArray(value.perVehicle)&&value.perVehicle.some(x=>x.stats&&Object.hasOwn(x.stats,'labourFilter')),ROUTE_RATE_ESTIMATE:JSON.stringify(value.commercial??{}).includes('rateEstimate')}
+   logs.push('Параметры: POST /api/logist/routing/plan '+JSON.stringify(body)+'; POST /api/logist/routing/recalculate {} ('+label+')\n'+rows.map(format).join('\n')+'\nНаблюдаемые признаки: '+JSON.stringify(markers)+'; false означает не доказано.')
+  }
   for(const flag of ['ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ATI_BOARDS_OBSERVATIONS']) {
    const probe=await exerciseOldSchemaHttp({root:ROOT,env:{...appEnv,[flag]:'1'},prefix:'v16probe',password,full:false,checks:[{method:'POST',path:'/api/logist/routing/plan',body:{source:'orders',selectedIds:['v16probe-order'],vehicleId:'v16probe-vehicle',...(flag==='ROUTE_MANUAL_ORDER_CONTACTS'?{contactableOnly:true}:{})}}]})
    logs.push('HTTP только '+flag+'=1:\n'+probe.map(format).join('\n'))
@@ -124,18 +163,28 @@ export async function runOldSchema({url,baselineUrl,env=process.env,runner=spawn
   logs.push('НЕ ВЫПОЛНЕНО: матрица реальных путей каждого флага на старой и новой схеме, неблокирующая запись observations и браузерное поведение. Неподтверждённые условия не считаются PASS.')
  } catch(error) {logs.push('Остановка шага 11: '+redact(error instanceof Error?error.message:String(error)))}
  finally {if(tmp)rmSync(tmp,{recursive:true,force:true})}
- const verdict=oldSchemaVerdict(evidence);logs.push('Условия шага 11: '+JSON.stringify(verdict))
+ const verdict=oldSchemaVerdict(evidence);logs.push('Условия шага 11: '+JSON.stringify(verdict));if(verdict.limitations?.length)logs.push('ОГРАНИЧЕНИЯ ШАГА 11: '+JSON.stringify(verdict.limitations))
  const prior=readFileSync(reportPath,'utf8')
  if(!/\| 9\. Итог \|[^\n]*\n/.test(prior))throw Error('missing report table')
  const report=redact(prior.replace(/(\| 9\. Итог \|[^\n]*\n)/,`$1| 11. Старая схема и HTTP | ${verdict.ok?'PASS':'FAIL'} | 0 |\n`)+'\n## 11. Старая схема и HTTP — неполная проверка\n```\n'+logs.join('\n')+'\n```\n')
  writeFileSync(reportPath,report)
  return {ok:verdict.ok,report}
 }
+export const V18_SERVER_FLAGS=['ATI_BOARDS_OBSERVATIONS','ROUTE_MANUAL_ORDER_CONTACTS','ROUTE_MANUAL_IMPORT','ROUTE_MANUAL_IMPORT_STORE','ROUTE_ORG_CACHE_DISCOVERY','ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY','ROUTE_PRELIMINARY_MODE','ROUTE_COMMERCIAL_MODE','ROUTE_RATE_ESTIMATE','ROUTE_LABOUR_ADVISORY','ROUTE_LABOUR_ENFORCE','ROUTE_LEG_RECALC','ROUTE_LOGIST_ACTIONS']
 export function oldSchemaVerdict(evidence={}) {
  const names=['separateDatabases','contentCompared','flagPathsOld','flagPathsNew','observationFallback']
- const failed=names.filter(name=>evidence[name]!==true)
- return {ok:failed.length===0,failed}
+ const failed=names.filter(name=>evidence[name]!==true), limitations=[]
+ const flags=Array.isArray(evidence.flags)?evidence.flags:[]
+ for(const flag of V18_SERVER_FLAGS){
+  const rows=flags.filter(item=>item?.name===flag)
+  if(rows.length!==1){failed.push('flag:'+flag);continue}
+  const row=rows[0]
+  if(row.old?.executed!==true||!Number.isInteger(row.old.status)||row.old.status<100||row.old.status>=500){failed.push('old:'+flag);continue}
+  if(row.new?.executed!==true){failed.push('new:'+flag);continue}
+  if(row.new.proof!==true){if(typeof row.new.reason==='string'&&row.new.reason.trim())limitations.push(flag+': '+row.new.reason.trim());else failed.push('proof:'+flag)}
+ }
+ return limitations.length?{ok:failed.length===0,failed,limitations}:{ok:failed.length===0,failed}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href) {
- runOldSchema({url:process.env.DATABASE_URL??'',baselineUrl:process.env.OLD_BASE_DATABASE_URL??''}).then(r=>{if(r.error){console.error('Отказ защиты шага 11:',r.error);process.exitCode=2}}).catch(()=>{console.error('Шаг 11 не завершён');process.exitCode=1})
+ runOldSchema({url:process.env.DATABASE_URL??'',baselineUrl:process.env.OLD_BASE_DATABASE_URL??'',newTablesUrl:process.env.NEW_TABLES_DATABASE_URL??''}).then(r=>{if(r.error){console.error('Отказ защиты шага 11:',r.error);process.exitCode=2}}).catch(()=>{console.error('Шаг 11 не завершён');process.exitCode=1})
 }

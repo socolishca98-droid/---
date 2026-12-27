@@ -4,7 +4,7 @@ import path from 'node:path'
 import {createServer} from 'node:net'
 export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=true,checks=[]}) {
  const target=new URL(env.DATABASE_URL)
- if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||!['/scratch_old_base','/scratch_old_branch'].includes(target.pathname)||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
+ if(!['v16','v16baseline','v16flags','v16probe'].includes(prefix)||!['postgres:','postgresql:'].includes(target.protocol)||!['127.0.0.1','localhost'].includes(target.hostname)||!['/scratch_old_base','/scratch_old_branch','/scratch_new_tables'].includes(target.pathname)||target.search||target.hash||env.DIRECT_URL!==env.DATABASE_URL)throw Error('HTTP fixture rejected')
  port ??= await new Promise((resolve,reject)=>{const socket=createServer();socket.once('error',reject);socket.listen(0,'127.0.0.1',()=>{const selected=socket.address().port;socket.close(error=>error?reject(error):resolve(selected))})})
  const results=[],origin=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[path.join(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:root,env,stdio:'ignore'})
  let serverError=false;server.on('error',()=>{serverError=true})
@@ -13,16 +13,16 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
   for(let i=0;i<45;i++){if(serverError||server.exitCode!==null)break;try{await fetch(origin+'/login',{redirect:'manual',signal:AbortSignal.timeout(1000)});ready=true;break}catch{await new Promise(r=>setTimeout(r,1000))}}
   if(!ready)return [{method:'START',path:'/login',status:0,error:'сервер не запустился'}]
   let csrf='',cookies=new Map()
-  const request=async(method,pathname,body,reportPath=pathname)=>{
+  const request=async(method,pathname,body,reportPath=pathname,contentType='application/json')=>{
    const headers={};if(cookies.size)headers.cookie=[...cookies].map(([k,v])=>`${k}=${v}`).join('; ')
-   if(body!==undefined){headers['content-type']='application/json';headers['x-csrf-token']=csrf}
+   if(body!==undefined){headers['content-type']=contentType;headers['x-csrf-token']=csrf}
    try {
-    const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
+    const res=await fetch(origin+pathname,{method,headers,redirect:'manual',...(body!==undefined?{body:contentType==='text/csv'?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)})
     for(const value of res.headers.getSetCookie()){const pair=value.split(';')[0],eq=pair.indexOf('=');if(eq>0)cookies.set(pair.slice(0,eq),pair.slice(eq+1))}
     let data={},bodyText='';const contentType=res.headers.get('content-type')??'';if(contentType.includes('application/json'))data=await res.json();else bodyText=await res.text()
     const error=typeof data.error==='string'?data.error:typeof data.message==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.message:typeof data.code==='string'&&(res.status>=400||data.success===false||data.ok===false)?data.code:''
     const outcome=typeof data.success==='boolean'?`success=${data.success}`:typeof data.ok==='boolean'?`ok=${data.ok}`:''
-    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome,response:contentType.includes('application/json')?{kind:'json',value:data}:{kind:'html',value:bodyText}})
+    results.push({method,path:reportPath,status:res.status,error:error.replaceAll(password,'[скрыто]'),outcome,code:typeof data.code==='string'?data.code:'',response:contentType.includes('application/json')?{kind:'json',value:data}:{kind:'html',value:bodyText}})
     return {status:res.status,data}
    }catch{results.push({method,path:reportPath,status:0,error:'HTTP недоступен'});return {status:0,data:{}}}
   }
@@ -30,7 +30,7 @@ export async function exerciseOldSchemaHttp({root,env,prefix,password,port,full=
   const token=await request('GET','/api/auth/csrf');csrf=token.data.csrfToken??''
   const login=await request('POST','/api/auth/login',{email:`${prefix}@example.invalid`,password})
   if(login.status!==200||login.data.success!==true){results.push({method:'СКИП',path:'authenticated',status:0,error:'вход не прошёл'});return results}
-  for(const check of checks)await request(check.method,check.path,check.body)
+  for(const check of checks)await request(check.method,check.path,check.body,check.reportPath??check.path,check.contentType)
   if(!full)return results
   for(const p of ['/api/vehicles','/api/drivers','/api/clients','/api/orders','/api/routes','/api/payments','/api/reports'])await request('GET',p)
   for(const p of ['/lm','/lm/fleet','/lm/drivers','/lm/clients','/lm/orders','/lm/routes','/lm/routes/assistant','/lm/payments','/lm/reports'])await request('GET',p)
@@ -90,20 +90,38 @@ export function normalizeHtml(html) {
 }
 function jsonDifferences(branch,baseline,redact) {
  const diffs=[],forward=new Map(),reverse=new Map()
+ const keyOf=x=>typeof x+':'+x
+ const bind=(a,b)=>{const ak=keyOf(a),bk=keyOf(b);if(!forward.has(ak)&&!reverse.has(bk)){forward.set(ak,bk);reverse.set(bk,ak)}}
+ // Discover IDs on structurally corresponding fields first; mappings can then
+ // safely resolve dictionary keys and reference arrays elsewhere in this body.
+ const collect=(a,b,key='',idContext=false)=>{
+  if(a==null||b==null||typeOf(a)!==typeOf(b)||volatile.has(key))return
+  if((identifier(key)||idContext)&&(typeof a==='string'||typeof a==='number')){bind(a,b);return}
+  if(Array.isArray(a)){for(let i=0;i<Math.min(a.length,b.length);i++)collect(a[i],b[i],'',idContext||/Ids$/.test(key));return}
+  if(typeof a==='object')for(const k of Object.keys(a))if(Object.hasOwn(b,k))collect(a[k],b[k],k)
+ }
+ collect(branch,baseline)
  const add=(path,kind,a,b)=>diffs.push({path,kind,branch:{type:typeOf(a),value:preview(a,redact)},baseline:{type:typeOf(b),value:preview(b,redact)}})
  const walk=(a,b,path,key='',idContext=false)=>{
   if(a===undefined||b===undefined){if(a!==b)add(path,a===undefined?'поле только в baseline':'поле только в ветке',a,b);return}
   if(typeOf(a)!==typeOf(b)){add(path,'разные типы',a,b);return}
   if(volatile.has(key))return
-  if((identifier(key)||idContext)&&(typeof a==='string'||typeof a==='number')){
-   const ak=typeof a+':'+a,bk=typeof b+':'+b
+  if((typeof a==='string'||typeof a==='number')&&(identifier(key)||idContext||forward.has(keyOf(a))||reverse.has(keyOf(b)))){
+   const ak=keyOf(a),bk=keyOf(b)
    if((forward.has(ak)&&forward.get(ak)!==bk)||(reverse.has(bk)&&reverse.get(bk)!==ak))add(path,'нарушено соответствие id',a,b)
-   else {forward.set(ak,bk);reverse.set(bk,ak)}
+   else if(identifier(key)||idContext)bind(a,b)
+   else if(!forward.has(ak)||!reverse.has(bk))add(path,'значения различаются',a,b)
    return
   }
   if(Array.isArray(a)){for(let i=0;i<Math.max(a.length,b.length);i++)walk(a[i],b[i],`${path}[${i}]`,'',idContext||/Ids$/.test(key));return}
   if(a&&typeof a==='object'){
-   for(const name of [...new Set([...Object.keys(a),...Object.keys(b)])].sort())walk(a[name],b[name],`${path}.${name}`,name)
+   const consumed=new Set()
+   for(const name of Object.keys(a).sort()){
+    const mapping=forward.get('string:'+name),mapped=mapping?.startsWith('string:')?mapping.slice(7):undefined
+    const other=Object.hasOwn(b,name)?name:mapped&&Object.hasOwn(b,mapped)?mapped:name
+    consumed.add(other);walk(a[name],b[other],`${path}.${name}`,name)
+   }
+   for(const name of Object.keys(b).sort())if(!consumed.has(name))walk(undefined,b[name],`${path}.${name}`,name)
    return
   }
   if(!Object.is(a,b))add(path,'значения различаются',a,b)

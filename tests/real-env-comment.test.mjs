@@ -12,6 +12,7 @@ test('comment has fail verdict and splits into marked bounded parts',()=>{
  assert.match(commentParts('| 1. OK | PASS | 0 |',{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ.*неполная таблица/)
  const complete=['1','2','3','4','5','6','7','8','9','7b','8b','10','10b','11'].map(n=>`| ${n}. OK | PASS | 0 |`).join('\n')
  assert.match(commentParts(complete,{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ/)
+ assert.match(commentParts(complete+'\nОГРАНИЧЕНИЯ ШАГА 11: ["нет признака"]',{sha:'abcdef0',runId:'1'})[0],/ЗЕЛЁНЫЙ С ОГРАНИЧЕНИЯМИ.*маркер успеха недопустим/)
  assert.match(commentParts(complete.replace('| 11. OK | PASS |','| 11. OK | SKIP |'),{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ/)
  assert.match(commentParts(complete.replace('| 10b. OK | PASS |','| 10b. OK | SKIP |'),{sha:'abcdef0',runId:'1'})[0],/КРАСНЫЙ/)
 })
