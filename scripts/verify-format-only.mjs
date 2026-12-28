@@ -94,9 +94,16 @@ export function canonical(source, file) {
       }
       for (const child of n.children) {
         if (ts.isJsxText(child)) text += jsxText(child.text)
-        else if (ts.isJsxExpression(child) && child.expression &&
-          (ts.isStringLiteral(child.expression) || ts.isNoSubstitutionTemplateLiteral(child.expression))) text += child.expression.text
-        else { flushText(); visit(child) }
+        else if (
+          ts.isJsxExpression(child) &&
+          child.expression &&
+          (ts.isStringLiteral(child.expression) || ts.isNoSubstitutionTemplateLiteral(child.expression))
+        )
+          text += child.expression.text
+        else {
+          flushText()
+          visit(child)
+        }
       }
       flushText()
       visit(ts.isJsxElement(n) ? n.closingElement : n.closingFragment)

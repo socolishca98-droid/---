@@ -225,7 +225,11 @@ test("foreign linked order does not enter local pool", async () => {
 
 test("both linked-cache and collision lookups explicitly scope own and exclude foreign orders", async () => {
   state.caches = [cache("linked-cache", "x"), cache("collision-cache", "collision")]
-  state.orders = [order("own-linked", "a", "linked-cache"), order("collision", "b"), order("foreign-linked", "b", "collision-cache")]
+  state.orders = [
+    order("own-linked", "a", "linked-cache"),
+    order("collision", "b"),
+    order("foreign-linked", "b", "collision-cache"),
+  ]
   await plan(["x", "collision", "own-linked"])
   const linked = state.queries.find((q) => q.which === "orders" && q.args.where.atiCacheId?.in)
   const collision = state.queries.find((q) => q.which === "orders" && q.args.where.id?.in && !q.args.where.atiCacheId)
