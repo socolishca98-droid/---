@@ -1,8 +1,8 @@
-import test from 'node:test'
-import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import test from "node:test"
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 
-test('resolver registers module resolution without changing globals or environment', () => {
+test("resolver registers module resolution without changing globals or environment", () => {
   const code = `
     import assert from 'node:assert/strict'
     import net from 'node:net'
@@ -20,6 +20,9 @@ test('resolver registers module resolution without changing globals or environme
     for (const key of Reflect.ownKeys(beforeGlobals)) assert.deepEqual(afterGlobals[key], beforeGlobals[key])
     assert.equal((await import('./tests/support/resolver-probe-subject.ts?after')).resolvedValue, 42)
   `
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {encoding:'utf8', env: {...process.env, NODE_OPTIONS: ''}})
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    encoding: "utf8",
+    env: { ...process.env, NODE_OPTIONS: "" },
+  })
   assert.equal(result.status, 0, result.stderr)
 })

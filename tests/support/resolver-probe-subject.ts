@@ -1,1 +1,1 @@
-export { resolvedValue } from './resolver-probe-dependency'
+export { resolvedValue } from "./resolver-probe-dependency"

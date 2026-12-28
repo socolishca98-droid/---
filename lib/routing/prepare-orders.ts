@@ -71,7 +71,13 @@ export async function prepareOrders(
     paymentType: string | null
     vatIncluded: boolean
   }> = []
-  const contactOrders: Array<{ id: string; organizationId: string | null; atiCacheId: string | null; clientId: string | null; clientContact: string }> = []
+  const contactOrders: Array<{
+    id: string
+    organizationId: string | null
+    atiCacheId: string | null
+    clientId: string | null
+    clientContact: string
+  }> = []
   for (const item of items) {
     let cache: Awaited<ReturnType<typeof tx.atiCache.findFirst>> | null = null
     let order: Prisma.OrderGetPayload<{ select: typeof selected }> | null = null
@@ -286,23 +292,39 @@ export async function prepareOrders(
       vatIncluded: cache?.vatIncluded ?? false,
     })
   }
-  const cacheIds = [...new Set(contactOrders.flatMap((order) => order.atiCacheId ? [order.atiCacheId] : []))]
-  const clientIds = [...new Set(contactOrders.flatMap((order) => order.clientId ? [order.clientId] : []))]
-  const caches = cacheIds.length ? await tx.atiCache.findMany({
-    where: { organizationId, id: { in: cacheIds } },
-    select: { id: true, organizationId: true, contactPhone: true },
-  }) : []
-  const clients = clientIds.length ? await tx.client.findMany({
-    where: { organizationId, id: { in: clientIds } },
-    select: { id: true, organizationId: true, phone: true },
-  }) : []
-  const cacheMap = new Map(caches.filter((cache) => cache.organizationId === organizationId && cacheIds.includes(cache.id)).map((cache) => [cache.id, cache]))
-  const clientMap = new Map(clients.filter((client) => client.organizationId === organizationId && clientIds.includes(client.id)).map((client) => [client.id, client.phone]))
+  const cacheIds = [...new Set(contactOrders.flatMap((order) => (order.atiCacheId ? [order.atiCacheId] : [])))]
+  const clientIds = [...new Set(contactOrders.flatMap((order) => (order.clientId ? [order.clientId] : [])))]
+  const caches = cacheIds.length
+    ? await tx.atiCache.findMany({
+        where: { organizationId, id: { in: cacheIds } },
+        select: { id: true, organizationId: true, contactPhone: true },
+      })
+    : []
+  const clients = clientIds.length
+    ? await tx.client.findMany({
+        where: { organizationId, id: { in: clientIds } },
+        select: { id: true, organizationId: true, phone: true },
+      })
+    : []
+  const cacheMap = new Map(
+    caches
+      .filter((cache) => cache.organizationId === organizationId && cacheIds.includes(cache.id))
+      .map((cache) => [cache.id, cache])
+  )
+  const clientMap = new Map(
+    clients
+      .filter((client) => client.organizationId === organizationId && clientIds.includes(client.id))
+      .map((client) => [client.id, client.phone])
+  )
   for (let index = 0; index < result.length; index++) {
     const order = contactOrders[index]
-    result[index].clientContact = (order.clientId ? clientMap.get(order.clientId) : null)
-      ?? independentOrderContact(order, { organizationId, linkedCache: order.atiCacheId ? cacheMap.get(order.atiCacheId) : null })
-      ?? ""
+    result[index].clientContact =
+      (order.clientId ? clientMap.get(order.clientId) : null) ??
+      independentOrderContact(order, {
+        organizationId,
+        linkedCache: order.atiCacheId ? cacheMap.get(order.atiCacheId) : null,
+      }) ??
+      ""
   }
   return result
 }

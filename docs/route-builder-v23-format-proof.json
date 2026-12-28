@@ -183,56 +183,20 @@
       "same": false,
       "index": 446,
       "before": [
-        [
-          "/ConditionalExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " · "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " · "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/ConditionalExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " ·"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " ·"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -241,56 +205,20 @@
       "same": false,
       "index": 2430,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Контакт: "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт: "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Контакт:"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -299,56 +227,20 @@
       "same": false,
       "index": 138,
       "before": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          "); работа машины "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          "); работа машины"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -357,56 +249,20 @@
       "same": false,
       "index": 681,
       "before": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " км, "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км, "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " км,"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км,"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -420,56 +276,20 @@
       "same": false,
       "index": 1660,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "CSV UTF-8: откуда, куда, начало погрузки, вес или объём. "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxElement",
-          null
-        ],
-        [
-          "JsxOpeningElement",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём. "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "CSV UTF-8: откуда, куда, начало погрузки, вес или объём."
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём."],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -478,56 +298,20 @@
       "same": false,
       "index": 32100,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxSelfClosingElement",
-          null
-        ],
-        [
-          "JsxText",
-          " Только грузы с подтверждённым доступным контактом"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxClosingElement",
-          null
-        ],
-        [
-          "Identifier",
-          "label"
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxText", " Только грузы с подтверждённым доступным контактом"],
+        ["/JsxText", null],
+        ["JsxClosingElement", null],
+        ["Identifier", "label"]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxSelfClosingElement",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ],
-        [
-          "/StringLiteral",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
       ]
     },
     {
@@ -541,56 +325,20 @@
       "same": false,
       "index": 1922,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxElement",
-          null
-        ],
-        [
-          "JsxOpeningElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxText", " "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ],
-        [
-          "/StringLiteral",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ]
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
       ]
     },
     {
@@ -599,56 +347,20 @@
       "same": false,
       "index": 1905,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Фирма в ATI:"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Фирма в ATI: "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxElement",
-          null
-        ],
-        [
-          "JsxOpeningElement",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI: "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
       ]
     },
     {
@@ -744,56 +456,20 @@
       "same": false,
       "index": 3158,
       "before": [
-        [
-          "/StringKeyword",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "Identifier",
-          "previous"
-        ],
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/TypeQuery",
-          null
-        ]
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null],
+        ["/TypeQuery", null]
       ],
       "after": [
-        [
-          "/StringKeyword",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "ParenthesizedType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "Identifier",
-          "previous"
-        ],
-        [
-          "/Identifier",
-          null
-        ]
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null]
       ]
     },
     {
@@ -1001,56 +677,20 @@
       "same": false,
       "index": 293,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "FirstNode",
-          null
-        ],
-        [
-          "Identifier",
-          "assessment"
-        ],
-        [
-          "/Identifier",
-          null
-        ]
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"],
+        ["/Identifier", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "ParenthesizedType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "FirstNode",
-          null
-        ],
-        [
-          "Identifier",
-          "assessment"
-        ]
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"]
       ]
     },
     {
@@ -1156,56 +796,20 @@
       "same": false,
       "index": 116,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "RegularExpressionLiteral",
-          "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"
-        ],
-        [
-          "/RegularExpressionLiteral",
-          null
-        ],
-        [
-          "/CallExpression",
-          null
-        ],
-        [
-          "/SpreadElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "RegularExpressionLiteral",
-          "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"
-        ],
-        [
-          "/RegularExpressionLiteral",
-          null
-        ],
-        [
-          "/CallExpression",
-          null
-        ],
-        [
-          "/SpreadElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
       ]
     },
     {
@@ -1995,56 +1599,20 @@
       "same": false,
       "index": 446,
       "before": [
-        [
-          "/ConditionalExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " · "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " · "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/ConditionalExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " ·"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " ·"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -2053,56 +1621,20 @@
       "same": false,
       "index": 2430,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Контакт: "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт: "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Контакт:"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -2111,56 +1643,20 @@
       "same": false,
       "index": 138,
       "before": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          "); работа машины "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          "); работа машины"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -2169,56 +1665,20 @@
       "same": false,
       "index": 681,
       "before": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " км, "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "ConditionalExpression",
-          null
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км, "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
       ],
       "after": [
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " км,"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км,"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -2231,56 +1691,20 @@
       "same": false,
       "index": 1660,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "CSV UTF-8: откуда, куда, начало погрузки, вес или объём. "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxElement",
-          null
-        ],
-        [
-          "JsxOpeningElement",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём. "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "CSV UTF-8: откуда, куда, начало погрузки, вес или объём."
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём."],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ]
     },
     {
@@ -2289,56 +1713,20 @@
       "same": false,
       "index": 32100,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxSelfClosingElement",
-          null
-        ],
-        [
-          "JsxText",
-          " Только грузы с подтверждённым доступным контактом"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxClosingElement",
-          null
-        ],
-        [
-          "Identifier",
-          "label"
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxText", " Только грузы с подтверждённым доступным контактом"],
+        ["/JsxText", null],
+        ["JsxClosingElement", null],
+        ["Identifier", "label"]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxSelfClosingElement",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ],
-        [
-          "/StringLiteral",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
       ]
     },
     {
@@ -2351,56 +1739,20 @@
       "same": false,
       "index": 1922,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxText",
-          " "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxElement",
-          null
-        ],
-        [
-          "JsxOpeningElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxText", " "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ],
-        [
-          "/StringLiteral",
-          null
-        ],
-        [
-          "/JsxExpression",
-          null
-        ]
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
       ]
     },
     {
@@ -2409,56 +1761,20 @@
       "same": false,
       "index": 1905,
       "before": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Фирма в ATI:"
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxExpression",
-          null
-        ],
-        [
-          "StringLiteral",
-          " "
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
       ],
       "after": [
-        [
-          "/JsxAttributes",
-          null
-        ],
-        [
-          "/JsxOpeningElement",
-          null
-        ],
-        [
-          "JsxText",
-          "Фирма в ATI: "
-        ],
-        [
-          "/JsxText",
-          null
-        ],
-        [
-          "JsxElement",
-          null
-        ],
-        [
-          "JsxOpeningElement",
-          null
-        ]
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI: "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
       ]
     },
     {
@@ -2547,56 +1863,20 @@
       "same": false,
       "index": 3158,
       "before": [
-        [
-          "/StringKeyword",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "Identifier",
-          "previous"
-        ],
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/TypeQuery",
-          null
-        ]
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null],
+        ["/TypeQuery", null]
       ],
       "after": [
-        [
-          "/StringKeyword",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "ParenthesizedType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "Identifier",
-          "previous"
-        ],
-        [
-          "/Identifier",
-          null
-        ]
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null]
       ]
     },
     {
@@ -2769,56 +2049,20 @@
       "same": false,
       "index": 293,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "FirstNode",
-          null
-        ],
-        [
-          "Identifier",
-          "assessment"
-        ],
-        [
-          "/Identifier",
-          null
-        ]
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"],
+        ["/Identifier", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "ParenthesizedType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "FirstNode",
-          null
-        ],
-        [
-          "Identifier",
-          "assessment"
-        ]
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"]
       ]
     },
     {
@@ -2907,56 +2151,20 @@
       "same": false,
       "index": 116,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "RegularExpressionLiteral",
-          "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"
-        ],
-        [
-          "/RegularExpressionLiteral",
-          null
-        ],
-        [
-          "/CallExpression",
-          null
-        ],
-        [
-          "/SpreadElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "RegularExpressionLiteral",
-          "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"
-        ],
-        [
-          "/RegularExpressionLiteral",
-          null
-        ],
-        [
-          "/CallExpression",
-          null
-        ],
-        [
-          "/SpreadElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
       ]
     },
     {
@@ -3756,56 +2964,20 @@
       "same": false,
       "index": 3158,
       "before": [
-        [
-          "/StringKeyword",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "Identifier",
-          "previous"
-        ],
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/TypeQuery",
-          null
-        ]
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null],
+        ["/TypeQuery", null]
       ],
       "after": [
-        [
-          "/StringKeyword",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "ParenthesizedType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "Identifier",
-          "previous"
-        ],
-        [
-          "/Identifier",
-          null
-        ]
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null]
       ]
     },
     {
@@ -3978,56 +3150,20 @@
       "same": false,
       "index": 293,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "FirstNode",
-          null
-        ],
-        [
-          "Identifier",
-          "assessment"
-        ],
-        [
-          "/Identifier",
-          null
-        ]
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"],
+        ["/Identifier", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "IndexedAccessType",
-          null
-        ],
-        [
-          "ParenthesizedType",
-          null
-        ],
-        [
-          "TypeQuery",
-          null
-        ],
-        [
-          "FirstNode",
-          null
-        ],
-        [
-          "Identifier",
-          "assessment"
-        ]
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"]
       ]
     },
     {
@@ -4116,56 +3252,20 @@
       "same": false,
       "index": 116,
       "before": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "RegularExpressionLiteral",
-          "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"
-        ],
-        [
-          "/RegularExpressionLiteral",
-          null
-        ],
-        [
-          "/CallExpression",
-          null
-        ],
-        [
-          "/SpreadElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
       ],
       "after": [
-        [
-          "/Identifier",
-          null
-        ],
-        [
-          "/PropertyAccessExpression",
-          null
-        ],
-        [
-          "RegularExpressionLiteral",
-          "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"
-        ],
-        [
-          "/RegularExpressionLiteral",
-          null
-        ],
-        [
-          "/CallExpression",
-          null
-        ],
-        [
-          "/SpreadElement",
-          null
-        ]
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
       ]
     },
     {

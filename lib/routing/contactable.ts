@@ -39,9 +39,12 @@ export async function resolveRoutePhones(organizationId: string, _ati: Ati[], or
   orders = orders.filter((row) => row.organizationId === undefined || row.organizationId === organizationId)
   const caches = new Map(linked.filter((row) => row.organizationId === organizationId).map((row) => [row.id, row]))
   for (const row of orders) {
-    const phone = availablePhone(independentOrderContact(row, {
-      organizationId, linkedCache: row.atiCacheId ? caches.get(row.atiCacheId) : null,
-    }))
+    const phone = availablePhone(
+      independentOrderContact(row, {
+        organizationId,
+        linkedCache: row.atiCacheId ? caches.get(row.atiCacheId) : null,
+      })
+    )
     if (phone) result.set(row.id, phone)
   }
   // A linked Client is independent of the ambiguous Order.clientContact field.
