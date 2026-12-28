@@ -1137,7 +1137,7 @@ test("commercial-off API response equals saved synthetic pre-shortlist bytes", a
       optedIn = await POST({ json: async () => JSON.parse(init.body) })
       return { ok: optedIn.status === 200, status: optedIn.status, json: async () => optedIn.body }
     })
-    assert.equal(JSON.stringify(optedIn.body), expected)
+    assert.equal(JSON.stringify(optedIn.body), JSON.stringify(JSON.parse(expected)))
   } finally {
     for (const k of keys)
       if (old[k] === undefined) delete process.env[k]

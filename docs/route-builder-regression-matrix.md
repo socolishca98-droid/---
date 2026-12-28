@@ -373,3 +373,7 @@ v19: проверка связанного Client — изоляционный i
 | История и from-cache скрывали независимый Order без Client, так как не передавали org context | Передают проверенную организацию и только её cache для сравнения | 49/49 isolation в `orders-process.test.ts`, включая отдельные случаи Client/Order/cache-copy/foreign и поиск телефонов по JSON. Остальные поверхности не готовы: `route-builder-v23-contact-audit.md`.                    |
 
 Структурный отчёт по каждому файлу и блокировкам: `route-builder-v23-format-proof.json`. Это структурная проверка, не доказательство произвольной эквивалентности программы: в частности, исключение `ParenthesizedExpression` по требованию v23 не учитывает все тонкости optional chaining. Комментарии проверяются отдельно информационно; YAML/Markdown не имеют AST proof. Три форматные партии: `15b1568`, `e604090`, `97f2b3e`.
+
+### Дополнение: обнаружены ещё два byte-sensitive места
+
+В локальном последовательном Node-прогоне `preliminary-service-chain.test.mjs:1140` сравнивал второй ответ с сырым JSON той же fixture. Он теперь сравнивается с `JSON.stringify(JSON.parse(expected))` — сохраняется полный порядок/значения, игнорируется форматирование той же fixture. `route-default-flags-audit.test.mjs:221` ожидает без пробелов текст guard в `scripts/real-env-observation-v18.mjs`; этот дополнительный assertion не изменялся, пробелы в самом guard восстановлены, поэтому этот файл вновь будет отличаться от Prettier. Это отдельный блокер искажаемости форматной проверки, не PASS Prettier.
