@@ -33,6 +33,7 @@ export function canonical(source, file) {
   const rows = []
   function visit(n) {
     if (n.kind === ts.SyntaxKind.EmptyStatement) return
+    if (ts.isJsxText(n) && jsxText(n.text) === "") return
     if (n.kind === ts.SyntaxKind.ParenthesizedExpression) { visit(n.expression); return }
     let kind = ts.SyntaxKind[n.kind], value = null
     if ((ts.isIdentifier(n) || ts.isStringLiteral(n)) && propertyName(n)) { kind = "PropertyName"; value = n.text }

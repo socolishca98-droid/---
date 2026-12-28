@@ -14,5 +14,6 @@ test('structural comparison accepts formatting changes', () => {
 })
 test('JSX whitespace and template contents', () => {
   assert.equal(compareCode('<div>hello\n  world</div>', '<div>hello world</div>', 'example.tsx').same, true)
+  assert.equal(compareCode('<div><span /></div>', '<div>\n  <span />\n</div>', 'example.tsx').same, true)
   assert.equal(compareCode('const x=`a b`','const x=`a  b`','example.ts').same, false)
 })
