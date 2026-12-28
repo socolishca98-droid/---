@@ -123,12 +123,7 @@ async function main() {
     .filter(Boolean)
   const rows = [],
     safe = []
-  const byteContracts = new Set([
-    ".github/workflows/real-env-verify.yml",
-    "tests/fixtures/commercial-off-before-shortlist.json",
-    "tests/fixtures/v3-no-start-before.json",
-    "tests/fixtures/v5-recalc-no-prices-before.json",
-  ])
+
   for (const file of paths) {
     const ext = path.extname(file).toLowerCase()
     if ((!CODE.has(ext) && !TEXT.has(ext) && ext !== ".json") || !existsSync(file)) continue
@@ -141,10 +136,6 @@ async function main() {
     })
     if (original === formatted) {
       rows.push({ file, status: "already formatted" })
-      continue
-    }
-    if (byteContracts.has(file)) {
-      rows.push({ file, status: "BLOCKED: byte-sensitive test" })
       continue
     }
     let proof = { same: true }

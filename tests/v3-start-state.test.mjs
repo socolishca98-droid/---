@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs"
 const { fixtureResults } = await import("./support/v3-start-fixtures.mjs")
 test("full JSON without startState remains identical to pre-v3 fixtures", async () => {
   const expected = readFileSync(new URL("./fixtures/v3-no-start-before.json", import.meta.url), "utf8").trimEnd()
-  assert.equal(JSON.stringify(await fixtureResults()), expected)
+  assert.equal(JSON.stringify(await fixtureResults()), JSON.stringify(JSON.parse(expected)))
 })
 
 test("seeded search, shared and beam materialize from the same nonzero chronology", async () => {

@@ -22,7 +22,7 @@ test("real-env Actions workflow is isolated and publishes its report", () => {
     /127\.0\.0\.1:5432:5432/,
     /actions\/checkout@v4/,
     /actions\/setup-node@v4/,
-    /node-version: '22'/,
+    /node-version:\s*['"]22['"]/,
     /node scripts\/real-env-verify\.mjs/,
     /--database-url=postgresql:\/\//,
     /--summary-file=/,

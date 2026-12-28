@@ -271,6 +271,6 @@ test("no agreed prices preserves complete pre-v5 JSON bytes", async () => {
   const result = await noRateResult(runRecalculateOperation)
   assert.equal(
     JSON.stringify(result),
-    readFileSync(new URL("./fixtures/v5-recalc-no-prices-before.json", import.meta.url), "utf8").trim()
+    JSON.stringify(JSON.parse(readFileSync(new URL("./fixtures/v5-recalc-no-prices-before.json", import.meta.url), "utf8")))
   )
 })

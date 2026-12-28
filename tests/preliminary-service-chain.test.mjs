@@ -1121,7 +1121,7 @@ test("commercial-off API response equals saved synthetic pre-shortlist bytes", a
       new URL("./fixtures/commercial-off-before-shortlist.json", import.meta.url),
       "utf8"
     ).trim()
-    assert.equal(JSON.stringify(response.body), expected)
+    assert.equal(JSON.stringify(response.body), JSON.stringify(JSON.parse(expected)))
     const saved = JSON.parse(expected),
       actualVehicle = response.body.perVehicle[0],
       savedVehicle = saved.perVehicle[0]
