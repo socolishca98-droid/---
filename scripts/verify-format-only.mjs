@@ -85,7 +85,22 @@ export function canonical(source, file) {
     )
       value = n.getText(sf)
     rows.push([kind, value])
-    ts.forEachChild(n, visit)
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) {
+      visit(ts.isJsxElement(n) ? n.openingElement : n.openingFragment)
+      let text = ""
+      function flushText() {
+        if (text) rows.push(["JsxText", text], ["/JsxText", null])
+        text = ""
+      }
+      for (const child of n.children) {
+        if (ts.isJsxText(child)) text += jsxText(child.text)
+        else if (ts.isJsxExpression(child) && child.expression &&
+          (ts.isStringLiteral(child.expression) || ts.isNoSubstitutionTemplateLiteral(child.expression))) text += child.expression.text
+        else { flushText(); visit(child) }
+      }
+      flushText()
+      visit(ts.isJsxElement(n) ? n.closingElement : n.closingFragment)
+    } else ts.forEachChild(n, visit)
     rows.push(["/" + kind, null])
   }
   visit(sf)

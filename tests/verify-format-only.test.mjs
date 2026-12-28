@@ -30,3 +30,14 @@ test("JSX whitespace and template contents", () => {
   assert.equal(compareCode("<div><span /></div>", "<div>\n  <span />\n</div>", "example.tsx").same, true)
   assert.equal(compareCode("const x=`a b`", "const x=`a  b`", "example.ts").same, false)
 })
+
+test("JSX children canonicalization preserves meaningful text and order", () => {
+  const same = (a, b) => compareCode(a, b, "children.tsx").same
+  assert.equal(same('<div><a /> <b /></div>', '<div><a />{" "}<b /></div>'), true)
+  assert.equal(same('<div>hello\n  world</div>', '<div>hello world</div>'), true)
+  assert.equal(same('<div>hello</div>', '<div>goodbye</div>'), false)
+  assert.equal(same('<div><a /> <b /></div>', '<div><a /><b /></div>'), false)
+  assert.equal(same('<div><a /><b /></div>', '<div><b /><a /></div>'), false)
+  assert.equal(same('<div>{expr}</div>', '<div></div>'), false)
+  assert.equal(same('<div>{" "}\n</div>', '<div></div>'), false)
+})

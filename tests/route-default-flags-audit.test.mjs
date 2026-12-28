@@ -218,7 +218,7 @@ test("all new-table callsites are enumerated with their feature gates", () => {
   assert.match(file("scripts/real-env-observation-v18.mjs"), /validateOldSchemaTarget/)
   assert.match(file("scripts/real-env-observation-v18.mjs"), /scratch_old_branch/)
   assert.match(file("scripts/real-env-observation-v18.mjs"), /scratch_new_tables/)
-  assert.match(file("scripts/real-env-observation-v18.mjs"), /process\.env\.NODE_ENV!==['"]test['"]/)
+  assert.match(file("scripts/real-env-observation-v18.mjs"), /process\s*\.\s*env\s*\.\s*NODE_ENV\s*!==\s*['"]test['"]/)
   assert.match(file("lib/ati/boards-observation.ts"), /ATI_BOARDS_OBSERVATIONS !== "1"/)
   assert.match(file("lib/routing/candidate-discovery.ts"), /await requireDiscoveryScope\(scope\.organizationId/)
   assert.match(file("lib/routing/contactable.ts"), /ROUTE_MANUAL_ORDER_CONTACTS === "1"/)

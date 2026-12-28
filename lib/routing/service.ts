@@ -539,7 +539,7 @@ async function loadPool(
       scanned += page.length
       const cacheIds = page.map((row) => row.id)
       const linked: Array<{ atiCacheId: string | null }> = await prisma.order.findMany({
-        where: { ...scopedWhere(organisationId), atiCacheId: { in: cacheIds } },
+        where: { organizationId: organisationId, atiCacheId: { in: cacheIds } },
         select: { atiCacheId: true },
       })
       const linkedIds = new Set(linked.map((row) => row.atiCacheId).filter((id): id is string => Boolean(id)))
@@ -548,7 +548,7 @@ async function loadPool(
       const matchingOrders: Array<{ id: string }> =
         source === "both"
           ? await prisma.order.findMany({
-              where: { ...scopedWhere(organisationId), id: { in: page.map((row) => row.atiLoadId) } },
+              where: { organizationId: organisationId, id: { in: page.map((row) => row.atiLoadId) } },
               select: { id: true },
             })
           : []
