@@ -129,17 +129,22 @@ export async function POST(request: NextRequest) {
         },
       })
       if (ownOrder) {
-        const linkedCaches = ownOrder.atiCacheId ? await prisma.atiCache.findMany({
-          where: { organizationId: org.organizationId, id: { in: [ownOrder.atiCacheId] } },
-          select: { id: true, organizationId: true, contactPhone: true },
-        }) : []
-        const linkedCache = linkedCaches.find((row) => row.organizationId === org.organizationId && row.id === ownOrder.atiCacheId)
+        const linkedCaches = ownOrder.atiCacheId
+          ? await prisma.atiCache.findMany({
+              where: { organizationId: org.organizationId, id: { in: [ownOrder.atiCacheId] } },
+              select: { id: true, organizationId: true, contactPhone: true },
+            })
+          : []
+        const linkedCache = linkedCaches.find(
+          (row) => row.organizationId === org.organizationId && row.id === ownOrder.atiCacheId
+        )
         return NextResponse.json({
           success: true,
           order: publicOrder(
             ownOrder,
             (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id),
-            org.organizationId, linkedCache
+            org.organizationId,
+            linkedCache
           ),
           message: "Это уже заказ вашей организации — рейс собирается из него",
         })
@@ -187,7 +192,8 @@ export async function POST(request: NextRequest) {
           order: publicOrder(
             existing,
             (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id),
-            org.organizationId, cache
+            org.organizationId,
+            cache
           ),
         },
         { status: 409 }
@@ -304,7 +310,8 @@ export async function POST(request: NextRequest) {
         (await linkedOrderClientPhones(org.organizationId, [{ id: created.id, clientId: linkedClientId }])).get(
           created.id
         ),
-        org.organizationId, cache
+        org.organizationId,
+        cache
       ),
       ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {

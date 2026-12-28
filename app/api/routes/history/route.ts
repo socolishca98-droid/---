@@ -130,12 +130,22 @@ export async function GET(request: NextRequest) {
       org.organizationId,
       rows.flatMap((route) => route.orders)
     )
-    const cacheIds = [...new Set(rows.flatMap((route) => route.orders.flatMap((order) => order.atiCacheId ? [order.atiCacheId] : [])))]
-    const linkedCaches = cacheIds.length ? await prisma.atiCache.findMany({
-      where: { organizationId: org.organizationId, id: { in: cacheIds } },
-      select: { id: true, organizationId: true, contactPhone: true },
-    }) : []
-    const caches = new Map(linkedCaches.filter((cache) => cache.organizationId === org.organizationId && cacheIds.includes(cache.id)).map((cache) => [cache.id, cache]))
+    const cacheIds = [
+      ...new Set(
+        rows.flatMap((route) => route.orders.flatMap((order) => (order.atiCacheId ? [order.atiCacheId] : [])))
+      ),
+    ]
+    const linkedCaches = cacheIds.length
+      ? await prisma.atiCache.findMany({
+          where: { organizationId: org.organizationId, id: { in: cacheIds } },
+          select: { id: true, organizationId: true, contactPhone: true },
+        })
+      : []
+    const caches = new Map(
+      linkedCaches
+        .filter((cache) => cache.organizationId === org.organizationId && cacheIds.includes(cache.id))
+        .map((cache) => [cache.id, cache])
+    )
 
     const now = new Date()
     const ledger = await loadLedgerForClassification(prisma, org.organizationId)
@@ -170,7 +180,15 @@ export async function GET(request: NextRequest) {
             clientName: order.clientName,
             clientContact:
               linkedPhones.get(order.id) ??
-              independentOrderContact(order as HistoryOrder & { organizationId?: string | null; atiCacheId?: string | null }, { organizationId: org.organizationId, linkedCache: (order as HistoryOrder & { atiCacheId?: string | null }).atiCacheId ? caches.get((order as HistoryOrder & { atiCacheId: string }).atiCacheId) : null }),
+              independentOrderContact(
+                order as HistoryOrder & { organizationId?: string | null; atiCacheId?: string | null },
+                {
+                  organizationId: org.organizationId,
+                  linkedCache: (order as HistoryOrder & { atiCacheId?: string | null }).atiCacheId
+                    ? caches.get((order as HistoryOrder & { atiCacheId: string }).atiCacheId)
+                    : null,
+                }
+              ),
             client: client ? { ...client, phone: linkedPhones.get(order.id) ?? null } : null,
             price: (order as { price?: number | null }).price ?? null,
             agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,
