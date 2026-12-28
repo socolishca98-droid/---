@@ -75,3 +75,7 @@ v19: 11a — блокирующее сравнение без флагов, 11b 
 ## v23: ограничения и диагностические команды
 
 `real-env-verify` Node 22 и `.github/workflows/ci.yml` Node 22. Mirror запускает буквальный `npm run test` без `NODE_OPTIONS` с IPv4/IPv6 REJECT только вне loopback; Unix sockets и loopback разрешены. Реальный CI не блокирует внешнюю сеть. Baseline три 20-секундных timeout (`driver-route.test.ts:125`, `route-estimate.test.ts:624,734`); причина не доказана. Нужно получить trace на disposable runner или изолированный повтор с теми же условиями, а не считать сеть доказанной причиной. Ни production secrets, ни production БД не использовать. `tests/helpers/ts-resolver.mjs` не заменяет fetch; старый offline harness заменяет и не тождествен CI. Таблица 53 файлов и источники: `route-builder-v23-ci-audit.md`.
+
+### v24 — незавершено, не разрешение на выпуск
+
+Актуальные локальные доказательства, незакрытые контактные поверхности, результаты частичного прогона и ограничения push/11A: [статус v24](./route-builder-v24-status.md). CI/CD НЕ ЗЕЛЁНЫЙ; текущие локальные коммиты не отправлены. Исторические PASS относятся только к указанным там коммитам.
