@@ -29,7 +29,7 @@ export type CargomartPersistResult = {
 
 export async function saveCargomartLoads(
   organizationId: string,
-  loads: CargomartMappedLoad[],
+  loads: CargomartMappedLoad[]
 ): Promise<CargomartPersistResult> {
   const now = new Date()
   if (loads.length === 0) return { created: 0, updated: 0, ids: [] }

@@ -195,12 +195,16 @@ export function validatePlan(
       issues.push({ rule: "окна", message: `заказ ${order.id}: ${problem}` })
       continue
     }
-    const from = windowBoundary(window.from), to = windowBoundary(window.to)
+    const from = windowBoundary(window.from),
+      to = windowBoundary(window.to)
     const start = stop.startAt.getTime()
     if (Number.isFinite(start) && localClock(stop.startAt, stop.place.timeZone).hour < settings.openingHour) {
       issues.push({ rule: "окна", message: `${label} ${order.id} до открытия склада` })
     }
-    const requiredHours = Math.max(settings.minHandlingHours, Math.max(0, (order.weightKg ?? 0) / 1000) * settings.handlingHoursPerTon)
+    const requiredHours = Math.max(
+      settings.minHandlingHours,
+      Math.max(0, (order.weightKg ?? 0) / 1000) * settings.handlingHoursPerTon
+    )
     if (stop.endAt.getTime() - start + 1 < requiredHours * MS_HOUR) {
       issues.push({ rule: "календарь", message: `${label} ${order.id}: недостаточная продолжительность операции` })
     }

@@ -225,7 +225,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         statusLabel: routeStatusLabel(route.status),
         driver: route.driver,
         vehicle: route.vehicle,
-        orders: route.orders.map((order: { id: string; source?: string | null; atiCacheId?: string | null; clientContact?: string | null }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })),
+        orders: route.orders.map(
+          (order: {
+            id: string
+            source?: string | null
+            atiCacheId?: string | null
+            clientContact?: string | null
+          }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })
+        ),
         manualWaypoints,
         manualReturnBy: plan?.returnBy ?? null,
         stats,
@@ -478,7 +485,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       route: {
         ...serializeRoute(updated),
         statusLabel: routeStatusLabel(updated.status),
-        orders: updated.orders.map((order: { id: string; source?: string | null; atiCacheId?: string | null; clientContact?: string | null }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })),
+        orders: updated.orders.map(
+          (order: {
+            id: string
+            source?: string | null
+            atiCacheId?: string | null
+            clientContact?: string | null
+          }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })
+        ),
         stats: buildStats(updated.orders),
       },
       summary,

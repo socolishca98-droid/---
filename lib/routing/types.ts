@@ -427,7 +427,14 @@ export interface RoutePlan {
   model: "sequential" | "consolidated"
   orderIds: string[]
   /** Выручка каждого заказа, рассчитанная теми же правилами, что и итог. */
-  orderRevenues?: Array<{ orderId: string; amount: number; rateAmount?: number; basis?: Rate["basis"]; status?: PriceStatus; source?: Rate["source"] }>
+  orderRevenues?: Array<{
+    orderId: string
+    amount: number
+    rateAmount?: number
+    basis?: Rate["basis"]
+    status?: PriceStatus
+    source?: Rate["source"]
+  }>
   stops: PlannedStop[]
   segments: PlannedSegment[]
   schedule: Schedule

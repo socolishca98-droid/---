@@ -168,14 +168,11 @@ test("«Ещё»: 8–10 строк в двух группах и ничего �
 
   assert.ok(
     rows.length >= 8 && rows.length <= 10,
-    `в «Ещё» должно быть 8–10 разделов, а их ${rows.length}: ${rows.join(", ")}`,
+    `в «Ещё» должно быть 8–10 разделов, а их ${rows.length}: ${rows.join(", ")}`
   )
   assert.equal(groups.length, 2, `групп на «Ещё» должно быть две, а их ${groups.length}`)
 
-  const navSource = fs.readFileSync(
-    path.join(root, "components/logist-mobile/bottom-nav.tsx"),
-    "utf-8",
-  )
+  const navSource = fs.readFileSync(path.join(root, "components/logist-mobile/bottom-nav.tsx"), "utf-8")
   const tabs = [...navSource.matchAll(/href: "(\/lm[^"]*)"/g)].map((match) => match[1])
 
   for (const row of rows) {

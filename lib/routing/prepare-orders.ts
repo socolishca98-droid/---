@@ -82,7 +82,10 @@ export async function prepareOrders(
       // requires rechecking and cannot be turned into a confirmed order.
       const expiresAt = cache.expiresAt instanceof Date ? cache.expiresAt.getTime() : NaN
       if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
-        throw new PreparationError("load_refresh_required", "Срок хранения данных груза истёк или требует проверки — обновите подбор")
+        throw new PreparationError(
+          "load_refresh_required",
+          "Срок хранения данных груза истёк или требует проверки — обновите подбор"
+        )
       const expected = item.expectedCargo
       if (
         !expected ||

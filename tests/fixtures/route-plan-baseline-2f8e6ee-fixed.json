@@ -53,9 +53,7 @@
         "organisationId": "v16-org",
         "vehicleId": "v16-vehicle",
         "model": "sequential",
-        "orderIds": [
-          "v16-cache"
-        ],
+        "orderIds": ["v16-cache"],
         "orderRevenues": [
           {
             "orderId": "v16-cache",
@@ -308,9 +306,7 @@
             "index": 0,
             "kg": 4000,
             "m3": 15,
-            "items": [
-              "v16-cache"
-            ]
+            "items": ["v16-cache"]
           },
           {
             "index": 1,
@@ -358,9 +354,7 @@
           "часть расстояний оценена без маршрутизатора — возможна погрешность",
           "перебор полный, но часть расстояний оценена — оптимум считается только по измеренным"
         ],
-        "warnings": [
-          "обратно порожним: 346 км"
-        ],
+        "warnings": ["обратно порожним: 346 км"],
         "reasons": [
           "Одно плечо: Ярославль → Нижний Новгород",
           "В пути 26 ч, порожним 49 %",
@@ -373,9 +367,7 @@
           "organisationId": "v16-org",
           "vehicleId": "v16-vehicle",
           "model": "sequential",
-          "orderIds": [
-            "v16-cache"
-          ],
+          "orderIds": ["v16-cache"],
           "orderRevenues": [
             {
               "orderId": "v16-cache",
@@ -628,9 +620,7 @@
               "index": 0,
               "kg": 4000,
               "m3": 15,
-              "items": [
-                "v16-cache"
-              ]
+              "items": ["v16-cache"]
             },
             {
               "index": 1,
@@ -678,9 +668,7 @@
             "часть расстояний оценена без маршрутизатора — возможна погрешность",
             "перебор полный, но часть расстояний оценена — оптимум считается только по измеренным"
           ],
-          "warnings": [
-            "обратно порожним: 346 км"
-          ],
+          "warnings": ["обратно порожним: 346 км"],
           "reasons": [
             "Одно плечо: Ярославль → Нижний Новгород",
             "В пути 26 ч, порожним 49 %",
@@ -692,9 +680,7 @@
           "organisationId": "v16-org",
           "vehicleId": "v16-vehicle",
           "model": "sequential",
-          "orderIds": [
-            "v16-cache"
-          ],
+          "orderIds": ["v16-cache"],
           "orderRevenues": [
             {
               "orderId": "v16-cache",
@@ -867,9 +853,7 @@
               "index": 0,
               "kg": 4000,
               "m3": 15,
-              "items": [
-                "v16-cache"
-              ]
+              "items": ["v16-cache"]
             },
             {
               "index": 1,

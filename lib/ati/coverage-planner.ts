@@ -29,8 +29,12 @@ export function planCoverageTasks(input: {
   let foreignRejected = 0
   let duplicates = 0
   for (const task of input.tasks) {
-    if (task.organizationId !== input.organizationId) { foreignRejected++; continue }
-    if (!task.organizationId || !task.accessScope || !task.source || !task.region || !task.filterKey || !task.profileId) continue
+    if (task.organizationId !== input.organizationId) {
+      foreignRejected++
+      continue
+    }
+    if (!task.organizationId || !task.accessScope || !task.source || !task.region || !task.filterKey || !task.profileId)
+      continue
     const key = JSON.stringify([task.organizationId, task.accessScope, task.source, task.region, task.filterKey])
     const prior = unique.get(key)
     if (prior) {

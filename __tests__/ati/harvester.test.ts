@@ -188,5 +188,4 @@ describe("плановый сбор грузов", () => {
       vi.useRealTimers()
     }
   })
-
 })

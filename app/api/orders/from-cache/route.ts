@@ -34,25 +34,28 @@ export const dynamic = "force-dynamic"
 /** Груз можно взять в работу, пока он не помечен снятым/неактуальным. */
 const UNAVAILABLE_CACHE_STATUSES = ["expired", "archived"] as const
 
-function publicOrder(order: {
-  id: string
-  status: string
-  source?: string | null
-  atiCacheId: string | null
-  routeFrom: string
-  routeTo: string
-  distance: number
-  weight: number
-  price: number | null
-  agreedPrice: number | null
-  negotiationStatus: string
-  cargoType: string
-  clientName: string | null
-  clientContact: string
-  clientId?: string | null
-  deadline: Date | null
-  createdAt: Date
-}, linkedPhone?: string) {
+function publicOrder(
+  order: {
+    id: string
+    status: string
+    source?: string | null
+    atiCacheId: string | null
+    routeFrom: string
+    routeTo: string
+    distance: number
+    weight: number
+    price: number | null
+    agreedPrice: number | null
+    negotiationStatus: string
+    cargoType: string
+    clientName: string | null
+    clientContact: string
+    clientId?: string | null
+    deadline: Date | null
+    createdAt: Date
+  },
+  linkedPhone?: string
+) {
   const status = normalizeOrderStatus(order.status) ?? "search"
   const { clientId: _clientId, ...publicFields } = order
   return {
@@ -124,7 +127,10 @@ export async function POST(request: NextRequest) {
       if (ownOrder) {
         return NextResponse.json({
           success: true,
-          order: publicOrder(ownOrder, (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id)),
+          order: publicOrder(
+            ownOrder,
+            (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id)
+          ),
           message: "Это уже заказ вашей организации — рейс собирается из него",
         })
       }
@@ -167,7 +173,10 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Этот груз уже взят в работу вашей организацией",
           code: "already_taken",
-          order: publicOrder(existing, (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id)),
+          order: publicOrder(
+            existing,
+            (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id)
+          ),
         },
         { status: 409 }
       )
@@ -277,7 +286,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      order: publicOrder(created, (await linkedOrderClientPhones(org.organizationId, [{id:created.id,clientId:linkedClientId}])).get(created.id)),
+      order: publicOrder(
+        created,
+        (await linkedOrderClientPhones(org.organizationId, [{ id: created.id, clientId: linkedClientId }])).get(
+          created.id
+        )
+      ),
       ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {
         name: contactName,

@@ -59,8 +59,10 @@ test(
       await first.query("BEGIN")
       await second.query("BEGIN")
       await first.query(`INSERT INTO "Route" VALUES ('c','dc','vc','active')`)
-      const competingDriver = assert.rejects(second.query(`INSERT INTO "Route" VALUES ('d','dc','vd','planned')`),
-        (err) => err.code === "23505" && err.constraint === "Route_one_open_driver")
+      const competingDriver = assert.rejects(
+        second.query(`INSERT INTO "Route" VALUES ('d','dc','vd','planned')`),
+        (err) => err.code === "23505" && err.constraint === "Route_one_open_driver"
+      )
       await first.query("COMMIT")
       await competingDriver
       await second.query("ROLLBACK")
