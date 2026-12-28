@@ -1,6 +1,7 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {planResponse} from '../lib/routing/api.ts'
+const { planResponse } = await import('../lib/routing/api.ts')
 test('recalculation handshake requires the recalc flag, independent of actions',()=>{
  const before=[process.env.ROUTE_LEG_RECALC,process.env.ROUTE_LOGIST_ACTIONS]
  const data={readiness:{ok:false,blockers:['none'],warnings:[]},plan:null,summary:{}}

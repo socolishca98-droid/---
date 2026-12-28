@@ -1,11 +1,12 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic pool and clock; no auth, HTTP, Prisma, network or DB.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {orders,vehicle,settings,regions,input} from './support/v3-start-fixtures.mjs'
-import {DistanceEngine} from '../lib/routing/distance.ts'
-import {materialize} from '../lib/routing/builder.ts'
-import {validatePlan} from '../lib/routing/validator.ts'
-import {recalculateTrustedRequest} from '../lib/routing/trusted-recalculation.ts'
+const { orders, vehicle, settings, regions, input } = await import('./support/v3-start-fixtures.mjs')
+const { DistanceEngine } = await import('../lib/routing/distance.ts')
+const { materialize } = await import('../lib/routing/builder.ts')
+const { validatePlan } = await import('../lib/routing/validator.ts')
+const { recalculateTrustedRequest } = await import('../lib/routing/trusted-recalculation.ts')
 const [A,B,C]=orders
 const stats=()=>({consideredStates:0,prunedStates:0,distanceCalls:0,distanceCacheHits:0,elapsedMs:0,exact:false,exactSequential:false,exactConsolidated:false,exactLimit:0,truncations:[]})
 const context=()=>({orders,vehicle,settings,now:input.now,distance:new DistanceEngine({regions,requestBudget:0}),stats:stats()})

@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic metadata and rendering; no database, HTTP, browser or ATI.
 import test from 'node:test';import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {readFileSync} from 'node:fs';import {fileURLToPath} from 'node:url';import ts from 'typescript'
 registerHooks({load(url,c,next){if(url.endsWith('/assistant/economic-strategy.tsx'))return {format:'module',shortCircuit:true,source:ts.transpileModule(readFileSync(fileURLToPath(url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText};return next(url,c)}})

@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real availability and service code with tenant-aware synthetic Prisma/geo.
 // These are not HTTP, SQL, production data, or proof of full tenant isolation.
 import test from 'node:test'
@@ -5,8 +6,8 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
-import { preliminaryCache, preliminaryOwnOrder, preliminaryBuilderLoad } from '../lib/routing/preliminary-availability.ts'
-import { cityKey } from '../lib/routing/geo/address.ts'
+const { preliminaryCache, preliminaryOwnOrder, preliminaryBuilderLoad } = await import('../lib/routing/preliminary-availability.ts')
+const { cityKey } = await import('../lib/routing/geo/address.ts')
 const now=new Date('2026-10-22T12:55:00.000Z'), ms=now.getTime(), at=n=>new Date(ms+n)
 const base={id:'M',city:'Москва',region:'Москва',point:{lat:55.75,lng:37.6},timeZone:'Europe/Moscow'}
 const target={id:'R',city:'Рязань',region:'Рязанская',point:{lat:54.62,lng:39.69},timeZone:'Europe/Moscow'}

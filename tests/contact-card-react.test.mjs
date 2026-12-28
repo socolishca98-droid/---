@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real React/jsdom interaction with synthetic HTTP. Run only in isolated copy.
 import test from 'node:test'
 import assert from 'node:assert/strict'

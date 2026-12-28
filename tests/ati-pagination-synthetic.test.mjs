@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic harness for existing website-search client. No network requests.
 // These page/status semantics are invented for this test, NOT ATI's contract.
 import test from 'node:test'

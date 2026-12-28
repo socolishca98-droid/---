@@ -1,8 +1,9 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {confirmedPrefix} from '../lib/routing/confirmed-prefix.ts'
-import {planVehicle} from '../lib/routing/index.ts'
-import {REGIONS,makeConsolidatedCase} from './consolidated-fixtures.mjs'
+const { confirmedPrefix } = await import('../lib/routing/confirmed-prefix.ts')
+const { planVehicle } = await import('../lib/routing/index.ts')
+const { REGIONS, makeConsolidatedCase } = await import('./consolidated-fixtures.mjs')
 const stop=(kind,id,i)=>({kind,orderId:id,place:{id},arriveAt:new Date(i*3600000),startAt:new Date(i*3600000+1000),endAt:new Date(i*3600000+2000),waitingHours:0,handlingHours:0})
 const plan={stops:[stop('load','a',1),stop('unload','a',2),stop('load','b',3),stop('unload','b',4)]}
 test('preflight copies saved prefix objects and times and checks rejection',()=>{

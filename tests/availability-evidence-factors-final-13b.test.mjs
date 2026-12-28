@@ -1,10 +1,11 @@
+import "./helpers/ts-resolver.mjs"
 // Controlled evidence research on three fixed dates from the existing market/ABC fixtures.
 // Synthetic facts and permissive guards are explicitly separate from production shadow.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fromBuilderLoad} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability as assess} from '../lib/routing/load-availability.ts'
-import {classifyCandidate as classify} from '../lib/routing/candidate-classifier.ts'
+const { fromBuilderLoad } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability: assess } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate: classify } = await import('../lib/routing/candidate-classifier.ts')
 const now='2026-10-22T12:55:00.000Z', expiry='2026-10-23T12:55:00.000Z', end='2026-10-23T06:55:00.000Z'
 const loads=['2026-10-21T23:55:00.000Z','2026-10-22T11:55:00.000Z','2026-10-22T13:55:00.000Z'].map((loadingDate,i)=>({id:`cache-${i}`,loadId:`ext-${i}`,status:'new',loadingDate,scannedAt:'2026-10-22T12:40:00.000Z'}))
 const unknown={access:'unknown',demo:'unknown',excludedLocally:'unknown',logistRejected:'unknown'}

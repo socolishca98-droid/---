@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real parser and service; mocked Prisma and geo, with network disabled by hook.
 // This is not a database, HTTP, React or full availability integration test.
 import test from 'node:test'

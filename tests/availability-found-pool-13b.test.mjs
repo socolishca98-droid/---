@@ -1,11 +1,12 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {isFresh} from '../lib/logist-mobile/route-builder.ts'
-import {mergeLoads,mergeRecentLoads} from '../lib/logist-mobile/pool.ts'
-import {rememberCache,rememberOrder,inheritDiagnosticMetadata,diagnosticRecord,diagnoseAvailability,runAvailabilityShadow} from '../lib/routing/availability-diagnostics.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
-import {mergePreliminaryInputs} from '../lib/routing/preliminary-pool.ts'
+const { isFresh } = await import('../lib/logist-mobile/route-builder.ts')
+const { mergeLoads, mergeRecentLoads } = await import('../lib/logist-mobile/pool.ts')
+const { rememberCache, rememberOrder, inheritDiagnosticMetadata, diagnosticRecord, diagnoseAvailability, runAvailabilityShadow } = await import('../lib/routing/availability-diagnostics.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
+const { mergePreliminaryInputs } = await import('../lib/routing/preliminary-pool.ts')
 process.env.NODE_ENV='development'
 let flag='1'
 globalThis.window={sessionStorage:{getItem:()=>flag}}

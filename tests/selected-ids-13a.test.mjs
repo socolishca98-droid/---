@@ -1,7 +1,8 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {parsePlanRequest} from '../lib/routing/api.ts'
+const { parsePlanRequest } = await import('../lib/routing/api.ts')
 const now=new Date('2026-10-22T12:55:00.000Z')
 test('absent selectedIds remains undefined',()=>assert.equal(parsePlanRequest({},now).selectedIds,undefined))
 test('empty selectedIds remains []',()=>assert.deepEqual(parsePlanRequest({selectedIds:[]},now).selectedIds,[]))

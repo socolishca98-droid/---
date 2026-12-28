@@ -1,7 +1,8 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic data; no real database, HTTP or ATI requests.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { independentOrderContact, historicalAtiContact } from '../lib/ati/contact-policy.ts'
+const { independentOrderContact, historicalAtiContact } = await import('../lib/ati/contact-policy.ts')
 import {registerHooks} from 'node:module'
 // This test exercises the default-OFF path; accidental DB access is an error.
 registerHooks({resolve(spec,ctx,next){if(spec==='@/lib/prisma')return next('data:text/javascript,'+encodeURIComponent('export const prisma=new Proxy({}, {get(){throw Error("unexpected database access")}})'),ctx);return next(spec,ctx)}})

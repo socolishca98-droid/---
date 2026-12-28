@@ -1,7 +1,8 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mergeLoads,mergeRecentLoads} from '../lib/logist-mobile/pool.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
+const { mergeLoads, mergeRecentLoads } = await import('../lib/logist-mobile/pool.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
 const date='2026-10-22T12:55:00.000Z'
 const load=(id,ext,extra={})=>({id,loadId:ext,fromCity:'Москва',toCity:'Рязань',weightKg:1000,volumeM3:2,cargoType:'x',priceRub:1000,priceWithNds:null,distanceKm:200,firmName:null,firmUrl:null,contactPhone:null,loadingDate:date,scannedAt:date,status:'new',...extra})
 const opts=loads=>({startCity:'Москва',startPoint:{lat:55,lng:37},loads,vehicles:[],fuelPriceRubPerL:70})

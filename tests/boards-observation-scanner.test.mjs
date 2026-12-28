@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real scanner, boards adapter and observation saver; synthetic transport and
 // transactional Prisma double. Not a real ATI contract, SQL or concurrency test.
 import test from 'node:test'

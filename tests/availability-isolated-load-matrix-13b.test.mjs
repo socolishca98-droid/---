@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Characterization: real client, service/loadPool, adapter, contact resolver, kernel and fallback;
 // synthetic page assembly, Prisma/geo/planFleet stubs. No React, SQL or HTTP.
 import test from 'node:test'
@@ -5,16 +6,16 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
-import {isFresh} from '../lib/logist-mobile/route-builder.ts'
-import {mergeRecentLoads} from '../lib/logist-mobile/pool.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
-import {planVehicle} from '../lib/routing/index.ts'
-import {fromAtiCache} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability} from '../lib/routing/load-availability.ts'
-import {classifyCandidate} from '../lib/routing/candidate-classifier.ts'
-import {rememberCache,diagnosticRecord,diagnoseAvailability} from '../lib/routing/availability-diagnostics.ts'
-import {cityKey} from '../lib/routing/geo/address.ts'
-import {extractPhones} from '../lib/clients/normalize.ts'
+const { isFresh } = await import('../lib/logist-mobile/route-builder.ts')
+const { mergeRecentLoads } = await import('../lib/logist-mobile/pool.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
+const { planVehicle } = await import('../lib/routing/index.ts')
+const { fromAtiCache } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate } = await import('../lib/routing/candidate-classifier.ts')
+const { rememberCache, diagnosticRecord, diagnoseAvailability } = await import('../lib/routing/availability-diagnostics.ts')
+const { cityKey } = await import('../lib/routing/geo/address.ts')
+const { extractPhones } = await import('../lib/clients/normalize.ts')
 
 const stub={
  '@/lib/prisma':`export const prisma=globalThis.__matrixPrisma`,

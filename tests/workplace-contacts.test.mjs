@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic endpoint and ATI transport stubs. No real HTTP, auth or database.
 import test from 'node:test'
 import assert from 'node:assert/strict'

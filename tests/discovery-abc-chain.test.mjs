@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic storage/transport only: real scanner, snapshot writer, client,
 // handler, discovery, service, planner, validator and response conversion.
 import test from 'node:test'
@@ -5,8 +6,8 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
-import {m,r,n,vehicle,fleet,nowIso} from './support/economics-abc-fixture.mjs'
-import {cityKey} from '../lib/routing/geo/address.ts'
+const { m, r, n, vehicle, fleet, nowIso } = await import('./support/economics-abc-fixture.mjs')
+const { cityKey } = await import('../lib/routing/geo/address.ts')
 const RealDate=Date,fixed=RealDate.parse(nowIso)
 globalThis.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[fixed]))}static now(){return fixed}}
 Object.assign(process.env,{NODE_ENV:'test',ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY:'1',OSRM_PUBLIC:'off',ROUTE_PRELIMINARY_MODE:'1',ROUTE_ORG_CACHE_DISCOVERY:'1',ATI_BOARDS_OBSERVATIONS:'1'})

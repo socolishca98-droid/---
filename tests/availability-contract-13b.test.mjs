@@ -1,8 +1,9 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fromBuilderLoad,fromAtiCache,fromOwnOrder,fromLoadOrder} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability as assess} from '../lib/routing/load-availability.ts'
-import {classifyCandidate,classifyAttachment} from '../lib/routing/candidate-classifier.ts'
+const { fromBuilderLoad, fromAtiCache, fromOwnOrder, fromLoadOrder } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability: assess } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate, classifyAttachment } = await import('../lib/routing/candidate-classifier.ts')
 const now='2026-10-22T12:55:00.000Z', later='2026-10-23T12:55:00.000Z'
 const inst=value=>({kind:'instant',value})
 const cache={id:'cache',atiLoadId:'external',status:'new',loadingDate:now,scannedAt:now,expiresAt:later}

@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Actual client -> plan handler/parser -> planForOrganisation/loadPool -> real
 // adapters/planner/validator/serializer -> client. Prisma, auth and geo are
 // controlled doubles; this is not React, SQL, network HTTP or live ATI.
@@ -6,14 +7,14 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
-import {mergePreliminaryInputs} from '../lib/routing/preliminary-pool.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
-import {cityKey} from '../lib/routing/geo/address.ts'
-import {m,r,n,spec,vehicle,fleet,nowIso} from './support/economics-abc-fixture.mjs'
-import {orderFromAtiRow,vehicleFromRow,settingsFromOrg,regionsFromRows,costFromSettings} from '../lib/routing/adapter.ts'
-import {computeEconomics} from '../lib/routing/economics.ts'
-import {planVehicle,materialize,DistanceEngine} from '../lib/routing/index.ts'
-import {FUEL_PRICE_BY_DISTRICT} from '../lib/fleet/fuel-price.ts'
+const { mergePreliminaryInputs } = await import('../lib/routing/preliminary-pool.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
+const { cityKey } = await import('../lib/routing/geo/address.ts')
+const { m, r, n, spec, vehicle, fleet, nowIso } = await import('./support/economics-abc-fixture.mjs')
+const { orderFromAtiRow, vehicleFromRow, settingsFromOrg, regionsFromRows, costFromSettings } = await import('../lib/routing/adapter.ts')
+const { computeEconomics } = await import('../lib/routing/economics.ts')
+const { planVehicle, materialize, DistanceEngine } = await import('../lib/routing/index.ts')
+const { FUEL_PRICE_BY_DISTRICT } = await import('../lib/fleet/fuel-price.ts')
 const RealDate=Date, fixed=RealDate.parse(nowIso)
 globalThis.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[fixed]))}static now(){return fixed}}
 process.env.OSRM_PUBLIC='off';delete process.env.OSRM_URL;delete process.env.OSRM_FALLBACK_URLS;process.env.ROUTE_PRELIMINARY_MODE='1'

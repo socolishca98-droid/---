@@ -1,8 +1,9 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {fromBuilderLoad,fromAtiCache,fromOwnOrder,fromLoadOrder} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability as assess} from '../lib/routing/load-availability.ts'
-import {classifyCandidate} from '../lib/routing/candidate-classifier.ts'
+const { fromBuilderLoad, fromAtiCache, fromOwnOrder, fromLoadOrder } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability: assess } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate } = await import('../lib/routing/candidate-classifier.ts')
 const now='2026-10-22T12:55:00.000Z', t=Date.parse(now), at=n=>new Date(t+n).toISOString(), i=value=>({kind:'instant',value}), ctx={now,maxObservationAgeMs:3600000},g={access:'allowed',demo:'no',excludedLocally:false,logistRejected:false}
 const builder={id:'db',loadId:'ext',status:'new',loadingDate:at(-1000),scannedAt:now},cache={id:'db',atiLoadId:'ext',status:'new',loadingDate:at(-1000),scannedAt:now,expiresAt:at(3600000)}
 const result=x=>{const r=assess(x,ctx);return {r,c:classifyCandidate(r,g)}}

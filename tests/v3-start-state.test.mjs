@@ -1,7 +1,8 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {fixtureResults} from './support/v3-start-fixtures.mjs'
+const { fixtureResults } = await import('./support/v3-start-fixtures.mjs')
 test('full JSON without startState remains identical to pre-v3 fixtures',async()=>{
  const expected=readFileSync(new URL('./fixtures/v3-no-start-before.json',import.meta.url),'utf8').trimEnd()
  assert.equal(JSON.stringify(await fixtureResults()),expected)

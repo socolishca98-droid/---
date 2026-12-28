@@ -1,7 +1,8 @@
+import "./helpers/ts-resolver.mjs"
 // Actual materialize and DistanceEngine; synthetic coordinates, no network.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {materialize,DistanceEngine,DEFAULT_SETTINGS} from '../lib/routing/index.ts'
+const { materialize, DistanceEngine, DEFAULT_SETTINGS } = await import('../lib/routing/index.ts')
 const place=(id,lat,lng)=>({id,city:id,region:'R',point:{lat,lng},timeZone:'UTC'})
 const a=place('A',55,37),b=place('B',55.5,38),c=place('C',56,39)
 const make=(id,pickup,delivery,exchangeKm)=>({id,organisationId:'org',pickup,delivery,exchangeKm,weightKg:4000,volumeM3:10,bodyRequired:['tent'],window:{pickup:{},delivery:{}},rate:{amount:100000,status:'CONFIRMED',basis:'perTrip'}})

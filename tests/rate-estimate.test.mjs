@@ -1,5 +1,6 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test';import assert from 'node:assert/strict'
-import {estimateRate,RATE_SAMPLE_MAX_AGE_MS} from '../lib/routing/rate-estimate.ts'
+const { estimateRate, RATE_SAMPLE_MAX_AGE_MS } = await import('../lib/routing/rate-estimate.ts')
 const now=new Date('2026-10-22T12:55:00Z'),point=(lat,lng)=>({id:`${lat}/${lng}`,city:'x',region:null,timeZone:null,point:{lat,lng}})
 const order=(id,rate=null)=>({id,organisationId:'org',pickup:point(55,37),delivery:point(56,38),weightKg:10000,volumeM3:20,bodyRequired:['tent'],exchangeKm:100,window:{pickup:{},delivery:{}},rate:{amount:rate??0,basis:'perTrip',status:rate?'CONFIRMED':'UNKNOWN'}})
 const target=order('target'), sample=(id,rate,extra={})=>({order:{...order(id,rate),...extra},observedAt:now,source:'cache'})

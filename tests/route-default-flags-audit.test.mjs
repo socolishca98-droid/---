@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Offline audit with synthetic auth, NextResponse and Prisma double; no DB/HTTP.
 import test from 'node:test'
 import assert from 'node:assert/strict'

@@ -1,10 +1,11 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {rememberCache,rememberOrder,inheritDiagnosticMetadata,diagnosticRecord,runAvailabilityShadow} from '../lib/routing/availability-diagnostics.ts'
-import {mergeLoads,mergeRecentLoads} from '../lib/logist-mobile/pool.ts'
-import {isFresh} from '../lib/logist-mobile/route-builder.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
+const { rememberCache, rememberOrder, inheritDiagnosticMetadata, diagnosticRecord, runAvailabilityShadow } = await import('../lib/routing/availability-diagnostics.ts')
+const { mergeLoads, mergeRecentLoads } = await import('../lib/logist-mobile/pool.ts')
+const { isFresh } = await import('../lib/logist-mobile/route-builder.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
 let shadowFlag='1'
 process.env.NODE_ENV='development'
 globalThis.window={sessionStorage:{getItem:()=>shadowFlag}}

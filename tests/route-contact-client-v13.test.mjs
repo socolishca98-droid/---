@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic tenant isolation; no database or external network.
 import test from 'node:test'
 import assert from 'node:assert/strict'

@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Run in isolated copy with installed React, jsdom and TypeScript; no browser/server.
 import test from 'node:test'
 import assert from 'node:assert/strict'

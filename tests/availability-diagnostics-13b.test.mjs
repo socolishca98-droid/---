@@ -1,6 +1,7 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {diagnoseAvailability} from '../lib/routing/availability-diagnostics.ts'
+const { diagnoseAvailability } = await import('../lib/routing/availability-diagnostics.ts')
 const now=new Date('2026-10-22T12:55:00Z'),later='2026-10-23T12:55:00.000Z'
 const load=(id)=>({id,loadId:id,loadingDate:'2026-10-22T12:55:00.000Z',status:'new',scannedAt:now.toISOString()})
 const cache=(id)=>({id,atiLoadId:id,status:'new',loadingDate:now,scannedAt:now,expiresAt:later})

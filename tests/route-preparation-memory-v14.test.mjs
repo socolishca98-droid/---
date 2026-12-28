@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Same three-load SQL fixture and plan handler, with an in-memory repository.
 // No PostgreSQL, external HTTP, OSRM or ATI. This characterizes the existing
 // planner; it does not claim to test the SQL transaction or real network.

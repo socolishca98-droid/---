@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Actual prepare handler; mocked auth, transaction and prepared-order service.
 // This is not SQL, real HTTP, or proof of protection against all API paths.
 import test from 'node:test'

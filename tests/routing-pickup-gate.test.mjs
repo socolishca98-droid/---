@@ -1,9 +1,10 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { REGIONS, makeConsolidatedCase } from './consolidated-fixtures.mjs'
-import { planVehicle, DistanceEngine, validatePlan } from '../lib/routing/index.ts'
-import { pickupFeasibility } from '../lib/routing/builder.ts'
-import { insertionBeam } from '../lib/routing/insertion-beam.ts'
+const { REGIONS, makeConsolidatedCase } = await import('./consolidated-fixtures.mjs')
+const { planVehicle, DistanceEngine, validatePlan } = await import('../lib/routing/index.ts')
+const { pickupFeasibility } = await import('../lib/routing/builder.ts')
+const { insertionBeam } = await import('../lib/routing/insertion-beam.ts')
 const now=new Date('2026-11-02T05:00:00.000Z')
 function check(plan,tile){
  const context={orders:tile.orders,vehicle:tile.vehicle,settings:tile.settings,now,distance:new DistanceEngine({regions:REGIONS,requestBudget:0}),stats:{truncations:[]}}

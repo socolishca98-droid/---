@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real scanner + project memory-Prisma double, synthetic responses only.
 // No ATI / OSRM / real database. Never treat this as provider documentation.
 import test from 'node:test'

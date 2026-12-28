@@ -1,8 +1,9 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic plans: precomputed economics and alternatives, no database or HTTP.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {logistActions,ACTION_PICKUP_MARGIN_MS} from '../lib/routing/logist-actions.ts'
-import {planResponse} from '../lib/routing/api.ts'
+const { logistActions, ACTION_PICKUP_MARGIN_MS } = await import('../lib/routing/logist-actions.ts')
+const { planResponse } = await import('../lib/routing/api.ts')
 const now=new Date('2026-10-22T12:00:00Z'), t=n=>new Date(now.getTime()+n*3600000)
 const stop=(id,kind,n)=>({orderId:id,kind,place:{id:'p-'+id},arriveAt:t(n),startAt:t(n),endAt:t(n+1)})
 const plan={id:'P',vehicleId:'v',orderIds:['A','B'],economics:{netCommittedRub:120000,netPerKm:20},stops:[stop('A','load',1),stop('A','unload',2),stop('B','load',3),stop('B','unload',4)],segments:[{kind:'deadhead',km:50},{kind:'loaded',orderId:'B',from:{id:'b1'},to:{id:'b2'},km:100,hours:2,source:'estimate'}]}

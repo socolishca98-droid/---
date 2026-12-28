@@ -1,7 +1,8 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {selectedAtiIds,planLoadedAti} from '../scripts/route-script-selection.ts'
+const { selectedAtiIds, planLoadedAti } = await import('../scripts/route-script-selection.ts')
 test('compare-builders sends its own loaded ATI identifiers explicitly',async()=>{
  const rows=[{atiLoadId:'external-a'},{atiLoadId:'external-b'},{atiLoadId:'external-a'}]
  assert.deepEqual(selectedAtiIds(rows),['external-a','external-b'])

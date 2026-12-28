@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic handler, authentication, geography and in-memory storage; no real HTTP/DB.
 import test from 'node:test'
 import assert from 'node:assert/strict'

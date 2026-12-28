@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Actual plan handler, synthetic auth/NextResponse and planner stub; not real HTTP or SQL.
 import test from 'node:test'
 import assert from 'node:assert/strict'

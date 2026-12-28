@@ -1,12 +1,13 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic offline tests: real materialize/validator/economics, no React,
 // network HTTP, SQL, Prisma or live exchange.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {m,r,n,spec,vehicle as row,fleet,nowIso} from './support/economics-abc-fixture.mjs'
-import {orderFromAtiRow,vehicleFromRow,settingsFromOrg,regionsFromRows} from '../lib/routing/adapter.ts'
-import {planVehicle,materialize,DistanceEngine} from '../lib/routing/index.ts'
-import {commercialOpportunities,minimumRate} from '../lib/routing/commercial.ts'
-import {simulateCommercialRate} from '../lib/routing/commercial-scenario.ts'
+const { m, r, n, spec, vehicle: row, fleet, nowIso } = await import('./support/economics-abc-fixture.mjs')
+const { orderFromAtiRow, vehicleFromRow, settingsFromOrg, regionsFromRows } = await import('../lib/routing/adapter.ts')
+const { planVehicle, materialize, DistanceEngine } = await import('../lib/routing/index.ts')
+const { commercialOpportunities, minimumRate } = await import('../lib/routing/commercial.ts')
+const { simulateCommercialRate } = await import('../lib/routing/commercial-scenario.ts')
 const now=new Date(nowIso),point={...m,id:`point:${m.point.lat.toFixed(6)},${m.point.lng.toFixed(6)}`}
 const vehicle=vehicleFromRow({...row,organisationId:'synthetic'},point,fleet,'Москва');vehicle.returnBase=point;vehicle.cost.fuelPricePerL=70
 const settings={...settingsFromOrg(fleet),maxRouteHours:168,startRadiusKm:300,pickupDetourKm:400,minContributionPerKm:12}

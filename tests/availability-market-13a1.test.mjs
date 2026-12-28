@@ -1,10 +1,11 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {isFresh} from '../lib/logist-mobile/route-builder.ts'
-import {fromAtiCache} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability as assess} from '../lib/routing/load-availability.ts'
-import {classifyCandidate} from '../lib/routing/candidate-classifier.ts'
+const { isFresh } = await import('../lib/logist-mobile/route-builder.ts')
+const { fromAtiCache } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability: assess } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate } = await import('../lib/routing/candidate-classifier.ts')
 const run=(tz,reverse=false)=>execFileSync(process.execPath,['--import','./tests/support/node-typescript-offline-111.mjs','tests/availability-market-13a1.mjs'],{encoding:'utf8',env:{...process.env,TZ:tz,MARKET_REVERSE:reverse?'1':'0',NODE_NO_WARNINGS:'1'}})
 const utc=run('UTC'), data=JSON.parse(utc)
 test('1000 independent external and 100 independent own synthetic records; control subset',()=>assert.deepEqual(data.counts,{external:1000,own:100,cleanExternal:200,cleanOwn:20}))

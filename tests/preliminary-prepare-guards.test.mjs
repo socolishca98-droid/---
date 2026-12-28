@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real prepareOrders, synthetic transaction; no SQL/HTTP/network.
 import test from 'node:test'
 import assert from 'node:assert/strict'

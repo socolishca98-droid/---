@@ -19,6 +19,15 @@ export function failedFiles(output) {
       result.push({ file: match[1], firstError: first ?? "первая ошибка не найдена в ближайших 100 строках" })
     }
   }
+  // Vitest reports failures after the suite as `FAIL file > test`, followed by
+  // its diagnostic. Preserve the first error per file, including timeouts.
+  for (let i = 0; i < lines.length; i++) {
+    const match = /^\s*FAIL\s+([^\s]+\.(?:test|spec)\.(?:mjs|js|ts|tsx))(?:\s|$)/.exec(lines[i])
+    if (!match || result.some(item => item.file === match[1])) continue
+    const next = lines.slice(i + 1, i + 12)
+    const first = next.find(item => /^\s*(?:[A-Za-z]*Error(?: \[[^\]]+\])?:|AssertionError)/.test(item))
+    result.push({ file: match[1], firstError: first?.trim() ?? "первая ошибка Vitest не найдена" })
+  }
   return result
 }
 
@@ -40,7 +49,10 @@ const tail = text => sanitized(text).split(/\r?\n/).slice(-80).join("\n")
 function run(cwd, command, args, extra = {}, timeout = 1200000) {
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
     CI: "true", LANG: "C.UTF-8", ...extra }
-  const result = spawnSync(command, args, { cwd, env, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout })
+  // Keep any npm descendants in their own process group and terminate that
+  // group before lifting the firewall, including on timeout or output overflow.
+  const result = spawnSync(command, args, { cwd, env, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout, detached: true })
+  if (result.pid) { try { process.kill(-result.pid, "SIGKILL") } catch { /* already exited */ } }
   return { code: result.status ?? 1, output: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? `\n${result.error.message}` : ""}` }
 }
 function firewall(tool, action) {
@@ -91,8 +103,9 @@ export function mirror({ branch, baseline, report }) {
     let result
     try { result = run(cwd, "npm", ["run", "test"]) } finally { unblock() }
     const failures = failedFiles(result.output)
+    if (result.code !== 0 && failures.length === 0) failures.push({ file: null, firstError: "Не удалось распознать файл; см. хвост npm run test и код завершения" })
     sections.push(`\n#### npm run test: exit=${result.code}\n\`\`\`\n${tail(result.output)}\n\`\`\``)
-    sections.push(`\nУпавшие файлы и первая распознанная ошибка каждой TAP-группы:\n\`\`\`json\n${sanitized(JSON.stringify(failures, null, 2))}\n\`\`\``)
+    sections.push(`\nУпавшие файлы и первая распознанная ошибка TAP/Vitest:\n\`\`\`json\n${sanitized(JSON.stringify(failures, null, 2))}\n\`\`\``)
   }
   appendFileSync(report, sections.join("\n") + "\n")
 }

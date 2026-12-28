@@ -1,16 +1,17 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic offline characterization, not React, HTTP, Prisma or service integration.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdirSync,writeFileSync} from 'node:fs'
-import {isFresh} from '../lib/logist-mobile/route-builder.ts'
-import {mergeRecentLoads} from '../lib/logist-mobile/pool.ts'
-import {orderFromAtiRow} from '../lib/routing/adapter.ts'
-import {planVehicle,validatePlan,DEFAULT_SETTINGS} from '../lib/routing/index.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
-import {rememberCache,diagnosticRecord,diagnoseAvailability,runAvailabilityShadow} from '../lib/routing/availability-diagnostics.ts'
-import {assessLoadAvailability} from '../lib/routing/load-availability.ts'
-import {classifyCandidate} from '../lib/routing/candidate-classifier.ts'
-import {fromAtiCache} from '../lib/routing/availability-adapters.ts'
+const { isFresh } = await import('../lib/logist-mobile/route-builder.ts')
+const { mergeRecentLoads } = await import('../lib/logist-mobile/pool.ts')
+const { orderFromAtiRow } = await import('../lib/routing/adapter.ts')
+const { planVehicle, validatePlan, DEFAULT_SETTINGS } = await import('../lib/routing/index.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
+const { rememberCache, diagnosticRecord, diagnoseAvailability, runAvailabilityShadow } = await import('../lib/routing/availability-diagnostics.ts')
+const { assessLoadAvailability } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate } = await import('../lib/routing/candidate-classifier.ts')
+const { fromAtiCache } = await import('../lib/routing/availability-adapters.ts')
 
 process.env.NODE_ENV='development'
 let shadowFlag='1'

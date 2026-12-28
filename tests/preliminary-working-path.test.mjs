@@ -1,14 +1,15 @@
+import "./helpers/ts-resolver.mjs"
 // Real operational pool, requestServerPlan, route planner and fallback; synthetic fixtures and transport.
 // Not React, actual HTTP, Prisma/SQL or live ATI.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {preliminaryPool,preliminaryEligible} from '../lib/routing/preliminary-pool.ts'
-import {preliminaryBuilderLoad} from '../lib/routing/preliminary-availability.ts'
-import {requestServerPlan} from '../lib/routing/client.ts'
-import {buildDutyFeed} from '../lib/logist-mobile/duty.ts'
+const { preliminaryPool, preliminaryEligible } = await import('../lib/routing/preliminary-pool.ts')
+const { preliminaryBuilderLoad } = await import('../lib/routing/preliminary-availability.ts')
+const { requestServerPlan } = await import('../lib/routing/client.ts')
+const { buildDutyFeed } = await import('../lib/logist-mobile/duty.ts')
 import {readFileSync} from 'node:fs'
-import {orderFromAtiRow} from '../lib/routing/adapter.ts'
-import {planVehicle,validatePlan,DEFAULT_SETTINGS} from '../lib/routing/index.ts'
+const { orderFromAtiRow } = await import('../lib/routing/adapter.ts')
+const { planVehicle, validatePlan, DEFAULT_SETTINGS } = await import('../lib/routing/index.ts')
 const now=new Date('2026-10-22T12:55:00.000Z'),future='2026-10-23T12:55:00.000Z'
 const m={id:'Москва',city:'Москва',region:'fixture',point:{lat:55.7558,lng:37.6173},timeZone:'Europe/Moscow'}
 const r={id:'Рязань',city:'Рязань',region:'fixture',point:{lat:54.6269,lng:39.6916},timeZone:'Europe/Moscow'}

@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Real route and contactability function with synthetic session and Prisma double.
 // No database, SQL, network, Prisma Client generation or real auth.
 import test from 'node:test'

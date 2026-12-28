@@ -1,9 +1,10 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {isFresh} from '../lib/logist-mobile/route-builder.ts'
-import {fromBuilderLoad,fromAtiCache} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability as assess} from '../lib/routing/load-availability.ts'
-import {classifyCandidate} from '../lib/routing/candidate-classifier.ts'
+const { isFresh } = await import('../lib/logist-mobile/route-builder.ts')
+const { fromBuilderLoad, fromAtiCache } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability: assess } = await import('../lib/routing/load-availability.ts')
+const { classifyCandidate } = await import('../lib/routing/candidate-classifier.ts')
 const now='2026-10-22T12:55:00.000Z', ms=Date.parse(now), at=n=>new Date(ms+n).toISOString(), H=3600000
 const legs=[['Москва','Рязань'],['Рязань','Нижний Новгород'],['Нижний Новгород','Москва']]
 const b={id:'b-cache',loadId:'b-external',status:'new',loadingDate:at(-13*H),scannedAt:now}

@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Synthetic handler and guards only; no HTTP or real database.
 import test from 'node:test'
 import assert from 'node:assert/strict'

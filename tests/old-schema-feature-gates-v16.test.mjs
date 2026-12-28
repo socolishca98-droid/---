@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Offline doubles only: these tests do not demonstrate real PostgreSQL or HTTP.
 import test from 'node:test'
 import assert from 'node:assert/strict'

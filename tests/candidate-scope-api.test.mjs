@@ -1,3 +1,4 @@
+import "./helpers/ts-resolver.mjs"
 // Actual handler and parser, synthetic auth/planner/NextResponse doubles.
 // No real session, HTTP, database, ATI or OSRM.
 import test from 'node:test'

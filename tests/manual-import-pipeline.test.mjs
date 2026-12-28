@@ -1,13 +1,14 @@
+import "./helpers/ts-resolver.mjs"
 // Actual service and planner, synthetic storage/geography only. No SQL, HTTP or network.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import path from 'node:path'
-import {m,r,vehicle,fleet,nowIso} from './support/economics-abc-fixture.mjs'
-import {cityKey} from '../lib/routing/geo/address.ts'
-import {importOrdersCsv,MANUAL_IMPORT_TTL_MS} from '../lib/import/orders-csv.ts'
-import {manualImportPool} from '../lib/routing/manual-import-pool.ts'
+const { m, r, vehicle, fleet, nowIso } = await import('./support/economics-abc-fixture.mjs')
+const { cityKey } = await import('../lib/routing/geo/address.ts')
+const { importOrdersCsv, MANUAL_IMPORT_TTL_MS } = await import('../lib/import/orders-csv.ts')
+const { manualImportPool } = await import('../lib/routing/manual-import-pool.ts')
 const RealDate=Date,fixed=RealDate.parse(nowIso)
 globalThis.Date=class extends RealDate {constructor(...args){super(...(args.length?args:[fixed]))}static now(){return fixed}}
 test.after(()=>{globalThis.Date=RealDate;delete process.env.ROUTE_MANUAL_IMPORT})

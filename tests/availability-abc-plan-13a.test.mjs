@@ -1,8 +1,9 @@
+import "./helpers/ts-resolver.mjs"
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {planVehicle,DEFAULT_SETTINGS} from '../lib/routing/index.ts'
-import {fromLoadOrder} from '../lib/routing/availability-adapters.ts'
-import {assessLoadAvailability} from '../lib/routing/load-availability.ts'
+const { planVehicle, DEFAULT_SETTINGS } = await import('../lib/routing/index.ts')
+const { fromLoadOrder } = await import('../lib/routing/availability-adapters.ts')
+const { assessLoadAvailability } = await import('../lib/routing/load-availability.ts')
 const now=new Date('2026-10-22T12:55:00.000Z')
 const place=(city,lat,lng)=>({id:city,city,region:'fixture',point:{lat,lng},timeZone:'Europe/Moscow'})
 const m=place('Москва',55.7558,37.6173),r=place('Рязань',54.6269,39.6916),n=place('Нижний Новгород',56.2965,43.9361)
