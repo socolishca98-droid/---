@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { compareCode } from '../scripts/verify-format-only.mjs'
+
+test('structural comparison detects code changes', () => {
+  for (const [a,b] of [['const a=1','const b=1'], ['const a=1','const a=2'], ['a+b','a-b'], ['f(a,b)','f(b,a)'], ['f(a,b)','f(a)']]) {
+    assert.equal(compareCode(a,b,'example.ts').same, false, `${a} -> ${b}`)
+  }
+})
+test('structural comparison accepts formatting changes', () => {
+  for (const [a,b] of [["const a='x'",'const a="x"'], ['const a=(b)','const a=b'], ['f(a,b,)','f(a,b)'], ['const a=1;\nf(a)','const a = 1; f(a)'], ['const a={"x": 1}','const a={x: 1}'], ['const a=0x10','const a=16']]) {
+    assert.equal(compareCode(a,b,'example.ts').same, true, `${a} -> ${b}`)
+  }
+})
+test('JSX whitespace and template contents', () => {
+  assert.equal(compareCode('<div>hello\n  world</div>', '<div>hello world</div>', 'example.tsx').same, true)
+  assert.equal(compareCode('const x=`a b`','const x=`a  b`','example.ts').same, false)
+})
