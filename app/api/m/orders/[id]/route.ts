@@ -17,12 +17,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import {
-  canChangeOrderStatus,
-  isOrderClosed,
-  normalizeOrderStatus,
-  orderStatusLabel,
-} from "@/lib/orders/stages"
+import { canChangeOrderStatus, isOrderClosed, normalizeOrderStatus, orderStatusLabel } from "@/lib/orders/stages"
 import { logRouteEvent } from "@/lib/routes/service"
 import { buildTripSummary } from "@/lib/trips/history"
 
@@ -185,10 +180,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const requested = normalizeOrderStatus(body.status)
 
     if (!requested) {
-      return NextResponse.json(
-        { success: false, error: "Неизвестный статус заказа" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Неизвестный статус заказа" }, { status: 400 })
     }
 
     if (!(DRIVER_ALLOWED_STATUSES as readonly string[]).includes(requested)) {
@@ -198,7 +190,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           error: `Водитель может перевести заказ только в статус «${orderStatusLabel("control")}»`,
           allowed: [...DRIVER_ALLOWED_STATUSES],
         },
-        { status: 403 },
+        { status: 403 }
       )
     }
 
@@ -212,10 +204,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     if (isOrderClosed(order.status)) {
-      return NextResponse.json(
-        { success: false, error: "Заказ уже закрыт" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Заказ уже закрыт" }, { status: 400 })
     }
 
     const current = normalizeOrderStatus(order.status)
@@ -239,7 +228,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           code: "invalid_status_transition",
           allowed: DRIVER_ALLOWED_STATUSES,
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
