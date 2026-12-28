@@ -1,0 +1,1375 @@
+Command: rg -n -i --hidden --glob '!.git/**' --glob '!artifacts/**' --glob '!node_modules/**' --glob '*.{ts,tsx,js,mjs,cjs}' 'contactPhone|clientPhone|\bphone\b|\bcontacts\b' .
+
+./tests/linked-order-caches-v25.test.mjs:11:        { id: "same", organizationId: "tenant", contactPhone: "+70000000333" },
+./tests/linked-order-caches-v25.test.mjs:12:        { id: "alien", organizationId: "other", contactPhone: "+70000000666" },
+./tests/linked-order-caches-v25.test.mjs:13:        { id: "unexpected", organizationId: "tenant", contactPhone: "+70000000777" },
+./tests/prepare-contact-tenant-v24.test.mjs:54:        { id: "cache", organizationId: "a", contactPhone: "+70000000333" },
+./tests/prepare-contact-tenant-v24.test.mjs:55:        { id: "cache", organizationId: "b", contactPhone: "+70000000888" },
+./tests/prepare-contact-tenant-v24.test.mjs:63:        { id: "own-client", organizationId: "a", phone: "+70000000111" },
+./tests/prepare-contact-tenant-v24.test.mjs:64:        { id: "own-client", organizationId: "b", phone: "+70000000666" },
+./tests/contactable-tenant-v24.test.mjs:11:        { id: "client-a", organizationId: "a", phone: "+70000000111", phones: null },
+./tests/contactable-tenant-v24.test.mjs:12:        { id: "client-b", organizationId: "b", phone: "+70000000666", phones: null },
+./tests/contactable-tenant-v24.test.mjs:48:      { id: "cache", organizationId: "a", firmId: null, contactPhone: "+70000000333" },
+./tests/contactable-tenant-v24.test.mjs:49:      { id: "foreign", organizationId: "b", firmId: null, contactPhone: "+70000000888" },
+./tests/workplace-contacts.test.mjs:15:  phone: "+70000000001",
+./tests/workplace-contacts.test.mjs:31:            contactPhone: "+70000000009",
+./tests/workplace-contacts.test.mjs:46:  "./http": `export function atiHeaders(){return {}};export async function atiFetch(){const s=globalThis.__wc;s.requests++;if(s.handler)return s.handler();return {ok:s.status===200,status:s.status,headers:{get:()=>s.status===429?'12':null},json:async()=>({phone:s.phone,contact_id:7,ati_id:'synthetic-firm'})}}`,
+./tests/workplace-contacts.test.mjs:50:    if (stubs[specifier] && (specifier !== "./http" || ctx.parentURL?.endsWith("/lib/ati/contacts.ts")))
+./tests/workplace-contacts.test.mjs:56:const { POST } = await import("../app/api/ati/loads/contacts/route.ts")
+./tests/workplace-contacts.test.mjs:58:test("contact endpoint rechecks account, never returns historical phone and does not persist ATI result", async () => {
+./tests/workplace-contacts.test.mjs:61:  state.phone = "+70000000001"
+./tests/workplace-contacts.test.mjs:65:  assert.equal(res.body.phone, state.phone)
+./tests/workplace-contacts.test.mjs:66:  assert.notEqual(res.body.phone, "+70000000009")
+./tests/workplace-contacts.test.mjs:72:  assert.equal(denied.body.phone, undefined)
+./tests/workplace-contacts.test.mjs:98:  state.phone = null
+./tests/workplace-contacts.test.mjs:100:  state.phone = "+70000000001"
+./tests/workplace-contacts.test.mjs:122:      json: async () => ({ phone: "+70000000001", contact_id: 7, ati_id: "synthetic-firm" }),
+./tests/workplace-contacts.test.mjs:126:    assert.equal(res.body.phone, undefined)
+./tests/workplace-contacts.test.mjs:148:    json: async () => ({ phone: "+70000000001", contact_id: 7, ati_id: "synthetic-firm" }),
+./tests/workplace-contacts.test.mjs:157:  assert.equal(missing.body.phone, undefined)
+./tests/tenant-routing-111.test.mjs:39:  "@/lib/ati/contacts": `export class AtiContactError extends Error{}; export const fetchFirmContacts=()=>{throw Error('network forbidden')}`,
+./tests/tenant-routing-111.test.mjs:139:const { POST: contacts } = await import("../app/api/ati/loads/contacts/route.ts")
+./tests/tenant-routing-111.test.mjs:182:  contactPhone: "79000000000",
+./tests/tenant-routing-111.test.mjs:226:test("contacts cannot read or edit foreign record", async () => {
+./tests/tenant-routing-111.test.mjs:227:  assert.equal((await contacts(request({ cacheId: "load-b" }))).status, 404)
+./tests/tenant-routing-111.test.mjs:228:  assert.equal((await contacts(request({ cacheId: "load-b", manualPhone: "+79001234567" }))).status, 404)
+./tests/tenant-routing-111.test.mjs:231:  const res = await contacts(request({ cacheId: "load-a" }))
+./tests/tenant-routing-111.test.mjs:233:  assert.equal(res.body.phone, undefined)
+./tests/support/route-script-execution.mjs:11:  contactPhone: null,
+./tests/route-preparation-memory-v14.test.mjs:107:      contactPhone: null,
+./tests/route-default-flags-audit.test.mjs:73:  assert.equal((await PUT(req({ phone: "synthetic" }), ctx)).status, 409)
+./tests/route-contact-client-v13.test.mjs:8:  { id: "own", organizationId: "org-a", phone: "+7 (916) 123-45-67" },
+./tests/route-contact-client-v13.test.mjs:9:  { id: "foreign", organizationId: "org-b", phone: "+7 (999) 123-45-67" },
+./tests/route-contact-client-v13.test.mjs:38:    [{ atiLoadId: "ati", firmId: "firm", firmName: null, contactPhone: "+70000000001" }],
+./tests/route-load-date-regression.test.mjs:95:  contactPhone: null,
+./tests/preliminary-working-path.test.mjs:100:  contactPhone: null,
+./tests/preliminary-working-path.test.mjs:324:test("contactableOnly fallback refuses even a supplied phone after a preliminary handshake", async () => {
+./tests/preliminary-working-path.test.mjs:326:    ...options([{ ...A, contactPhone: "+7 000 000 00 00" }]),
+./tests/preliminary-working-path.test.mjs:480:        contactPhone: x.contact,
+./tests/preliminary-service-chain.test.mjs:55:  contactPhone: null,
+./tests/preliminary-service-chain.test.mjs:81:  contactPhone: null,
+./tests/preliminary-service-chain.test.mjs:712:    assert.equal(on.response.body.commercial.opportunities[0].loadId, "B") // no phone required
+./tests/preliminary-service-chain.test.mjs:888:          contactPhone: i % 3 === 0 ? "+70000000001" : null,
+./tests/preliminary-service-chain.test.mjs:898:          contactPhone: row.contactPhone,
+./tests/preliminary-service-chain.test.mjs:955:test("commercial no-phone candidate is considered only when contactableOnly is false", async () => {
+./tests/preliminary-server-availability.test.mjs:40:  contactPhone: null,
+./tests/preliminary-server-availability.test.mjs:72:const state = { caches: [], orders: [], contacts: [], queries: [], input: null }
+./tests/preliminary-server-availability.test.mjs:162:      return state.contacts
+./tests/preliminary-server-availability.test.mjs:466:test("contactable-only uses tenant-scoped explicit manual order contact, not legacy phone", async () => {
+./tests/preliminary-server-availability.test.mjs:470:    state.contacts = [
+./tests/preliminary-server-availability.test.mjs:471:      { organizationId: "org-a", orderId: "own-a", phone: "+79001234567" },
+./tests/preliminary-server-availability.test.mjs:472:      { organizationId: "org-b", orderId: "another", phone: "+79001111111" },
+./tests/preliminary-server-availability.test.mjs:477:    assert.deepEqual(result.contactPhones, [{ id: "own-a", phone: "+79001234567" }])
+./tests/preliminary-server-availability.test.mjs:481:    state.contacts = []
+./tests/preliminary-server-availability.test.mjs:484:    assert.deepEqual(none.contactPhones, [])
+./tests/preliminary-server-availability.test.mjs:486:    state.contacts = []
+./tests/orders-csv.test.mjs:37:    x.accepted.every((v) => v.organizationId === "synthetic" && v.source === "manual_import" && !("contactPhone" in v))
+./tests/manual-order-contact.test.mjs:17:  contacts: [],
+./tests/manual-order-contact.test.mjs:31:      return state.contacts.find((x) => x.organizationId === k.organizationId && x.orderId === k.orderId) ?? null
+./tests/manual-order-contact.test.mjs:35:      return state.contacts.filter(
+./tests/manual-order-contact.test.mjs:42:      let c = state.contacts.find((x) => x.organizationId === k.organizationId && x.orderId === k.orderId)
+./tests/manual-order-contact.test.mjs:46:        state.contacts.push(c)
+./tests/manual-order-contact.test.mjs:85:  assert.equal((await PUT(req({ phone: "+79991112233" }), ctx("own"))).status, 409)
+./tests/manual-order-contact.test.mjs:93:test("explicit own number survives reload and account replacement without using historical contacts", async () => {
+./tests/manual-order-contact.test.mjs:96:  state.contacts = []
+./tests/manual-order-contact.test.mjs:97:  assert.equal((await GET(req(), ctx("own"))).body.phone, null)
+./tests/manual-order-contact.test.mjs:98:  const saved = await PUT(req({ phone: "+7 900 123-45-67" }), ctx("own"))
+./tests/manual-order-contact.test.mjs:102:  assert.equal(reloaded.body.phone, saved.body.phone)
+./tests/manual-order-contact.test.mjs:106:  assert.equal(found.get("own"), saved.body.phone)
+./tests/manual-order-contact.test.mjs:108:  assert.equal((await PUT(req({ phone: "+7 900 444-55-66" }), ctx("linked"))).status, 200)
+./tests/manual-order-contact.test.mjs:115:    { phone: "+7 900 123-45-67", origin: "MANUAL" },
+./tests/manual-order-contact.test.mjs:116:    { phone: "+7 900 123-45-67", organizationId: "b" },
+./tests/manual-order-contact.test.mjs:117:    { phone: "bad" },
+./tests/manual-order-contact.test.mjs:118:    { phone: 123 },
+./tests/manual-order-contact.test.mjs:123:  assert.equal((await PUT(req({ phone: "+7 900 123-45-67" }), ctx("foreign"))).status, 404)
+./tests/manual-order-contact.test.mjs:138:    const res = await PUT(req({ phone: "+7 900 123-45-67" }), ctx("own"))
+./tests/manual-import-pipeline.test.mjs:147:    contactPhone: null,
+./tests/manual-import-pipeline.test.mjs:163:test("contact-filtered manual load is counted without changing the pool or revealing contacts", async () => {
+./tests/manual-import-pipeline.test.mjs:169:  assert.deepEqual(result.contactPhones, [])
+./tests/manual-contact-react.test.mjs:37:  if (init.method === "PUT") saved = JSON.parse(init.body).phone
+./tests/manual-contact-react.test.mjs:38:  return { ok: true, json: async () => ({ success: true, phone: saved, origin: saved ? "MANUAL" : null }) }
+./tests/manual-contact-react.test.mjs:62:  assert.deepEqual(Object.keys(JSON.parse(calls.find((c) => c.method === "PUT").body)), ["phone"])
+./tests/manual-contact-react.test.mjs:77:    return { ok: true, json: async () => ({ success: true, phone: null, origin: null }) }
+./tests/manual-contact-react.test.mjs:90:    release({ ok: true, json: async () => ({ success: true, phone: "+79001234567", origin: "MANUAL" }) })
+./tests/load-availability.test.mjs:641:  b.phone = null
+./tests/contact-card-react.test.mjs:86:const good = () => response(200, { success: true, phone: "+70000000001", connectionGeneration: "gen-A" })
+./tests/contact-card-react.test.mjs:91:  if (url === "/api/ati/loads/contacts") return handler()
+./tests/contact-card-react.test.mjs:130:  assert.equal(calls.filter((x) => x[0].includes("/contacts")).length, 1)
+./tests/discovery-abc-chain.test.mjs:274:  contactPhone: null,
+./tests/boards-observation-scanner.test.mjs:107:test("actual byboards mapping saves isolated scoped snapshot, never legacy phone or raw response", async () => {
+./tests/boards-observation-scanner.test.mjs:123:  assert.equal(o.contactPhone, undefined)
+./tests/boards-observation-scanner.test.mjs:129:    { id: "historic", atiLoadId: "A", organizationId: "org-a", status: "new", contactPhone: "old", price: 4444 },
+./tests/boards-observation-scanner.test.mjs:139:  assert.equal(o.contactPhone, undefined)
+./tests/boards-observation-scanner.test.mjs:301:    assert.equal(state.cache[0].contactPhone, null)
+./tests/boards-observation-scanner.test.mjs:314:    assert.equal(manual.loads[0].contactPhone, null)
+./tests/availability-pipeline-13a.test.mjs:20:  contactPhone: null,
+./tests/availability-market-13a1.test.mjs:35:test("phone and price do not affect assessment, linked cache never becomes a free candidate", () => {
+./tests/availability-market-13a1.test.mjs:40:  for (const extra of [{ price: 0 }, { phone: null }, { price: 999, phone: "fake" }])
+./tests/availability-shadow-13b.test.mjs:28:  contactPhone: null,
+./tests/availability-market-13a1.mjs:105:      contactPhone: i % 7 === 0 ? null : "synthetic",
+./tests/availability-found-pool-13b.test.mjs:42:  contactPhone: null,
+./tests/availability-found-pool-13b.test.mjs:387:        return { ok: true, status: 200, json: async () => ({ ok: true, perVehicle: [], contactPhones: [] }) }
+./tests/availability-external-cases-13a1.mjs:44:  ["no phone", { phone: null }],
+./tests/availability-external-cases-13a1.mjs:45:  ["no price and phone", { price: null, phone: null }],
+./tests/availability-external-cases-13a1.mjs:66:    phone = Object.hasOwn(c, "phone") ? c.phone : "synthetic"
+./tests/availability-external-cases-13a1.mjs:77:    contactPhone: phone,
+./tests/availability-external-cases-13a1.mjs:104:      phonePresent: phone !== null,
+./tests/availability-isolated-load-matrix-13b.test.mjs:128:const PHONE = "+7 000 000 00 00"
+./tests/availability-isolated-load-matrix-13b.test.mjs:129:assert.equal(extractPhones(PHONE).length, 1)
+./tests/availability-isolated-load-matrix-13b.test.mjs:136:  contact: PHONE,
+./tests/availability-isolated-load-matrix-13b.test.mjs:205:    contactPhone: x.contact,
+./tests/availability-isolated-load-matrix-13b.test.mjs:226:    contactPhone: x.contact,
+./tests/availability-isolated-load-matrix-13b.test.mjs:253:  M: [["contactPhone"], ["contactPhone"]],
+./tests/availability-isolated-load-matrix-13b.test.mjs:254:  N: [["contactPhone"], ["contactPhone"]],
+./tests/availability-api-projection-13a1.test.mjs:57:    contactPhone: "synthetic",
+./tests/availability-api-projection-13a1.test.mjs:75:  assert.equal(json.items[0].contactPhone, null)
+./tests/availability-api-projection-13a1.test.mjs:76:  assert.ok(!JSON.stringify(json).includes("synthetic"), "historical phone must not appear anywhere in the response")
+./tests/availability-abc-economic-paths-13b.test.mjs:106:  contactPhone: null,
+./tests/ati-contact-provenance.test.mjs:30:    [{ atiLoadId: "external", firmId: "firm", firmName: null, contactPhone: synthetic }],
+./tests/ati-contact-provenance.test.mjs:42:    [{ id: "cache-A", firmId: "firm", contactPhone: synthetic }]
+./tests/ati-contact-paths.test.mjs:9:const phone = "+70000000001",
+./tests/ati-contact-paths.test.mjs:26:  contactPhone: phone,
+./tests/ati-contact-paths.test.mjs:42:const imported = { ...manual, id: "order-imported", source: "ATI", atiCacheId: "cache-A", clientContact: phone }
+./tests/ati-contact-paths.test.mjs:69:  "@/lib/pricing/service": `export const CALL_OUTCOMES=[{value:'unanswered'}];export async function callHistory(){return [{contactPhone:'+70000000001'}]};export async function recordPriceCall(v){globalThis.__paths.record=v;return {call:{id:'call',outcome:v.outcome,amountRub:null,createdAt:null}}}`,
+./tests/ati-contact-paths.test.mjs:92:  assert.equal(by.get("cache-A").contactPhone, null)
+./tests/ati-contact-paths.test.mjs:93:  assert.equal(by.get("order-imported").contactPhone, null)
+./tests/ati-contact-paths.test.mjs:94:  assert.equal(by.get("order-own").contactPhone, manualPhone)
+./tests/ati-contact-paths.test.mjs:103:  assert.equal(result.body.contactPhone, null)
+./tests/ati-contact-paths.test.mjs:104:  assert.equal(state.record.contactPhone, null)
+./tests/ati-contact-paths.test.mjs:106:  assert.equal(old.body.calls[0].contactPhone, null)
+./tests/ati-contact-paths.test.mjs:108:  assert.equal(own.body.contactPhone, manualPhone)
+./tests/ati-contact-paths.test.mjs:111:  assert.equal(importedCall.body.contactPhone, null)
+./tests/ati-contact-paths.test.mjs:120:  assert.equal(result.body.contacts.phone, null)
+./tests/ati-contact-paths.test.mjs:128:  manual.client = { organizationId: "A", phone: "+70000000002" }
+./tests/ati-contact-paths.test.mjs:129:  imported.client = { organizationId: "B", phone: "+70000000003" }
+./tests/ati-contact-paths.test.mjs:134:    assert.equal(by.get("order-own").contactPhone, "+70000000002")
+./tests/ati-contact-paths.test.mjs:135:    assert.equal(by.get("order-imported").contactPhone, null)
+./tests/ati-contact-paths.test.mjs:136:    assert.equal(by.get("cache-A").contactPhone, null)
+./tests/ati-contact-paths.test.mjs:145:  manual.client = { organizationId: "A", phone: "+70000000002" }
+./tests/ati-contact-paths.test.mjs:146:  imported.client = { organizationId: "B", phone: "+70000000003" }
+./tests/ati-contact-paths.test.mjs:149:      (await call(request({ orderId: "order-own", outcome: "unanswered" }))).body.contactPhone,
+./tests/ati-contact-paths.test.mjs:152:    assert.equal(state.record.contactPhone, "+70000000002")
+./tests/ati-contact-paths.test.mjs:153:    assert.equal((await call(request({ orderId: "order-imported", outcome: "unanswered" }))).body.contactPhone, null)
+./tests/ati-contact-paths.test.mjs:160:test("historical order call reveals only matching phone of linked tenant Client", async () => {
+./tests/ati-contact-paths.test.mjs:162:  manual.client = { organizationId: "A", phone: "+70000000001" }
+./tests/ati-contact-paths.test.mjs:165:    assert.equal((await history(req)).body.calls[0].contactPhone, "+70000000001")
+./tests/ati-contact-paths.test.mjs:166:    manual.client.phone = "+70000000002"
+./tests/ati-contact-paths.test.mjs:167:    assert.equal((await history(req)).body.calls[0].contactPhone, null)
+./tests/ati-contact-paths.test.mjs:169:    manual.client.phone = "+70000000001"
+./tests/ati-contact-paths.test.mjs:170:    assert.equal((await history(req)).body.calls[0].contactPhone, null)
+./tests/ati-contact-paths.test.mjs:182:        client: { organizationId: "A", phone: "+70000000002" },
+./tests/ati-contact-paths.test.mjs:184:        clientContact: phone,
+./tests/ati-contact-paths.test.mjs:188:      { client: null, atiCacheId: "cache-A", clientContact: phone, expected: null },
+./tests/ati-contact-paths.test.mjs:191:        client: { organizationId: "B", phone: "+70000000006" },
+./tests/ati-contact-paths.test.mjs:193:        clientContact: phone,
+./tests/ati-contact-paths.test.mjs:200:      assert.equal(d.body.loads.find((row) => row.id === "order-own").contactPhone, example.expected)
+./tests/ati-contact-paths.test.mjs:204:      assert.equal(c.body.contactPhone, example.expected)
+./tests/ati-contact-paths.test.mjs:205:      assert.equal(state.record.contactPhone, example.expected)
+./tests/search-parity.test.mjs:53:  assert.match(DESKTOP, /\/api\/ati\/loads\/contacts/, "десктоп должен звать тот же роут контактов")
+./tests/search-parity.test.mjs:54:  assert.match(MOBILE, /\/api\/ati\/loads\/contacts/, "телефон должен звать тот же роут контактов")
+./tests/route-preparation-postgres.test.mjs:274:          phone: "79999999991",
+./tests/routing-unconfirmed-rates.test.mjs:50:    contactPhone: null,
+./tests/routing-unconfirmed-rates.test.mjs:113:    contactPhone: null,
+./tests/routing-view.test.mjs:63:    contactPhone: null,
+./tests/routing-view.test.mjs:624:  const makeResponse = (contactPhones) => async (_url, init) => {
+./tests/routing-view.test.mjs:630:        contactPhones,
+./tests/routing-view.test.mjs:637:  const phones = selected.orderIds.map((id) => ({ id, phone: "+7 (916) 123-45-67" }))
+./tests/routing-view.test.mjs:640:  assert.ok(withPhones.variants[0].route.legs.every((leg) => leg.load.contactPhone === "+79161234567"))
+./tests/ati-cache-lifecycle-11.test.mjs:117:  seed({ contactPhone: "manual", firmId: "firm" })
+./tests/ati-cache-lifecycle-11.test.mjs:125:  assert.equal(row().contactPhone, "manual")
+./tests/ati-cache-lifecycle-11.test.mjs:167:  await prisma.atiCache.updateMany({ where: { id: "db-a", organizationId: "org-a" }, data: { contactPhone: "manual" } })
+./tests/ati-cache-lifecycle-11.test.mjs:311:test("ATI list omits historical phone/name without deleting stored value", async () => {
+./tests/ati-cache-lifecycle-11.test.mjs:312:  seed({ contactPhone: "+70000000001", contactName: "synthetic", expiresAt: new Date("2026-10-24T12:55:00Z") })
+./tests/ati-cache-lifecycle-11.test.mjs:315:  assert.equal(result.items[0].contactPhone, null)
+./tests/ati-cache-lifecycle-11.test.mjs:317:  assert.equal(row().contactPhone, "+70000000001")
+./tests/routing-fresh-phones.test.mjs:6:const row = (phone, time) => ({ id: "cargo", contactPhone: phone, scannedAt: time })
+./tests/routing-fresh-phones.test.mjs:9:test("new observation masks the old opened phone if contact was invalidated", () => {
+./tests/routing-fresh-phones.test.mjs:13:test("new valid phone is used; old data does not override an explicit opening", () => {
+./tests/routing-fresh-phones.test.mjs:22:test("a newly opened phone overrides the snapshot it was requested for, but not a later scan", () => {
+./tests/pricing-estimate.test.mjs:532:  const phone = F.contactlessNote("no-phone")
+./tests/pricing-estimate.test.mjs:533:  assert.match(phone, /Контактов в предложении нет/)
+./tests/pricing-estimate.test.mjs:534:  assert.notEqual(note, phone, "два разных случая — два разных текста")
+./tests/route-builder-audit.test.mjs:65:  contactPhone: null,
+./tests/route-builder-audit.test.mjs:656:    contactPhone: null,
+./tests/mail-templates.test.mjs:32:  phone: "+7 4852 00-00-00",
+./tests/mail-templates.test.mjs:56:  clientPhone: null,
+./tests/logist-mobile-duty.test.mjs:57:    contactPhone: null,
+./tests/logist-mobile-route-builder.test.mjs:62:    contactPhone: "+79001234567",
+./tests/login-mobile-polish.test.mjs:32:  assert.match(driver, /login\(phone\.trim\(\), password\)/)
+./tests/documents.test.mjs:37:  phone: "+7 900 000-00-00",
+./tests/documents-money.test.mjs:81:  phone: "+7 900 000-00-00",
+./tests/cargomart-mapping.test.mjs:85:  assert.ok(!flat.includes("phone"), "телефона в маппинге быть не должно")
+./tests/client-import.test.mjs:102:  assert.equal(detectDelimiter('name,inn,phone\n"ООО Ромашка, Москва",760100000000,+79000000001'), ",")
+./tests/client-import.test.mjs:112:  assert.equal(fieldForHeader("Тел.").field, "phone")
+./tests/client-import.test.mjs:152:  assert.equal(first.fields.phone, "+79000000001")
+./tests/client-import.test.mjs:217:    mapping: { name: 0, phone: 1 },
+./tests/client-import.test.mjs:228:  assert.equal(inferred.rows[0].fields.phone, "+79000000001")
+./tests/client-import.test.mjs:251:    "client-1": { phone: "+79000009999", contactName: null },
+./tests/client-import.test.mjs:263:  const plan = planImport(preview, "merge", { "client-1": { phone: "+79000000001" } })
+./tests/client-import.test.mjs:387:  assert.equal(first.fields.phone, "+79001112233")
+./tests/client-import.test.mjs:400:  assert.equal(preview.columns.find((c) => c.field === "phone")?.source, "content")
+./tests/ati-contacts-policy.test.mjs:1:// tests/ati-contacts-policy.test.mjs
+./tests/ati-contacts-policy.test.mjs:48:  const contacts = readFileSync(join(ROOT, "lib/ati/contacts.ts"), "utf8")
+./tests/ati-contacts-policy.test.mjs:51:    contacts,
+./tests/ati-contacts-policy.test.mjs:52:    /\/v1\.0\/firms\/\$\{encodeURIComponent\(atiId\)\}\/contacts\/\$\{contactId\}\/summary/,
+./tests/ati-contacts-policy.test.mjs:53:    "должен вызываться документированный метод contacts/summary"
+./tests/ati-contacts-policy.test.mjs:57:    !contacts.includes("/contacts`") && !/firms\/\$\{atiId\}`/.test(contacts),
+./tests/ati-contacts-policy.test.mjs:63:  const route = readFileSync(join(ROOT, "app/api/ati/loads/contacts/route.ts"), "utf8")
+./tests/ati-contacts-policy.test.mjs:71:  assert.match(search, /\/api\/ati\/loads\/contacts/, "на экране поиска должна быть кнопка")
+./tests/ati-contacts-policy.test.mjs:74:  assert.match(assistant, /\/api\/ati\/loads\/contacts/, "в помощнике должна быть кнопка")
+./tests/ati-contacts-policy.test.mjs:85:  assert.match(save, /contactPhone: null/)
+./tests/ati-exchange-mapping.test.mjs:184:  raw.firm.phone = "+79001234567"
+./tests/ati-exchange-mapping.test.mjs:186:  raw.firm.contact = { name: "Иванов И.И.", phone: "+79007654321" }
+./tests/ati-exchange-mapping.test.mjs:187:  raw.contactPhone = "+79005556677"
+./tests/ati-exchange-mapping.test.mjs:188:  raw.loading.contactPhone = "+79009998811"
+./tests/ati-exchange-mapping.test.mjs:200:    "phone",
+./tests/assistant-region-only.test.mjs:67:  assert.match(process, /\/api\/ati\/loads\/contacts/, "десктоп должен звать тот же роут")
+./scripts/route-script-selection.ts:23:  contactPhone: string | null
+./scripts/route-script-selection.ts:59:      contactPhone: row.contactPhone,
+./scripts/route-script-selection.ts:67:      contactPhone: row.clientContact,
+./tests/assistant-browser.test.mjs:177:      contactPhone: null,
+./tests/assistant-browser.test.mjs:303:        if (body.ok) body.contactPhones = allOrders.map((order) => ({ id: order.id, phone: "+79161234567" }))
+./tests/assistant-browser.test.mjs:323:              contactPhone: contactRequests.some((item) => item.cacheId === row.id) ? "+79161234567" : null,
+./tests/assistant-browser.test.mjs:331:      } else if (path === "/api/ati/loads/contacts") {
+./tests/assistant-browser.test.mjs:338:          if (stored) stored.contactPhone = "+79161234567"
+./tests/assistant-browser.test.mjs:339:          body = { success: true, phone: "+79161234567", name: "Фрахтователь" }
+./tests/assistant-browser.test.mjs:584:      const failedContact = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
+./tests/assistant-browser.test.mjs:594:        const response = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
+./tests/assistant-browser.test.mjs:608:      const oneContact = page.waitForResponse((response) => response.url().includes("/api/ati/loads/contacts"))
+./tests/assistant-browser.test.mjs:615:      const manualResponse = page.waitForResponse((response) => response.url().includes("/api/ati/loads/contacts"))
+./tests/assistant-browser.test.mjs:768:        const contact = page.waitForResponse((r) => r.url().includes("/api/ati/loads/contacts"))
+./scripts/real-env-oldschema.mjs:430:      const contacts = await exerciseOldSchemaHttp({
+./scripts/real-env-oldschema.mjs:437:          { method: "PUT", path: "/api/orders/v16-order/manual-contact", body: { phone: "+79991112233" } },
+./scripts/real-env-oldschema.mjs:441:      logs.push("scratch_new_tables: ручной контакт PUT/GET\n" + contacts.map(format).join("\n"))
+./scripts/real-env-oldschema.mjs:442:      const contactGet = contacts.findLast((r) => r.method === "GET" && r.path.endsWith("/manual-contact"))
+./scripts/real-env-oldschema.mjs:448:          contactGet.response?.value?.phone === "+79991112233",
+./scripts/real-env-oldschema.mjs:485:          'SELECT (SELECT count(*)::int FROM "ManualOrderContact" WHERE "organizationId"=$1) AS contacts, (SELECT count(*)::int FROM "ManualImportedLoad" WHERE "organizationId"=$1) AS imports',
+./scripts/real-env-oldschema.mjs:541:      newContact.proof &&= Number(newCounts?.contacts) > 0
+./scripts/real-env-oldschema-seed.mjs:45:      phone:
+./scripts/real-env-oldschema-seed.mjs:63:      phone:
+./scripts/real-env-observation-v18.mjs:97:    select: { id: true, contactPhone: true, status: true },
+./scripts/real-env-observation-v18.mjs:100:  assert.equal(cache.contactPhone, null)
+./scripts/verify-task2.mjs:187:  const phoneLine = driver.split("\n").find((l) => /^\s*phone\s/.test(l)) || ""
+./scripts/verify-task2.mjs:188:  assert(phoneLine.includes("@unique"), `Driver.phone без @unique: ${phoneLine.trim()}`)
+./scripts/verify-security.mjs:15: * Без явных --driver-phone/--driver-password скрипт сам сбросит пароль
+./scripts/verify-security.mjs:76:  npm run verify:security -- --driver-phone=+79991234567 --driver-password=...
+./scripts/verify-security.mjs:92:const WANT_DRIVER = Boolean(args.driver || args["driver-phone"])
+./scripts/verify-security.mjs:93:const DRIVER_PHONE = String(args["driver-phone"] || process.env.DRIVER_PHONE || "")
+./scripts/verify-security.mjs:656:      const candidate = (list.data?.users || []).find((u) => u.role === "driver" && u.phone)
+./scripts/verify-security.mjs:666:      driverPhone = candidate.phone
+./scripts/verify-security.mjs:669:        `      ⚠ Водителю «${candidate.name}» (${candidate.phone}) сброшен пароль.\n` +
+./scripts/verify-security.mjs:673:      return `${candidate.name} · ${candidate.phone}`
+./scripts/verify-security.mjs:678:    const phone = driverPhone
+./scripts/verify-security.mjs:680:    assert(phone && password, "нет телефона/пароля водителя")
+./scripts/verify-security.mjs:684:      body: { phone, password },
+./scripts/verify-security.mjs:691:    return `${driverName} · ${res.data.driver.phone}`
+./scripts/verify-security.mjs:708:        body: { phone: driverPhone, password: newDriverPassword },
+./scripts/verify-organizations.mjs:426:        phone: `+7900000${suffix.slice(-4)}`,
+./scripts/verify-organizations.mjs:435:        phone: `+7911111${suffix.slice(-4)}`,
+./scripts/verify-organizations.mjs:819:      phone: `+7922222${suffix.slice(-4)}`,
+./scripts/seed-auth.ts:139:    select: { id: true, name: true, phone: true, organizationId: true },
+./scripts/seed-auth.ts:160:    const phone = normalizePhone(driver.phone)
+./scripts/seed-auth.ts:161:    if (phone.length < 10) {
+./scripts/seed-auth.ts:162:      console.warn(`⚠ Водитель «${driver.name}»: телефон «${driver.phone}» не распознан — пропуск`)
+./scripts/seed-auth.ts:167:    const existingByPhone = await prisma.user.findFirst({ where: { phone } })
+./scripts/seed-auth.ts:178:          phone,
+./scripts/seed-auth.ts:193:        printed.push(`    ${driver.name} · ${phone} · пароль: ${password}`)
+./scripts/seed-auth.ts:197:        `⚠ Не удалось создать учётку для водителя «${driver.name}» (${phone}): ${
+./scripts/seed-ati-loads.ts:62:  contactPhone: string
+./scripts/seed-ati-loads.ts:89:    contactPhone: "+7 916 204-55-31",
+./scripts/seed-ati-loads.ts:113:    contactPhone: "+7 903 771-12-08",
+./scripts/seed-ati-loads.ts:136:    contactPhone: "+7 921 988-45-12",
+./scripts/seed-ati-loads.ts:160:    contactPhone: "+7 926 333-76-90",
+./scripts/seed-ati-loads.ts:183:    contactPhone: "+7 912 045-33-27",
+./scripts/seed-ati-loads.ts:206:    contactPhone: "+7 988 220-17-44",
+./scripts/seed-ati-loads.ts:230:    contactPhone: "+7 917 555-81-03",
+./scripts/seed-ati-loads.ts:253:    contactPhone: "+7 909 144-62-75",
+./scripts/seed-ati-loads.ts:276:    contactPhone: "+7 920 407-19-58",
+./scripts/seed-ati-loads.ts:299:    contactPhone: "+7 927 655-04-21",
+./scripts/seed-ati-loads.ts:322:    contactPhone: "+7 952 311-78-39",
+./scripts/seed-ati-loads.ts:346:    contactPhone: "+7 918 066-52-70",
+./scripts/seed-ati-loads.ts:369:    contactPhone: "+7 911 733-26-14",
+./scripts/seed-ati-loads.ts:392:    contactPhone: "+7 925 900-83-46",
+./scripts/seed-ati-loads.ts:415:    contactPhone: "+7 906 588-11-92",
+./scripts/seed-ati-loads.ts:438:    contactPhone: "+7 902 944-60-15",
+./scripts/seed-ati-loads.ts:461:    contactPhone: "+7 913 077-42-58",
+./scripts/seed-ati-loads.ts:485:    contactPhone: "+7 917 688-30-71",
+./scripts/seed-ati-loads.ts:508:    contactPhone: "+7 912 400-55-83",
+./scripts/seed-ati-loads.ts:531:    contactPhone: "+7 921 109-47-26",
+./scripts/seed-ati-loads.ts:555:    contactPhone: "+7 903 812-64-09",
+./scripts/seed-ati-loads.ts:578:    contactPhone: "+7 909 777-31-48",
+./scripts/seed-ati-loads.ts:601:    contactPhone: "+7 988 011-37-64",
+./scripts/seed-ati-loads.ts:624:    contactPhone: "+7 914 266-53-10",
+./scripts/seed-ati-loads.ts:660:    contact: { name: l.contactName, phone: l.contactPhone },
+./scripts/seed-ati-loads.ts:759:      '"contactPhone"',
+./scripts/seed-ati-loads.ts:790:      lit(l.contactPhone),
+./scripts/seed-ati-loads.ts:870:      contactPhone: l.contactPhone,
+./scripts/seed-demo.ts:198:  phone: string
+./scripts/seed-demo.ts:211:    phone: "+79161234501",
+./scripts/seed-demo.ts:224:    phone: "+79161234502",
+./scripts/seed-demo.ts:237:    phone: "+79161234503",
+./scripts/seed-demo.ts:250:    phone: "+79161234504",
+./scripts/seed-demo.ts:262:    phone: "+79161234505",
+./scripts/seed-demo.ts:283:  phone: string
+./scripts/seed-demo.ts:295:    phone: "+74951234567",
+./scripts/seed-demo.ts:307:    phone: "+78121234567",
+./scripts/seed-demo.ts:319:    phone: "+74822123456",
+./scripts/seed-demo.ts:331:    phone: "+79031234567",
+./scripts/seed-demo.ts:979:      phone: "+74951234567",
+./scripts/seed-demo.ts:1062:        phone: driver.phone,
+./scripts/seed-demo.ts:1106:        phone: client.phone,
+./scripts/seed-demo.ts:1117:        phone: client.phone,
+./scripts/repro58.mjs:30:    telInputs: t("input[type=tel], input[name=phone]"),
+./scripts/mini59.mjs:56:      telInputs: document.querySelectorAll("input[type=tel], input[name=phone]").length,
+./scripts/mini58.mjs:46:      telInputs: document.querySelectorAll("input[type=tel], input[name=phone]").length,
+./scripts/migrate-task2.ts:142:  phone: string
+./scripts/migrate-task2.ts:184:  log("1. Телефоны водителей (Driver.phone теперь @unique)")
+./scripts/migrate-task2.ts:187:    const phone = (d.phone || "").trim()
+./scripts/migrate-task2.ts:188:    if (!phone) continue
+./scripts/migrate-task2.ts:189:    const list = byPhone.get(phone) || []
+./scripts/migrate-task2.ts:191:    byPhone.set(phone, list)
+./scripts/migrate-task2.ts:195:    for (const [phone, list] of duplicates) {
+./scripts/migrate-task2.ts:197:        `телефон ${phone} встречается у ${list.length} водителей: ${list
+./scripts/migrate-driver-phones.ts:6:// (Driver.phone @unique) и логин в приложение (lib/auth/login.ts ищет учётку по
+./scripts/migrate-driver-phones.ts:14://   1. Driver.phone → только цифры, ведущая 8 заменяется на 7;
+./scripts/migrate-driver-phones.ts:15://   2. User.phone   → то же (учётки водителей и сотрудников, где телефон заполнен);
+./scripts/migrate-driver-phones.ts:41:import { formatPhone } from "../lib/ui/phone"
+./scripts/migrate-driver-phones.ts:61:  phone: string | null
+./scripts/migrate-driver-phones.ts:79:    const raw = (row.phone ?? "").trim()
+./scripts/migrate-driver-phones.ts:146:  update: (id: string, phone: string) => Promise<{ count: number }>,
+./scripts/migrate-driver-phones.ts:167:    select: { id: true, name: true, phone: true, organizationId: true },
+./scripts/migrate-driver-phones.ts:171:    where: { phone: { not: null } },
+./scripts/migrate-driver-phones.ts:172:    select: { id: true, name: true, phone: true, organizationId: true, role: true, driverId: true },
+./scripts/migrate-driver-phones.ts:194:    return canonicalOf(driver.phone) !== canonicalOf(user.phone)
+./scripts/migrate-driver-phones.ts:203:        `    • ${user.name}: учётка «${user.phone}», карточка «${driver?.phone}» (${driver?.name})`,
+./scripts/migrate-driver-phones.ts:217:    (id, phone) => prisma.driver.updateMany({ where: { id }, data: { phone } }),
+./scripts/migrate-driver-phones.ts:222:    (id, phone) => prisma.user.updateMany({ where: { id }, data: { phone } }),
+./scripts/check-plan.ts:47:      select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true },
+./scripts/e2e/seed-cache.mjs:31:      price, priceType, vatIncluded, firmName, contactName, contactPhone,
+./scripts/e2e-owner-flow.mjs:307:  const orlovDriver = await prisma.driver.findFirst({ where: { phone: "+79161234505" }, select: { id: true } })
+./scripts/e2e-owner-flow.mjs:425:  const ivanovDriver = await prisma.driver.findFirst({ where: { phone: "+79161234501" }, select: { id: true } })
+./scripts/e2e-owner-flow.mjs:494:  await pageC.waitForSelector("#driver-phone", { timeout: 30000 })
+./scripts/e2e-owner-flow.mjs:495:  await pageC.fill("#driver-phone", "socolishca98@gmail.com")
+./scripts/compare-builders.ts:135:        contactPhone: true,
+./scripts/compare-builders.ts:169:      contactPhone: row.contactPhone,
+./scripts/check-routing.ts:32:      select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true },
+./scripts/mass-check.ts:130:      select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true },
+./scripts/audit/verify-ui-task2-4.cjs:90:        select: { id: true, name: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/verify-ui-task2-4.cjs:131:    const mLogin = await dpage.evaluate(async ({ phone, password }) => {
+./scripts/audit/verify-ui-task2-4.cjs:136:        body: JSON.stringify({ phone, password }),
+./scripts/audit/verify-ui-task2-4.cjs:139:    }, { phone: driver.phone, password: temp }).catch(() => 0);
+./scripts/audit/verify-route-history.cjs:60:  { name: `${MARK}Ромашка`, inn: "7712345678", phone: "+79161112233", email: "romashka-history@example.com", paymentType: "bank", deferredDays: 0 },
+./scripts/audit/verify-route-history.cjs:61:  { name: `${MARK}Должник`, inn: "7798765432", phone: "+79161112244", email: "debtor-history@example.com", paymentType: "bank", deferredDays: 0 },
+./scripts/audit/verify-route-history.cjs:159:        clientContact: CLIENTS[spec.client].phone,
+./scripts/audit/verify-route-history.cjs:223:    weekRoute?.orders[0]?.client?.inn === "7712345678" && weekRoute?.orders[0]?.client?.phone === "+79161112233",
+./scripts/audit/verify-profile-ui-driver.cjs:36:  const phoneInput = await page.$('input[name="phone"], input[type="tel"], input[inputmode="tel"]');
+./scripts/audit/verify-profile-name.cjs:134:    select: { id: true, name: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/verify-profile-name.cjs:145:      body: JSON.stringify({ phone: drv.phone, password: temp }),
+./scripts/audit/verify-name-all-roles.cjs:105:    where: { role: "driver", phone: DRIVER_PHONE },
+./scripts/audit/verify-name-all-roles.cjs:134:          phone: "",
+./scripts/audit/verify-owner-http.cjs:96:  const dlogin = await call(driver, "POST", "/api/m/login", { phone: "79161234502", password: ENV.DRIVER_DEFAULT_PASSWORD });
+./scripts/audit/verify-owner-http.cjs:149:  const foundPhone = (s3.json?.organizations ?? []).flatMap((g) => g.drivers).filter((x) => (x.phone || "").includes("9161234502"));
+./scripts/audit/verify-fix3.cjs:9:async function driverLogin(phone, password) {
+./scripts/audit/verify-fix3.cjs:15:    body: JSON.stringify({ phone, password }),
+./scripts/audit/verify-fix3.cjs:27:    where: { organizationId: orgId }, select: { id: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/verify-fix3.cjs:55:  const d = await driverLogin(driver.phone, temp);
+./scripts/audit/verify-fix2.cjs:9:async function driverLogin(phone, password) {
+./scripts/audit/verify-fix2.cjs:15:    body: JSON.stringify({ phone, password }),
+./scripts/audit/verify-fix2.cjs:26:    where: { organizationId: orgId }, select: { id: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/verify-fix2.cjs:50:  const d = await driverLogin(driver.phone, temp);
+./scripts/audit/verify-driver-actions.cjs:86:    where: { role: "driver", phone: DRIVER_PHONE },
+./scripts/audit/verify-cycle.cjs:20:async function driverLogin(phone, password) {
+./scripts/audit/verify-cycle.cjs:26:    body: JSON.stringify({ phone, password }),
+./scripts/audit/verify-cycle.cjs:57:    select: { id: true, name: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/verify-cycle.cjs:155:  const d = await driverLogin(driver.phone, temp);
+./scripts/audit/verify-cycle.cjs:290:      const d2 = await driverLogin(driver.phone, temp);
+./scripts/audit/ui-errorboundary.cjs:24:async function session(browser, { mobile, loginPath, email, password, phone } = {}) {
+./scripts/audit/ui-errorboundary.cjs:34:  const idField = phone
+./scripts/audit/ui-errorboundary.cjs:35:    ? page.locator('input[name="phone"], input[type="tel"]').first()
+./scripts/audit/ui-errorboundary.cjs:37:  await idField.fill(phone || email);
+./scripts/audit/ui-errorboundary.cjs:133:    const drv = await prisma.driver.findFirst({ where: { user: { isNot: null } }, select: { phone: true, user: { select: { id: true } } } });
+./scripts/audit/ui-errorboundary.cjs:150:    if (drv?.phone && temp) {
+./scripts/audit/ui-errorboundary.cjs:151:      const { ctx, page } = await session(browser, { mobile: true, loginPath: "/m/login", phone: drv.phone, password: temp });
+./scripts/audit/scenario-status-vocab.cjs:8:async function driverLogin(phone, password) {
+./scripts/audit/scenario-status-vocab.cjs:14:    body: JSON.stringify({ phone, password }),
+./scripts/audit/scenario-status-vocab.cjs:27:    where: { organizationId: orgId }, select: { id: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/scenario-status-vocab.cjs:45:  const d = await driverLogin(driver.phone, temp);
+./scripts/audit/ui-browser.cjs:195:    let phone = null;
+./scripts/audit/ui-browser.cjs:203:        where: { user: { isNot: null } }, select: { phone: true, user: { select: { id: true } } },
+./scripts/audit/ui-browser.cjs:205:      phone = drv?.phone;
+./scripts/audit/ui-browser.cjs:222:    if (phone && temp) {
+./scripts/audit/ui-browser.cjs:225:      const phoneField = dPage.locator('input[name="phone"], input[type="tel"]').first();
+./scripts/audit/ui-browser.cjs:229:        await phoneField.fill(phone);
+./scripts/audit/scenario-isolation.cjs:30:        phone: "+79001112233", inn: "7701000000",
+./scripts/audit/scenario-isolation.cjs:43:      data: { organizationId: newOrgId, name: "Аудит Чужой Водитель", phone: "+79005556677", status: "available" },
+./scripts/audit/scenario-hire.cjs:8:async function driverLogin(phone, password) {
+./scripts/audit/scenario-hire.cjs:14:    body: JSON.stringify({ phone, password }),
+./scripts/audit/scenario-hire.cjs:89:    where: { role: "driver" }, select: { id: true, phone: true, email: true, status: true, name: true },
+./scripts/audit/scenario-hire.cjs:92:    `водителей: ${drivers.length}; с email: ${drivers.filter((d) => d.email).length}; с телефоном: ${drivers.filter((d) => d.phone).length}`,
+./scripts/audit/scenario-hire.cjs:93:    { count: drivers.length, withEmail: drivers.filter((d) => d.email).length, withPhone: drivers.filter((d) => d.phone).length });
+./scripts/audit/scenario-hire.cjs:95:  const withPhone = drivers.find((d) => d.phone);
+./scripts/audit/scenario-hire.cjs:105:    const dl = await driverLogin(withPhone.phone, temp || ENV.DRIVER_DEFAULT_PASSWORD);
+./scripts/audit/scenario-driver.cjs:10:async function driverLogin(phone, password) {
+./scripts/audit/scenario-driver.cjs:16:    body: JSON.stringify({ phone, password }),
+./scripts/audit/scenario-driver.cjs:30:    where: { organizationId: orgId }, select: { id: true, name: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/scenario-driver.cjs:60:  const d = await driverLogin(driver.phone, temp);
+./scripts/audit/scenario-driver.cjs:62:    `HTTP ${d.status} ${d.json?.error || ""}`.trim(), { status: d.status, phone: driver.phone });
+./scripts/audit/scenario-cjo.cjs:15:    where: { organizationId: (await orgId(A)) }, select: { id: true, name: true, phone: true }, take: 3,
+./scripts/audit/scenario-abn.cjs:88:    organizationName: `Аудит-Орг ${Date.now()}`, phone: "+79000000000", acceptedTerms: true,
+./scripts/audit/check-driver-login.cjs:20:    where: { phone: { not: "" } },
+./scripts/audit/check-driver-login.cjs:21:    select: { id: true, name: true, phone: true, user: { select: { id: true } } },
+./scripts/audit/check-driver-login.cjs:31:      body: JSON.stringify({ phone: d.phone, password: env.DRIVER_DEFAULT_PASSWORD }),
+./scripts/acceptance-eta-run.cjs:128:  await login("driver", driverPw, "/api/m/login", { phone: DRIVER_PHONE, password: driverPw })
+./scripts/acceptance-eta-run.cjs:193:  await login("driver", driverPw, "/api/m/login", { phone: DRIVER_PHONE, password: driverPw })
+./scripts/acceptance-archive.cjs:67:  const drv = await api("POST", "/api/drivers", { cookie, token, body: { name: "Водитель Цел", phone: "+79164444444", licenseNumber: "99 99 000004" } })
+./scripts/acceptance-login3d.mjs:724:  await dpage.waitForSelector("#driver-phone", { timeout: 30000 })
+./scripts/acceptance-login3d.mjs:734:    phone: document.querySelector("#driver-phone") != null,
+./scripts/acceptance-login3d.mjs:744:  check("водитель: поля и запуск «В путь»", driver.phone && driver.password && driver.button, `поля:${driver.phone && driver.password}, кнопка:${driver.button}`)
+./scripts/acceptance-login3d.mjs:757:  await dpage.focus("#driver-phone")
+./lib/ui/phone.ts:1:// lib/ui/phone.ts
+./lib/validators.ts:110:  phone: z.string({ error: "Укажите телефон" }).trim().min(5, "Укажите телефон").max(30, "Телефон слишком длинный"),
+./lib/validators.ts:117:  phone: z.string().trim().min(10, "Phone min 10").max(30),
+./lib/validators.ts:350:        clientPhone: z.string().optional(),
+./lib/types.ts:30:  phone: string
+./lib/types.ts:194:  phone?: string
+./lib/routing/selection-priority.ts:13:      Number(options.contactableOnly === true && extractPhones(b.contactPhone).length > 0) * 4 +
+./lib/routing/selection-priority.ts:17:        Number(options.contactableOnly === true && extractPhones(a.contactPhone).length > 0) * 4 +
+./lib/routing/logist-actions.ts:58:    contacts = new Set(input.contactableIds ?? [])
+./lib/routing/logist-actions.ts:62:    ...(contacts.has(id) ? ["contactable" as const] : []),
+./lib/routing/logist-actions.ts:112:    if (contacts.has(id)) push("obtain_contact", id, "Использовать подтверждённый по политике контакт")
+./lib/routing/client.ts:50:  contactPhones?: Array<{ id: string; phone: string }>
+./lib/routing/client.ts:255:        const phone = options.contactableOnly ? extractPhones(load.contactPhone)[0] : undefined
+./lib/routing/client.ts:258:          ...(phone ? { contactPhone: phone } : {}),
+./lib/routing/client.ts:272:          (!options.contactableOnly || extractPhones(load.contactPhone)[0] !== undefined)
+./lib/routing/client.ts:315:      options.contactableOnly && !options.loads.some((load) => extractPhones(load.contactPhone).length > 0)
+./lib/routing/client.ts:538:    (payload.contactPhones ?? []).flatMap(({ id, phone }) => {
+./lib/routing/client.ts:539:      const valid = extractPhones(phone)[0]
+./lib/routing/client.ts:565:        const phone = phones.get(load.loadId || load.id)
+./lib/routing/client.ts:566:        return phone ? [{ ...load, contactPhone: phone }] : []
+./lib/routing/contactable.ts:1:// Only independently identified, tenant-scoped contacts may be returned.
+./lib/routing/contactable.ts:2:// Historical ATI and ambiguous order phone fields are never used.
+./lib/routing/contactable.ts:3:import { clientPhones } from "@/lib/clients/phones"
+./lib/routing/contactable.ts:10:    const phone = extractPhones(value)[0]
+./lib/routing/contactable.ts:11:    if (phone) return phone
+./lib/routing/contactable.ts:16:type Ati = { atiLoadId: string; firmId: string | null; firmName: string | null; contactPhone: string | null }
+./lib/routing/contactable.ts:26:type LinkedCache = { id: string; organizationId: string | null; firmId: string | null; contactPhone: string | null }
+./lib/routing/contactable.ts:42:    const phone = availablePhone(
+./lib/routing/contactable.ts:48:    if (phone) result.set(row.id, phone)
+./lib/routing/contactable.ts:52:  // clientId must not expose another tenant's phone.
+./lib/routing/contactable.ts:57:      select: { id: true, organizationId: true, phone: true, phones: true },
+./lib/routing/contactable.ts:62:        .map((client) => [client.id, availablePhone(...clientPhones(client), client.phone)])
+./lib/routing/contactable.ts:65:      const phone = row.clientId ? byId.get(row.clientId) : null
+./lib/routing/contactable.ts:66:      if (phone) result.set(row.id, phone)
+./lib/routing/contactable.ts:70:  // from Order.clientContact or AtiCache.contactPhone. The order IDs already
+./lib/routing/contactable.ts:74:    let contacts: Array<{ orderId: string; phone: string }>
+./lib/routing/contactable.ts:76:      contacts = await prisma.manualOrderContact.findMany({
+./lib/routing/contactable.ts:78:        select: { orderId: true, phone: true },
+./lib/routing/contactable.ts:81:      // A missing optional table is not permission to expose legacy contacts.
+./lib/routing/contactable.ts:87:    for (const contact of contacts) {
+./lib/routing/contactable.ts:88:      const phone = allowed.has(contact.orderId) ? availablePhone(contact.phone) : null
+./lib/routing/contactable.ts:89:      if (phone) result.set(contact.orderId, phone)
+./lib/routing/api.ts:274:    ...(result.contactPhones ? { contactPhones: result.contactPhones } : {}),
+./lib/routing/fresh-phones.ts:1:/** A newer cache observation can invalidate a phone held by an older plan. */
+./lib/routing/fresh-phones.ts:2:export function phonesForRoute<T extends { id: string; contactPhone: string | null; scannedAt?: string | Date | null }>(
+./lib/routing/fresh-phones.ts:23:      // Empty string intentionally masks both a remembered and a plan phone.
+./lib/routing/fresh-phones.ts:24:      result[previous.id] = latest.contactPhone ?? ""
+./lib/routing/prepare-orders.ts:138:          contactPhone: cache.contactPhone,
+./lib/routing/prepare-orders.ts:300:        select: { id: true, organizationId: true, contactPhone: true },
+./lib/routing/prepare-orders.ts:306:        select: { id: true, organizationId: true, phone: true },
+./lib/routing/prepare-orders.ts:317:      .map((client) => [client.id, client.phone])
+./lib/routing/service.ts:116:  contactPhones?: Array<{ id: string; phone: string }>
+./lib/routing/service.ts:314:  contactPhones: Array<{ id: string; phone: string }>
+./lib/routing/service.ts:382:    contactPhone: string | null
+./lib/routing/service.ts:468:        contactPhone: null,
+./lib/routing/service.ts:521:          contactPhone: true,
+./lib/routing/service.ts:758:          contactPhone: true,
+./lib/routing/service.ts:853:          contactPhone: null,
+./lib/routing/service.ts:887:    contactPhones: [...phones].map(([id, phone]) => ({ id, phone })),
+./lib/routing/service.ts:1082:  // Manual data competes in the same selected pool and 120/200 cap; never supplies contacts.
+./lib/routing/service.ts:1094:    // Count only otherwise-valid imported rows; imported contacts are never trusted.
+./lib/routing/service.ts:1271:  const contactPhones = input.contactableOnly ? pool.contactPhones : undefined
+./lib/routing/service.ts:1297:      contactPhones,
+./lib/routing/service.ts:1318:      contactPhones,
+./lib/routing/service.ts:1579:              contactableIds: pool.contactPhones.map((value) => value.id),
+./lib/routing/service.ts:1621:    contactPhones,
+./lib/profile.ts:51: * дают один и тот же «79112223344» — как в форме хранения (Driver.phone).
+./lib/pricing/service.ts:405:  contactPhone?: string | null
+./lib/pricing/service.ts:433:      contactPhone: input.contactPhone ?? null,
+./lib/pricing/service.ts:482:  contactPhone?: string | null
+./lib/pricing/service.ts:519:    hasContact: Boolean(input.contactPhone),
+./lib/pricing/service.ts:520:    contactPhone: input.contactPhone ?? null,
+./lib/pricing/format.ts:195:export function contactlessNote(reason: "no-offers" | "no-phone"): string {
+./lib/organizations.ts:123:      phone: true,
+./lib/orders/parse-request-text.ts:189:  const phone = text.match(
+./lib/orders/parse-request-text.ts:192:  if (phone) fields.clientContact = phone[0].replace(/[^\d+]/g, "")
+./lib/mail/templates.ts:48:  if (carrier.phone) lines.push(`Тел.: ${carrier.phone}`)
+./lib/mail/templates.ts:59:  if (carrier.phone) lines.push(`Тел.: ${carrier.phone}`)
+./lib/logist-mobile/types.ts:45:  phone: string | null
+./lib/logist-mobile/types.ts:128:  driver: { id: string; name: string; phone: string | null; status: string } | null
+./lib/logist-mobile/types.ts:256:  phone: string | null
+./lib/logist-mobile/types.ts:257:  /** Все телефоны карточки (импорт может положить несколько). Первый совпадает с phone. */
+./lib/logist-mobile/types.ts:424:  contactPhone: string | null
+./lib/logist-mobile/types.ts:433:   * «Контакты»: официальный метод ATI (GET /v1.0/firms/{id}/contacts/summary)
+./lib/logist-mobile/routing.ts:77:  return /Android|iPhone|iPod|iPad|Windows Phone|IEMobile|Opera Mini|Mobile Safari|Mobile\b/i.test(userAgent)
+./lib/logist-mobile/route-assistant.ts:59:  clientPhone?: string | null
+./lib/logist-mobile/order-to-load.ts:61:    contactPhone: order.clientContact?.trim() || null,
+./lib/logist-mobile/format.ts:183:export function telHref(phone?: string | null): string | null {
+./lib/logist-mobile/format.ts:184:  if (!phone) return null
+./lib/logist-mobile/format.ts:185:  const digits = phone.replace(/[^\d+]/g, "")
+./lib/logist-mobile/format.ts:191:export function whatsappHref(phone?: string | null): string | null {
+./lib/logist-mobile/format.ts:192:  if (!phone) return null
+./lib/logist-mobile/format.ts:193:  const digits = phone.replace(/\D/g, "")
+./lib/logist-mobile/route-builder.ts:74:  contactPhone: string | null
+./lib/documents/types.ts:115:  phone: string | null
+./lib/documents/types.ts:142:  clientPhone: string | null
+./lib/documents/load.ts:35:    phone: string | null
+./lib/documents/load.ts:53:    phone: settings?.phone ?? null,
+./lib/documents/load.ts:97:      driver: { select: { name: true, phone: true } },
+./lib/documents/load.ts:142:      phone: true,
+./lib/documents/load.ts:158:      phone: true,
+./lib/documents/load.ts:193:      clientPhone: client?.phone ?? null,
+./lib/documents/load.ts:226:      driverPhone: route.driver?.phone ?? null,
+./lib/db/errors.ts:5:// В задаче 2 у Driver.phone появилось ограничение @unique (телефон — логин
+./lib/db/errors.ts:24:  phone: "телефон",
+./lib/clients/order-contacts.ts:4:export async function linkedOrderClientPhones(
+./lib/clients/order-contacts.ts:13:    select: { id: true, organizationId: true, phone: true },
+./lib/clients/order-contacts.ts:18:      .map((client) => [client.id, client.phone])
+./lib/clients/order-contacts.ts:21:    const phone = order.clientId ? byId.get(order.clientId) : null
+./lib/clients/order-contacts.ts:22:    if (phone) result.set(order.id, phone)
+./lib/documents/build.ts:180:      { label: "Телефон", value: orBlank(carrier.phone) },
+./lib/documents/build.ts:269:          { label: "Телефон", value: orBlank(order.clientPhone) },
+./lib/clients/phones.ts:5:// JSON-колонке phones. Первый номер продублирован в поле phone: туда смотрят
+./lib/clients/phones.ts:18:      // битый JSON — молча откатываемся на phone, а не роняем список клиентов
+./lib/clients/phones.ts:28:  const list = dedupePhones(phones.map((phone) => phone.trim()).filter(Boolean))
+./lib/clients/phones.ts:37:  for (const phone of phones) {
+./lib/clients/phones.ts:38:    if (seen.has(phone)) continue
+./lib/clients/phones.ts:39:    seen.add(phone)
+./lib/clients/phones.ts:40:    list.push(phone)
+./lib/clients/phones.ts:51:export function clientPhones(client: { phones?: string | null; phone?: string | null }): string[] {
+./lib/clients/phones.ts:52:  return parsePhonesJson(client.phones, client.phone)
+./lib/clients/service.ts:48:  phone: string | null
+./lib/clients/service.ts:49:  /** Все телефоны карточки: первый совпадает с phone. Разобранный массив, не JSON. */
+./lib/clients/service.ts:66:  const phone = (raw.phone as string | null) ?? null
+./lib/clients/service.ts:67:  const phones = parsePhonesJson(phonesRaw, phone)
+./lib/clients/service.ts:115:  phone: true,
+./lib/clients/service.ts:194:        const haystack = [client.name, client.inn, client.phone, client.contactName, client.email]
+./lib/clients/service.ts:323:  if ("phone" in input) {
+./lib/clients/service.ts:324:    const raw = text(input.phone)
+./lib/clients/service.ts:325:    data.phone = raw ? normalizePhone(raw) : null
+./lib/clients/service.ts:389:  if (typeof data.phone === "string") {
+./lib/clients/service.ts:390:    await savePhones(created.id, serializePhones([data.phone]))
+./lib/clients/service.ts:415:    select: { id: true, name: true, nameKey: true, phone: true },
+./lib/clients/service.ts:439:  // телефоны: если phone меняется — переезжаем первым номером, остальные
+./lib/clients/service.ts:441:  if ("phone" in data) {
+./lib/clients/service.ts:442:    const currentPhones = parsePhonesJson(await loadPhonesFor(clientId), current.phone)
+./lib/clients/service.ts:443:    const newPhone = typeof data.phone === "string" ? data.phone : null
+./lib/clients/service.ts:445:      ? dedupePhones([newPhone, ...currentPhones.filter((phone) => phone !== newPhone)])
+./lib/clients/service.ts:503:      phone: true,
+./lib/clients/service.ts:609:            : typeof row.fields.phone === "string"
+./lib/clients/service.ts:610:              ? [row.fields.phone]
+./lib/clients/service.ts:632:          if (row.fields.phones?.length && row.changedFields.includes("phone")) {
+./lib/clients/service.ts:670:  phone: string | null
+./lib/clients/service.ts:681:  phone: true,
+./lib/clients/service.ts:791:          phone: phones[0] ?? null,
+./lib/clients/service.ts:828:    const stored = parsePhonesJson(await loadPhonesFor(existing.id), existing.phone)
+./lib/clients/service.ts:830:      patch.phone = incomingPhones[0]
+./lib/clients/service.ts:833:      const missing = incomingPhones.filter((phone) => !stored.includes(phone))
+./lib/clients/export.ts:60:      Array.isArray(client.phones) && client.phones.length > 0 ? client.phones.join(", ") : (client.phone ?? "")
+./lib/cargomart/persist.ts:11:// Контакты не запрашиваются и не пишутся: contactName/contactPhone — null
+./lib/cargomart/persist.ts:99:      contactPhone: null,
+./lib/clients/import.ts:41:  "phone",
+./lib/clients/import.ts:57:  phone: "Телефон",
+./lib/clients/import.ts:98:  phone: ["телефон", "тел", "моб", "phone", "mobile", "тлф"],
+./lib/clients/import.ts:110: * («+7 900…, 8 (495)…»); phone держит первый из них для совместимости.
+./lib/clients/import.ts:433:      field: "phone",
+./lib/clients/import.ts:595:    fields.phone = phones[0]
+./lib/clients/import.ts:838:  const primaryPhoneIndex = indexOf("phone")
+./lib/clients/import.ts:930:      fields.phone = phones[0]
+./lib/auth/session.ts:48:  phone: string
+./lib/auth/session.ts:305:          phone: true,
+./lib/auth/login.ts:47:  phone: string | null
+./lib/auth/login.ts:97:    where: kind === "driver" ? { phone: normalized } : { email: normalized },
+./lib/auth/login.ts:210:      `[auth/login] вход ${user.email ?? user.phone ?? user.id} не попал в журнал действий`,
+./lib/auth/login.ts:221:    phone: user.phone,
+./lib/auth/constants.ts:86:export function normalizePhone(phone: string): string {
+./lib/auth/constants.ts:87:  const digits = (phone || "").replace(/\D/g, "")
+./lib/ati/linked-order-caches.ts:6:  if (!ids.length) return new Map<string, { id: string; organizationId: string | null; contactPhone: string | null }>()
+./lib/ati/linked-order-caches.ts:9:    select: { id: true, organizationId: true, contactPhone: true },
+./lib/ati/contact-policy.ts:3:// No persistent provenance exists for AtiCache.contactPhone. Never infer
+./lib/ati/contact-policy.ts:21:    linkedCache?: { id: string; organizationId: string | null; contactPhone: string | null } | null
+./lib/ati/contact-policy.ts:28:  if (!cache.contactPhone?.trim()) return order.clientContact
+./lib/ati/contact-policy.ts:30:  const cachePhones = extractPhones(cache.contactPhone)
+./lib/ati/contact-policy.ts:31:  // Unknown parsing is not evidence that a linked historical phone is different.
+./lib/ati/contact-policy.ts:32:  if (!orderPhones.length || !cachePhones.length || orderPhones.some((phone) => cachePhones.includes(phone)))
+./lib/ati/contact-policy.ts:37:/** A Client phone is trusted only through an explicit tenant-owned relation. */
+./lib/ati/contact-policy.ts:38:export function linkedClientPhone(
+./lib/ati/contact-policy.ts:43:        phone: string | null
+./lib/ati/contact-policy.ts:48:  return client?.organizationId === organizationId ? client.phone : null
+./lib/ati/boards-observation.ts:19:/** Only mapped fields from this response: no legacy rawJson or contacts. */
+./lib/ati/boards-observation.ts:157:          contactPhone: null,
+./lib/ati/boards-observation.ts:247:          contactPhone: null,
+./lib/ati/http.ts:14:// слоёв (lib/ati/contacts.ts, lib/ati-client.ts, lib/ati/connection.ts).
+./lib/ati/boards-mapping.ts:108:    // дотягиваем отдельным запросом карточки фирмы (POST /api/ati/loads/contacts)
+./lib/ati/contacts.ts:19:  phone: string | null
+./lib/ati/contacts.ts:31:    `https://api.ati.su/v1.0/firms/${encodeURIComponent(atiId)}/contacts/${contactId}/summary`,
+./lib/ati/contacts.ts:58:  return { phone: str(row.phone), mobile: str(row.mobile_phone), name: str(row.name) }
+./lib/ati-client.ts:741:    // current connection generation before persisting and hides old contacts.
+./lib/ati-client.ts:871:          ...(identity.contactChanged ? { contactPhone: null, contactName: null } : {}),
+./lib/ati-client.ts:941:      contactPhone: null,
+./lib/ati-client.ts:1050:    contactPhone: historicalAtiContact(),
+./lib/ati-client.ts:1064: * отдаёт (проверено: /firms/{id}, /firms/{id}/contacts, /loads/{id}/contacts
+./lib/ati-client.ts:1165:      contactPhone: true,
+./hooks/use-staff-session.ts:18:  phone?: string | null
+./hooks/use-driver-session.ts:240:  phone?: string
+./hooks/use-driver-session.ts:274:  login: (phone: string, password: string) => Promise<LoginDriverResult>
+./hooks/use-driver-session.ts:411:  const login = useCallback(async (phone: string, password: string): Promise<LoginDriverResult> => {
+./hooks/use-driver-session.ts:416:        body: JSON.stringify({ phone, password }),
+./components/routes/route-trip-dialog.tsx:134:    driver: { id: string; name: string | null; phone: string | null } | null
+./components/routes/route-trip-dialog.tsx:416:                {data.route.driver?.phone ? ` · ${data.route.driver.phone}` : ""}
+./components/routes/backhaul-dialog.tsx:93:          clientContact: importData?.contact?.phone || "",
+./components/routes/add-load-dialog.tsx:174:          clientContact: importData.contact?.phone || "",
+./components/photos/cargo-analysis-card.tsx:14:  Phone,
+./components/photos/cargo-analysis-card.tsx:170:                        <Phone className="h-3.5 w-3.5 mr-1" />
+./components/owner/owner-profile-dialog.tsx:40:  const [phone, setPhone] = useState("")
+./components/owner/owner-profile-dialog.tsx:60:          setPhone(String(data.profile.phone ?? ""))
+./components/owner/owner-profile-dialog.tsx:81:        body: JSON.stringify({ name, phone }),
+./components/owner/owner-profile-dialog.tsx:159:            <Label htmlFor="owner-profile-phone">Телефон</Label>
+./components/owner/owner-profile-dialog.tsx:161:              id="owner-profile-phone"
+./components/owner/owner-profile-dialog.tsx:162:              value={phone}
+./components/owner/enter-account.ts:109:  const phone =
+./components/owner/enter-account.ts:159:  if (!standalone && phone) {
+./components/orders/text-parse-panel.tsx:43:    phone: string | null
+./components/orders/text-parse-panel.tsx:124:            clientPhone: fields.clientContact.trim() || undefined,
+./components/orders/text-parse-panel.tsx:253:                {candidate.phone ? `· ${candidate.phone}` : ""}. Проверьте, что это тот же клиент, и выберите карточку
+./components/orders/send-email-dialog.tsx:62:  phone?: string | null
+./components/orders/send-email-dialog.tsx:94:    clientPhone: null,
+./components/orders/send-email-dialog.tsx:111:    phone: data?.phone ?? null,
+./components/orders/order-process.tsx:31:  Phone,
+./components/orders/order-process.tsx:114:  contactPhone?: string | null
+./components/orders/order-process.tsx:200:      const response = await fetch("/api/ati/loads/contacts", {
+./components/orders/order-process.tsx:207:      setShownContact(response.ok && data?.phone ? String(data.phone) : null)
+./components/orders/order-process.tsx:621:                    <Phone className="h-4 w-4 mr-1.5" />
+./components/orders/order-process.tsx:630:                    <Phone className="h-4 w-4 mr-1.5" />
+./components/orders/order-process.tsx:783:        <Phone className="h-3.5 w-3.5" />
+./components/orders/ati-search-panel.tsx:31:  Phone,
+./components/orders/ati-search-panel.tsx:72:  contactPhone: string | null
+./components/orders/ati-search-panel.tsx:95:  phone: string | null
+./components/orders/ati-search-panel.tsx:220:   * методом ATI (GET /v1.0/firms/{id}/contacts/summary). Автоматически не
+./components/orders/ati-search-panel.tsx:224:    Record<string, { phone: string | null; name: string | null; email: string | null }>
+./components/orders/ati-search-panel.tsx:542:        contacts?: {
+./components/orders/ati-search-panel.tsx:543:          phone?: string | null
+./components/orders/ati-search-panel.tsx:554:          phone: data.contacts?.phone ?? load.contactPhone,
+./components/orders/ati-search-panel.tsx:555:          name: data.contacts?.name ?? load.contactName,
+./components/orders/ati-search-panel.tsx:556:          firmName: data.contacts?.firmName ?? load.firmName,
+./components/orders/ati-search-panel.tsx:557:          firmId: data.contacts?.firmId ?? load.firmId,
+./components/orders/ati-search-panel.tsx:593:  ): Promise<{ phone: string | null; name: string | null; email: string | null } | null> => {
+./components/orders/ati-search-panel.tsx:596:      const res = await fetch("/api/ati/loads/contacts", {
+./components/orders/ati-search-panel.tsx:602:        phone?: string | null
+./components/orders/ati-search-panel.tsx:607:      if (res.ok && data.phone) {
+./components/orders/ati-search-panel.tsx:609:          phone: data.phone ?? null,
+./components/orders/ati-search-panel.tsx:1137:                    <Phone className="h-5 w-5 text-green-500" />
+./components/orders/ati-search-panel.tsx:1140:                      {contactInfo.phone ? (
+./components/orders/ati-search-panel.tsx:1142:                          href={`tel:${contactInfo.phone}`}
+./components/orders/ati-search-panel.tsx:1145:                          {contactInfo.phone}
+./components/orders/ati-search-panel.tsx:1151:                    {!contactInfo.phone && selectedLoad && (
+./components/orders/ati-search-panel.tsx:1162:                            if (shown?.phone) {
+./components/orders/ati-search-panel.tsx:1164:                                phone: shown.phone,
+./components/orders/ati-search-panel.tsx:1229:  contact?: { phone: string | null; name: string | null; email: string | null } | null
+./components/orders/ati-search-panel.tsx:1235:  const knownPhone = contact?.phone ?? load.contactPhone ?? null
+./components/orders/ati-search-panel.tsx:1318:                <Phone className="h-3.5 w-3.5" />
+./components/orders/orders-sandbox.tsx:22:  Phone,
+./components/orders/orders-sandbox.tsx:121:  clientPhone?: string
+./components/orders/orders-sandbox.tsx:175:  phone?: string | null
+./components/orders/orders-sandbox.tsx:188:  clientPhone?: string | null
+./components/orders/orders-sandbox.tsx:216:    phone: string
+./components/orders/orders-sandbox.tsx:631:        {order.clientPhone && (
+./components/orders/orders-sandbox.tsx:633:            <Phone className="h-3 w-3" />
+./components/orders/orders-sandbox.tsx:634:            <span className="font-mono truncate">{order.clientPhone}</span>
+./components/orders/orders-sandbox.tsx:1163:      clientPhone: atiOrder.clientPhone ?? atiOrder.phone ?? undefined,
+./components/orders/orders-sandbox.tsx:1278:              phone: v.driver.phone,
+./components/orders/orders-sandbox.tsx:1827:      if (!o.clientPhone) {
+./components/orders/orders-sandbox.tsx:1829:          id: `docs_missing:${o.id}:phone`,
+./components/orders/orders-sandbox.tsx:2021:              phone: v.driver.phone,
+./components/orders/orders-sandbox.tsx:2090:              clientPhone: o.clientPhone,
+./components/orders/orders-sandbox.tsx:2317:                        {order.phone && (
+./components/orders/orders-sandbox.tsx:2319:                            <Phone className="h-3 w-3" />
+./components/orders/orders-sandbox.tsx:2320:                            <span className="font-mono truncate">{order.phone}</span>
+./components/orders/orders-sandbox.tsx:3389:                            {v.driver.phone && <span className="text-slate-500 text-xs">({v.driver.phone})</span>}
+./components/orders/orders-sandbox.tsx:3551:            value={formData.clientPhone || ""}
+./components/orders/orders-sandbox.tsx:3552:            onChange={(e) => handleChange("clientPhone", e.target.value)}
+./components/logist-mobile/fleet-detail.tsx:45:type Driver = { id: string; name: string; phone: string | null; vehicleId: string | null; vehiclePlate: string | null }
+./components/logist-mobile/fleet-detail.tsx:96:  currentDrivers: Array<{ id: string; name: string; phone: string | null }>
+./components/logist-mobile/fleet-detail.tsx:261:                {driver.phone && (
+./components/logist-mobile/fleet-detail.tsx:263:                    href={`tel:${driver.phone}`}
+./components/logist-mobile/client-details-panel.tsx:13:import { Loader2, Phone, Plus, Trash2 } from "lucide-react"
+./components/logist-mobile/client-details-panel.tsx:19:  phone: string
+./components/logist-mobile/client-details-panel.tsx:46:  const [contacts, setContacts] = useState<ContactRole[]>([])
+./components/logist-mobile/client-details-panel.tsx:50:  const [phone, setPhone] = useState("")
+./components/logist-mobile/client-details-panel.tsx:71:        if (Array.isArray(d.contacts)) setContacts(d.contacts)
+./components/logist-mobile/client-details-panel.tsx:78:  function persistLocal(nextContacts = contacts, nextAccount = account) {
+./components/logist-mobile/client-details-panel.tsx:80:      localStorage.setItem(storageKey, JSON.stringify({ account: nextAccount, contacts: nextContacts }))
+./components/logist-mobile/client-details-panel.tsx:119:    if (!phone.trim() && !name.trim()) return
+./components/logist-mobile/client-details-panel.tsx:120:    const next = [...contacts, { id: `${Date.now()}`, role, name: name.trim(), phone: phone.trim() }]
+./components/logist-mobile/client-details-panel.tsx:194:              Контакты по ролям ({contacts.length})
+./components/logist-mobile/client-details-panel.tsx:228:              value={phone}
+./components/logist-mobile/client-details-panel.tsx:244:        {contacts.length > 0 && (
+./components/logist-mobile/client-details-panel.tsx:246:            {contacts.map((c) => (
+./components/logist-mobile/client-details-panel.tsx:255:                    {c.phone ? ` · ${c.phone}` : ""}
+./components/logist-mobile/client-details-panel.tsx:259:                  {c.phone && (
+./components/logist-mobile/client-details-panel.tsx:261:                      href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}
+./components/logist-mobile/client-details-panel.tsx:264:                      <Phone className="h-3.5 w-3.5" />
+./components/logist-mobile/client-details-panel.tsx:270:                      const next = contacts.filter((x) => x.id !== c.id)
+./components/logist-mobile/drivers-map.tsx:30:  Phone,
+./components/logist-mobile/drivers-map.tsx:45:  phone: string | null
+./components/logist-mobile/drivers-map.tsx:839:                {telHref(selectedDriver.phone) ? (
+./components/logist-mobile/drivers-map.tsx:841:                    href={telHref(selectedDriver.phone) as string}
+./components/logist-mobile/drivers-map.tsx:844:                    <Phone className="h-4 w-4" /> Позвонить
+./components/logist-mobile/drivers-map.tsx:949:                      const tel = telHref(driver.phone)
+./components/logist-mobile/drivers-map.tsx:994:                                <Phone className="h-4 w-4" /> Позвонить
+./components/header.tsx:111:          setProfilePhone(String(data.profile.phone ?? ""))
+./components/header.tsx:132:        body: JSON.stringify({ name: profileName, phone: profilePhone }),
+./components/header.tsx:355:              <Label htmlFor="profile-phone">Телефон</Label>
+./components/header.tsx:357:                id="profile-phone"
+./components/fleet/vehicle-card.tsx:41:import { formatPhone } from "@/lib/ui/phone"
+./components/fleet/vehicle-card.tsx:64:    phone: string
+./components/fleet/vehicle-card.tsx:364:            <p className="text-xs text-muted-foreground">{formatPhone(vehicle.driver.phone)}</p>
+./components/fleet/assign-driver-dialog.tsx:12:import { formatPhone } from "@/lib/ui/phone"
+./components/fleet/assign-driver-dialog.tsx:87:    const phone = String(d.phone ?? "")
+./components/fleet/assign-driver-dialog.tsx:90:      phone.toLowerCase().includes(needle) ||
+./components/fleet/assign-driver-dialog.tsx:91:      (digitsNeedle.length >= 2 && phone.includes(digitsNeedle)) ||
+./components/fleet/assign-driver-dialog.tsx:92:      (digitsNeedle.length >= 2 && formatPhone(phone).includes(digitsNeedle))
+./components/fleet/assign-driver-dialog.tsx:136:                      <p className="text-xs text-muted-foreground">{formatPhone(driver.phone)}</p>
+./components/fleet/driver-card.tsx:11:  Phone,
+./components/fleet/driver-card.tsx:28:import { formatPhone, telHref } from "@/lib/ui/phone"
+./components/fleet/driver-card.tsx:165:                href={`tel:${telHref(driver.phone)}`}
+./components/fleet/driver-card.tsx:168:                <Phone className="h-3 w-3" />
+./components/fleet/driver-card.tsx:169:                {formatPhone(driver.phone)}
+./components/fleet/driver-card.tsx:271:            <a href={`tel:${telHref(driver.phone)}`} aria-label={`Позвонить: ${formatPhone(driver.phone)}`}>
+./components/fleet/driver-card.tsx:272:              <Phone className="h-4 w-4" />
+./components/fleet/add-driver-dialog.tsx:23:  phone: string
+./components/fleet/add-driver-dialog.tsx:41:    phone: "",
+./components/fleet/add-driver-dialog.tsx:55:        phone: "",
+./components/fleet/add-driver-dialog.tsx:113:            <Label htmlFor="phone">Телефон *</Label>
+./components/fleet/add-driver-dialog.tsx:115:              id="phone"
+./components/fleet/add-driver-dialog.tsx:118:              value={formData.phone}
+./components/fleet/add-driver-dialog.tsx:119:              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+./components/driver-mobile/sos-button.tsx:4:import { AlertTriangle, Loader2, Phone, X } from "lucide-react"
+./components/driver-mobile/sos-button.tsx:185:                  <Phone className="h-6 w-6 text-white" />
+./components/dashboard/map/types.ts:109:  phone?: string
+./components/driver-login-form.tsx:12:// login(phone, password) → {ok, error?, mustChangePassword?},
+./components/driver-login-form.tsx:19:import { Phone, Loader2, ArrowRight, Lock, AlertCircle, Truck, Undo2 } from "lucide-react"
+./components/driver-login-form.tsx:82:  const [phone, setPhone] = useState<string>("")
+./components/driver-login-form.tsx:159:    if (phone.trim() || password) return
+./components/driver-login-form.tsx:166:  }, [isAuthenticated, phone, password, refresh])
+./components/driver-login-form.tsx:171:    if (!phone.trim() || !password) {
+./components/driver-login-form.tsx:180:    if (phone.trim().includes("@")) {
+./components/driver-login-form.tsx:190:    const result = await login(phone.trim(), password)
+./components/driver-login-form.tsx:243:  const canSubmit = phone.trim().length > 0 && password.length > 0
+./components/driver-login-form.tsx:353:            <label htmlFor="driver-phone" className="mb-1.5 block text-[13px] text-slate-400">
+./components/driver-login-form.tsx:357:              <Phone className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" />
+./components/driver-login-form.tsx:359:                id="driver-phone"
+./components/driver-login-form.tsx:363:                value={phone}
+./components/clients/client-form-dialog.tsx:35:  phone: string
+./components/clients/client-form-dialog.tsx:80:  phone: "",
+./components/clients/client-form-dialog.tsx:103:    phone: pick("phone"),
+./components/clients/client-form-dialog.tsx:148:        phone: values.phone || null,
+./components/clients/client-form-dialog.tsx:245:                value={values.phone}
+./components/clients/client-form-dialog.tsx:246:                onChange={(e) => update("phone", e.target.value)}
+./components/clients/clients-view.tsx:30:  phone: string | null
+./components/clients/clients-view.tsx:31:  /** Все телефоны карточки; первый совпадает с phone. */
+./components/clients/clients-view.tsx:95:    key: "contacts",
+./components/clients/clients-view.tsx:100:        Array.isArray(client.phones) && client.phones.length > 0 ? client.phones : client.phone ? [client.phone] : []
+./components/clients/clients-view.tsx:104:          {phones.slice(0, 3).map((phone) => (
+./components/clients/clients-view.tsx:106:              key={phone}
+./components/clients/clients-view.tsx:107:              href={`tel:${phone.replace(/[^\d+]/g, "")}`}
+./components/clients/clients-view.tsx:111:              {phone}
+./components/clients/clients-view.tsx:235:      return [client.name, client.inn, client.phone, ...(client.phones ?? []), client.contactName, client.email]
+./components/clients/client-card-dialog.tsx:9:import { Loader2, Pencil, Phone } from "lucide-react"
+./components/clients/client-card-dialog.tsx:122:      : client?.phone
+./components/clients/client-card-dialog.tsx:123:        ? [client.phone as string]
+./components/clients/client-card-dialog.tsx:239:                {phones.map((phone, index) => (
+./components/clients/client-card-dialog.tsx:241:                    key={phone}
+./components/clients/client-card-dialog.tsx:242:                    href={`tel:${phone.replace(/[^\d+]/g, "")}`}
+./components/clients/client-card-dialog.tsx:246:                    <Phone className="h-3 w-3" />
+./components/clients/client-card-dialog.tsx:247:                    {phone}
+./components/chat/chat-list.tsx:14:  phone: string
+./components/clients/client-import-dialog.tsx:31:  Phone,
+./components/clients/client-import-dialog.tsx:66:  { id: "phone", label: "Телефон", hint: "Все номера из колонки попадут в карточку: два — два, три — три. Первый станет основным." },
+./components/clients/client-import-dialog.tsx:818:                  icon={<Phone className="h-3.5 w-3.5" />}
+./components/clients/client-import-dialog.tsx:1278:                <Widget icon={<Phone className="h-3.5 w-3.5" />} label="Телефонов" value={done.phones} tone="phones" tooltip="Сколько номеров всего распознано и сохранено." />
+./app/users/page.tsx:72:  phone: string | null
+./app/users/page.tsx:281:              {row.email || row.phone || "—"}
+./app/settings/page.tsx:36:  { key: "phone", label: "Телефон" },
+./app/routes/page.tsx:68:  phone?: string
+./app/routes/page.tsx:111:  driver: { id: string; name: string; phone?: string; status?: string } | null
+./app/owner/page.tsx:103:      phone: string
+./app/owner/page.tsx:148:        sub: `Водитель · ${d.phone}${d.vehiclePlate ? ` · ${d.vehiclePlate}` : ""}`,
+./app/owner/org/[id]/page.tsx:80:      phone: string
+./app/owner/org/[id]/page.tsx:140:      [driver.name, driver.phone, driver.vehiclePlate ?? ""].some((value) =>
+./app/owner/org/[id]/page.tsx:491:                                {driver.phone}
+./app/organization/page.tsx:588:    { key: "phone", label: "Телефон", needed: false },
+./app/owner/dev/page.tsx:125:  phone: "Телефон",
+./app/m/profile/page.tsx:10:import { formatPhone, telHref } from "@/lib/ui/phone"
+./app/m/profile/page.tsx:15:  Phone,
+./app/m/profile/page.tsx:35:  phone: string
+./app/m/profile/page.tsx:67:  const [phone, setPhone] = useState("")
+./app/m/profile/page.tsx:126:          phone: session.phone ?? "",
+./app/m/profile/page.tsx:146:    setPhone(shown?.phone ?? "")
+./app/m/profile/page.tsx:161:        body: JSON.stringify({ name, phone }),
+./app/m/profile/page.tsx:174:      setDriver((prev) => (prev ? { ...prev, name, phone } : prev))
+./app/m/profile/page.tsx:175:      updateDriver({ name, phone })
+./app/m/profile/page.tsx:283:              href={`tel:${telHref(shown.phone)}`}
+./app/m/profile/page.tsx:286:              <Phone className="h-4 w-4" />
+./app/m/profile/page.tsx:287:              {formatPhone(shown.phone)}
+./app/m/profile/page.tsx:342:                <label htmlFor="m-profile-phone" className="block text-[12px] text-gray-500 mb-1.5">
+./app/m/profile/page.tsx:346:                  id="m-profile-phone"
+./app/m/profile/page.tsx:347:                  value={phone}
+./app/m/profile/page.tsx:381:                <span className="font-medium text-white">{formatPhone(shown.phone) || "—"}</span>
+./app/m/orders/[id]/page.tsx:20:  Phone,
+./app/m/orders/[id]/page.tsx:481:                <Phone className="h-6 w-6 text-green-400" />
+./app/m/chat/page.tsx:6:import { ChevronLeft, Phone, Send, Loader2, AlertTriangle, Headphones } from "lucide-react"
+./app/m/chat/page.tsx:56:    phone: string | null
+./app/m/chat/page.tsx:117:            phone: data.fleet.phone ?? null,
+./app/m/chat/page.tsx:306:                <p className="text-xs text-gray-500">{fleet?.phone || "Телефон автопарка не указан"}</p>
+./app/m/chat/page.tsx:319:            {fleet?.phone ? (
+./app/m/chat/page.tsx:321:                href={`tel:${fleet.phone}`}
+./app/m/chat/page.tsx:323:                title={`Позвонить в автопарк: ${fleet.phone}`}
+./app/m/chat/page.tsx:325:                <Phone className="h-5 w-5 text-emerald-400" />
+./app/m/chat/page.tsx:334:                <Phone className="h-5 w-5 text-gray-500" />
+./app/lm/users/page.tsx:23:  Phone,
+./app/lm/users/page.tsx:62:  phone: string | null
+./app/lm/users/page.tsx:267:                      {row.email ? ` · ${row.email}` : row.phone ? ` · ${row.phone}` : ""}
+./app/lm/users/page.tsx:465:                      {row.role === "driver" && telHref(row.phone) ? (
+./app/lm/users/page.tsx:467:                          href={telHref(row.phone) ?? undefined}
+./app/lm/users/page.tsx:470:                          <Phone className="h-4 w-4" /> Позвонить
+./app/lm/settings/page.tsx:46:  { key: "phone", label: "Телефон", inputMode: "tel" },
+./app/lm/routes/page.tsx:21:  Phone,
+./app/lm/routes/page.tsx:221:            const tel = telHref(route.driver?.phone)
+./app/lm/routes/page.tsx:282:                    <Phone className="h-4 w-4" /> Позвонить водителю
+./app/lm/search/page.tsx:15:import { Database, Loader2, MapPin, Package, Phone, PhoneCall, Search, Sparkles, X, Zap } from "lucide-react"
+./app/lm/search/page.tsx:150:      contacts?: { phone?: string | null }
+./app/lm/search/page.tsx:168:    const phone = load.contactPhone ?? null
+./app/lm/search/page.tsx:169:    toast.success(phone ? `Груз взят · тел. ${phone}` : "Груз взят в работу")
+./app/lm/search/page.tsx:669:  const [contact, setContact] = useState<{ phone: string | null; name: string | null; email: string | null } | null>(
+./app/lm/search/page.tsx:670:    load.contactPhone ? { phone: load.contactPhone, name: load.contactName, email: null } : null
+./app/lm/search/page.tsx:688:      const result = await apiSend<{ phone: string | null; name: string | null; email: string | null }>(
+./app/lm/search/page.tsx:689:        "/api/ati/loads/contacts",
+./app/lm/search/page.tsx:693:      if (result.ok && result.data?.phone) {
+./app/lm/search/page.tsx:694:        setContact({ phone: result.data.phone, name: result.data.name, email: result.data.email })
+./app/lm/search/page.tsx:695:        setCallNote(`Телефон: ${result.data.phone}`)
+./app/lm/search/page.tsx:750:      const result = await apiSend<{ phone: string | null; name: string | null; email: string | null }>(
+./app/lm/search/page.tsx:751:        "/api/ati/loads/contacts",
+./app/lm/search/page.tsx:755:      if (result.ok && result.data?.phone) {
+./app/lm/search/page.tsx:756:        setContact({ phone: result.data.phone, name: result.data.name, email: result.data.email })
+./app/lm/search/page.tsx:839:          <Phone className="h-3.5 w-3.5 shrink-0" />
+./app/lm/search/page.tsx:840:          {[load.firmName, load.contactName, load.contactPhone].filter(Boolean).join(" · ")}
+./app/lm/search/page.tsx:922:      {contact?.phone ? (
+./app/lm/search/page.tsx:925:            href={`tel:${contact.phone}`}
+./app/lm/search/page.tsx:928:            <Phone className="h-4 w-4" />
+./app/lm/search/page.tsx:929:            {contact.phone}
+./app/lm/routes/assistant/commercial-contact.tsx:10:  phone?: string
+./app/lm/routes/assistant/commercial-contact.tsx:14:/** One explicit request for one scoped cache record. No phone is persisted. */
+./app/lm/routes/assistant/commercial-contact.tsx:115:      const response = await fetch("/api/ati/loads/contacts", {
+./app/lm/routes/assistant/commercial-contact.tsx:125:        phone?: unknown
+./app/lm/routes/assistant/commercial-contact.tsx:135:        typeof data.phone !== "string" ||
+./app/lm/routes/assistant/commercial-contact.tsx:180:      setState({ key: requestKey, kind: "available", phone: data.phone, generation: data.connectionGeneration })
+./app/lm/routes/assistant/commercial-contact.tsx:209:      {visible.kind === "available" && visible.phone ? (
+./app/lm/routes/assistant/commercial-contact.tsx:210:        <a href={`tel:${visible.phone.replace(/[^\d+]/g, "")}`}>{visible.phone}</a>
+./app/lm/routes/manual/page.tsx:64:  phone?: string | null
+./app/lm/routes/manual/page.tsx:467:    return drivers.filter((driver) => `${driver.name} ${driver.phone ?? ""}`.toLowerCase().includes(query))
+./app/lm/routes/manual/page.tsx:1009:                          {driver.phone ?? "телефон не указан"}
+./app/lm/routes/[id]/page.tsx:32:  Phone,
+./app/lm/routes/[id]/page.tsx:135:  const driverTel = telHref(route?.driver?.phone)
+./app/lm/routes/[id]/page.tsx:136:  const driverWa = whatsappHref(route?.driver?.phone)
+./app/lm/routes/[id]/page.tsx:580:                      <Phone className="h-4 w-4" /> Звонок
+./app/lm/orders/new/page.tsx:79:  phone: string | null
+./app/lm/orders/new/page.tsx:589:                      if (client.phone) update("clientContact", client.phone)
+./app/lm/orders/new/page.tsx:592:                      setPickedClient(client.phone ? `Контакт подставлен: ${client.phone}` : "Клиент из справочника")
+./app/lm/orders/new/page.tsx:598:                    {client.phone ? ` · ${client.phone}` : ""}
+./app/lm/orders/[id]/manual-contact.tsx:8:  const [phone, setPhone] = useState<string | null>(null)
+./app/lm/orders/[id]/manual-contact.tsx:32:          const data: { success?: boolean; phone?: unknown; origin?: unknown } = await response.json()
+./app/lm/orders/[id]/manual-contact.tsx:35:            if (data.origin === "MANUAL" && typeof data.phone === "string") setPhone(data.phone)
+./app/lm/orders/[id]/manual-contact.tsx:64:        body: JSON.stringify({ phone: input }),
+./app/lm/orders/[id]/manual-contact.tsx:66:      const data: { success?: boolean; phone?: unknown } = await response.json()
+./app/lm/orders/[id]/manual-contact.tsx:68:      if (!response.ok || !data.success || typeof data.phone !== "string") {
+./app/lm/orders/[id]/manual-contact.tsx:72:      setPhone(data.phone)
+./app/lm/orders/[id]/manual-contact.tsx:88:      {phone && (
+./app/lm/orders/[id]/manual-contact.tsx:90:          Сохранённый номер: <a href={`tel:${phone}`}>{phone}</a>
+./app/lm/routes/assistant/page.tsx:41:  Phone,
+./app/lm/routes/assistant/page.tsx:227:  contactPhone: string | null
+./app/lm/routes/assistant/page.tsx:361:      clientPhone?: string | null
+./app/lm/routes/assistant/page.tsx:982:              contactPhone: row.contactPhone,
+./app/lm/routes/assistant/page.tsx:1019:          contactPhone: null,
+./app/lm/routes/assistant/page.tsx:1045:              contactPhone: order.clientPhone ?? order.clientContact ?? null,
+./app/lm/routes/assistant/page.tsx:1242:      const result = await apiSend<{ phone: string | null; name: string | null }>(
+./app/lm/routes/assistant/page.tsx:1243:        "/api/ati/loads/contacts",
+./app/lm/routes/assistant/page.tsx:1252:      if (result.ok && result.data?.phone) {
+./app/lm/routes/assistant/page.tsx:1253:        setPhones((prev) => ({ ...prev, [loadId]: result.data?.phone as string }))
+./app/lm/routes/assistant/page.tsx:1463:  // phone. Do not keep showing the old plan's number after that observation.
+./app/lm/routes/assistant/page.tsx:1880:        // Unknown contacts are not evidence that a load is unusable.
+./app/lm/routes/assistant/page.tsx:1939:      // The entire result is a proposal until each load is agreed and has a known phone.
+./app/lm/routes/assistant/page.tsx:1940:      // Planning itself never opens contacts.
+./app/lm/routes/assistant/page.tsx:2252:        contactPhone: row.contactPhone,
+./app/lm/routes/assistant/page.tsx:2505:              contactPhone: row.contactPhone,
+./app/lm/routes/assistant/page.tsx:2658:            contactPhone: row.contactPhone,
+./app/lm/routes/assistant/page.tsx:2811:    if (route.legs.some((leg) => !telHref(effectivePhones[leg.load.id] ?? leg.load.contactPhone))) {
+./app/lm/routes/assistant/page.tsx:3138:        onSavePhone={(id, phone) => void fetchPhone(id, phone)}
+./app/lm/routes/assistant/page.tsx:3527:              onSavePhone={(loadId, phone) => void fetchPhone(loadId, phone)}
+./app/lm/routes/assistant/page.tsx:3569:            onSavePhone={(id, phone) => void fetchPhone(id, phone)}
+./app/lm/routes/assistant/page.tsx:3646:  onSavePhone: (id: string, phone: string) => void
+./app/lm/routes/assistant/page.tsx:3663:          const phone = telHref(phones[load.id] ?? load.contactPhone)
+./app/lm/routes/assistant/page.tsx:3716:                {load.manualImport ? null : phone ? (
+./app/lm/routes/assistant/page.tsx:3718:                    href={phone}
+./app/lm/routes/assistant/page.tsx:3751:              {!load.manualImport && !phone ? (
+./app/lm/routes/assistant/page.tsx:4689:/** Contacts are fetched only when the dispatcher explicitly selects one firm. */
+./app/lm/routes/assistant/page.tsx:4705:  onSavePhone: (id: string, phone: string) => void
+./app/lm/routes/assistant/page.tsx:4713:      !load.isOwnOrder && load.status === "new" && isFreshLoad(load) && !telHref(phones[load.id] ?? load.contactPhone)
+./app/lm/routes/assistant/page.tsx:4722:        <Phone aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-500" />
+./app/lm/routes/assistant/page.tsx:4853:  onSavePhone: (id: string, phone: string) => void
+./app/lm/routes/assistant/page.tsx:5534:  onSavePhone: (loadId: string, phone: string) => void
+./app/lm/routes/assistant/page.tsx:5586:            {route.legs.filter((leg) => telHref(phones[leg.load.id] ?? leg.load.contactPhone)).length} из{" "}
+./app/lm/routes/assistant/page.tsx:5841:                      {variant.route.legs.filter((leg) => telHref(phones[leg.load.id] ?? leg.load.contactPhone)).length}
+./app/lm/routes/assistant/page.tsx:5931:              const phone = telHref(phones[leg.load.id] ?? leg.load.contactPhone)
+./app/lm/routes/assistant/page.tsx:6044:                        {leg.load.manualImport ? null : phone ? (
+./app/lm/routes/assistant/page.tsx:6046:                            href={phone}
+./app/lm/routes/assistant/page.tsx:6049:                            <Phone className="h-3.5 w-3.5" />
+./app/lm/routes/assistant/page.tsx:6050:                            {phone.slice(4)}
+./app/lm/routes/assistant/page.tsx:6070:                              <Phone className="h-3.5 w-3.5" />
+./app/lm/routes/assistant/page.tsx:6140:        <div className="assistant-result-contacts">
+./app/lm/routes/assistant/page.tsx:6150:        <div className="assistant-result-other-contacts">
+./app/lm/routes/assistant/page.tsx:6188:            route.legs.every((leg) => telHref(phones[leg.load.id] ?? leg.load.contactPhone))
+./app/lm/routes/assistant/page.tsx:6494:          const phone = telHref(phones[leg.load.id] ?? leg.load.contactPhone)
+./app/lm/routes/assistant/page.tsx:6518:              {phone ? (
+./app/lm/routes/assistant/page.tsx:6520:                  href={phone}
+./app/lm/routes/assistant/page.tsx:6523:                  <Phone className="h-3.5 w-3.5" />
+./app/lm/routes/assistant/page.tsx:6524:                  {phone.slice(4)}
+./app/lm/routes/assistant/page.tsx:6537:                    <Phone className="h-3.5 w-3.5" />
+./app/lm/orders/[id]/doc/page.tsx:46:  phone?: string | null
+./app/lm/orders/[id]/doc/page.tsx:145:    clientPhone: null,
+./app/lm/orders/[id]/doc/page.tsx:236:            {carrier?.phone && <p className="mt-1 text-xs text-zinc-600">Тел.: {carrier.phone}</p>}
+./app/lm/orders/[id]/page.tsx:35:  Phone,
+./app/lm/orders/[id]/page.tsx:162:  const clientPhone = order?.clientContact?.match(/\+?[\d\s()-]{10,}/)?.[0]?.trim() || null
+./app/lm/orders/[id]/page.tsx:163:  const tel = telHref(clientPhone)
+./app/lm/orders/[id]/page.tsx:164:  const wa = whatsappHref(clientPhone)
+./app/lm/orders/[id]/page.tsx:559:                    <Phone className="h-4 w-4" /> Позвонить
+./app/lm/orders/[id]/page.tsx:770:                {driver?.phone ? (
+./app/lm/orders/[id]/page.tsx:773:                      href={telHref(driver.phone) || "#"}
+./app/lm/orders/[id]/page.tsx:776:                      <Phone className="h-4 w-4" /> Водителю
+./app/lm/orders/[id]/page.tsx:952:                  {[client.inn ? `ИНН ${client.inn}` : null, client.phone].filter(Boolean).join(" · ") ||
+./app/lm/more/page.tsx:40:import { formatPhone } from "@/lib/ui/phone"
+./app/lm/more/page.tsx:103:          setProfilePhone(String(data.profile.phone ?? ""))
+./app/lm/more/page.tsx:125:      phone: profilePhone,
+./app/lm/more/page.tsx:182:                {user?.phone ? formatPhone(user.phone) : "телефон не указан"}
+./app/lm/history/page.tsx:26:  Phone,
+./app/lm/history/page.tsx:64:    phone: string | null
+./app/lm/history/page.tsx:89:  driver: { id: string; name: string; phone: string | null } | null
+./app/lm/history/page.tsx:383:                        const phone = order.client?.phone || order.clientContact
+./app/lm/history/page.tsx:434:                                {phone ? (
+./app/lm/history/page.tsx:436:                                    href={telHref(phone) ?? undefined}
+./app/lm/history/page.tsx:439:                                    <Phone className="h-3.5 w-3.5" />
+./app/lm/history/page.tsx:440:                                    {phone}
+./app/lm/drivers/page.tsx:11:import { MapPin, MessageCircle, Phone, Search, Truck, Users, X } from "lucide-react"
+./app/lm/drivers/page.tsx:40:        return [driver.name, driver.phone, driver.vehiclePlate, driver.currentLocation]
+./app/lm/drivers/page.tsx:108:            const tel = telHref(driver.phone)
+./app/lm/drivers/page.tsx:109:            const wa = whatsappHref(driver.phone)
+./app/lm/drivers/page.tsx:168:                      <Phone className="h-4 w-4" /> Позвонить
+./app/lm/fleet/page.tsx:10:import { Fuel as FuelIcon, Pencil, Phone, Plus, Settings2, Truck, Wrench } from "lucide-react"
+./app/lm/fleet/page.tsx:211:                  const tel = telHref(driver?.phone ?? null)
+./app/lm/fleet/page.tsx:305:                              <Phone className="h-4 w-4" /> Позвонить
+./app/lm/chat/page.tsx:54:      [driver.name, driver.phone, driver.vehiclePlate, thread?.lastMessage.content]
+./app/lm/clients/page.tsx:11:import { AlertTriangle, CheckCircle2, ChevronRight, Phone, Search, Users, X } from "lucide-react"
+./app/lm/clients/page.tsx:37:          [client.name, client.inn, client.contactName, client.phone, ...(client.phones ?? []), client.address]
+./app/lm/clients/page.tsx:97:                  : client.phone
+./app/lm/clients/page.tsx:98:                    ? [client.phone]
+./app/lm/clients/page.tsx:158:                        <Phone className="h-3.5 w-3.5" />
+./app/lm/clients/page.tsx:168:                      {phones.slice(1, 4).map((phone) => (
+./app/lm/clients/page.tsx:170:                          key={phone}
+./app/lm/clients/page.tsx:171:                          href={telHref(phone) ?? undefined}
+./app/lm/clients/page.tsx:174:                          <Phone className="h-3.5 w-3.5 text-amber-400" />
+./app/lm/clients/page.tsx:175:                          {phone}
+./app/lm/chat/[driverId]/page.tsx:16:import { Loader2, Phone, Send } from "lucide-react"
+./app/lm/chat/[driverId]/page.tsx:58:  const tel = telHref(driver?.phone ?? null)
+./app/lm/chat/[driverId]/page.tsx:172:            <Phone className="h-4 w-4" /> Позвонить {driver?.phone ? `· ${driver.phone}` : ""}
+./app/lm/clients/[id]/page.tsx:10:import { Building2, ChevronRight, Mail, MapPin, MessageCircle, Phone, User } from "lucide-react"
+./app/lm/clients/[id]/page.tsx:48:    Array.isArray(client?.phones) && client.phones.length > 0 ? client.phones : client?.phone ? [client.phone] : []
+./app/lm/clients/[id]/page.tsx:76:                  <Phone className="h-4 w-4" /> Позвонить
+./app/lm/clients/[id]/page.tsx:105:              {phones.map((phone, index) => (
+./app/lm/clients/[id]/page.tsx:106:                <a key={phone} href={telHref(phone) ?? undefined} className="block">
+./app/lm/clients/[id]/page.tsx:108:                    icon={<Phone className="h-4 w-4" />}
+./app/lm/clients/[id]/page.tsx:110:                    value={phone}
+./app/fleet/page.tsx:176:    return drivers.filter((d: any) => d.name?.toLowerCase().includes(q) || d.phone?.includes(q))
+./app/fleet/page.tsx:347:                            phone: driver.phone ?? "",
+./app/drivers/page.tsx:19:  Phone,
+./app/drivers/page.tsx:55:  phone: string
+./app/drivers/page.tsx:129:    phone: "",
+./app/drivers/page.tsx:205:    if (!formData.name.trim() || !formData.phone.trim()) {
+./app/drivers/page.tsx:224:          phone: "",
+./app/drivers/page.tsx:274:      d.phone.includes(searchQuery) ||
+./app/drivers/page.tsx:546:                          <Phone className="h-3.5 w-3.5 flex-shrink-0" />
+./app/drivers/page.tsx:547:                          <span className="text-foreground">{driver.phone}</span>
+./app/drivers/page.tsx:599:                  <Label htmlFor="driver-phone">Телефон *</Label>
+./app/drivers/page.tsx:601:                    id="driver-phone"
+./app/drivers/page.tsx:603:                    value={formData.phone}
+./app/drivers/page.tsx:605:                      setFormData({ ...formData, phone: e.target.value })
+./app/chat/page.tsx:23:import { MessageSquare, Phone, MapPin, AlertTriangle, RefreshCw, ArrowLeft } from "lucide-react"
+./app/chat/page.tsx:29:  phone: string
+./app/chat/page.tsx:259:                        <a href={`tel:${selectedDriver.phone}`}>
+./app/chat/page.tsx:260:                          <Phone className="h-4 w-4 sm:mr-2" />
+./app/api/sos/route.ts:60:          select: { id: true, name: true, phone: true, vehiclePlate: true },
+./app/api/routes/history/route.ts:25:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/routes/history/route.ts:94:          driver: { select: { id: true, name: true, phone: true } },
+./app/api/routes/history/route.ts:129:    const linkedPhones = await linkedOrderClientPhones(
+./app/api/routes/history/route.ts:141:          select: { id: true, organizationId: true, contactPhone: true },
+./app/api/routes/history/route.ts:192:            client: client ? { ...client, phone: linkedPhones.get(order.id) ?? null } : null,
+./app/api/routes/history/route.ts:226:          driver: route.driver ? { id: route.driver.id, name: route.driver.name, phone: route.driver.phone } : null,
+./app/api/routes/route.ts:17:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/routes/route.ts:61:  clientPhone?: string
+./app/api/routes/route.ts:223:          driver: { select: { id: true, name: true, phone: true, status: true, vehiclePlate: true } },
+./app/api/routes/route.ts:286:    const linkedPhones = await linkedOrderClientPhones(
+./app/api/routes/route.ts:1058:            clientContact: payload.clientPhone || "",
+./app/api/routes/[routeId]/route.ts:13:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/routes/[routeId]/route.ts:221:    const linkedPhones = await linkedOrderClientPhones(org.organizationId, route.orders)
+./app/api/routes/[routeId]/route.ts:491:    const linkedPhones = await linkedOrderClientPhones(org.organizationId, updated.orders)
+./app/api/routes/[routeId]/history/route.ts:59:        driver: { select: { id: true, name: true, phone: true } },
+./app/api/payments/route.ts:16:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/payments/route.ts:79:  const phones = await linkedOrderClientPhones(organizationId, orders)
+./app/api/orders/route.ts:11:import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+./app/api/orders/route.ts:53:        include: { client: { select: { id: true, name: true, phone: true, organizationId: true } } },
+./app/api/orders/route.ts:58:    // Compare linked cache contacts only inside the tenant; do not expose the cache row.
+./app/api/orders/route.ts:63:          select: { id: true, organizationId: true, contactPhone: true },
+./app/api/orders/route.ts:75:      const clientPhone = linkedClientPhone(org.organizationId, client)
+./app/api/orders/route.ts:83:      return { ...rest, clientContact: contact ?? "", clientPhone: clientPhone ?? null }
+./app/api/orders/route.ts:162:        select: { id: true, name: true, phone: true, inn: true },
+./app/api/orders/[id]/manual-contact/route.ts:44:      select: { phone: true },
+./app/api/orders/[id]/manual-contact/route.ts:47:      { success: true, phone: contact?.phone ?? null, origin: contact ? "MANUAL" : null },
+./app/api/orders/[id]/manual-contact/route.ts:71:    Object.keys(body).some((key) => key !== "phone") ||
+./app/api/orders/[id]/manual-contact/route.ts:72:    !("phone" in body)
+./app/api/orders/[id]/manual-contact/route.ts:76:  const raw = (body as { phone: unknown }).phone
+./app/api/orders/[id]/manual-contact/route.ts:85:      create: { ...key, phone: phones[0], enteredById: scope.userId },
+./app/api/orders/[id]/manual-contact/route.ts:86:      update: { phone: phones[0], enteredById: scope.userId },
+./app/api/orders/[id]/manual-contact/route.ts:87:      select: { phone: true },
+./app/api/orders/[id]/manual-contact/route.ts:89:    return NextResponse.json({ success: true, phone: contact.phone, origin: "MANUAL" }, { headers })
+./app/api/orders/from-cache/route.ts:23:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/orders/from-cache/route.ts:60:  linkedCache: { id: string; organizationId: string | null; contactPhone: string | null } | null | undefined
+./app/api/orders/from-cache/route.ts:135:              select: { id: true, organizationId: true, contactPhone: true },
+./app/api/orders/from-cache/route.ts:145:            (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id),
+./app/api/orders/from-cache/route.ts:194:            (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id),
+./app/api/orders/from-cache/route.ts:204:    // (проверено — /firms/{id}, /firms/{id}/contacts, /loads/{id}/contacts все
+./app/api/orders/from-cache/route.ts:208:    const contactPhone: string | null = historicalAtiContact()
+./app/api/orders/from-cache/route.ts:233:        clientContact: contactPhone || "",
+./app/api/orders/from-cache/route.ts:310:        (await linkedOrderClientPhones(org.organizationId, [{ id: created.id, clientId: linkedClientId }])).get(
+./app/api/orders/from-cache/route.ts:317:      contacts: {
+./app/api/orders/from-cache/route.ts:319:        phone: contactPhone,
+./app/api/orders/[id]/negotiation/route.ts:21:import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+./app/api/orders/[id]/negotiation/route.ts:50:  client: { select: { organizationId: true, phone: true } },
+./app/api/orders/[id]/negotiation/route.ts:109:          linkedClientPhone(org.organizationId, order.client) ??
+./app/api/orders/[id]/route.ts:8:import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+./app/api/orders/[id]/route.ts:9:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/orders/[id]/route.ts:115:      include: { client: { select: { clientKind: true, organizationId: true, phone: true } } },
+./app/api/orders/[id]/route.ts:128:          select: { id: true, organizationId: true, contactPhone: true },
+./app/api/orders/[id]/route.ts:131:    const ownClient = linkedClientPhone(__org.organizationId, client)
+./app/api/orders/[id]/route.ts:724:    const linkedPhones = await linkedOrderClientPhones(__org.organizationId, [updatedOrder])
+./app/api/m/sos/route.ts:97:        phone: true,
+./app/api/m/route/route.ts:19:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/m/route/route.ts:170:    const linkedPhones = await linkedOrderClientPhones(org.organizationId, routeOrders)
+./app/api/m/orders/route.ts:7:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/m/orders/route.ts:83:    const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
+./app/api/m/orders/[id]/route.ts:20:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/m/orders/[id]/route.ts:137:    const linkedPhones = await linkedOrderClientPhones(org.organizationId, [
+./app/api/m/me/route.ts:24:        phone: true,
+./app/api/m/me/route.ts:78:    // (FleetSettings.phone — телефон перевозчика), а не зашитый в разметку
+./app/api/m/me/route.ts:83:      select: { parkName: true, phone: true }
+./app/api/m/me/route.ts:90:    let fleetPhone = (fleetSettings?.phone || "").trim()
+./app/api/m/me/route.ts:95:          phone: { not: null }
+./app/api/m/me/route.ts:97:        select: { phone: true },
+./app/api/m/me/route.ts:100:      fleetPhone = (logist?.phone || "").trim()
+./app/api/m/me/route.ts:110:        phone: fleetPhone || null
+./app/api/m/login/route.ts:30:  let body: { phone?: unknown; password?: unknown }
+./app/api/m/login/route.ts:40:  const identifier = String(body.phone ?? "")
+./app/api/m/login/route.ts:92:        phone: true,
+./app/api/m/login/route.ts:115:        phone: driver.phone,
+./app/api/logist/routing/draft-loads/route.ts:6:import { historicalAtiContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+./app/api/logist/routing/draft-loads/route.ts:57:          contactPhone: true,
+./app/api/logist/routing/draft-loads/route.ts:86:          client: { select: { organizationId: true, phone: true } },
+./app/api/logist/routing/draft-loads/route.ts:117:          contactPhone: historicalAtiContact(),
+./app/api/logist/routing/draft-loads/route.ts:140:        contactPhone:
+./app/api/logist/routing/draft-loads/route.ts:141:          linkedClientPhone(org.organizationId, row.client) ??
+./app/api/lm/map/route.ts:99:        phone: true,
+./app/api/lm/map/route.ts:147:        phone: driver.phone,
+./app/api/fleet/vehicles/route.ts:49:            select: { id: true, name: true, phone: true, status: true },
+./app/api/fleet/route.ts:173:              phone: driver.phone,
+./app/api/fleet/settings/route.ts:57:  "phone",
+./app/api/fleet/card/route.ts:46:            select: { id: true, name: true, phone: true },
+./app/api/drivers/route.ts:147:      phone,
+./app/api/drivers/route.ts:154:      phone?: string
+./app/api/drivers/route.ts:161:    if (!name || !phone) {
+./app/api/drivers/route.ts:163:        { success: false, error: "name and phone are required" },
+./app/api/drivers/route.ts:169:    // и уникальность карточки (Driver.phone @unique), и вход водителя — учётка
+./app/api/drivers/route.ts:173:    const normalizedPhone = normalizePhone(phone)
+./app/api/drivers/route.ts:174:    const storedPhone = normalizedPhone.length >= 10 ? normalizedPhone : String(phone).trim()
+./app/api/drivers/route.ts:192:        phone: storedPhone,
+./app/api/drivers/route.ts:209:    // normalizedPhone посчитан выше — ровно он и лежит в Driver.phone.
+./app/api/drivers/route.ts:210:    let credentials: { phone: string; temporaryPassword: string } | null = null
+./app/api/drivers/route.ts:217:        where: { OR: [{ phone: normalizedPhone }, { driverId: driver.id }] },
+./app/api/drivers/route.ts:241:              phone: normalizedPhone,
+./app/api/drivers/route.ts:253:          credentials = { phone: normalizedPhone, temporaryPassword }
+./app/api/drivers/route.ts:269:    // Driver.phone теперь @unique: повтор телефона — это 409 с понятным текстом,
+./app/api/drivers/locations/route.ts:97:        phone: driver.phone,
+./app/api/drivers/[id]/route.ts:98:      phone,
+./app/api/drivers/[id]/route.ts:109:      phone?: string
+./app/api/drivers/[id]/route.ts:125:    if (phone !== undefined) {
+./app/api/drivers/[id]/route.ts:126:      const normalized = normalizePhone(String(phone))
+./app/api/drivers/[id]/route.ts:127:      data.phone = normalized.length >= 10 ? normalized : String(phone).trim()
+./app/api/drivers/[id]/route.ts:199:    // повтор телефона (Driver.phone @unique) → 409 с понятным текстом
+./app/api/drivers/[id]/route.ts:235:        phone: true,
+./app/api/drivers/[id]/route.ts:270:      driverPhone: existingDriver.phone,
+./app/api/clients/route.ts:67:      "phone",
+./app/api/clients/[clientId]/route.ts:27:  "phone",
+./app/api/auth/users/route.ts:52:            { phone: { contains: query } },
+./app/api/auth/users/route.ts:69:          phone: true,
+./app/api/auth/users/route.ts:103:        phone: user.phone,
+./app/api/auth/users/[id]/route.ts:154:        phone: true,
+./app/api/auth/profile/route.ts:33:  phone: true,
+./app/api/auth/profile/route.ts:43:  phone: string | null
+./app/api/auth/profile/route.ts:52:    phone: user.phone,
+./app/api/auth/profile/route.ts:103:  const phoneProvided = Object.prototype.hasOwnProperty.call(body, "phone") && body.phone !== undefined
+./app/api/auth/profile/route.ts:115:  const phone = phoneProvided ? validateProfilePhone(body.phone) : null
+./app/api/auth/profile/route.ts:116:  if (phone && !phone.ok) {
+./app/api/auth/profile/route.ts:117:    return NextResponse.json({ success: false, error: phone.error }, { status: 400 })
+./app/api/auth/profile/route.ts:136:    if (isDriver && phoneProvided && phone?.ok && phone.value === null) {
+./app/api/auth/profile/route.ts:146:    if (phoneProvided && phone?.ok && phone.value !== null) {
+./app/api/auth/profile/route.ts:149:        where: { phone: phone.value, NOT: { id: user.id } },
+./app/api/auth/profile/route.ts:161:          where: { phone: phone.value, NOT: { id: user.driverId } },
+./app/api/auth/profile/route.ts:175:    if (phoneProvided && phone?.ok && phone.value !== user.phone) changed.push("phone")
+./app/api/auth/profile/route.ts:178:      const userData: { name?: string; phone?: string | null } = {}
+./app/api/auth/profile/route.ts:180:      if (changed.includes("phone") && phone?.ok) userData.phone = phone.value
+./app/api/auth/profile/route.ts:188:            const driverData: { name?: string; phone?: string } = {}
+./app/api/auth/profile/route.ts:190:            if (changed.includes("phone") && phone?.ok && phone.value !== null) {
+./app/api/auth/profile/route.ts:191:              driverData.phone = phone.value
+./app/api/ati/sandbox/route.ts:16:// Форма ответа сохранена прежней (from/to/cargo/company/phone/…), чтобы экран
+./app/api/ati/sandbox/route.ts:24:import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+./app/api/ati/sandbox/route.ts:54:    const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
+./app/api/ati/sandbox/route.ts:76:        phone: contact,
+./app/api/ati/sandbox/route.ts:86:        clientPhone: contact,
+./app/api/ati/loads/contacts/route.ts:6:import { AtiContactError, fetchFirmContacts } from "@/lib/ati/contacts"
+./app/api/ati/loads/contacts/route.ts:33:      select: { id: true, firmId: true, contactPhone: true, contactName: true, rawJson: true },
+./app/api/ati/loads/contacts/route.ts:39:    // A dispatcher may enter a phone obtained independently (for example in ATI).
+./app/api/ati/loads/contacts/route.ts:52:        { success: true, phone: phones[0], name: null, manual: true },
+./app/api/ati/loads/contacts/route.ts:95:    const contacts = await fetchFirmContacts(cache.firmId, contactId, ati.token, org.organizationId)
+./app/api/ati/loads/contacts/route.ts:96:    const phone = [contacts.phone, contacts.mobile].find((value) => extractPhones(value).length > 0) ?? null
+./app/api/ati/loads/contacts/route.ts:97:    if (!phone) {
+./app/api/ati/loads/contacts/route.ts:108:    // No ATI response is saved into the ambiguous historical phone column.
+./app/api/ati/loads/contacts/route.ts:140:        phone,
+./app/api/ati/loads/contacts/route.ts:141:        name: contacts.name ?? null,
+./app/api/ati/loads/call/route.ts:21:import { historicalAtiContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+./app/api/ati/loads/call/route.ts:50:          select: { client: { select: { organizationId: true, phone: true } } },
+./app/api/ati/loads/call/route.ts:53:  const phone = linkedClientPhone(org.organizationId, order?.client)
+./app/api/ati/loads/call/route.ts:56:    calls: calls.map((call: { contactPhone: string | null }) => ({
+./app/api/ati/loads/call/route.ts:58:      contactPhone: phone && call.contactPhone === phone ? phone : null,
+./app/api/ati/loads/call/route.ts:118:    let contactPhone: string | null = null
+./app/api/ati/loads/call/route.ts:125:        select: { id: true, contactPhone: true },
+./app/api/ati/loads/call/route.ts:130:      contactPhone = historicalAtiContact()
+./app/api/ati/loads/call/route.ts:140:          client: { select: { organizationId: true, phone: true } },
+./app/api/ati/loads/call/route.ts:147:      contactPhone =
+./app/api/ati/loads/call/route.ts:148:        linkedClientPhone(org.organizationId, order.client) ??
+./app/api/ati/loads/call/route.ts:162:      contactPhone,
+./app/api/ati/loads/call/route.ts:184:      hasContact: Boolean(contactPhone),
+./app/api/ati/loads/call/route.ts:185:      contactPhone,
+./app/api/ati/loads/call/route.ts:186:      note: contactPhone ? null : "Контактов в предложении нет — номер нужно найти в ATI вручную",
+./app/api/admin/return/route.ts:91:      foreignEmail = foreign.driver.phone ?? null
+./app/api/admin/journal/route.ts:83:  const actorFallback = new Map<string, { name: string | null; phone: string | null }>()
+./app/api/admin/journal/route.ts:88:      select: { id: true, name: true, phone: true },
+./app/api/admin/journal/route.ts:91:      actorFallback.set(actor.id, { name: actor.name, phone: actor.phone })
+./app/api/admin/journal/route.ts:110:        actorPhone: fallback?.phone ?? null,
+./app/api/admin/dev/route.ts:84:        user: { select: { name: true, email: true, phone: true } },
+./app/api/admin/dev/route.ts:101:  const actorNames = new Map<string, { name: string | null; phone: string | null }>()
+./app/api/admin/dev/route.ts:106:      select: { id: true, name: true, phone: true },
+./app/api/admin/dev/route.ts:108:    for (const row of rows) actorNames.set(row.id, { name: row.name, phone: row.phone })
+./app/api/admin/dev/route.ts:119:      actorPhone: extra?.phone ?? null,
+./app/api/admin/dev/route.ts:133:    const who = s.user.name ?? s.user.email ?? s.user.phone ?? "—"
+./app/api/admin/dev/route.ts:134:    const contact = s.user.email ?? s.user.phone ?? null
+./app/api/admin/impersonate/route.ts:111:      select: { id: true, name: true, phone: true, status: true, organizationId: true },
+./app/api/admin/impersonate/route.ts:153:          phone: driver.phone ?? null,
+./app/api/admin/accounts/route.ts:50:      phone: true,
+./app/api/admin/accounts/route.ts:61:  const users = allUsers.filter((user) => matches(user.name, user.email, user.phone))
+./app/api/admin/accounts/route.ts:69:      phone: true,
+./app/api/admin/accounts/route.ts:78:    matches(driver.name, driver.phone, driver.vehiclePlate),
+./app/api/admin/accounts/route.ts:119:          phone: driver.phone,
+./__tests__/validators/orders.test.ts:23:    const res = createDriverSchema.safeParse({ phone: "+79161234567" })
+./__tests__/validators/orders.test.ts:28:    const res = createDriverSchema.safeParse({ name: "Ivan", phone: "+79161234567" })
+./__tests__/validators/auth.test.ts:99:    expect(driverLoginSchema.safeParse({ phone: "", password: "" }).success).toBe(false)
+./__tests__/validators/auth.test.ts:100:    expect(driverLoginSchema.safeParse({ phone: "+79161234567" }).success).toBe(false)
+./__tests__/validators/auth.test.ts:104:    const res = driverLoginSchema.safeParse({ phone: "+7 916 123-45-67", password: "secret123" })
+./__tests__/ui/phone.test.ts:1:// __tests__/ui/phone.test.ts
+./__tests__/ui/phone.test.ts:9:import { formatPhone, isRussianPhone, telHref } from "@/lib/ui/phone"
+./acceptance-login3d.mjs:714:  await dpage.waitForSelector("#driver-phone", { timeout: 30000 })
+./acceptance-login3d.mjs:724:    phone: document.querySelector("#driver-phone") != null,
+./acceptance-login3d.mjs:734:  check("водитель: поля и запуск «В путь»", driver.phone && driver.password && driver.button, `поля:${driver.phone && driver.password}, кнопка:${driver.button}`)
+./__tests__/routing/v21-checkbox-request.test.ts:26:          contactPhone: "+79001112233",
+./__tests__/routing/v20-economics-details.test.tsx:23:      contactPhone: null,
+./__tests__/routing/assistant-draft.test.ts:36:  expect(readAssistantDraft(JSON.stringify({ ...draft, phone: "+79161234567" }))).toBeNull()
+./__tests__/isolation/v20-reproduction.test.ts:102:        contactPhone: null,
+./__tests__/isolation/ati-contact-click.test.ts:4:import { POST as showContact } from "@/app/api/ati/loads/contacts/route"
+./__tests__/isolation/ati-contact-click.test.ts:23:    contactPhone: null,
+./__tests__/isolation/ati-contact-click.test.ts:35:        JSON.stringify({ ati_id: "firm-test", contact_id: 7, name: "Логист", phone: "+7 (916) 123-45-67" }),
+./__tests__/isolation/ati-contact-click.test.ts:44:  makeRequest("POST", "/api/ati/loads/contacts", { cookie, body: { cacheId: id } })
+./__tests__/isolation/ati-contact-click.test.ts:49:    [{ atiLoadId: "one-click", firmId: "firm-test", firmName: "ООО Контакт", contactPhone: null }],
+./__tests__/isolation/ati-contact-click.test.ts:58:  expect(data.phone).toBe("+7 (916) 123-45-67")
+./__tests__/isolation/ati-contact-click.test.ts:60:  expect(String(fetchMock.mock.calls[0][0])).toContain("/firms/firm-test/contacts/7/summary")
+./__tests__/isolation/ati-contact-click.test.ts:61:  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
+./__tests__/isolation/ati-contact-click.test.ts:77:  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
+./__tests__/isolation/ati-contact-click.test.ts:95:  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
+./__tests__/isolation/ati-contact-click.test.ts:100:    makeRequest("POST", "/api/ati/loads/contacts", {
+./__tests__/isolation/ati-contact-click.test.ts:106:  expect((await jsonOf(response)).phone).toBe("+79161112233")
+./__tests__/isolation/ati-contact-click.test.ts:108:  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
+./__tests__/isolation/ati-contact-click.test.ts:111:    makeRequest("POST", "/api/ati/loads/contacts", {
+./__tests__/isolation/ati-contact-click.test.ts:117:  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
+./__tests__/isolation/ati-contact-click.test.ts:122:    async () => new Response(JSON.stringify({ contact_id: 8, phone: "+79161112233" }), { status: 200 })
+./__tests__/isolation/ati-contact-click.test.ts:126:  expect(memoryDb.find("atiCache", cacheId)?.contactPhone).toBeNull()
+./__tests__/isolation/orders-process.test.ts:65:    contactPhone: "+7 900 000-00-00",
+./__tests__/isolation/orders-process.test.ts:887:    expect(card.phone).toBe("+79222092357")
+./__tests__/isolation/orders-process.test.ts:944:      phone: "+79222092357",
+./__tests__/isolation/orders-process.test.ts:962:      phone: "+70000000000",
+./__tests__/isolation/orders-process.test.ts:973:    expect(rowOf("client", existingId).phone).toBe("+70000000000")
+./__tests__/isolation/orders-process.test.ts:991:      phone: "+70000000000",
+./__tests__/isolation/orders-process.test.ts:1006:    expect(rowOf("client", newId).phone).toBe("+70000000000")
+./__tests__/isolation/orders-process.test.ts:1007:    expect(rowOf("client", oldId).phone).toBeFalsy()
+./__tests__/isolation/orders-process.test.ts:1017:      phone: "+70000000000",
+./__tests__/isolation/orders-process.test.ts:1030:    expect(rowOf("client", clientId).phone).toBe("+70000000000")
+./__tests__/isolation/orders-process.test.ts:1067:    const own = cid("ownclientphone"),
+./__tests__/isolation/orders-process.test.ts:1068:      foreign = cid("foreignclientphone")
+./__tests__/isolation/orders-process.test.ts:1074:      phone: "+70000000111",
+./__tests__/isolation/orders-process.test.ts:1081:      phone: "+70000000222",
+./__tests__/isolation/orders-process.test.ts:1083:    const cacheId = seedCacheRow("cachePhoneOnly", { contactPhone: "+70000000333" })
+./__tests__/isolation/orders-process.test.ts:1096:    expect(byId.get(ownOrder).clientPhone).toBe("+70000000111")
+./__tests__/isolation/orders-process.test.ts:1097:    expect(byId.get(cacheOrder).clientPhone).toBeNull()
+./__tests__/isolation/orders-process.test.ts:1098:    expect(byId.get(foreignOrder).clientPhone).toBeNull()
+./__tests__/isolation/orders-process.test.ts:1130:    expect(historyById.get(ownOrder).client.phone).toBe("+70000000111")
+./__tests__/isolation/orders-process.test.ts:1131:    expect(historyById.get(foreignOrder).client.phone).toBeNull()
+./__tests__/isolation/orders-process.test.ts:1166:      phone: "+7 901 555-11-22",
+./__tests__/isolation/orders-process.test.ts:1168:    const cache = seedCacheRow("v21-cache", { contactPhone: "+7 (900) 111-22-33" })
+./__tests__/isolation/orders-process.test.ts:1182:    expect(byId.get(ownClient).clientPhone).toBe("+7 901 555-11-22")
+./__tests__/isolation/orders-process.test.ts:1215:    const cacheId = seedCacheRow("history-contact-cache", { contactPhone: "+70000000333" })
+./__tests__/isolation/orders-process.test.ts:1222:      phone: "+70000000111",
+./__tests__/isolation/orders-process.test.ts:1254:    const cacheId = seedCacheRow("take-provenance-cache", { contactPhone: "+70000000333" })
+./__tests__/isolation/orders-process.test.ts:1261:      phone: "+70000000111",
+./__tests__/isolation/orders-process.test.ts:1291:  it("route list, route detail and route PATCH return only permitted contacts", async () => {
+./__tests__/isolation/orders-process.test.ts:1292:    const cacheId = seedCacheRow("v25-route-cache", { contactPhone: "+70000000333" })
+./__tests__/isolation/orders-process.test.ts:1300:      phone: "+70000000111",
+./__tests__/isolation/orders-process.test.ts:1307:      phone: "+70000000666",
+./__tests__/isolation/orders-process.test.ts:1363:    const cacheId = seedCacheRow("v25-order-cache", { contactPhone: "+70000000333" })
+./__tests__/isolation/orders-process.test.ts:1371:      phone: "+70000000111",
+./__tests__/isolation/orders-process.test.ts:1378:      phone: "+70000000666",
+./__tests__/isolation/orders-process.test.ts:1434:    const cacheId = seedCacheRow("v25-sandbox-cache", { contactPhone: "+70000000333" })
+./__tests__/isolation/orders-process.test.ts:1442:      phone: "+70000000111",
+./__tests__/isolation/orders-process.test.ts:1449:      phone: "+70000000666",
+./__tests__/isolation/orders-process.test.ts:1472:      expect(byId.get(id).phone).toBe(expected)
+./__tests__/isolation/orders-process.test.ts:1473:      expect(byId.get(id).clientPhone).toBe(expected)
+./__tests__/isolation/profile-edit.test.ts:63:      phone: "+7 (911) 222-33-44",
+./__tests__/isolation/profile-edit.test.ts:69:    expect(payload.changed).toEqual(["name", "phone"])
+./__tests__/isolation/profile-edit.test.ts:70:    expect(payload.profile.phone).toBe("79112223344")
+./__tests__/isolation/profile-edit.test.ts:74:    expect(user?.phone).toBe("79112223344")
+./__tests__/isolation/profile-edit.test.ts:79:    await patch(staffCookieA, { phone: "79111111111" })
+./__tests__/isolation/profile-edit.test.ts:80:    const response = await patch(staffCookieA, { phone: "" })
+./__tests__/isolation/profile-edit.test.ts:83:    expect(memoryDb.find("user", world.adminA)?.phone).toBe(null)
+./__tests__/isolation/profile-edit.test.ts:99:    const response = await patch(staffCookieA, { phone: "79000000002" }) // телефон driverUserB
+./__tests__/isolation/profile-edit.test.ts:105:    expect(memoryDb.find("user", world.adminA)?.phone ?? null).toBe(null)
+./__tests__/isolation/profile-edit.test.ts:121:    expect((await patch(staffCookieA, { phone: "12345" })).status).toBe(400)
+./__tests__/isolation/profile-edit.test.ts:129:      phone: "89119998877",
+./__tests__/isolation/profile-edit.test.ts:134:    expect(payload.profile.phone).toBe("79119998877")
+./__tests__/isolation/profile-edit.test.ts:139:    expect(user?.phone).toBe("79119998877")
+./__tests__/isolation/profile-edit.test.ts:141:    expect(driver?.phone).toBe("79119998877")
+./__tests__/isolation/profile-edit.test.ts:145:    const response = await patch(driverCookieA, { phone: "" })
+./__tests__/isolation/profile-edit.test.ts:150:    expect(memoryDb.find("user", world.driverUserA)?.phone).toBe("79000000001")
+./__tests__/isolation/profile-edit.test.ts:151:    expect(memoryDb.find("driver", world.driverA)?.phone).toBe("79000000001")
+./__tests__/isolation/profile-edit.test.ts:155:    const response = await patch(driverCookieA, { phone: "79000000002" }) // карточка driverB
+./__tests__/isolation/profile-edit.test.ts:158:    expect(memoryDb.find("driver", world.driverA)?.phone).toBe("79000000001")
+./__tests__/isolation/profile-edit.test.ts:163:    const crossPhone = await patch(driverCookieA, { phone: "79000000002" })
+./__tests__/isolation/profile-edit.test.ts:167:    expect(memoryDb.find("user", world.driverUserB)?.phone).toBe("79000000002")
+./__tests__/isolation/payments.test.ts:735:  it("list, update and reminders use only tenant Client or independent Order phone", async () => {
+./__tests__/isolation/payments.test.ts:742:      contactPhone: "+70000000333",
+./__tests__/isolation/payments.test.ts:744:    const ownClient = seedClient("v25paymentclient", world.orgA, "V25 Own", { phone: "+70000000111" })
+./__tests__/isolation/payments.test.ts:745:    const foreignClient = seedClient("v25paymentforeign", world.orgB, "V25 Foreign", { phone: "+70000000666" })
+./__tests__/isolation/helpers.ts:224:    phone: "79000000001",
+./__tests__/isolation/helpers.ts:234:    phone: "79000000002",
+./__tests__/isolation/helpers.ts:245:    phone: "79000000001",
+./__tests__/isolation/helpers.ts:256:    phone: "79000000002",
+./__tests__/isolation/fleet-card.test.ts:38:      phone: "79990000001",
+./__tests__/isolation/driver-presence.test.ts:37:    phone: `+7900${String(Math.abs(id.length) + slug.length).padStart(7, "0")}`,
+./__tests__/isolation/driver-accounts.test.ts:45:    const response = await post({ name: "Новый Водитель", phone: "+7 (911) 222-33-44" })
+./__tests__/isolation/driver-accounts.test.ts:49:    expect(payload.driver.phone).toBe("79112223344")
+./__tests__/isolation/driver-accounts.test.ts:53:    expect(account?.phone).toBe("79112223344")
+./__tests__/isolation/driver-accounts.test.ts:55:    expect(payload.credentials?.phone).toBe("79112223344")
+./__tests__/isolation/driver-accounts.test.ts:61:    const first = await post({ name: "Первый", phone: "8 (922) 333-44-55" })
+./__tests__/isolation/driver-accounts.test.ts:63:    expect((await jsonOf(first)).driver.phone).toBe("79223334455")
+./__tests__/isolation/driver-accounts.test.ts:65:    const second = await post({ name: "Тот же человек", phone: "+79223334455" })
+./__tests__/isolation/driver-accounts.test.ts:67:    // Driver.phone @unique: понятный 409, а не дубль человека в автопарке
+./__tests__/isolation/driver-accounts.test.ts:72:    expect(memoryDb.rows("driver").filter((row) => row.phone === "79223334455")).toHaveLength(1)
+./__tests__/isolation/driver-accounts.test.ts:78:    const phone = "79334445566"
+./__tests__/isolation/driver-accounts.test.ts:83:      phone,
+./__tests__/isolation/driver-accounts.test.ts:91:    const response = await post({ name: "Наш Водитель", phone: "+7 933 444-55-66" })
+./__tests__/isolation/driver-accounts.test.ts:95:    expect(payload.driver.phone).toBe(phone)
+./__tests__/isolation/driver-accounts.test.ts:101:    const accounts = memoryDb.rows("user").filter((row) => row.phone === phone)
+./__tests__/isolation/driver-accounts.test.ts:109:    const phone = "79667778899"
+./__tests__/isolation/driver-accounts.test.ts:114:      phone,
+./__tests__/isolation/driver-accounts.test.ts:122:    const response = await post({ name: "Тот же человек снова", phone: "+7 (966) 777-88-99" })
+./__tests__/isolation/driver-accounts.test.ts:126:    expect(payload.driver.phone).toBe(phone)
+./__tests__/isolation/driver-accounts.test.ts:132:    const accounts = memoryDb.rows("user").filter((row) => row.phone === phone)
+./__tests__/isolation/driver-accounts.test.ts:144:        body: { phone: "8 (955) 111-22-33" },
+./__tests__/isolation/driver-accounts.test.ts:151:    expect(rowOf("driver", world.driverA).phone).toBe("79551112233")
+./__tests__/isolation/driver-accounts.test.ts:155:    const created = await post({ name: "Сосед", phone: "8 (944) 555-66-77" })
+./__tests__/isolation/driver-accounts.test.ts:157:    expect((await jsonOf(created)).driver.phone).toBe("79445556677")
+./__tests__/isolation/driver-accounts.test.ts:162:        body: { phone: "+7 944 555-66-77" },
+./__tests__/isolation/driver-accounts.test.ts:167:    // номер занят другой карточкой (Driver.phone @unique) — 409, а не тихая подмена
+./__tests__/isolation/driver-accounts.test.ts:169:    expect(rowOf("driver", world.driverA).phone).toBe("79000000001")
+./__tests__/isolation/driver-route.test.ts:334:      phone: "+79000000009",
+./__tests__/isolation/driver-route.test.ts:343:      phone: "+79000000009",
+./__tests__/isolation/driver-route.test.ts:375:      phone: "+79000000055",
+./__tests__/isolation/driver-route.test.ts:635:  it("mobile route, order list and detail expose own contacts only", async () => {
+./__tests__/isolation/driver-route.test.ts:644:      contactPhone: "+70000000333",
+./__tests__/isolation/driver-route.test.ts:651:      phone: "+70000000111",
+./__tests__/isolation/driver-route.test.ts:658:      phone: "+70000000666",
+./__tests__/isolation/date-inputs.test.ts:64:          phone: "+79005554433",
+./__tests__/isolation/date-inputs.test.ts:87:          phone: "+79005554434",
+./__tests__/isolation/date-inputs.test.ts:108:          phone: "+79005554435",
+./__tests__/isolation/date-inputs.test.ts:116:      memoryDb.rows("driver").some((row) => row.phone === "+79005554435"),
+./__tests__/isolation/clients-export.test.ts:124:      phone: "+7 495 123-45-67",
+./__tests__/isolation/client-sync.test.ts:54:    phone: null,
+./__tests__/isolation/client-sync.test.ts:159:    expect(card.phone).toBe("+79000001122")
+./__tests__/isolation/client-sync.test.ts:177:    expect(card.phone).toBe("+79001112233")
+./__tests__/isolation/client-sync.test.ts:191:    expect(rowOf("client", clientId).phone).toBeNull()
+./__tests__/isolation/ati-scan-contact-refresh.test.ts:30:      contactPhone: "+79160000001",
+./__tests__/isolation/ati-scan-contact-refresh.test.ts:68:    contactPhone: null,
+./__tests__/isolation/ati-scan-contact-refresh.test.ts:71:  expect(memoryDb.find("atiCache", b)).toMatchObject({ firmId: "old-firm", contactPhone: "+79160000001" })
+./__tests__/isolation/assistant-draft-server.test.ts:50:  expect((await PUT(req("PUT", adminA, { revision: null, draft: { ...draft, phone: "+79160000000" } }))).status).toBe(
+./__tests__/isolation/assistant-draft-loads.test.ts:29:      contactPhone: "+79161234567",
+./__tests__/isolation/clients.test.ts:154:    seedClient("tulpan", world.orgA, { name: "ООО Тюльпан", phone: "+79000000002" })
+./__tests__/isolation/clients.test.ts:190:          phone: "8 (900) 000-00-01",
+./__tests__/isolation/clients.test.ts:201:    expect(data.client.phone).toBe("+79000000001")
+./__tests__/isolation/clients.test.ts:411:    expect(clients[0].phone).toBe("+79000000001")
+./__tests__/isolation/routing-assistant.test.ts:190:      phone: "+7 (916) 123-45-67",
+./__tests__/isolation/routing-assistant.test.ts:212:    expect(result.data.contactPhones).toEqual([{ id: withPhone, phone: "+79161234567" }])
+./__tests__/isolation/routing-assistant.test.ts:221:      phone: "+79161234567",
+./__tests__/isolation/routing-assistant.test.ts:229:      phone: "+79161234567",
+./__tests__/isolation/routing-assistant.test.ts:244:    expect(result.data.contactPhones).toEqual([])
+./__tests__/isolation/routing-assistant.test.ts:253:      phone: "+79161234567",
+./__tests__/isolation/routing-assistant.test.ts:266:    expect(result.data.contactPhones).toEqual([])
+./__tests__/isolation/routing-assistant.test.ts:270:    const makeCache = (slug: string, org: string, firmId: string, phone: string | null) => {
+./__tests__/isolation/routing-assistant.test.ts:278:        contactPhone: phone,
+./__tests__/isolation/routing-assistant.test.ts:306:    expect(result.data.contactPhones).toEqual([])
+./__tests__/isolation/routing-assistant.test.ts:394:      phone: "+79161234567",
+./__tests__/isolation/routing-assistant.test.ts:447:    expect(result.data.contactPhones).toHaveLength(3)
+./__tests__/isolation/routing-assistant.test.ts:476:        contactPhone: null,
+./__tests__/isolation/routing-assistant.test.ts:612:      contactPhone: null,
+./__tests__/isolation/api-isolation.test.ts:476:        body: { name: "Новый Водитель", phone: "+79001112233" },
+./__tests__/fleet/fleet-detail.test.tsx:80:  mocks.data.person = { id: "d1", name: "Водитель", phone: "79000000000" }
+./__tests__/fleet/fleet-detail.test.tsx:100:  mocks.data.person = { id: "d1", name: "Водитель", phone: null }
+./__tests__/fleet/fleet-detail.test.tsx:113:  mocks.data.person = { id: "d2", name: "Другой водитель", phone: null }
+./__tests__/fleet/fleet-detail.test.tsx:119:  mocks.data.person = { id: "d1", name: "Водитель", phone: null }
+./__tests__/ati/harvester.test.ts:117:        contactPhone: "555",
+./__tests__/ati/harvester.test.ts:128:    expect(m.rows[0]).toMatchObject({ price: 12000, contactPhone: "555", status: "new" })
+./__tests__/ati/harvester.test.ts:133:    m.rows = [{ id: "db-a", organizationId: "org-a", atiLoadId: "a", status: "new", volume: 20, contactPhone: "555" }]
+./__tests__/ati/harvester.test.ts:145:      contactPhone: "555",
+./__tests__/__mocks__/prisma-memory.ts:20://   уникальности: user.email, user.phone, driver.phone,
+./__tests__/__mocks__/prisma-memory.ts:190:  user: [["id"], ["email"], ["phone"]],
+./__tests__/__mocks__/prisma-memory.ts:191:  driver: [["id"], ["phone"]],
