@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url"
 
 export function failedFiles(output) {
   // Strip terminal colour codes without changing the raw log itself.
-  const lines = String(output).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/)
+  const lines = String(output)
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+    .split(/\r?\n/)
   const result = []
   for (let i = 0; i < lines.length; i++) {
     const match = /^not ok \d+ - (.+\.(?:test|spec)\.(?:mjs|js|ts|tsx))$/.exec(lines[i])
@@ -34,7 +36,12 @@ export function failedFiles(output) {
     if (!match || result.some((item) => item.file === match[1])) continue
     const errorAt = next.findIndex((line) => /^\s*error:/.test(line))
     const inline = errorAt < 0 ? "" : next[errorAt].replace(/^\s*error:\s*/, "").trim()
-    const detail = errorAt < 0 ? null : inline && inline !== "|-" && inline !== "|" ? inline : next.slice(errorAt + 1).find((line) => line.trim())
+    const detail =
+      errorAt < 0
+        ? null
+        : inline && inline !== "|-" && inline !== "|"
+          ? inline
+          : next.slice(errorAt + 1).find((line) => line.trim())
     result.push({ file: match[1], firstError: detail?.trim() ?? "ошибка TAP без диагностического текста" })
   }
   // Vitest reports failures after the suite as `FAIL file > test`, followed by

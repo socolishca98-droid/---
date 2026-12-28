@@ -1358,30 +1358,11 @@ export default function RouteAssistantPage() {
     try {
       if (window.sessionStorage.getItem("route-availability-shadow") !== "1") return
       const excluded = new Set(excludeIds)
-      runAvailabilityShadow(
-        true,
-        loads,
-        new Date(),
-        (load) => {
-          const record = diagnosticRecord(load) ?? { kind: "unknown" as const }
-          return {
-            ...record,
-            guards: {
-              access: "unknown",
-              demo: "unknown",
-              excludedLocally: excluded.has(load.id) ? true : "unknown",
-              logistRejected: calls[load.id] === "declined" ? true : "unknown",
-            },
-          }
-        },
-        (summary) =>
-          console.info("[route-availability-shadow]", {
-            stage: "INITIAL_LOADS",
-            legacyComparison: "counterfactual_same_now",
-            workingFreshnessCheck: "initial_short_circuit",
-            summary,
-          })
-      )
+      // prettier-ignore
+      runAvailabilityShadow(true, loads, new Date(), (load) => {
+        const record = diagnosticRecord(load) ?? { kind: "unknown" as const }
+        return { ...record, guards: { access: "unknown", demo: "unknown", excludedLocally: excluded.has(load.id) ? true : "unknown", logistRejected: calls[load.id] === "declined" ? true : "unknown" } }
+      }, (summary) => console.info("[route-availability-shadow]", { stage: "INITIAL_LOADS", legacyComparison: "counterfactual_same_now", workingFreshnessCheck: "initial_short_circuit", summary }))
     } catch {
       /* A failure in diagnostics must not affect the working assistant. */
     }
@@ -1930,38 +1911,19 @@ export default function RouteAssistantPage() {
         if (isAvailabilityShadowEnabled()) {
           const now = new Date()
           const excluded = new Set(excludeAll)
-          runAvailabilityShadow(
-            true,
-            pool,
-            now,
-            (load) => {
-              const record = diagnosticRecord(load) ?? { kind: "unknown" as const }
-              return {
-                ...record,
-                guards: {
-                  access: "unknown",
-                  demo: "unknown",
-                  excludedLocally: excluded.has(load.id) ? true : "unknown",
-                  logistRejected: callsRef.current[load.id] === "declined" ? true : "unknown",
-                },
-              }
-            },
-            (summary) =>
-              console.info("[route-availability-shadow]", {
-                stage: "BUILD_POOL",
-                initialCount: loads.length,
-                foundCount: foundLoads.length,
-                foundRefCount: foundLoadsRef.current.length,
-                extraCount: extraLoads.length,
-                mergedCount: basePool.length,
-                deduplicatedCount: loadsWithPoints.length,
-                buildPoolCount: pool.length,
-                legacyWouldRejectButInPool: summary.legacyRejected,
-                workingFreshnessCheck: "unknown",
-                legacyComparison: "counterfactual_same_now",
-                summary,
-              })
-          )
+          // prettier-ignore
+          runAvailabilityShadow(true, pool, now, (load) => {
+            const record = diagnosticRecord(load) ?? { kind: "unknown" as const }
+            return { ...record, guards: { access: "unknown", demo: "unknown",
+              excludedLocally: excluded.has(load.id) ? true : "unknown",
+              logistRejected: callsRef.current[load.id] === "declined" ? true : "unknown" } }
+          }, (summary) => console.info("[route-availability-shadow]", {
+            stage: "BUILD_POOL", initialCount: loads.length, foundCount: foundLoads.length,
+            foundRefCount: foundLoadsRef.current.length, extraCount: extraLoads.length, mergedCount: basePool.length,
+            deduplicatedCount: loadsWithPoints.length, buildPoolCount: pool.length,
+            legacyWouldRejectButInPool: summary.legacyRejected,
+            workingFreshnessCheck: "unknown", legacyComparison: "counterfactual_same_now", summary,
+          }))
           selectionShadow = {
             now,
             sink: (summary) => console.info("[route-availability-shadow]", { stage: "SERVER_SELECTION", summary }),
