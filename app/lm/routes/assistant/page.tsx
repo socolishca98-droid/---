@@ -3161,20 +3161,9 @@ export default function RouteAssistantPage() {
         scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""}
         onChange={setManualImports}
       />
-      {!discoveryEnabled && (
-        <label className="m-3 block text-sm">
-          <input
-            type="checkbox"
-            checked={contactableFilter}
-            onChange={(event) => {
-              cancelBuild()
-              setEmptyReasons(null)
-              setContactableFilter(event.target.checked)
-            }}
-          />{" "}
-          Только грузы с подтверждённым доступным контактом
-        </label>
-      )}
+      {!discoveryEnabled &&
+        // prettier-ignore
+        <label className="m-3 block text-sm"><input type="checkbox" checked={contactableFilter} onChange={event=>{cancelBuild();setEmptyReasons(null);setContactableFilter(event.target.checked)}} /> Только грузы с подтверждённым доступным контактом</label>}
       {emptyReasons && (
         <EmptyReasonsPanel
           reasons={emptyReasons}
