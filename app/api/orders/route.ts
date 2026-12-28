@@ -55,14 +55,24 @@ export async function GET(request: NextRequest) {
       prisma.order.count({ where: scopedWhere(org.organizationId, where) }),
     ])
 
-    // Приводим к плоской форме, которую уже ждут экраны: телефон клиента —
-    // отдельное поле, чтобы не разбирать вложенность в каждом месте.
+    // Compare linked cache contacts only inside the tenant; do not expose the cache row.
+    const cacheIds = [...new Set(orders.flatMap(order => order.atiCacheId ? [order.atiCacheId] : []))]
+    const cacheRows = cacheIds.length ? await prisma.atiCache.findMany({
+      where: { organizationId: org.organizationId, id: { in: cacheIds } },
+      select: { id: true, organizationId: true, contactPhone: true },
+    }) : []
+    const caches = new Map(cacheRows.filter(row => row.organizationId === org.organizationId && cacheIds.includes(row.id)).map(row => [row.id, row]))
+
+    // The order and Client are tenant-scoped independently, including forged relations.
     const flatOrders = orders.map((order) => {
       const { client, ...rest } = order
-      // A linked Client owned by this organization is explicitly trusted. A
-      // foreign relation, legacy ATI cache, or unlinked order is not.
       const clientPhone = linkedClientPhone(org.organizationId, client)
-      return { ...rest, clientContact: independentOrderContact(order) ?? "", clientPhone: clientPhone ?? null }
+      const foreignClient = !!order.clientId && (!client || client.organizationId !== org.organizationId)
+      const contact = foreignClient ? null : independentOrderContact(order, {
+        organizationId: org.organizationId,
+        linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null,
+      })
+      return { ...rest, clientContact: contact ?? "", clientPhone: clientPhone ?? null }
     })
 
     return NextResponse.json({

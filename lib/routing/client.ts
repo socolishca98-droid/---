@@ -255,8 +255,10 @@ export async function requestServerPlan(
     }
   }
   const body = {
-    candidateScope: options.preliminaryMode && options.candidateScope === "ORG_CACHE_DISCOVERY" ? "ORG_CACHE_DISCOVERY" as const : "SELECTED_ONLY" as const,
-    ...(options.preliminaryMode ? { preliminaryMode: true } : {}),
+    ...(options.preliminaryMode ? {
+      candidateScope: options.candidateScope === "ORG_CACHE_DISCOVERY" ? "ORG_CACHE_DISCOVERY" as const : "SELECTED_ONLY" as const,
+      preliminaryMode: true,
+    } : {}),
     ...(options.confirmedPickupIds?.length ? {confirmedPickupIds:options.confirmedPickupIds} : {}),
     ...(options.preliminaryMode && options.commercialMode ? { commercialMode: true } : {}),
     contactableOnly: options.contactableOnly === true,

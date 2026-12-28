@@ -560,3 +560,16 @@
 - `independentOrderContact`, `lib/ati/contact-policy.ts:10`: постоянный `Order.clientContact` не имеет provenance и не отличает ручной ввод от старой копии ATI; для заказов без Client восстановить baseline и одновременно гарантировать скрытие исторического ATI без данных о происхождении нельзя. Путь остаётся блокированным, не объявлен завершённым.
 
 Покрытие: `__tests__/isolation/orders-process.test.ts`, `tests/ati-contact-paths.test.mjs` — doubles без SQL/настоящего ATI.
+
+## v21: частичный результат, не завершённый аудит
+
+| Случай | Baseline 2f8e6ee `GET /api/orders` | Ветка v21 `GET /api/orders` | Правило и решение | Тест |
+|---|---|---|---|---|
+| Свой Client | `clientPhone` из Client без проверки tenant | `clientPhone` своего tenant | Показывать своего; foreign не показывать | `orders-process.test.ts`, v21 и v20 |
+| Номер заказа без ATI-связи | исходный `clientContact` | исходный `clientContact` | показывать для собственного заказа | `orders-process.test.ts`, v21 |
+| Номер равен ATI-копии | исходный `clientContact` | пусто после нормализации | копию скрыть; поле ATI не отдавать | `orders-process.test.ts`, v21 |
+| Другой номер со связью | исходный `clientContact` | номер заказа | показывать, если tenant-кэш найден и номера различны | `orders-process.test.ts`, v21 |
+| Чужой заказ | скрыт tenant-фильтром | скрыт tenant-фильтром | не раскрывать | `orders-process.test.ts`, v21 |
+| Чужой или отсутствующий связанный кэш | baseline номер не сравнивался | fail-closed | происхождение нельзя сравнить доверенно | ручная проверка кода; отдельный тест нужен |
+
+`independentOrderContact` по-прежнему возвращает `null` без контекста; `app/api/orders/[id]/route.ts`, `app/api/routes/route.ts`, `lib/routing/contactable.ts` и прочие вызовы ещё не используют новую проверку. Все строки выше с пометкой «ручная проверка не завершена» остаются открытыми, а не считаются решёнными. Массовое заполнение таблицы одинаковым решением без проверки недопустимо.

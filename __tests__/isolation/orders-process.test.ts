@@ -1076,3 +1076,28 @@ describe("контакт связанного клиента в списке з�
     }
   })
 })
+
+describe("v21: сравнение номера заказа с tenant-scoped ATI-кэшем в GET /api/orders", () => {
+  it("показывает свой Client и свой номер, скрывает совпадение и чужую организацию", async () => {
+    const client = cid("v21-own-client")
+    memoryDb.insert("client", { id: client, organizationId: world.orgA, name: "Свой", nameKey: "v21", phone: "+7 901 555-11-22" })
+    const cache = seedCacheRow("v21-cache", { contactPhone: "+7 (900) 111-22-33" })
+    const ownClient = seedOrder("v21-client", world.orgA, { clientId: client, atiCacheId: cache, clientContact: "8 900 111-22-33" })
+    const noCache = seedOrder("v21-manual", world.orgA, { clientContact: "+7 902 111-22-33" })
+    const copied = seedOrder("v21-copy", world.orgA, { atiCacheId: cache, clientContact: "8 900 111-22-33" })
+    const different = seedOrder("v21-different", world.orgA, { atiCacheId: cache, clientContact: "+7 903 111-22-33" })
+    const other = seedOrder("v21-other", world.orgB, { clientContact: "+7 904 111-22-33" })
+    const response = await ordersGet(makeRequest("GET", "/api/orders", { cookie: cookieA }))
+    expect(response.status).toBe(200)
+    const body = await jsonOf(response)
+    const byId = new Map(body.orders.map((row: any) => [row.id, row])) as Map<string, any>
+    expect(byId.get(ownClient).clientPhone).toBe("+7 901 555-11-22")
+    expect(byId.get(noCache).clientContact).toBe("+7 902 111-22-33")
+    expect(byId.get(copied).clientContact).toBe("")
+    expect(byId.get(different).clientContact).toBe("+7 903 111-22-33")
+    expect(byId.has(other)).toBe(false)
+    expect(JSON.stringify(body)).not.toContain("8 900 111-22-33")
+    expect(JSON.stringify(body)).not.toContain("+7 (900) 111-22-33")
+    expect(JSON.stringify(body)).not.toContain("+7 904 111-22-33")
+  })
+})
