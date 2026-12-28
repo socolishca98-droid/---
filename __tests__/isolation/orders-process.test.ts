@@ -1099,5 +1099,20 @@ describe("v21: сравнение номера заказа с tenant-scoped ATI
     expect(JSON.stringify(body)).not.toContain("8 900 111-22-33")
     expect(JSON.stringify(body)).not.toContain("+7 (900) 111-22-33")
     expect(JSON.stringify(body)).not.toContain("+7 904 111-22-33")
+
+    for (const [id, expected] of [
+      [ownClient, "+7 901 555-11-22"], [noCache, "+7 902 111-22-33"],
+      [copied, ""], [different, "+7 903 111-22-33"],
+    ] as const) {
+      const detail = await orderGet(makeRequest("GET", `/api/orders/${id}`, { cookie: cookieA }), routeContext({ id }))
+      expect(detail.status).toBe(200)
+      const payload = await jsonOf(detail)
+      expect(payload.order.clientContact).toBe(expected)
+      expect(JSON.stringify(payload)).not.toContain("8 900 111-22-33")
+      expect(JSON.stringify(payload)).not.toContain("+7 (900) 111-22-33")
+    }
+    const foreign = await orderGet(makeRequest("GET", `/api/orders/${other}`, { cookie: cookieA }), routeContext({ id: other }))
+    expect(foreign.status).toBe(404)
+    expect(JSON.stringify(await jsonOf(foreign))).not.toContain("+7 904 111-22-33")
   })
 })

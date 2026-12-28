@@ -1,4 +1,6 @@
 // Actual route functions with synthetic auth/Prisma/pricing doubles; no DB/ATI.
+// Register the project's offline TS resolver inside the test, not via NODE_OPTIONS.
+import './support/node-typescript-offline-111.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'

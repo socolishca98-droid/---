@@ -355,3 +355,11 @@ v19: проверка связанного Client — изоляционный i
 | Остальные поверхности контактов                                           | Не переведены на контекстную политику; полный ручной аудит не завершён                                                                |
 | `requestServerPlan` checkbox OFF/ON                                       | `__tests__/routing/v21-checkbox-request.test.ts`: baseline body OFF и только boolean ON на fixture с одним грузом; не браузерный тест |
 | 11A и CI для нового commit                                                | До нового запуска не подтверждены; workflow `ci.yml` не менялся                                                                       |
+
+## v22: частичная реализация контактов
+
+| Поверхность | Было | Стало | Тест / ограничение |
+| --- | --- | --- | --- |
+| `GET /api/orders` | v21: Client tenant, order после сравнения с ATI | без изменений | `orders-process.test.ts`, memory DB |
+| `GET /api/orders/[id]` | Client tenant, order без Client скрыт | tenant Client; номер своего заказа без cache или не равен номеру своего cache; копия скрыта | `orders-process.test.ts`, 4 случая и полный JSON; memory DB |
+| маршруты, история, подготовка, from-cache, contactable | без контекста independentOrderContact возвращает null | не изменено | правило не доведено до всех поверхностей, аудит открыт |

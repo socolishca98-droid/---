@@ -241,6 +241,27 @@ jobs:
           const report=fs.readFileSync(p,'utf8').replace(/(\| 9\. Итог \|[^\n]*\n)/,`| 7c. Synthetic 13b ru/Moscow | ${status} | 0 |\n$1`)
           fs.writeFileSync(p,report+`\n## Synthetic 13b: ru_RU.UTF-8, Europe/Moscow, без TCP guard\n\`\`\`\n${log}\n\`\`\`\n`)
           NODE
+      - name: ci-mirror
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          trap 'code=$?; if [ "$code" -ne 0 ] && test -f artifacts/real-env-report.md && ! grep -q "^## ci-mirror" artifacts/real-env-report.md; then printf "\\n## ci-mirror: НЕ ВЫПОЛНЕНО\\nНе удалось подготовить изолированный стенд.\\n" >> artifacts/real-env-report.md; fi' EXIT
+          test -f artifacts/real-env-report.md
+          docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_ci
+          test ! -e "$RUNNER_TEMP/ci-baseline"
+          git clone --quiet --no-hardlinks --no-checkout "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ci-baseline"
+          git -C "$RUNNER_TEMP/ci-baseline" checkout --quiet --detach 2f8e6eea7fd5bb7b8c78c460b6b8a20d61df502c
+          node scripts/real-env-ci-mirror.mjs "$RUNNER_TEMP/ci-baseline" artifacts/real-env-report.md
+      - name: Remove ci-mirror network restriction
+        if: always()
+        shell: bash
+        run: |
+          sudo iptables -w -D OUTPUT ! -o lo -m comment --comment arena-ci-mirror -j REJECT 2>/dev/null || true
+          sudo ip6tables -w -D OUTPUT ! -o lo -m comment --comment arena-ci-mirror -j REJECT 2>/dev/null || true
       - name: Publish summary
         if: always()
         shell: bash
