@@ -16,13 +16,14 @@ export function availablePhone(...values: Array<string | null | undefined>): str
 type Ati = { atiLoadId: string; firmId: string | null; firmName: string | null; contactPhone: string | null }
 type Order = {
   id: string
+  organizationId?: string | null
   source?: string | null
   clientId: string | null
   clientName: string | null
   clientContact: string
   atiCacheId: string | null
 }
-type LinkedCache = { id: string; firmId: string | null; contactPhone: string | null }
+type LinkedCache = { id: string; organizationId?: string | null; firmId: string | null; contactPhone: string | null }
 
 export class ManualContactsUnavailable extends Error {
   constructor() {
@@ -31,10 +32,16 @@ export class ManualContactsUnavailable extends Error {
   }
 }
 
-export async function resolveRoutePhones(organizationId: string, _ati: Ati[], orders: Order[], _linked: LinkedCache[]) {
+export async function resolveRoutePhones(organizationId: string, _ati: Ati[], orders: Order[], linked: LinkedCache[]) {
   const result = new Map<string, string>()
+  // The production caller passes rows already tenant-scoped. Rows with an
+  // explicit, nonmatching tenant are never eligible for any contact lookup.
+  orders = orders.filter((row) => row.organizationId === undefined || row.organizationId === organizationId)
+  const caches = new Map(linked.filter((row) => row.organizationId === organizationId).map((row) => [row.id, row]))
   for (const row of orders) {
-    const phone = availablePhone(independentOrderContact(row))
+    const phone = availablePhone(independentOrderContact(row, {
+      organizationId, linkedCache: row.atiCacheId ? caches.get(row.atiCacheId) : null,
+    }))
     if (phone) result.set(row.id, phone)
   }
   // A linked Client is independent of the ambiguous Order.clientContact field.

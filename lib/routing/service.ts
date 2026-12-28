@@ -748,7 +748,7 @@ async function loadPool(
   const linkedCaches = cacheIds.length
     ? await prisma.atiCache.findMany({
         where: scopedWhere(organisationId, { id: { in: cacheIds } }),
-        select: { id: true, routeFrom: true, routeTo: true, rawJson: true, firmId: true, contactPhone: true },
+        select: { id: true, organizationId: true, routeFrom: true, routeTo: true, rawJson: true, firmId: true, contactPhone: true },
       })
     : []
   const cacheById = new Map(linkedCaches.map((row) => [row.id, row]))
