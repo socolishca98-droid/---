@@ -2,6 +2,9 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -76,9 +79,21 @@ export async function GET(request: NextRequest) {
       },
     })
 
+    const linkedCaches = await linkedOrderCaches(org.organizationId, orders)
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
+    const publicOrders = orders.map((order) => ({
+      ...order,
+      clientContact:
+        linkedPhones.get(order.id) ??
+        independentOrderContact(order, {
+          organizationId: org.organizationId,
+          linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+        }) ??
+        "",
+    }))
     return NextResponse.json({
       success: true,
-      orders,
+      orders: publicOrders,
       stats: {
         completedOrders: stats._count || 0,
         totalEarnings: stats._sum.price || 0,

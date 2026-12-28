@@ -43,7 +43,8 @@ import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type 
 
 import { GET as mobileRouteGet } from "@/app/api/m/route/route"
 import { GET as mobileNotificationsGet, POST as mobileNotificationsPost } from "@/app/api/m/notifications/route"
-import { PATCH as mobileOrderPatch } from "@/app/api/m/orders/[id]/route"
+import { GET as mobileOrderGet, PATCH as mobileOrderPatch } from "@/app/api/m/orders/[id]/route"
+import { GET as mobileOrdersGet } from "@/app/api/m/orders/route"
 import { POST as routesPost } from "@/app/api/routes/route"
 import { PATCH as routePatch } from "@/app/api/routes/[routeId]/route"
 
@@ -627,5 +628,99 @@ describe("смена статуса своего заказа водителем
     expect(repeatData).toMatchObject({ success: true, status: "control", changed: false })
     expect(memoryDb.rows("orderNegotiation")).toHaveLength(1)
     expect(memoryDb.rows("routeEvent").filter((row) => row.orderId === orderId)).toHaveLength(1)
+  })
+})
+
+describe("v25: driver contact provenance", () => {
+  it("mobile route, order list and detail expose own contacts only", async () => {
+    const cacheId = cid("v25-driver-cache")
+    const ownClient = cid("v25-driver-client")
+    const foreignClient = cid("v25-driver-foreign-client")
+    memoryDb.insert("atiCache", {
+      id: cacheId,
+      organizationId: world.orgA,
+      atiLoadId: "v25-driver-ati",
+      status: "new",
+      contactPhone: "+70000000333",
+    })
+    memoryDb.insert("client", {
+      id: ownClient,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "v25driverown",
+      phone: "+70000000111",
+    })
+    memoryDb.insert("client", {
+      id: foreignClient,
+      organizationId: world.orgB,
+      name: "Foreign",
+      nameKey: "v25driverforeign",
+      phone: "+70000000666",
+    })
+    const own = seedPoint("v25-driver-client-order", {
+      clientId: ownClient,
+      atiCacheId: cacheId,
+      clientContact: "+70000000333",
+      archivedAt: null,
+    })
+    const manual = seedPoint("v25-driver-manual", { clientContact: "+70000000444", archivedAt: null })
+    const same = seedPoint("v25-driver-copy", { atiCacheId: cacheId, clientContact: "+70000000333", archivedAt: null })
+    const different = seedPoint("v25-driver-different", {
+      atiCacheId: cacheId,
+      clientContact: "+70000000555",
+      archivedAt: null,
+    })
+    const foreign = seedPoint("v25-driver-foreign-client-order", {
+      clientId: foreignClient,
+      atiCacheId: cacheId,
+      clientContact: "+70000000333",
+      archivedAt: null,
+    })
+    const foreignOrder = seedPoint("v25-driver-foreign-order", {
+      organizationId: world.orgB,
+      clientContact: "+70000000777",
+      archivedAt: null,
+    })
+    const cases = [
+      [own, "+70000000111"],
+      [manual, "+70000000444"],
+      [same, ""],
+      [different, "+70000000555"],
+      [foreign, ""],
+    ] as const
+    const route = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }))
+    const list = await mobileOrdersGet(makeRequest("GET", "/api/m/orders", { cookie: cookieDriverA }))
+    expect(route.status).toBe(200)
+    expect(list.status).toBe(200)
+    const routeBody = await jsonOf(route)
+    const listBody = await jsonOf(list)
+    for (const [body, rows] of [
+      [routeBody, routeBody.route.points],
+      [listBody, listBody.orders],
+    ]) {
+      const byId = new Map(rows.map((row: any) => [row.id, row])) as Map<string, any>
+      for (const [id, value] of cases) expect(byId.get(id).clientContact ?? "").toBe(value)
+      expect(byId.has(foreignOrder)).toBe(false)
+      const json = JSON.stringify(body)
+      expect(json).not.toContain("+70000000333")
+      expect(json).not.toContain("+70000000666")
+      expect(json).not.toContain("+70000000777")
+    }
+    for (const [id, value] of cases) {
+      const response = await mobileOrderGet(
+        makeRequest("GET", `/api/m/orders/${id}`, { cookie: cookieDriverA }),
+        routeContext({ id })
+      )
+      expect(response.status).toBe(200)
+      const body = await jsonOf(response)
+      expect(body.order.clientContact ?? "").toBe(value)
+      expect(JSON.stringify(body)).not.toContain("+70000000333")
+      expect(JSON.stringify(body)).not.toContain("+70000000666")
+    }
+    const unavailable = await mobileOrderGet(
+      makeRequest("GET", `/api/m/orders/${foreignOrder}`, { cookie: cookieDriverA }),
+      routeContext({ id: foreignOrder })
+    )
+    expect(unavailable.status).toBe(404)
   })
 })

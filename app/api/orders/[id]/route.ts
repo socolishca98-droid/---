@@ -7,6 +7,7 @@ import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
 import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { prisma } from "@/lib/prisma"
 import { decideOrderDeletion } from "@/lib/orders/archive-policy"
 import { canAssignToDriver, needsOwnRoute } from "@/lib/orders/route-link"
@@ -615,6 +616,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // дозаполняет карточку клиента, если её там нет. Платёжные условия через
     // этот роут не меняются (они принадлежат /api/payments) — там та же
     // синхронизация. Существующие значения не трогаем. Сбой не роняет заказ.
+    const linkedCaches = await linkedOrderCaches(__org.organizationId, [updatedOrder])
+    const contactContext = {
+      organizationId: __org.organizationId,
+      linkedCache: updatedOrder.atiCacheId ? linkedCaches.get(updatedOrder.atiCacheId) : null,
+    }
     let clientWarning: string | undefined
     if (["clientName", "clientContact"].some((key) => Object.prototype.hasOwnProperty.call(otherFields, key))) {
       try {
@@ -631,7 +637,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           // Only a newly entered contact may be propagated from an ATI-linked order.
           clientContact: Object.prototype.hasOwnProperty.call(otherFields, "clientContact")
             ? (row.clientContact ?? null)
-            : independentOrderContact(updatedOrder),
+            : independentOrderContact(updatedOrder, contactContext),
         })
         if (!linked && row.clientName)
           clientWarning = "Заказ сохранён, но клиент не привязан. Проверьте карточку клиента."
@@ -720,7 +726,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       success: true,
       order: {
         ...updatedOrder,
-        clientContact: linkedPhones.get(updatedOrder.id) ?? independentOrderContact(updatedOrder) ?? "",
+        clientContact: linkedPhones.get(updatedOrder.id) ?? independentOrderContact(updatedOrder, contactContext) ?? "",
       },
       ...(clientWarning ? { warning: clientWarning } : {}),
     })

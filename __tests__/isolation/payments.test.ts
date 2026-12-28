@@ -730,3 +730,70 @@ describe("смена статуса и крайние случаи оплаты"
     expect(remindersOf(world.orgA)).toHaveLength(0)
   })
 })
+
+describe("v25: payment contact provenance", () => {
+  it("list, update and reminders use only tenant Client or independent Order phone", async () => {
+    const cacheId = cid("v25-payment-cache")
+    memoryDb.insert("atiCache", {
+      id: cacheId,
+      organizationId: world.orgA,
+      atiLoadId: "v25-payment-ati",
+      status: "new",
+      contactPhone: "+70000000333",
+    })
+    const ownClient = seedClient("v25paymentclient", world.orgA, "V25 Own", { phone: "+70000000111" })
+    const foreignClient = seedClient("v25paymentforeign", world.orgB, "V25 Foreign", { phone: "+70000000666" })
+    const cases = [
+      [
+        seedOrder("v25-payment-own", {
+          clientId: ownClient,
+          atiCacheId: cacheId,
+          clientContact: "+70000000333",
+          dueDate: PAST,
+        }),
+        "+70000000111",
+      ],
+      [seedOrder("v25-payment-manual", { clientContact: "+70000000444", dueDate: PAST }), "+70000000444"],
+      [seedOrder("v25-payment-copy", { atiCacheId: cacheId, clientContact: "+70000000333", dueDate: PAST }), null],
+      [
+        seedOrder("v25-payment-different", { atiCacheId: cacheId, clientContact: "+70000000555", dueDate: PAST }),
+        "+70000000555",
+      ],
+      [
+        seedOrder("v25-payment-foreign-client", {
+          clientId: foreignClient,
+          atiCacheId: cacheId,
+          clientContact: "+70000000333",
+          dueDate: PAST,
+        }),
+        null,
+      ],
+    ] as const
+    const foreign = seedOrder("v25-payment-foreign-order", {
+      organizationId: world.orgB,
+      clientContact: "+70000000777",
+      dueDate: PAST,
+    })
+    const { response, data } = await listPayments(cookieA)
+    expect(response.status).toBe(200)
+    const byId = new Map(data.orders.map((row: any) => [row.id, row])) as Map<string, any>
+    for (const [id, expected] of cases) expect(byId.get(id).clientContact).toBe(expected)
+    expect(byId.has(foreign)).toBe(false)
+    for (const forbidden of ["+70000000333", "+70000000666", "+70000000777"])
+      expect(JSON.stringify(data)).not.toContain(forbidden)
+    for (const [id, expected] of cases) {
+      const patched = await patchPayment(cookieA, { orderId: id, paymentType: "nal" })
+      expect(patched.response.status).toBe(200)
+      expect(patched.data.order.clientContact).toBe(expected)
+      expect(JSON.stringify(patched.data)).not.toContain("+70000000333")
+      const reminder = await remind(cookieA, { orderId: id })
+      expect(reminder.response.status).toBe(200)
+    }
+    const notifications = JSON.stringify(remindersOf(world.orgA))
+    expect(notifications).not.toContain("+70000000333")
+    expect(notifications).not.toContain("+70000000666")
+    expect(notifications).not.toContain("+70000000777")
+    const denied = await patchPayment(cookieA, { orderId: foreign, paymentType: "nal" })
+    expect(denied.response.status).toBe(404)
+  })
+})

@@ -14,6 +14,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/prisma"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { OCCUPYING_ORDER_STATUSES, isOrderClosed, normalizeOrderStatus, orderStatusLabel } from "@/lib/orders/stages"
@@ -47,6 +50,7 @@ async function driverRoute(organizationId: string, driverId: string) {
     endOdometer: true,
     vehicle: { select: { id: true, plate: true, type: true, capacity: true } },
     orders: {
+      where: { organizationId },
       orderBy: [{ routeSequence: "asc" }, { createdAt: "asc" }],
       select: {
         id: true,
@@ -59,6 +63,9 @@ async function driverRoute(organizationId: string, driverId: string) {
         distance: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
+        atiCacheId: true,
+        organizationId: true,
         agreedPrice: true,
         routeSequence: true,
         isAdditionalLoad: true,
@@ -159,6 +166,8 @@ export async function GET(request: NextRequest) {
     const routeOrders = route?.orders ?? []
     lap("orders")
 
+    const linkedCaches = await linkedOrderCaches(org.organizationId, routeOrders)
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, routeOrders)
     const points = routeOrders.map((order) => {
       const status = normalizeOrderStatus(order.status)
       return {
@@ -174,7 +183,13 @@ export async function GET(request: NextRequest) {
         price: order.agreedPrice ?? order.price,
         distanceKm: order.distance,
         clientName: order.clientName,
-        clientContact: order.clientContact,
+        clientContact:
+          linkedPhones.get(order.id) ??
+          independentOrderContact(order, {
+            organizationId: org.organizationId,
+            linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+          }) ??
+          "",
         isAdditionalLoad: order.isAdditionalLoad,
         isDone: status === "delivered",
         isClosed: isOrderClosed(order.status),

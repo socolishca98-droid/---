@@ -7,6 +7,7 @@ import { registerHooks } from "node:module"
 import { pathToFileURL } from "node:url"
 import path from "node:path"
 const phone = "+70000000001",
+  manualPhone = "+70000000004",
   state = { org: "A", created: null, record: null }
 const cache = {
   id: "cache-A",
@@ -33,12 +34,12 @@ const manual = {
   organizationId: "A",
   source: "manual",
   atiCacheId: null,
-  clientContact: phone,
+  clientContact: manualPhone,
   routeFrom: "A",
   routeTo: "B",
   status: "search",
 }
-const imported = { ...manual, id: "order-imported", source: "ATI", atiCacheId: "cache-A" }
+const imported = { ...manual, id: "order-imported", source: "ATI", atiCacheId: "cache-A", clientContact: phone }
 globalThis.__paths = state
 globalThis.__pathsDb = {
   atiCache: {
@@ -83,14 +84,15 @@ const { POST: draft } = await import("../app/api/logist/routing/draft-loads/rout
 const { POST: call, GET: history } = await import("../app/api/ati/loads/call/route.ts")
 const { POST: take } = await import("../app/api/orders/from-cache/route.ts")
 const request = (body) => ({ json: async () => body, url: "https://example.invalid/api?refKind=ati&refId=cache-A" })
-test("draft recovery redacts ATI, linked order and manual order of unknown provenance", async () => {
+test("draft recovery redacts ATI and linked copy, but shows independent manual order", async () => {
   state.org = "A"
   const res = await draft(request({ ids: ["cache-A", "order-own", "order-imported"] }))
   assert.equal(res.status, 200)
   const by = new Map(res.body.loads.map((x) => [x.id, x]))
   assert.equal(by.get("cache-A").contactPhone, null)
   assert.equal(by.get("order-imported").contactPhone, null)
-  assert.equal(by.get("order-own").contactPhone, null)
+  assert.equal(by.get("order-own").contactPhone, manualPhone)
+  assert.doesNotMatch(JSON.stringify(res.body), /\+70000000001/)
   state.org = "B"
   assert.deepEqual((await draft(request({ ids: ["cache-A", "order-own"] }))).body.loads, [])
   state.org = "A"
@@ -103,7 +105,8 @@ test("call history and recording do not return or propagate historical ATI conta
   const old = await history(request({}))
   assert.equal(old.body.calls[0].contactPhone, null)
   const own = await call(request({ orderId: "order-own", outcome: "unanswered" }))
-  assert.equal(own.body.contactPhone, null)
+  assert.equal(own.body.contactPhone, manualPhone)
+  assert.doesNotMatch(JSON.stringify(own.body), /\+70000000001/)
   const importedCall = await call(request({ orderId: "order-imported", outcome: "unanswered" }))
   assert.equal(importedCall.body.contactPhone, null)
 })
@@ -167,5 +170,47 @@ test("historical order call reveals only matching phone of linked tenant Client"
     assert.equal((await history(req)).body.calls[0].contactPhone, null)
   } finally {
     delete manual.client
+  }
+})
+
+test("draft and call enforce own Client, manual, linked copy, distinct and foreign order", async () => {
+  state.org = "A"
+  const original = { ...manual }
+  try {
+    for (const example of [
+      {
+        client: { organizationId: "A", phone: "+70000000002" },
+        atiCacheId: "cache-A",
+        clientContact: phone,
+        expected: "+70000000002",
+      },
+      { client: null, atiCacheId: null, clientContact: manualPhone, expected: manualPhone },
+      { client: null, atiCacheId: "cache-A", clientContact: phone, expected: null },
+      { client: null, atiCacheId: "cache-A", clientContact: "+70000000005", expected: "+70000000005" },
+      {
+        client: { organizationId: "B", phone: "+70000000006" },
+        atiCacheId: "cache-A",
+        clientContact: phone,
+        expected: null,
+      },
+    ]) {
+      Object.assign(manual, example)
+      const d = await draft(request({ ids: ["order-own", "cache-A"] }))
+      assert.equal(d.status, 200)
+      assert.equal(d.body.loads.find((row) => row.id === "order-own").contactPhone, example.expected)
+      assert.doesNotMatch(JSON.stringify(d.body), /\+70000000001|\+70000000006/)
+      const c = await call(request({ orderId: "order-own", outcome: "unanswered" }))
+      assert.equal(c.status, 200)
+      assert.equal(c.body.contactPhone, example.expected)
+      assert.equal(state.record.contactPhone, example.expected)
+      assert.doesNotMatch(JSON.stringify(c.body), /\+70000000001|\+70000000006/)
+    }
+    state.org = "B"
+    assert.equal((await call(request({ orderId: "order-own", outcome: "unanswered" }))).status, 404)
+    assert.deepEqual((await draft(request({ ids: ["order-own"] }))).body.loads, [])
+  } finally {
+    Object.keys(manual).forEach((key) => delete manual[key])
+    Object.assign(manual, original)
+    state.org = "A"
   }
 })

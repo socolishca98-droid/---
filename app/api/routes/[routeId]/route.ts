@@ -9,6 +9,7 @@ import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-c
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
 import { requireStaff } from "@/lib/auth/session"
@@ -218,6 +219,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         : calculatedEconomics
 
     const linkedPhones = await linkedOrderClientPhones(org.organizationId, route.orders)
+    const linkedCaches = await linkedOrderCaches(org.organizationId, route.orders)
     return NextResponse.json({
       success: true,
       route: {
@@ -231,7 +233,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             source?: string | null
             atiCacheId?: string | null
             clientContact?: string | null
-          }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })
+          }) => ({
+            ...order,
+            clientContact:
+              linkedPhones.get(order.id) ??
+              independentOrderContact(order, {
+                organizationId: org.organizationId,
+                linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+              }) ??
+              "",
+          })
         ),
         manualWaypoints,
         manualReturnBy: plan?.returnBy ?? null,
@@ -478,6 +489,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
     }
     const linkedPhones = await linkedOrderClientPhones(org.organizationId, updated.orders)
+    const linkedCaches = await linkedOrderCaches(org.organizationId, updated.orders)
 
     return NextResponse.json({
       success: true,
@@ -491,7 +503,16 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             source?: string | null
             atiCacheId?: string | null
             clientContact?: string | null
-          }) => ({ ...order, clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order) ?? "" })
+          }) => ({
+            ...order,
+            clientContact:
+              linkedPhones.get(order.id) ??
+              independentOrderContact(order, {
+                organizationId: org.organizationId,
+                linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+              }) ??
+              "",
+          })
         ),
         stats: buildStats(updated.orders),
       },

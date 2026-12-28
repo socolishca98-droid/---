@@ -4,6 +4,7 @@ import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
 import { historicalAtiContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 
 export const dynamic = "force-dynamic"
 function point(value: unknown): { lat: number; lng: number } | null {
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
         },
         select: {
           id: true,
+          organizationId: true,
           routeFrom: true,
           routeTo: true,
           weight: true,
@@ -88,6 +90,7 @@ export async function POST(request: NextRequest) {
         },
       }),
     ])
+    const linkedCaches = await linkedOrderCaches(org.organizationId, orders)
     const loads = [
       ...caches.map((row) => {
         let raw: { fromPoint?: unknown; toPoint?: unknown; source?: unknown } = {}
@@ -134,7 +137,12 @@ export async function POST(request: NextRequest) {
         distanceKm: row.distance,
         firmName: row.clientName,
         firmUrl: null,
-        contactPhone: linkedClientPhone(org.organizationId, row.client) ?? independentOrderContact(row),
+        contactPhone:
+          linkedClientPhone(org.organizationId, row.client) ??
+          independentOrderContact(row, {
+            organizationId: org.organizationId,
+            linkedCache: row.atiCacheId ? linkedCaches.get(row.atiCacheId) : null,
+          }),
         loadingDate: null,
         status: "new",
         isOwnOrder: true,

@@ -13,6 +13,7 @@ import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
 import { normalizeCity } from "@/lib/routes/optimizer"
@@ -286,6 +287,10 @@ export async function GET(request: NextRequest) {
       org.organizationId,
       rows.flatMap((route) => route.orders)
     )
+    const linkedCaches = await linkedOrderCaches(
+      org.organizationId,
+      rows.flatMap((route) => route.orders)
+    )
     const routes = (rows as RouteListRow[]).map((route) => {
       // ── Обратное плечо: конец рейса против базы компании ──
       const endpointCity = routeEndpointCity(route.orders)
@@ -368,7 +373,13 @@ export async function GET(request: NextRequest) {
         vehicle: route.vehicle,
         orders: route.orders.map((order) => ({
           ...order,
-          clientContact: (order.id ? linkedPhones.get(order.id) : undefined) ?? independentOrderContact(order) ?? "",
+          clientContact:
+            (order.id ? linkedPhones.get(order.id) : undefined) ??
+            independentOrderContact(order, {
+              organizationId: org.organizationId,
+              linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+            }) ??
+            "",
         })),
         stats,
         backhaul,

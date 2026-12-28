@@ -19,6 +19,9 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { logAudit } from "@/lib/audit"
@@ -47,7 +50,16 @@ export async function GET(request: NextRequest) {
       take: 200,
     })
 
+    const linkedCaches = await linkedOrderCaches(org.organizationId, orders)
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
     const loads = orders.map((order: any) => {
+      const contact =
+        linkedPhones.get(order.id) ??
+        independentOrderContact(order, {
+          organizationId: org.organizationId,
+          linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+        }) ??
+        ""
       const status = normalizeOrderStatus(order.status) ?? "search"
       return {
         // ── прежняя форма ответа (экран песочницы читает эти ключи) ──
@@ -61,7 +73,7 @@ export async function GET(request: NextRequest) {
         volume: order.volume ?? null,
         cargo: order.cargoType || "Груз",
         company: order.clientName || "Частник",
-        phone: order.clientContact,
+        phone: contact,
         contactName: order.clientName,
         firmId: order.clientFirmId,
         loadingDate: order.deadline ? new Date(order.deadline).toISOString() : null,
@@ -71,7 +83,7 @@ export async function GET(request: NextRequest) {
         routeFrom: order.routeFrom,
         routeTo: order.routeTo,
         clientCompany: order.clientName,
-        clientPhone: order.clientContact,
+        clientPhone: contact,
         requirements: order.requirements,
         priceNegotiable: order.priceNegotiable,
         // ── процесс заказа ──

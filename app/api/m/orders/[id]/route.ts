@@ -15,6 +15,9 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { canChangeOrderStatus, isOrderClosed, normalizeOrderStatus, orderStatusLabel } from "@/lib/orders/stages"
@@ -61,6 +64,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         cargoType: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
+        atiCacheId: true,
+        organizationId: true,
         price: true,
         agreedPrice: true,
         isPaid: true,
@@ -127,11 +133,28 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     ])
 
     const expenseRows = expenses as { amount: number; type: string | null; liters: number | null }[]
+    const linkedCaches = await linkedOrderCaches(org.organizationId, [order])
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, [
+      order as { id: string; clientId?: string | null },
+    ])
+    const publicOrder: Record<string, any> = {
+      ...order,
+      clientContact:
+        linkedPhones.get(order.id) ??
+        independentOrderContact(order, {
+          organizationId: org.organizationId,
+          linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+        }) ??
+        "",
+    }
+    delete publicOrder.organizationId
+    delete publicOrder.atiCacheId
+    delete publicOrder.clientId
 
     return NextResponse.json({
       success: true,
       order: {
-        ...order,
+        ...publicOrder,
         statusLabel: orderStatusLabel(order.status),
         routeName: route?.name ?? null,
       },

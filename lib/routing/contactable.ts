@@ -23,7 +23,7 @@ type Order = {
   clientContact: string
   atiCacheId: string | null
 }
-type LinkedCache = { id: string; organizationId?: string | null; firmId: string | null; contactPhone: string | null }
+type LinkedCache = { id: string; organizationId: string | null; firmId: string | null; contactPhone: string | null }
 
 export class ManualContactsUnavailable extends Error {
   constructor() {
