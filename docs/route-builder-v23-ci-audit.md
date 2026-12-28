@@ -114,3 +114,58 @@ Baseline 52351533555: три 20-секундных timeout: `__tests__/isolation
 | lint            | Post Run actions/setup-node@v4                     | skipped        |
 | lint            | Post Run actions/checkout@v4                       | success        |
 | lint            | Complete job                                       | success        |
+
+## PR CI/CD на c76cb1c: 52373176466 (окончательные шаги API)
+
+| Job             | Шаг                                                | Результат |
+| --------------- | -------------------------------------------------- | --------- |
+| typecheck       | Set up job                                         | success   |
+| typecheck       | Run actions/checkout@v4                            | success   |
+| typecheck       | Run actions/setup-node@v4                          | success   |
+| typecheck       | Run npm ci                                         | success   |
+| typecheck       | Run npm run typecheck                              | success   |
+| typecheck       | Post Run actions/setup-node@v4                     | success   |
+| typecheck       | Post Run actions/checkout@v4                       | success   |
+| typecheck       | Complete job                                       | success   |
+| ledger-postgres | Set up job                                         | success   |
+| ledger-postgres | Initialize containers                              | success   |
+| ledger-postgres | Run actions/checkout@v4                            | success   |
+| ledger-postgres | Run actions/setup-node@v4                          | success   |
+| ledger-postgres | Run npm ci                                         | success   |
+| ledger-postgres | Run npm run test:build                             | success   |
+| ledger-postgres | Prepare isolated PostgreSQL fixture                | success   |
+| ledger-postgres | Exercise real Prisma transactions                  | success   |
+| ledger-postgres | Vehicle expenses migration and Prisma transactions | success   |
+| ledger-postgres | Assistant draft migration and real Prisma access   | success   |
+| ledger-postgres | Post Run actions/setup-node@v4                     | success   |
+| ledger-postgres | Post Run actions/checkout@v4                       | success   |
+| ledger-postgres | Stop containers                                    | success   |
+| ledger-postgres | Complete job                                       | success   |
+| test            | Set up job                                         | success   |
+| test            | Run actions/checkout@v4                            | success   |
+| test            | Run actions/setup-node@v4                          | success   |
+| test            | Run npm ci                                         | success   |
+| test            | Run npm run test                                   | failure   |
+| test            | Run npm run audit:orgs                             | skipped   |
+| test            | Post Run actions/setup-node@v4                     | skipped   |
+| test            | Post Run actions/checkout@v4                       | success   |
+| test            | Complete job                                       | success   |
+| lint            | Set up job                                         | success   |
+| lint            | Run actions/checkout@v4                            | success   |
+| lint            | Run actions/setup-node@v4                          | success   |
+| lint            | Run npm ci                                         | success   |
+| lint            | Run npm run lint                                   | success   |
+| lint            | Prettier (только изменённые файлы — ratchet)       | failure   |
+| lint            | Post Run actions/setup-node@v4                     | skipped   |
+| lint            | Post Run actions/checkout@v4                       | success   |
+| lint            | Complete job                                       | success   |
+| security        | Set up job                                         | success   |
+| security        | Run actions/checkout@v4                            | success   |
+| security        | Run actions/setup-node@v4                          | success   |
+| security        | npm audit (high и выше — падаем)                   | failure   |
+| security        | Секреты не должны быть в коде и в git              | skipped   |
+| security        | Post Run actions/setup-node@v4                     | skipped   |
+| security        | Post Run actions/checkout@v4                       | success   |
+| security        | Complete job                                       | success   |
+| build           | —                                                  | skipped   |
+| docker          | —                                                  | skipped   |
