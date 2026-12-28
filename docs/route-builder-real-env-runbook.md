@@ -71,3 +71,7 @@ v19: 11a — блокирующее сравнение без флагов, 11b 
 ## v22: ci-mirror
 
 В конце отчёта real-env PR находится раздел `ci-mirror`: отдельно branch/baseline, команда и exit code, последние 80 строк, список распознанных файловых сбоев теста с первой ошибкой, counts/advisories и `npm ls` пути. Baseline — изолированный checkout в RUNNER_TEMP; PostgreSQL service создаёт scratch_ci, но test job исходного CI не задаёт DATABASE_URL, потому зеркало тоже не задаёт его. На время буквального `npm run test` внешний трафик блокируется iptables; если запрет не установлен, тест не запускается. Это отличие от CI, а не доказательство идентичного окружения. Ни production-секреты, ни реальные подключения не используются. Если шаг подготовки не прошёл, в отчёте будет `ci-mirror: НЕ ВЫПОЛНЕНО`.
+
+## v23: ограничения и диагностические команды
+
+`real-env-verify` Node 22 и `.github/workflows/ci.yml` Node 22. Mirror запускает буквальный `npm run test` без `NODE_OPTIONS` с IPv4/IPv6 REJECT только вне loopback; Unix sockets и loopback разрешены. Реальный CI не блокирует внешнюю сеть. Baseline три 20-секундных timeout (`driver-route.test.ts:125`, `route-estimate.test.ts:624,734`); причина не доказана. Нужно получить trace на disposable runner или изолированный повтор с теми же условиями, а не считать сеть доказанной причиной. Ни production secrets, ни production БД не использовать. `tests/helpers/ts-resolver.mjs` не заменяет fetch; старый offline harness заменяет и не тождествен CI. Таблица 53 файлов и источники: `route-builder-v23-ci-audit.md`.

@@ -1430,3 +1430,7 @@ CI: 230 файлов не проходят Prettier; пробное формат
 ## v22: частичная работа до Actions
 
 Форматирование ограничено строгим сравнением байтов результата `ts.transpileModule`: 26 безопасных файлов в format-only commit, 206 файлов остаются непроверенными/неотформатированными. Текстовый workflow test и три JSON-fixture имеют существующие byte-sensitive assertions, их не ослабляли. Штатный тест с Node 22 и offline guard воспроизвёл 54 файловых падения; одному тесту добавлена локальная регистрация имеющегося resolver, без loader-флага, standalone 6/6. Реализовано правило контакта в GET одного заказа, как и в списке; остальные пути ещё fail-closed. Информационный ci-mirror и отдельный baseline требуют проверки запуском.
+
+## v23 — незавершённое состояние
+
+Форматные доказательства и блокировки — `route-builder-v23-format-proof.json`; два адресных исправления контактов и открытые поверхности — `route-builder-v23-contact-audit.md`; CI и таблица 53 файлов — `route-builder-v23-ci-audit.md`. `npm run test` на реальном PR CI 2b9cd21 прошёл, но затем `audit:orgs` упал: service-layer audit не распознал scopedWhere в `lib/routing/service.ts:541,550`; локальный baseline того же audit PASS. Текущее дерево ещё требует нового real-env / 11A и полного прохода. Локальные synthetic/in-memory данные не доказывают работу реального браузера, ATI, OSRM, production или нагрузок.

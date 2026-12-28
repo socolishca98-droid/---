@@ -1,6 +1,6 @@
 # v23: ошибки 53 файлов Node в ci-mirror
 
-Источник: real-env 52351533555 на af437ae, секция branch npm run test. Первая ошибка — распознанная строка лога, не окончательный диагноз. Класс «новый» означает, что файла не было в baseline 2f8e6ee; сравнение не доказывает регрессию production. Baseline компилирует выбранные модули `npm run test:build` (tests/tsconfig.json) в `.test-build`, а затем запускает Node tests; новые тесты также импортируют `.ts` напрямую. Восстановленный resolver нужен для extensionless и alias импортов таких исходников. Node связывает статические импорты до исполнения helper, поэтому относительные импорты переведены на `await import` после регистрации; assertions не менялись. Используемый существующий offline resolver также заменяет global fetch; это отличие от обычного CI внутри данных тестов и не доказывает результат штатного mirror.
+Источник: real-env 52351533555 на af437ae, секция branch npm run test. Первая ошибка — распознанная строка лога, не окончательный диагноз. Класс «новый» означает, что файла не было в baseline 2f8e6ee; сравнение не доказывает регрессию production. Baseline компилирует выбранные модули `npm run test:build` (tests/tsconfig.json) в `.test-build`, а затем запускает Node tests; новые тесты также импортируют `.ts` напрямую. Восстановленный resolver нужен для extensionless и alias импортов таких исходников. Node связывает статические импорты до исполнения helper, поэтому относительные импорты переведены на `await import` после регистрации; assertions не менялись. На первом push существующий offline resolver также заменял global fetch. Начиная с fc3baae он разделён: tests/helpers/ts-resolver.mjs только регистрирует существующий resolver, а прежняя сетевая заглушка остаётся только в offline harness. Штатный mirror для этой версии ещё не проверен.
 
 | Файл                                                     | Первая ошибка                                                                                                                                                            | Причина                            | Класс             |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- | ----------------- |
@@ -61,3 +61,56 @@
 Локальная выборка 53 файлов: 418 PASS (Node v22.22.3, с offline-network-guard); не штатный `npm run test` и не подтверждение runner. package.json, build, зависимости и lock не менялись.
 
 Baseline 52351533555: три 20-секундных timeout: `__tests__/isolation/driver-route.test.ts:125`, `__tests__/isolation/route-estimate.test.ts:624,734`. Сеть — гипотеза, не установленная причина; `lib/eta/osrm-client.ts:71` содержит сетевой fetch, но лог не доказывает, что он был причиной. Нужны runner trace/изолированный эксперимент тех же тестов на baseline. Mirror и ci.yml используют Node 22 (mirror runner v22.24.0). Firewall запрещает внешние IPv4/IPv6 интерфейсы, но не loopback или Unix sockets.
+
+## Реальные PR CI/CD jobs и шаги: 52371543216, 2b9cd21
+
+Снимок API во время выполнения; pending не является PASS. Исходный workflow `.github/workflows/ci.yml` не менялся.
+
+| Job             | Step                                               | Заключение API |
+| --------------- | -------------------------------------------------- | -------------- |
+| security        | Set up job                                         | success        |
+| security        | Run actions/checkout@v4                            | success        |
+| security        | Run actions/setup-node@v4                          | success        |
+| security        | npm audit (high и выше — падаем)                   | failure        |
+| security        | Секреты не должны быть в коде и в git              | skipped        |
+| security        | Post Run actions/setup-node@v4                     | skipped        |
+| security        | Post Run actions/checkout@v4                       | success        |
+| security        | Complete job                                       | success        |
+| test            | Set up job                                         | success        |
+| test            | Run actions/checkout@v4                            | success        |
+| test            | Run actions/setup-node@v4                          | success        |
+| test            | Run npm ci                                         | success        |
+| test            | Run npm run test                                   | success        |
+| test            | Run npm run audit:orgs                             | failure        |
+| test            | Post Run actions/setup-node@v4                     | skipped        |
+| test            | Post Run actions/checkout@v4                       | success        |
+| test            | Complete job                                       | success        |
+| typecheck       | Set up job                                         | success        |
+| typecheck       | Run actions/checkout@v4                            | in_progress    |
+| typecheck       | Run actions/setup-node@v4                          | pending        |
+| typecheck       | Run npm ci                                         | pending        |
+| typecheck       | Run npm run typecheck                              | pending        |
+| typecheck       | Post Run actions/checkout@v4                       | pending        |
+| ledger-postgres | Set up job                                         | success        |
+| ledger-postgres | Initialize containers                              | success        |
+| ledger-postgres | Run actions/checkout@v4                            | success        |
+| ledger-postgres | Run actions/setup-node@v4                          | success        |
+| ledger-postgres | Run npm ci                                         | success        |
+| ledger-postgres | Run npm run test:build                             | success        |
+| ledger-postgres | Prepare isolated PostgreSQL fixture                | success        |
+| ledger-postgres | Exercise real Prisma transactions                  | success        |
+| ledger-postgres | Vehicle expenses migration and Prisma transactions | success        |
+| ledger-postgres | Assistant draft migration and real Prisma access   | success        |
+| ledger-postgres | Post Run actions/setup-node@v4                     | success        |
+| ledger-postgres | Post Run actions/checkout@v4                       | success        |
+| ledger-postgres | Stop containers                                    | success        |
+| ledger-postgres | Complete job                                       | success        |
+| lint            | Set up job                                         | success        |
+| lint            | Run actions/checkout@v4                            | success        |
+| lint            | Run actions/setup-node@v4                          | success        |
+| lint            | Run npm ci                                         | success        |
+| lint            | Run npm run lint                                   | success        |
+| lint            | Prettier (только изменённые файлы — ratchet)       | failure        |
+| lint            | Post Run actions/setup-node@v4                     | skipped        |
+| lint            | Post Run actions/checkout@v4                       | success        |
+| lint            | Complete job                                       | success        |
