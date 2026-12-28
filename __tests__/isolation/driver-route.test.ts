@@ -633,16 +633,17 @@ describe("смена статуса своего заказа водителем
 
 describe("v25: driver contact provenance", () => {
   it("mobile route, order list and detail expose own contacts only", async () => {
-    const cacheId = cid("v25-driver-cache")
+    const cacheIds = Array.from({ length: 4 }, (_, i) => cid(`v25-driver-cache-${i}`))
     const ownClient = cid("v25-driver-client")
     const foreignClient = cid("v25-driver-foreign-client")
-    memoryDb.insert("atiCache", {
-      id: cacheId,
-      organizationId: world.orgA,
-      atiLoadId: "v25-driver-ati",
-      status: "new",
-      contactPhone: "+70000000333",
-    })
+    for (const [i, id] of cacheIds.entries())
+      memoryDb.insert("atiCache", {
+        id,
+        organizationId: world.orgA,
+        atiLoadId: `v25-driver-ati-${i}`,
+        status: "new",
+        contactPhone: "+70000000333",
+      })
     memoryDb.insert("client", {
       id: ownClient,
       organizationId: world.orgA,
@@ -659,20 +660,24 @@ describe("v25: driver contact provenance", () => {
     })
     const own = seedPoint("v25-driver-client-order", {
       clientId: ownClient,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[0],
       clientContact: "+70000000333",
       archivedAt: null,
     })
     const manual = seedPoint("v25-driver-manual", { clientContact: "+70000000444", archivedAt: null })
-    const same = seedPoint("v25-driver-copy", { atiCacheId: cacheId, clientContact: "+70000000333", archivedAt: null })
+    const same = seedPoint("v25-driver-copy", {
+      atiCacheId: cacheIds[1],
+      clientContact: "+70000000333",
+      archivedAt: null,
+    })
     const different = seedPoint("v25-driver-different", {
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[2],
       clientContact: "+70000000555",
       archivedAt: null,
     })
     const foreign = seedPoint("v25-driver-foreign-client-order", {
       clientId: foreignClient,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[3],
       clientContact: "+70000000333",
       archivedAt: null,
     })

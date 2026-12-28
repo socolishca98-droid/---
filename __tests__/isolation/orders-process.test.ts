@@ -1289,7 +1289,9 @@ describe("from-cache existing order contact provenance", () => {
 
 describe("v25: tenant-scoped contact comparison across route and order surfaces", () => {
   it("route list, route detail and route PATCH return only permitted contacts", async () => {
-    const cacheId = seedCacheRow("v25-route-cache", { contactPhone: "+70000000333" })
+    const cacheIds = Array.from({ length: 4 }, (_, i) =>
+      seedCacheRow(`v25-route-cache-${i}`, { contactPhone: "+70000000333" })
+    )
     const clientId = cid("v25-route-client")
     const foreignClientId = cid("v25-route-client-b")
     memoryDb.insert("client", {
@@ -1309,24 +1311,24 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
     const own = seedOrder("v25-client", world.orgA, {
       routeId: world.routeA,
       clientId,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[0],
       clientContact: "+70000000333",
     })
     const manual = seedOrder("v25-manual", world.orgA, { routeId: world.routeA, clientContact: "+70000000444" })
     const same = seedOrder("v25-copy", world.orgA, {
       routeId: world.routeA,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[1],
       clientContact: "+70000000333",
     })
     const different = seedOrder("v25-distinct", world.orgA, {
       routeId: world.routeA,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[2],
       clientContact: "+70000000555",
     })
     const foreignClient = seedOrder("v25-client-foreign", world.orgA, {
       routeId: world.routeA,
       clientId: foreignClientId,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[3],
       clientContact: "+70000000333",
     })
     const foreign = seedOrder("v25-order-foreign", world.orgB, { routeId: world.routeA, clientContact: "+70000000777" })
@@ -1360,7 +1362,9 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
   })
 
   it("order PATCH and negotiation GET apply the same contact rule", async () => {
-    const cacheId = seedCacheRow("v25-order-cache", { contactPhone: "+70000000333" })
+    const cacheIds = Array.from({ length: 4 }, (_, i) =>
+      seedCacheRow(`v25-order-cache-${i}`, { contactPhone: "+70000000333" })
+    )
     const clientId = cid("v25-order-client")
     const foreignClientId = cid("v25-order-client-b")
     memoryDb.insert("client", {
@@ -1379,16 +1383,19 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
     })
     const cases = [
       [
-        seedOrder("v25-p-client", world.orgA, { clientId, atiCacheId: cacheId, clientContact: "+70000000333" }),
+        seedOrder("v25-p-client", world.orgA, { clientId, atiCacheId: cacheIds[0], clientContact: "+70000000333" }),
         "+70000000111",
       ],
       [seedOrder("v25-p-manual", world.orgA, { clientContact: "+70000000444" }), "+70000000444"],
-      [seedOrder("v25-p-copy", world.orgA, { atiCacheId: cacheId, clientContact: "+70000000333" }), ""],
-      [seedOrder("v25-p-distinct", world.orgA, { atiCacheId: cacheId, clientContact: "+70000000555" }), "+70000000555"],
+      [seedOrder("v25-p-copy", world.orgA, { atiCacheId: cacheIds[1], clientContact: "+70000000333" }), ""],
+      [
+        seedOrder("v25-p-distinct", world.orgA, { atiCacheId: cacheIds[2], clientContact: "+70000000555" }),
+        "+70000000555",
+      ],
       [
         seedOrder("v25-p-foreign-client", world.orgA, {
           clientId: foreignClientId,
-          atiCacheId: cacheId,
+          atiCacheId: cacheIds[3],
           clientContact: "+70000000333",
         }),
         "",
@@ -1431,7 +1438,9 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
 
 describe("v25: sandbox contact provenance", () => {
   it("returns the tenant Client and independent order without historical or foreign phones", async () => {
-    const cacheId = seedCacheRow("v25-sandbox-cache", { contactPhone: "+70000000333" })
+    const cacheIds = Array.from({ length: 4 }, (_, i) =>
+      seedCacheRow(`v25-sandbox-cache-${i}`, { contactPhone: "+70000000333" })
+    )
     const clientId = cid("v25-sandbox-client")
     const foreignClientId = cid("v25-sandbox-client-b")
     memoryDb.insert("client", {
@@ -1448,13 +1457,20 @@ describe("v25: sandbox contact provenance", () => {
       nameKey: "v25sandboxforeign",
       phone: "+70000000666",
     })
-    const own = seedOrder("v25-s-client", world.orgA, { clientId, atiCacheId: cacheId, clientContact: "+70000000333" })
+    const own = seedOrder("v25-s-client", world.orgA, {
+      clientId,
+      atiCacheId: cacheIds[0],
+      clientContact: "+70000000333",
+    })
     const manual = seedOrder("v25-s-manual", world.orgA, { clientContact: "+70000000444" })
-    const same = seedOrder("v25-s-copy", world.orgA, { atiCacheId: cacheId, clientContact: "+70000000333" })
-    const different = seedOrder("v25-s-different", world.orgA, { atiCacheId: cacheId, clientContact: "+70000000555" })
+    const same = seedOrder("v25-s-copy", world.orgA, { atiCacheId: cacheIds[1], clientContact: "+70000000333" })
+    const different = seedOrder("v25-s-different", world.orgA, {
+      atiCacheId: cacheIds[2],
+      clientContact: "+70000000555",
+    })
     const alienClient = seedOrder("v25-s-alien-client", world.orgA, {
       clientId: foreignClientId,
-      atiCacheId: cacheId,
+      atiCacheId: cacheIds[3],
       clientContact: "+70000000333",
     })
     const alienOrder = seedOrder("v25-s-alien-order", world.orgB, { clientContact: "+70000000777" })

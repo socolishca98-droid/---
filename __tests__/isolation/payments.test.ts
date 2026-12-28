@@ -733,13 +733,16 @@ describe("смена статуса и крайние случаи оплаты"
 
 describe("v25: payment contact provenance", () => {
   it("list, update and reminders use only tenant Client or independent Order phone", async () => {
-    const cacheId = cid("v25-payment-cache")
-    memoryDb.insert("atiCache", {
-      id: cacheId,
-      organizationId: world.orgA,
-      atiLoadId: "v25-payment-ati",
-      status: "new",
-      contactPhone: "+70000000333",
+    const cacheIds = Array.from({ length: 4 }, (_, i) => {
+      const id = cid(`v25-payment-cache-${i}`)
+      memoryDb.insert("atiCache", {
+        id,
+        organizationId: world.orgA,
+        atiLoadId: `v25-payment-ati-${i}`,
+        status: "new",
+        contactPhone: "+70000000333",
+      })
+      return id
     })
     const ownClient = seedClient("v25paymentclient", world.orgA, "V25 Own", { phone: "+70000000111" })
     const foreignClient = seedClient("v25paymentforeign", world.orgB, "V25 Foreign", { phone: "+70000000666" })
@@ -747,22 +750,22 @@ describe("v25: payment contact provenance", () => {
       [
         seedOrder("v25-payment-own", {
           clientId: ownClient,
-          atiCacheId: cacheId,
+          atiCacheId: cacheIds[0],
           clientContact: "+70000000333",
           dueDate: PAST,
         }),
         "+70000000111",
       ],
       [seedOrder("v25-payment-manual", { clientContact: "+70000000444", dueDate: PAST }), "+70000000444"],
-      [seedOrder("v25-payment-copy", { atiCacheId: cacheId, clientContact: "+70000000333", dueDate: PAST }), null],
+      [seedOrder("v25-payment-copy", { atiCacheId: cacheIds[1], clientContact: "+70000000333", dueDate: PAST }), null],
       [
-        seedOrder("v25-payment-different", { atiCacheId: cacheId, clientContact: "+70000000555", dueDate: PAST }),
+        seedOrder("v25-payment-different", { atiCacheId: cacheIds[2], clientContact: "+70000000555", dueDate: PAST }),
         "+70000000555",
       ],
       [
         seedOrder("v25-payment-foreign-client", {
           clientId: foreignClient,
-          atiCacheId: cacheId,
+          atiCacheId: cacheIds[3],
           clientContact: "+70000000333",
           dueDate: PAST,
         }),
