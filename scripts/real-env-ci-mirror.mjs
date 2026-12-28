@@ -7,7 +7,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 export function failedFiles(output) {
-  const lines = String(output).split(/\r?\n/)
+  // Strip terminal colour codes without changing the raw log itself.
+  const lines = String(output).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").split(/\r?\n/)
   const result = []
   for (let i = 0; i < lines.length; i++) {
     const match = /^not ok \d+ - (.+\.(?:test|spec)\.(?:mjs|js|ts|tsx))$/.exec(lines[i])
@@ -20,6 +21,21 @@ export function failedFiles(output) {
         .find((item) => /^# (?:Error(?: \[[^\]]+\])?:|AssertionError|SyntaxError|TypeError)/.test(item))
       result.push({ file: match[1], firstError: first ?? "первая ошибка не найдена в ближайших 100 строках" })
     }
+  }
+  // A test assertion failure is a TAP subtest (not a crashed file), so the
+  // owning path is in the diagnostic location rather than the `not ok` title.
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*not ok \d+ - /.test(lines[i])) continue
+    const following = lines.slice(i + 1, i + 80)
+    const end = following.findIndex((line) => /^\s*\.\.\.\s*$|^# Subtest:|^(?:not )?ok \d+ - /.test(line))
+    const next = end < 0 ? following : following.slice(0, end)
+    const location = next.find((line) => /^\s*location: /.test(line))
+    const match = location?.match(/((?:tests|__tests__)\/[^'"\s]+\.(?:test|spec)\.(?:mjs|js|ts|tsx)):\d+(?::\d+)?/)
+    if (!match || result.some((item) => item.file === match[1])) continue
+    const errorAt = next.findIndex((line) => /^\s*error:/.test(line))
+    const inline = errorAt < 0 ? "" : next[errorAt].replace(/^\s*error:\s*/, "").trim()
+    const detail = errorAt < 0 ? null : inline && inline !== "|-" && inline !== "|" ? inline : next.slice(errorAt + 1).find((line) => line.trim())
+    result.push({ file: match[1], firstError: detail?.trim() ?? "ошибка TAP без диагностического текста" })
   }
   // Vitest reports failures after the suite as `FAIL file > test`, followed by
   // its diagnostic. Preserve the first error per file, including timeouts.

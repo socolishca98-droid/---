@@ -34,3 +34,19 @@ test("advisories identify direct and runtime dependencies from the lock", () => 
     },
   ])
 })
+
+test("CI mirror associates TAP assertion failures with their location", () => {
+  const out = [
+    "not ok 28 - semantic fixture comparison",
+    "  ---",
+    "  location: '/runner/work/repo/tests/example.test.mjs:7:1'",
+    "  failureType: 'testCodeFailure'",
+    "  error: |-",
+    "    Expected values to be strictly equal:",
+    "  ...",
+  ].join("\n")
+  assert.deepEqual(failedFiles(out), [{file: "tests/example.test.mjs", firstError: "Expected values to be strictly equal:"}])
+})
+test("CI mirror parses coloured Vitest failure output", () => {
+  assert.deepEqual(failedFiles("\u001b[31m FAIL  __tests__/isolation/example.test.ts\u001b[0m > timeout\nTestTimeoutError: Test timed out in 20000ms.\n"), [{file: "__tests__/isolation/example.test.ts", firstError: "TestTimeoutError: Test timed out in 20000ms."}])
+})
