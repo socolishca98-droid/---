@@ -9,11 +9,11 @@ on:
       - scripts/real-env-oldschema.mjs
       - scripts/publish-real-env-comment.mjs
       - .github/workflows/real-env-verify.yml
-      - 'prisma/**'
+      - "prisma/**"
       - docs/draft-new-tables.sql
-      - 'tests/**'
-      - '__tests__/schema-constraint-names.test.mjs'
-      - 'scripts/real-env-baseline-tests.mjs'
+      - "tests/**"
+      - "__tests__/schema-constraint-names.test.mjs"
+      - "scripts/real-env-baseline-tests.mjs"
 
 permissions:
   contents: read
@@ -49,7 +49,7 @@ jobs:
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
       - name: Generate client and collect baseline diagnostics
         id: types
         shell: bash
@@ -120,7 +120,7 @@ jobs:
       - name: Set up Node 22
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: "22"
       - name: Run isolated verification
         shell: bash
         env:
