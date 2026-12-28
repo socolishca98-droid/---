@@ -37,6 +37,7 @@ const UNAVAILABLE_CACHE_STATUSES = ["expired", "archived"] as const
 function publicOrder(
   order: {
     id: string
+    organizationId: string | null
     status: string
     source?: string | null
     atiCacheId: string | null
@@ -54,13 +55,15 @@ function publicOrder(
     deadline: Date | null
     createdAt: Date
   },
-  linkedPhone?: string
+  linkedPhone: string | undefined,
+  organizationId: string,
+  linkedCache: { id: string; organizationId: string | null; contactPhone: string | null } | null | undefined
 ) {
   const status = normalizeOrderStatus(order.status) ?? "search"
-  const { clientId: _clientId, ...publicFields } = order
+  const { clientId: _clientId, organizationId: _organizationId, ...publicFields } = order
   return {
     ...publicFields,
-    clientContact: linkedPhone ?? independentOrderContact(order) ?? "",
+    clientContact: linkedPhone ?? independentOrderContact(order, { organizationId, linkedCache }) ?? "",
     status,
     stage: orderStageOf(status),
     statusLabel: orderStatusLabel(status),
@@ -106,6 +109,7 @@ export async function POST(request: NextRequest) {
         where: scopedWhere(org.organizationId, { id: cacheId }),
         select: {
           id: true,
+          organizationId: true,
           status: true,
           source: true,
           atiCacheId: true,
@@ -125,11 +129,17 @@ export async function POST(request: NextRequest) {
         },
       })
       if (ownOrder) {
+        const linkedCaches = ownOrder.atiCacheId ? await prisma.atiCache.findMany({
+          where: { organizationId: org.organizationId, id: { in: [ownOrder.atiCacheId] } },
+          select: { id: true, organizationId: true, contactPhone: true },
+        }) : []
+        const linkedCache = linkedCaches.find((row) => row.organizationId === org.organizationId && row.id === ownOrder.atiCacheId)
         return NextResponse.json({
           success: true,
           order: publicOrder(
             ownOrder,
-            (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id)
+            (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id),
+            org.organizationId, linkedCache
           ),
           message: "Это уже заказ вашей организации — рейс собирается из него",
         })
@@ -149,6 +159,7 @@ export async function POST(request: NextRequest) {
       where: scopedWhere(org.organizationId, { atiCacheId: cache.id }),
       select: {
         id: true,
+        organizationId: true,
         status: true,
         source: true,
         atiCacheId: true,
@@ -175,7 +186,8 @@ export async function POST(request: NextRequest) {
           code: "already_taken",
           order: publicOrder(
             existing,
-            (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id)
+            (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id),
+            org.organizationId, cache
           ),
         },
         { status: 409 }
@@ -225,6 +237,7 @@ export async function POST(request: NextRequest) {
       },
       select: {
         id: true,
+        organizationId: true,
         status: true,
         source: true,
         atiCacheId: true,
@@ -290,7 +303,8 @@ export async function POST(request: NextRequest) {
         created,
         (await linkedOrderClientPhones(org.organizationId, [{ id: created.id, clientId: linkedClientId }])).get(
           created.id
-        )
+        ),
+        org.organizationId, cache
       ),
       ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {
