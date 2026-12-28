@@ -42,12 +42,22 @@ export async function GET(request: NextRequest) {
   const calls = await callHistory(org.organizationId, refKind, refId)
   // A historical number is exposed only if it matches the currently linked
   // tenant Client. Never replace a historical number with a different one.
-  const order = refKind === "order" ? await prisma.order.findFirst({
-    where: scopedWhere(org.organizationId, { id: refId }),
-    select: { client: { select: { organizationId: true, phone: true } } },
-  }) : null
+  const order =
+    refKind === "order"
+      ? await prisma.order.findFirst({
+          where: scopedWhere(org.organizationId, { id: refId }),
+          select: { client: { select: { organizationId: true, phone: true } } },
+        })
+      : null
   const phone = linkedClientPhone(org.organizationId, order?.client)
-  return NextResponse.json({ success: true, calls: calls.map((call: { contactPhone: string | null }) => ({ ...call, contactPhone: phone && call.contactPhone === phone ? phone : null })), outcomes: CALL_OUTCOMES })
+  return NextResponse.json({
+    success: true,
+    calls: calls.map((call: { contactPhone: string | null }) => ({
+      ...call,
+      contactPhone: phone && call.contactPhone === phone ? phone : null,
+    })),
+    outcomes: CALL_OUTCOMES,
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -74,7 +84,7 @@ export async function POST(request: NextRequest) {
   if (!OUTCOMES.has(outcome)) {
     return NextResponse.json(
       { success: false, error: "Неизвестный исход звонка", outcomes: CALL_OUTCOMES },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -97,7 +107,7 @@ export async function POST(request: NextRequest) {
             ? "Подтверждённая стоимость должна быть суммой больше нуля"
             : "Укажите сумму, которую предложил перевозчик",
       },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -120,7 +130,13 @@ export async function POST(request: NextRequest) {
     } else {
       const order = await prisma.order.findFirst({
         where: scopedWhere(org.organizationId, { id: orderId }),
-        select: { id: true, source: true, atiCacheId: true, clientContact: true, client: { select: { organizationId: true, phone: true } } },
+        select: {
+          id: true,
+          source: true,
+          atiCacheId: true,
+          clientContact: true,
+          client: { select: { organizationId: true, phone: true } },
+        },
       })
       if (!order) {
         return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })

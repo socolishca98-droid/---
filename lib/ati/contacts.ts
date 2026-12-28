@@ -5,7 +5,10 @@ import { atiFetch, atiHeaders } from "./http"
 export class AtiContactError extends Error {
   readonly code: "rate_limit" | "authentication" | "access" | "unavailable"
   readonly retryAfterSeconds: number | null
-  constructor(code: "rate_limit" | "authentication" | "access" | "unavailable", retryAfterSeconds: number | null = null) {
+  constructor(
+    code: "rate_limit" | "authentication" | "access" | "unavailable",
+    retryAfterSeconds: number | null = null
+  ) {
     super(`ATI_CONTACT_${code.toUpperCase()}`)
     this.code = code
     this.retryAfterSeconds = retryAfterSeconds
@@ -34,8 +37,12 @@ export async function fetchFirmContacts(
     const raw = res.headers.get("retry-after")
     const seconds = raw && /^\d+$/.test(raw) ? Number(raw) : null
     const until = raw && seconds === null ? Date.parse(raw) : NaN
-    const delay = seconds !== null && Number.isSafeInteger(seconds) ? seconds
-      : Number.isFinite(until) ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null
+    const delay =
+      seconds !== null && Number.isSafeInteger(seconds)
+        ? seconds
+        : Number.isFinite(until)
+          ? Math.max(0, Math.ceil((until - Date.now()) / 1000))
+          : null
     throw new AtiContactError("rate_limit", delay)
   }
   if (res.status === 401) throw new AtiContactError("authentication")

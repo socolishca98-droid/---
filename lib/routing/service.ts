@@ -294,8 +294,16 @@ async function loadVehicles(
         base.region
       )
       const district = districtForRegion(base.region)
-      vehicle.strategySources = { driver: settingsRow?.driverPayKind ? "правило организации" : "умолчание: водитель в единой ставке", operating: row.operatingCostPerKm != null ? "настройка машины" : settingsRow?.operatingCostPerKm != null ? "настройка организации" : "не задано; в остатке ноль",
-        fuel: `${district ? `региональная цена ${district}` : "средняя по РФ (регион не распознан)"}, срез ${FUEL_PRICE_DATE}` }
+      vehicle.strategySources = {
+        driver: settingsRow?.driverPayKind ? "правило организации" : "умолчание: водитель в единой ставке",
+        operating:
+          row.operatingCostPerKm != null
+            ? "настройка машины"
+            : settingsRow?.operatingCostPerKm != null
+              ? "настройка организации"
+              : "не задано; в остатке ноль",
+        fuel: `${district ? `региональная цена ${district}` : "средняя по РФ (регион не распознан)"}, срез ${FUEL_PRICE_DATE}`,
+      }
       return vehicle
     })
 }
@@ -410,22 +418,63 @@ async function loadPool(
   }> = []
 
   if (discoveryScope) {
-    discovery = await discoverCandidates(discoveryScope, selectedIds ?? [], [...excluded], availabilityNow, discoveryDetourKm, horizonEnd)
+    discovery = await discoverCandidates(
+      discoveryScope,
+      selectedIds ?? [],
+      [...excluded],
+      availabilityNow,
+      discoveryDetourKm,
+      horizonEnd
+    )
     if ("reason" in discovery && discovery.reason) throw new DiscoveryError(discovery.reason)
     incomplete = discovery.incomplete
     for (const snapshot of discovery.observations) {
-      if (!snapshot.routeFrom || !snapshot.routeTo || (snapshot.loadingDate && snapshot.loadingDate > horizonEnd)) continue
-      const decision = preliminaryCache({ id: snapshot.cacheId, atiLoadId: snapshot.externalId, status: "new",
-        loadingDate: snapshot.loadingDate, scannedAt: snapshot.observedAt, expiresAt: snapshot.expiresAt }, availabilityNow, { sourceStatus: "unknown" })
+      if (!snapshot.routeFrom || !snapshot.routeTo || (snapshot.loadingDate && snapshot.loadingDate > horizonEnd))
+        continue
+      const decision = preliminaryCache(
+        {
+          id: snapshot.cacheId,
+          atiLoadId: snapshot.externalId,
+          status: "new",
+          loadingDate: snapshot.loadingDate,
+          scannedAt: snapshot.observedAt,
+          expiresAt: snapshot.expiresAt,
+        },
+        availabilityNow,
+        { sourceStatus: "unknown" }
+      )
       if (!decision.canCalculate || decision.assessment.retention !== "VALID") continue
-      atiRows.push({ id: snapshot.cacheId, atiLoadId: snapshot.externalId, organizationId: organisationId,
-        status: "new", scannedAt: snapshot.observedAt, expiresAt: snapshot.expiresAt,
-        routeFrom: snapshot.routeFrom, routeTo: snapshot.routeTo, distance: snapshot.distance, weight: snapshot.weight,
-        volume: snapshot.volume, truckType: snapshot.truckType, price: snapshot.price, priceType: null,
-        priceStatus: snapshot.priceStatus, priceRaw: null, loadingDate: snapshot.loadingDate, unloadingDate: null,
-        firmId: null, firmName: null, contactPhone: null,
-        rawJson: JSON.stringify({ fromPoint: snapshot.fromLat === null || snapshot.fromLng === null ? null : { lat: snapshot.fromLat, lng: snapshot.fromLng },
-          toPoint: snapshot.toLat === null || snapshot.toLng === null ? null : { lat: snapshot.toLat, lng: snapshot.toLng } }) })
+      atiRows.push({
+        id: snapshot.cacheId,
+        atiLoadId: snapshot.externalId,
+        organizationId: organisationId,
+        status: "new",
+        scannedAt: snapshot.observedAt,
+        expiresAt: snapshot.expiresAt,
+        routeFrom: snapshot.routeFrom,
+        routeTo: snapshot.routeTo,
+        distance: snapshot.distance,
+        weight: snapshot.weight,
+        volume: snapshot.volume,
+        truckType: snapshot.truckType,
+        price: snapshot.price,
+        priceType: null,
+        priceStatus: snapshot.priceStatus,
+        priceRaw: null,
+        loadingDate: snapshot.loadingDate,
+        unloadingDate: null,
+        firmId: null,
+        firmName: null,
+        contactPhone: null,
+        rawJson: JSON.stringify({
+          fromPoint:
+            snapshot.fromLat === null || snapshot.fromLng === null
+              ? null
+              : { lat: snapshot.fromLat, lng: snapshot.fromLng },
+          toPoint:
+            snapshot.toLat === null || snapshot.toLng === null ? null : { lat: snapshot.toLat, lng: snapshot.toLng },
+        }),
+      })
     }
   } else if (source === "ati" || source === "both") {
     let scanned = 0
@@ -437,23 +486,53 @@ async function loadPool(
           ...scopedWhere(organisationId),
           status: { in: ["new"], notIn: ["rejected", "taken", "expired", "imported", "archived", "withdrawn"] },
           expiresAt: { gt: availabilityNow },
-          ...((selectedIds || excluded.size) ? { atiLoadId: {
-            ...(selectedIds ? { in: selectedIds } : {}),
-            ...(excluded.size ? { notIn: [...excluded] } : {}),
-          } } : {}),
+          ...(selectedIds || excluded.size
+            ? {
+                atiLoadId: {
+                  ...(selectedIds ? { in: selectedIds } : {}),
+                  ...(excluded.size ? { notIn: [...excluded] } : {}),
+                },
+              }
+            : {}),
           OR: [{ loadingDate: null }, { loadingDate: { lte: horizonEnd } }],
-          ...(cursor ? { AND: [{ OR: [
-            { scannedAt: { lt: cursor.scannedAt } },
-            { scannedAt: cursor.scannedAt, id: { lt: cursor.id } },
-          ] }] } : {}),
+          ...(cursor
+            ? {
+                AND: [
+                  {
+                    OR: [
+                      { scannedAt: { lt: cursor.scannedAt } },
+                      { scannedAt: cursor.scannedAt, id: { lt: cursor.id } },
+                    ],
+                  },
+                ],
+              }
+            : {}),
         },
         orderBy: [{ scannedAt: "desc" }, { id: "desc" }],
         take,
         select: {
-          id: true, status: true, scannedAt: true, expiresAt: true, atiLoadId: true,
-          firmId: true, firmName: true, contactPhone: true, rawJson: true, organizationId: true,
-          routeFrom: true, routeTo: true, distance: true, weight: true, volume: true, truckType: true,
-          price: true, priceType: true, priceStatus: true, priceRaw: true, loadingDate: true, unloadingDate: true,
+          id: true,
+          status: true,
+          scannedAt: true,
+          expiresAt: true,
+          atiLoadId: true,
+          firmId: true,
+          firmName: true,
+          contactPhone: true,
+          rawJson: true,
+          organizationId: true,
+          routeFrom: true,
+          routeTo: true,
+          distance: true,
+          weight: true,
+          volume: true,
+          truckType: true,
+          price: true,
+          priceType: true,
+          priceStatus: true,
+          priceRaw: true,
+          loadingDate: true,
+          unloadingDate: true,
         },
       })
       if (page.length === 0) break
@@ -466,10 +545,13 @@ async function loadPool(
       const linkedIds = new Set(linked.map((row) => row.atiCacheId).filter((id): id is string => Boolean(id)))
       // The old protocol identifies a candidate with a bare string. A collision
       // must be checked against *all* tenant orders, not merely the chosen page.
-      const matchingOrders: Array<{ id: string }> = source === "both" ? await prisma.order.findMany({
-        where: { ...scopedWhere(organisationId), id: { in: page.map((row) => row.atiLoadId) } },
-        select: { id: true },
-      }) : []
+      const matchingOrders: Array<{ id: string }> =
+        source === "both"
+          ? await prisma.order.findMany({
+              where: { ...scopedWhere(organisationId), id: { in: page.map((row) => row.atiLoadId) } },
+              select: { id: true },
+            })
+          : []
       const collisions = new Set(matchingOrders.map((row) => row.id))
       for (const row of page) {
         if (excluded.has(row.atiLoadId) || row.status !== "new") continue
@@ -478,18 +560,36 @@ async function loadPool(
           continue
         }
         if (collisions.has(row.atiLoadId)) {
-          skipped.push({ id: row.atiLoadId, problems: ["неоднозначный идентификатор груза и заказа — требуется уточнение"] })
+          skipped.push({
+            id: row.atiLoadId,
+            problems: ["неоднозначный идентификатор груза и заказа — требуется уточнение"],
+          })
           continue
         }
-        const decision = preliminaryCache({ id: row.id, atiLoadId: row.atiLoadId, status: row.status,
-          loadingDate: row.loadingDate, scannedAt: row.scannedAt, expiresAt: row.expiresAt }, availabilityNow,
-          { sourceStatus: "unknown" })
+        const decision = preliminaryCache(
+          {
+            id: row.id,
+            atiLoadId: row.atiLoadId,
+            status: row.status,
+            loadingDate: row.loadingDate,
+            scannedAt: row.scannedAt,
+            expiresAt: row.expiresAt,
+          },
+          availabilityNow,
+          { sourceStatus: "unknown" }
+        )
         const retention = decision.assessment.retention
         if (!decision.canCalculate || retention !== "VALID") {
-          const reason = decision.state === "REQUIRES_REFRESH" ? "срок хранения кеша истёк — требуется обновление" :
-            retention === "AT_BOUNDARY" ? "срок хранения кеша на границе — требуется проверка" :
-            retention === "UNKNOWN" ? "срок хранения кеша неизвестен — требуется обновление" :
-            decision.state === "INVALID" ? "некорректные данные доступности груза" : "груз исключён по состоянию доступности"
+          const reason =
+            decision.state === "REQUIRES_REFRESH"
+              ? "срок хранения кеша истёк — требуется обновление"
+              : retention === "AT_BOUNDARY"
+                ? "срок хранения кеша на границе — требуется проверка"
+                : retention === "UNKNOWN"
+                  ? "срок хранения кеша неизвестен — требуется обновление"
+                  : decision.state === "INVALID"
+                    ? "некорректные данные доступности груза"
+                    : "груз исключён по состоянию доступности"
           skipped.push({ id: row.atiLoadId, problems: [reason] })
           continue
         }
@@ -498,7 +598,10 @@ async function loadPool(
       }
       if (atiRows.length >= 400 || page.length < take) break
       const last = page[page.length - 1]
-      if (!(last.scannedAt instanceof Date) || !Number.isFinite(last.scannedAt.getTime())) { incomplete = true; break }
+      if (!(last.scannedAt instanceof Date) || !Number.isFinite(last.scannedAt.getTime())) {
+        incomplete = true
+        break
+      }
       cursor = { scannedAt: last.scannedAt, id: last.id }
       if (scanned >= SCAN_BUDGET) incomplete = true
     }
@@ -511,8 +614,12 @@ async function loadPool(
         select: { atiLoadId: true, expiresAt: true },
       })
       for (const row of stale) {
-        if (excluded.has(row.atiLoadId) || !row.expiresAt || row.expiresAt.getTime() > availabilityNow.getTime()) continue
-        skipped.push({ id: row.atiLoadId, problems: ["срок хранения кеша истёк или на границе — требуется обновление"] })
+        if (excluded.has(row.atiLoadId) || !row.expiresAt || row.expiresAt.getTime() > availabilityNow.getTime())
+          continue
+        skipped.push({
+          id: row.atiLoadId,
+          problems: ["срок хранения кеша истёк или на границе — требуется обновление"],
+        })
       }
     }
   }
@@ -524,32 +631,98 @@ async function loadPool(
       const take = Math.min(PAGE_SIZE, SCAN_BUDGET - scanned)
       const page: typeof orderRows = await prisma.order.findMany({
         where: {
-          ...scopedWhere(organisationId), archivedAt: null, routeId: null,
-          assignedDriverId: null, assignedVehicleId: null,
-          ...((selectedIds || excluded.size) ? { id: {
-            ...(selectedIds ? { in: selectedIds } : {}), ...(excluded.size ? { notIn: [...excluded] } : {}),
-          } } : {}),
-          status: { in: ["search", "negotiation", "agreed", "new", "processing", "needs_clarification", "proposed", "confirmed"], notIn: ["delivered", "cancelled", "rejected", "expired", "completed", "in_route", "documents", "assigned", "control", "loading", "unloading", "in_transit"] },
-          ...(cursor ? { OR: [
-            { createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-          ] } : {}),
+          ...scopedWhere(organisationId),
+          archivedAt: null,
+          routeId: null,
+          assignedDriverId: null,
+          assignedVehicleId: null,
+          ...(selectedIds || excluded.size
+            ? {
+                id: {
+                  ...(selectedIds ? { in: selectedIds } : {}),
+                  ...(excluded.size ? { notIn: [...excluded] } : {}),
+                },
+              }
+            : {}),
+          status: {
+            in: [
+              "search",
+              "negotiation",
+              "agreed",
+              "new",
+              "processing",
+              "needs_clarification",
+              "proposed",
+              "confirmed",
+            ],
+            notIn: [
+              "delivered",
+              "cancelled",
+              "rejected",
+              "expired",
+              "completed",
+              "in_route",
+              "documents",
+              "assigned",
+              "control",
+              "loading",
+              "unloading",
+              "in_transit",
+            ],
+          },
+          ...(cursor
+            ? { OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] }
+            : {}),
         },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take,
         select: {
-          id: true, source: true, createdAt: true, atiCacheId: true, clientId: true, clientName: true, clientContact: true, status: true,
-          organizationId: true, routeFrom: true, routeTo: true, distance: true, weight: true, volume: true,
-          price: true, agreedPrice: true, priceStatus: true, loadingType: true, deadline: true,
+          id: true,
+          source: true,
+          createdAt: true,
+          atiCacheId: true,
+          clientId: true,
+          clientName: true,
+          clientContact: true,
+          status: true,
+          organizationId: true,
+          routeFrom: true,
+          routeTo: true,
+          distance: true,
+          weight: true,
+          volume: true,
+          price: true,
+          agreedPrice: true,
+          priceStatus: true,
+          loadingType: true,
+          deadline: true,
         },
       })
       if (page.length === 0) break
       scanned += page.length
-      const matchingCaches: Array<{ atiLoadId: string }> = source === "both" ? await prisma.atiCache.findMany({
-        where: { ...scopedWhere(organisationId), atiLoadId: { in: page.map((row) => row.id) } },
-        select: { atiLoadId: true },
-      }) : []
+      const matchingCaches: Array<{ atiLoadId: string }> =
+        source === "both"
+          ? await prisma.atiCache.findMany({
+              where: { ...scopedWhere(organisationId), atiLoadId: { in: page.map((row) => row.id) } },
+              select: { atiLoadId: true },
+            })
+          : []
       const collisions = new Set(matchingCaches.map((row) => row.atiLoadId))
       for (const row of page) {
-        if (excluded.has(row.id) || !["search", "negotiation", "agreed", "new", "processing", "needs_clarification", "proposed", "confirmed"].includes(row.status)) continue
+        if (
+          excluded.has(row.id) ||
+          ![
+            "search",
+            "negotiation",
+            "agreed",
+            "new",
+            "processing",
+            "needs_clarification",
+            "proposed",
+            "confirmed",
+          ].includes(row.status)
+        )
+          continue
         if (collisions.has(row.id)) {
           skipped.push({ id: row.id, problems: ["неоднозначный идентификатор груза и заказа — требуется уточнение"] })
           continue
@@ -559,7 +732,10 @@ async function loadPool(
       }
       if (orderRows.length >= 200 || page.length < take) break
       const last = page[page.length - 1]
-      if (!(last.createdAt instanceof Date) || !Number.isFinite(last.createdAt.getTime())) { incomplete = true; break }
+      if (!(last.createdAt instanceof Date) || !Number.isFinite(last.createdAt.getTime())) {
+        incomplete = true
+        break
+      }
       cursor = { createdAt: last.createdAt, id: last.id }
       if (scanned >= SCAN_BUDGET) incomplete = true
     }
@@ -585,8 +761,12 @@ async function loadPool(
       atiRows.filter((row) => phones.has(row.atiLoadId)).length -
       orderRows.filter((row) => phones.has(row.id)).length
     : 0
-  const withoutPhoneIds = contactableOnly ? [...atiRows.filter(row => !phones.has(row.atiLoadId)).map(row=>row.atiLoadId),
-    ...orderRows.filter(row => !phones.has(row.id)).map(row=>row.id)] : []
+  const withoutPhoneIds = contactableOnly
+    ? [
+        ...atiRows.filter((row) => !phones.has(row.atiLoadId)).map((row) => row.atiLoadId),
+        ...orderRows.filter((row) => !phones.has(row.id)).map((row) => row.id),
+      ]
+    : []
   if (contactableOnly) {
     atiRows = atiRows.filter((row) => phones.has(row.atiLoadId))
     orderRows = orderRows.filter((row) => phones.has(row.id))
@@ -639,15 +819,36 @@ async function loadPool(
       built.order.availabilityExpiresAt = row.expiresAt
       orders.push(built.order)
       identities.set(built.order.id, { identity: { kind: "cache", internalId: row.id }, expiresAt: row.expiresAt })
-      if(row.scannedAt instanceof Date && Number.isFinite(row.scannedAt.getTime())) observedAtById.set(built.order.id,row.scannedAt)
-      const snapshot = discovery?.observations.find(item => item.externalId === row.atiLoadId)
-      if (snapshot) discoveredLoads.push({ id: row.id, loadId: row.atiLoadId, organizationId: organisationId, availabilityOrigin: "external",
-        fromCity: row.routeFrom, toCity: row.routeTo, fromPoint: specific.pickup?.point ?? null, toPoint: specific.delivery?.point ?? null,
-        weightKg: row.weight, volumeM3: row.volume, cargoType: snapshot.cargoType, truckType: row.truckType,
-        priceRub: row.price, priceStatus: rateStatus(built.order.rate),
-        priceWithNds: null, distanceKm: row.distance, firmName: null, firmUrl: null, contactPhone: null,
-        loadingDate: row.loadingDate?.toISOString() ?? null, scannedAt: row.scannedAt?.toISOString() ?? null,
-        expiresAt: row.expiresAt?.toISOString() ?? null, status: row.status, serverDiscovered: !(selectedIds ?? []).includes(row.atiLoadId) })
+      if (row.scannedAt instanceof Date && Number.isFinite(row.scannedAt.getTime()))
+        observedAtById.set(built.order.id, row.scannedAt)
+      const snapshot = discovery?.observations.find((item) => item.externalId === row.atiLoadId)
+      if (snapshot)
+        discoveredLoads.push({
+          id: row.id,
+          loadId: row.atiLoadId,
+          organizationId: organisationId,
+          availabilityOrigin: "external",
+          fromCity: row.routeFrom,
+          toCity: row.routeTo,
+          fromPoint: specific.pickup?.point ?? null,
+          toPoint: specific.delivery?.point ?? null,
+          weightKg: row.weight,
+          volumeM3: row.volume,
+          cargoType: snapshot.cargoType,
+          truckType: row.truckType,
+          priceRub: row.price,
+          priceStatus: rateStatus(built.order.rate),
+          priceWithNds: null,
+          distanceKm: row.distance,
+          firmName: null,
+          firmUrl: null,
+          contactPhone: null,
+          loadingDate: row.loadingDate?.toISOString() ?? null,
+          scannedAt: row.scannedAt?.toISOString() ?? null,
+          expiresAt: row.expiresAt?.toISOString() ?? null,
+          status: row.status,
+          serverDiscovered: !(selectedIds ?? []).includes(row.atiLoadId),
+        })
       if (specific.pickup || specific.delivery) atiPointOrderIds.push(built.order.id)
     } else problemsOf.push({ id: row.atiLoadId, problems: built.problems })
   }
@@ -672,7 +873,9 @@ async function loadPool(
 
   return {
     discoveredLoads,
-    ...(discovery ? { discovery: { read: discovery.read, initial: discovery.initial, continuation: discovery.continuation } } : {}),
+    ...(discovery
+      ? { discovery: { read: discovery.read, initial: discovery.initial, continuation: discovery.continuation } }
+      : {}),
     contactPhones: [...phones].map(([id, phone]) => ({ id, phone })),
     withoutPhone,
     withoutPhoneIds,
@@ -802,24 +1005,33 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   if (typeof input.organisationId !== "string" || input.organisationId.trim().length === 0) {
     throw new Error("Для расчёта маршрута необходима организация")
   }
-  if (input.candidateScope !== undefined && input.candidateScope !== "SELECTED_ONLY" && input.candidateScope !== "ORG_CACHE_DISCOVERY") {
+  if (
+    input.candidateScope !== undefined &&
+    input.candidateScope !== "SELECTED_ONLY" &&
+    input.candidateScope !== "ORG_CACHE_DISCOVERY"
+  ) {
     throw new Error("Расширенный поиск по кешу недоступен: область доступа не подтверждена")
   }
   if (input.candidateScope !== undefined && input.selectedIds === undefined) {
     throw new Error("Для выбранной области необходим список грузов")
   }
-  if (input.selectedIds !== undefined && (
-    !Array.isArray(input.selectedIds) ||
-    !input.selectedIds.every((id) => typeof id === "string" && id.trim().length > 0)
-  )) {
+  if (
+    input.selectedIds !== undefined &&
+    (!Array.isArray(input.selectedIds) ||
+      !input.selectedIds.every((id) => typeof id === "string" && id.trim().length > 0))
+  ) {
     throw new Error("Некорректный список грузов")
   }
   const startedAt = Date.now()
   const now = input.now ?? new Date()
   const horizonHours = input.horizonHours ?? 72
   const source = input.source ?? "both"
-  if (input.candidateScope === "ORG_CACHE_DISCOVERY" && (source !== "both" || input.contactableOnly)) throw new DiscoveryError("candidate_scope_unsupported")
-  const discoveryScope = input.candidateScope === "ORG_CACHE_DISCOVERY" ? await requireDiscoveryScope(input.organisationId, new Date(startedAt)) : undefined
+  if (input.candidateScope === "ORG_CACHE_DISCOVERY" && (source !== "both" || input.contactableOnly))
+    throw new DiscoveryError("candidate_scope_unsupported")
+  const discoveryScope =
+    input.candidateScope === "ORG_CACHE_DISCOVERY"
+      ? await requireDiscoveryScope(input.organisationId, new Date(startedAt))
+      : undefined
 
   const settingsRowRaw = await prisma.fleetSettings.findFirst({
     where: { organizationId: input.organisationId },
@@ -860,36 +1072,74 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     input.detourKm ?? 150
   )
   // Manual data competes in the same selected pool and 120/200 cap; never supplies contacts.
-  const existingIds = new Set(pool.orders.map(order => order.id))
-  const manual = manualImportPool(input.manualImportLoads, input.organisationId, input.selectedIds, new Set(input.excludeIds ?? []), new Date(startedAt), input.contactableOnly === true, existingIds)
+  const existingIds = new Set(pool.orders.map((order) => order.id))
+  const manual = manualImportPool(
+    input.manualImportLoads,
+    input.organisationId,
+    input.selectedIds,
+    new Set(input.excludeIds ?? []),
+    new Date(startedAt),
+    input.contactableOnly === true,
+    existingIds
+  )
   if (input.contactableOnly && process.env.ROUTE_MANUAL_IMPORT === "1") {
     // Count only otherwise-valid imported rows; imported contacts are never trusted.
-    const noContactManual = manualImportPool(input.manualImportLoads, input.organisationId, input.selectedIds,
-      new Set(input.excludeIds ?? []), new Date(startedAt), false, existingIds)
-    pool.withoutPhoneIds.push(...noContactManual.map(order => order.id))
+    const noContactManual = manualImportPool(
+      input.manualImportLoads,
+      input.organisationId,
+      input.selectedIds,
+      new Set(input.excludeIds ?? []),
+      new Date(startedAt),
+      false,
+      existingIds
+    )
+    pool.withoutPhoneIds.push(...noContactManual.map((order) => order.id))
     pool.withoutPhone += noContactManual.length
   }
   // A collision is ambiguous under the existing bare-ID selection contract:
   // reject both rather than silently substituting a different source.
-  if (process.env.ROUTE_MANUAL_IMPORT === "1" && !input.contactableOnly && Array.isArray(input.manualImportLoads) && input.manualImportLoads.length <= 200 && input.selectedIds) {
+  if (
+    process.env.ROUTE_MANUAL_IMPORT === "1" &&
+    !input.contactableOnly &&
+    Array.isArray(input.manualImportLoads) &&
+    input.manualImportLoads.length <= 200 &&
+    input.selectedIds
+  ) {
     const selected = new Set(input.selectedIds)
-    const conflicts = new Set(input.manualImportLoads.flatMap((value: unknown) => {
-      if (!value || typeof value !== "object") return []
-      const x = value as { id?: unknown; source?: unknown; organizationId?: unknown }
-      return typeof x.id === "string" && x.source === "manual_import" && x.organizationId === input.organisationId && selected.has(x.id) && existingIds.has(x.id) ? [x.id] : []
-    }))
+    const conflicts = new Set(
+      input.manualImportLoads.flatMap((value: unknown) => {
+        if (!value || typeof value !== "object") return []
+        const x = value as { id?: unknown; source?: unknown; organizationId?: unknown }
+        return typeof x.id === "string" &&
+          x.source === "manual_import" &&
+          x.organizationId === input.organisationId &&
+          selected.has(x.id) &&
+          existingIds.has(x.id)
+          ? [x.id]
+          : []
+      })
+    )
     if (conflicts.size) {
-      pool.orders = pool.orders.filter(order => !conflicts.has(order.id))
-      for (const id of conflicts) { pool.identities.delete(id); pool.skipped.push({ id, problems: ["неоднозначный идентификатор источника — требуется уточнение"] }) }
+      pool.orders = pool.orders.filter((order) => !conflicts.has(order.id))
+      for (const id of conflicts) {
+        pool.identities.delete(id)
+        pool.skipped.push({ id, problems: ["неоднозначный идентификатор источника — требуется уточнение"] })
+      }
     }
   }
   pool.orders.push(...manual)
-  for (const order of manual) pool.identities.set(order.id, { identity:{kind:"manual_import",internalId:order.id}, expiresAt:order.availabilityExpiresAt ?? null })
+  for (const order of manual)
+    pool.identities.set(order.id, {
+      identity: { kind: "manual_import", internalId: order.id },
+      expiresAt: order.availabilityExpiresAt ?? null,
+    })
   if (process.env.ROUTE_RATE_ESTIMATE === "1" && Array.isArray(input.manualImportLoads)) {
     for (const order of manual) {
-      const source = input.manualImportLoads.find((value:unknown) => !!value && typeof value === "object" && (value as {id?:unknown}).id === order.id) as {scannedAt?:unknown} | undefined
-      const time=typeof source?.scannedAt === "string" ? new Date(source.scannedAt) : null
-      if(time && Number.isFinite(time.getTime())) pool.observedAtById.set(order.id,time)
+      const source = input.manualImportLoads.find(
+        (value: unknown) => !!value && typeof value === "object" && (value as { id?: unknown }).id === order.id
+      ) as { scannedAt?: unknown } | undefined
+      const time = typeof source?.scannedAt === "string" ? new Date(source.scannedAt) : null
+      if (time && Number.isFinite(time.getTime())) pool.observedAtById.set(order.id, time)
     }
   }
   let vehicles = base ? await loadVehicles(input.organisationId, base, settingsRow) : []
@@ -921,7 +1171,7 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   )
   // A pre-filtered discovery identity may also have a usable own/manual row.
   // Do not report it as excluded if that later source remained in the pool.
-  const beforeAccountingIds = pool.beforeAccountingIds.filter(id => !pool.orders.some(order => order.id === id))
+  const beforeAccountingIds = pool.beforeAccountingIds.filter((id) => !pool.orders.some((order) => order.id === id))
   const usableOrders = pool.orders
     .filter((order) => !excludeIds.has(order.id))
     .map((order) => {
@@ -930,7 +1180,16 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         ...order,
         ...(overrideIds.has(order.id) ? { bodyRequired: null } : {}),
         ...(amount !== undefined
-          ? { rate: { ...order.rate, amount, basis: "perTrip" as const, status: "CONFIRMED" as const, source: "user_entered" as const, estimate: null } }
+          ? {
+              rate: {
+                ...order.rate,
+                amount,
+                basis: "perTrip" as const,
+                status: "CONFIRMED" as const,
+                source: "user_entered" as const,
+                estimate: null,
+              },
+            }
           : {}),
       }
     })
@@ -940,22 +1199,40 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   // Identities come only from this tenant-scoped pool, never from the client.
   // Until the legacy cross-source identity contract is complete, require both
   // sources so the tenant-scoped collision checks have actually run.
-  const commercialCandidates: CommercialCandidate[] = input.commercialMode && source === "both"
-    ? usableOrders.flatMap((order) => {
-        const status = rateStatus(order.rate)
-        const entry = pool.identities.get(order.id)
-        return entry && (status === "ESTIMATED" || (order.rate.amount === 0 &&
-          (status === "UNKNOWN" || status === "NEGOTIATION_REQUIRED")))
-          ? [{ order, ...entry }] : []
-      }) : []
-  const unavailableCommercial = (reason: string): CommercialReport | undefined => input.commercialMode
-    ? { candidates: commercialCandidates.length, shortlisted: 0, checked: 0, attempts: 0, elapsedMs: 0,
-        incomplete: pool.incomplete || commercialCandidates.length > 24, reason,
-        available: commercialCandidates.filter((c) => c.identity.kind === "order" ||
-          (c.expiresAt !== null && c.expiresAt.getTime() > Date.now())).slice(0, 24)
-          .map((c) => ({ identity: c.identity, loadId: c.order.id, from: c.order.pickup.city, to: c.order.delivery.city })),
-        opportunities: [] }
-    : undefined
+  const commercialCandidates: CommercialCandidate[] =
+    input.commercialMode && source === "both"
+      ? usableOrders.flatMap((order) => {
+          const status = rateStatus(order.rate)
+          const entry = pool.identities.get(order.id)
+          return entry &&
+            (status === "ESTIMATED" ||
+              (order.rate.amount === 0 && (status === "UNKNOWN" || status === "NEGOTIATION_REQUIRED")))
+            ? [{ order, ...entry }]
+            : []
+        })
+      : []
+  const unavailableCommercial = (reason: string): CommercialReport | undefined =>
+    input.commercialMode
+      ? {
+          candidates: commercialCandidates.length,
+          shortlisted: 0,
+          checked: 0,
+          attempts: 0,
+          elapsedMs: 0,
+          incomplete: pool.incomplete || commercialCandidates.length > 24,
+          reason,
+          available: commercialCandidates
+            .filter((c) => c.identity.kind === "order" || (c.expiresAt !== null && c.expiresAt.getTime() > Date.now()))
+            .slice(0, 24)
+            .map((c) => ({
+              identity: c.identity,
+              loadId: c.order.id,
+              from: c.order.pickup.city,
+              to: c.order.delivery.city,
+            })),
+          opportunities: [],
+        }
+      : undefined
 
   const orderProblems = pool.skipped.flatMap((item) => item.problems)
   if (pool.missingCoordinates.length > 0) {
@@ -1008,10 +1285,22 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   }
 
   if (!check.ok || !base) {
-    return { contactPhones, readiness: check, plan: null,
-      reasons: emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
+    return {
+      contactPhones,
+      readiness: check,
+      plan: null,
+      reasons: emptyReasons({
+        beforeAccounting: beforeAccountingIds,
+        withoutContact: pool.withoutPhoneIds,
+        skipped: pool.skipped,
+        rejected: [],
+        incomplete: true,
+      }),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
-      ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}) }
+      ...(input.commercialMode
+        ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") }
+        : {}),
+    }
   }
 
   const baseSettings = settingsFromOrg(settingsRow)
@@ -1025,9 +1314,17 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         blockers: [...check.blockers, "До указанного срока не хватает даже времени на подготовку машины."],
       },
       plan: null,
-      reasons: emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,rejected:[],incomplete:true}),
+      reasons: emptyReasons({
+        beforeAccounting: beforeAccountingIds,
+        withoutContact: pool.withoutPhoneIds,
+        skipped: pool.skipped,
+        rejected: [],
+        incomplete: true,
+      }),
       summary: { ...summary, elapsedMs: Date.now() - startedAt },
-      ...(input.commercialMode ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") } : {}),
+      ...(input.commercialMode
+        ? { commercial: unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.") }
+        : {}),
     }
   }
   const settings = {
@@ -1046,15 +1343,23 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   const commercialSeeds = new Map<string, CommercialSeedResults>()
   const planInput: PlanInput = {
     ...(process.env.ROUTE_LABOUR_ENFORCE === "1" ? { labourEnforce: true } : {}),
-    ...(input.commercialMode && source === "both" ? {
-      commercialSeedCandidates: commercialCandidates,
-      commercialAvailabilityNow: () => Date.now(),
-      onCommercialSeedResults: (vehicleId:string, result:CommercialSeedResults) => { commercialSeeds.set(vehicleId,result) },
-    } : {}),
-    ...(input.commercialMode || input.onRecalcDistanceReady ? { onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
-      if (input.commercialMode) commercialDistances.set(vehicleId, distance)
-      input.onRecalcDistanceReady?.(vehicleId, distance)
-    } } : {}),
+    ...(input.commercialMode && source === "both"
+      ? {
+          commercialSeedCandidates: commercialCandidates,
+          commercialAvailabilityNow: () => Date.now(),
+          onCommercialSeedResults: (vehicleId: string, result: CommercialSeedResults) => {
+            commercialSeeds.set(vehicleId, result)
+          },
+        }
+      : {}),
+    ...(input.commercialMode || input.onRecalcDistanceReady
+      ? {
+          onDistanceReady: (vehicleId: string, distance: DistanceEngine) => {
+            if (input.commercialMode) commercialDistances.set(vehicleId, distance)
+            input.onRecalcDistanceReady?.(vehicleId, distance)
+          },
+        }
+      : {}),
     orders: [...ordersWithPrices]
       .sort((a, b) => Number(keepIds.has(b.id)) - Number(keepIds.has(a.id)))
       .slice(0, input.poolLimit ?? 120),
@@ -1120,9 +1425,10 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   // finished. Never treat reconstruction as a legal or scheduling verdict.
   if (process.env.ROUTE_LABOUR_ADVISORY === "1") {
     for (const item of plan.perVehicle) {
-      const zone = vehicles.find(vehicle => vehicle.id === item.vehicleId)?.homeBase.timeZone ?? "UTC"
+      const zone = vehicles.find((vehicle) => vehicle.id === item.vehicleId)?.homeBase.timeZone ?? "UTC"
       for (const variant of item.variants) variant.advisory = labourAdvisory(variant, settings, zone)
-      if (item.recommended && !item.recommended.advisory) item.recommended.advisory = labourAdvisory(item.recommended, settings, zone)
+      if (item.recommended && !item.recommended.advisory)
+        item.recommended.advisory = labourAdvisory(item.recommended, settings, zone)
     }
   }
 
@@ -1172,31 +1478,53 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
     try {
       const chosen = plan.perVehicle.find((item) => item.recommended)
       const chosenVehicle = vehicles.find((vehicle) => vehicle.id === chosen?.vehicleId)
-      commercial = source !== "both" ? unavailableCommercial("Для безопасной проверки идентичности нужны оба источника.")
-        : chosenVehicle ? commercialOpportunities({ base: chosen?.recommended ?? null, orders: usableOrders,
-            candidates: commercialCandidates, vehicle: chosenVehicle, settings, regions, now,
-            distance: commercialDistances.get(chosenVehicle.id), availabilityNow: () => Date.now(),
-            seedPlans: commercialSeeds.get(chosenVehicle.id)?.plans })
-          : unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.")
+      commercial =
+        source !== "both"
+          ? unavailableCommercial("Для безопасной проверки идентичности нужны оба источника.")
+          : chosenVehicle
+            ? commercialOpportunities({
+                base: chosen?.recommended ?? null,
+                orders: usableOrders,
+                candidates: commercialCandidates,
+                vehicle: chosenVehicle,
+                settings,
+                regions,
+                now,
+                distance: commercialDistances.get(chosenVehicle.id),
+                availabilityNow: () => Date.now(),
+                seedPlans: commercialSeeds.get(chosenVehicle.id)?.plans,
+              })
+            : unavailableCommercial("Нет допустимого базового маршрута: сравнение невозможно.")
       if (commercial && process.env.ROUTE_RATE_ESTIMATE === "1") {
-        const samples: RateSample[] = pool.orders.flatMap(order => {
-          const source=pool.identities.get(order.id)?.identity.kind, observedAt=pool.observedAtById.get(order.id)
-          return observedAt && (source === "cache" || source === "manual_import") ? [{order,observedAt,source}] : []
+        const samples: RateSample[] = pool.orders.flatMap((order) => {
+          const source = pool.identities.get(order.id)?.identity.kind,
+            observedAt = pool.observedAtById.get(order.id)
+          return observedAt && (source === "cache" || source === "manual_import") ? [{ order, observedAt, source }] : []
         })
-        const byId=new Map(usableOrders.map(order=>[order.id,order]))
-        commercial.opportunities = commercial.opportunities.map(item => {
-          const target=byId.get(item.loadId)
+        const byId = new Map(usableOrders.map((order) => [order.id, order]))
+        commercial.opportunities = commercial.opportunities.map((item) => {
+          const target = byId.get(item.loadId)
           return target && ["UNKNOWN", "NEGOTIATION_REQUIRED"].includes(rateStatus(target.rate))
-            ? {...item,rateEstimate:estimateRate(target,samples,new Date(startedAt))} : item
+            ? { ...item, rateEstimate: estimateRate(target, samples, new Date(startedAt)) }
+            : item
         })
       }
       if (commercial) {
         const seedResult = chosenVehicle ? commercialSeeds.get(chosenVehicle.id) : undefined
-        if (seedResult) commercial.seedBudget = { ordinaryByPass:seedResult.ordinaryByPass, seedUsed:seedResult.seedUsed,
-          totalPerPass:seedResult.totalPerPass, selected:seedResult.selected, checked:seedResult.checked,
-          consolidatedOrdinaryByPass:seedResult.consolidatedOrdinaryByPass, consolidatedSeedUsed:seedResult.consolidatedSeedUsed,
-          seedCap:seedResult.seedCap,consolidatedSeedCap:seedResult.consolidatedSeedCap,consolidatedTotalPerPass:seedResult.consolidatedTotalPerPass,
-          ...(seedResult.commercialSeedsSkipped ? {commercialSeedsSkipped:seedResult.commercialSeedsSkipped} : {}) }
+        if (seedResult)
+          commercial.seedBudget = {
+            ordinaryByPass: seedResult.ordinaryByPass,
+            seedUsed: seedResult.seedUsed,
+            totalPerPass: seedResult.totalPerPass,
+            selected: seedResult.selected,
+            checked: seedResult.checked,
+            consolidatedOrdinaryByPass: seedResult.consolidatedOrdinaryByPass,
+            consolidatedSeedUsed: seedResult.consolidatedSeedUsed,
+            seedCap: seedResult.seedCap,
+            consolidatedSeedCap: seedResult.consolidatedSeedCap,
+            consolidatedTotalPerPass: seedResult.consolidatedTotalPerPass,
+            ...(seedResult.commercialSeedsSkipped ? { commercialSeedsSkipped: seedResult.commercialSeedsSkipped } : {}),
+          }
         if (seedResult?.commercialSeedsSkipped?.length) {
           commercial.incomplete = true
           commercial.reason = "Бюджет исчерпан обычным поиском; часть коммерческих затравок не проверена."
@@ -1204,7 +1532,10 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
         if (seedResult?.seedFailed) {
           commercial.incomplete = true
           commercial.reason = "Часть коммерческих вариантов не удалось проверить; основной маршрут сохранён."
-          commercial.commercialSeedError = {code:'commercial_seed_failed',message:'Не удалось проверить коммерческие затравки.'}
+          commercial.commercialSeedError = {
+            code: "commercial_seed_failed",
+            message: "Не удалось проверить коммерческие затравки.",
+          }
         }
         commercial.baseElapsedMs = Math.round(baseElapsedMs * 10) / 10
         if (pool.incomplete || (input.selectedIds?.length ?? 0) >= 200) commercial.incomplete = true
@@ -1217,24 +1548,78 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
   summary.elapsedMs = Date.now() - startedAt
   if (discoveryScope) {
     const current = await requireDiscoveryScope(input.organisationId, new Date())
-    if (current.generation !== discoveryScope.generation || current.scopeId !== discoveryScope.scopeId) throw new DiscoveryError("candidate_scope_changed")
+    if (current.generation !== discoveryScope.generation || current.scopeId !== discoveryScope.scopeId)
+      throw new DiscoveryError("candidate_scope_changed")
   }
-  const visibleIds = new Set(plan.perVehicle.flatMap(item => [item.recommended, ...item.variants.slice(0, 3)].flatMap(variant => variant?.orderIds ?? [])))
-  const actions = process.env.ROUTE_LOGIST_ACTIONS === "1" ? plan.perVehicle.flatMap(item => {
-    const visible = [item.recommended, ...item.variants.slice(0,3)].filter((p): p is RoutePlan => !!p)
-    const unique = [...new Map(visible.map(p => [p.id,p])).values()]
-    return unique.flatMap(chosen => logistActions({plan:chosen, alternatives:item.variants, orders:usableOrders,
-      agreedIds:[...keepIds], confirmedPickupIds:input.confirmedPickupIds, contactableIds:pool.contactPhones.map(value=>value.id),
-      unpricedIds:[...new Set([...summary.unpriced.map(value=>value.id),...(commercial?.available.map(value=>value.loadId) ?? [])])], rejectedIds:item.rejected.map(value=>value.orderId), now}))
-  }) : undefined
-  const noPlan = !plan.perVehicle.some(item => item.variants.length > 0)
-  const reasons = noPlan ? emptyReasons({beforeAccounting:beforeAccountingIds,withoutContact:pool.withoutPhoneIds,skipped:pool.skipped,
-    rejected:plan.perVehicle.flatMap(item => [...item.rejected,...item.unpriced.map(x=>({orderId:x.orderId,reason:x.reason}))]), incomplete:true}) : undefined
-  const economicStrategies = Object.fromEntries(vehicles.map(vehicle => [vehicle.id,
-    serverEconomicStrategy(vehicle.cost, settings.minContributionPerKm,
-      input.allowOneWay === undefined ? "умолчание сервера" : "выбор логиста (allowOneWay)",
-      vehicle.strategySources ?? {operating:"источник неизвестен",fuel:"источник неизвестен",driver:"источник неизвестен"})]))
-  return { contactPhones, readiness: check, plan, summary, economicStrategies, ...(reasons ? {reasons} : {}), ...(actions ? {actions} : {}), ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter(load => visibleIds.has(load.loadId)) } : {}), ...(commercial ? { commercial } : {}) }
+  const visibleIds = new Set(
+    plan.perVehicle.flatMap((item) =>
+      [item.recommended, ...item.variants.slice(0, 3)].flatMap((variant) => variant?.orderIds ?? [])
+    )
+  )
+  const actions =
+    process.env.ROUTE_LOGIST_ACTIONS === "1"
+      ? plan.perVehicle.flatMap((item) => {
+          const visible = [item.recommended, ...item.variants.slice(0, 3)].filter((p): p is RoutePlan => !!p)
+          const unique = [...new Map(visible.map((p) => [p.id, p])).values()]
+          return unique.flatMap((chosen) =>
+            logistActions({
+              plan: chosen,
+              alternatives: item.variants,
+              orders: usableOrders,
+              agreedIds: [...keepIds],
+              confirmedPickupIds: input.confirmedPickupIds,
+              contactableIds: pool.contactPhones.map((value) => value.id),
+              unpricedIds: [
+                ...new Set([
+                  ...summary.unpriced.map((value) => value.id),
+                  ...(commercial?.available.map((value) => value.loadId) ?? []),
+                ]),
+              ],
+              rejectedIds: item.rejected.map((value) => value.orderId),
+              now,
+            })
+          )
+        })
+      : undefined
+  const noPlan = !plan.perVehicle.some((item) => item.variants.length > 0)
+  const reasons = noPlan
+    ? emptyReasons({
+        beforeAccounting: beforeAccountingIds,
+        withoutContact: pool.withoutPhoneIds,
+        skipped: pool.skipped,
+        rejected: plan.perVehicle.flatMap((item) => [
+          ...item.rejected,
+          ...item.unpriced.map((x) => ({ orderId: x.orderId, reason: x.reason })),
+        ]),
+        incomplete: true,
+      })
+    : undefined
+  const economicStrategies = Object.fromEntries(
+    vehicles.map((vehicle) => [
+      vehicle.id,
+      serverEconomicStrategy(
+        vehicle.cost,
+        settings.minContributionPerKm,
+        input.allowOneWay === undefined ? "умолчание сервера" : "выбор логиста (allowOneWay)",
+        vehicle.strategySources ?? {
+          operating: "источник неизвестен",
+          fuel: "источник неизвестен",
+          driver: "источник неизвестен",
+        }
+      ),
+    ])
+  )
+  return {
+    contactPhones,
+    readiness: check,
+    plan,
+    summary,
+    economicStrategies,
+    ...(reasons ? { reasons } : {}),
+    ...(actions ? { actions } : {}),
+    ...(discoveryScope ? { discoveredLoads: pool.discoveredLoads.filter((load) => visibleIds.has(load.loadId)) } : {}),
+    ...(commercial ? { commercial } : {}),
+  }
 }
 
 /** Tenant-scoped snapshot reconstructed using the exact ordinary service pool
@@ -1242,8 +1627,15 @@ export async function planForOrganisation(input: OptimizerInput): Promise<Optimi
 export async function loadRecalculationSnapshot(input: OptimizerInput) {
   let prepared: PlanInput | undefined
   const distances = new Map<string, DistanceEngine>()
-  await planForOrganisation({ ...input, commercialMode:false,
-    onPreparedPlanInput: value => { prepared = value },
-    onRecalcDistanceReady: (id, distance) => { distances.set(id, distance.forkLocal()) } })
+  await planForOrganisation({
+    ...input,
+    commercialMode: false,
+    onPreparedPlanInput: (value) => {
+      prepared = value
+    },
+    onRecalcDistanceReady: (id, distance) => {
+      distances.set(id, distance.forkLocal())
+    },
+  })
   return prepared ? { input: prepared, distances } : null
 }

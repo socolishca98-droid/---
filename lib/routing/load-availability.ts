@@ -17,16 +17,15 @@ export type Origin = "external" | "own" | "unknown"
 export type Source = "ati_boards" | "ati_exchange" | "cargomart" | "other" | "unknown"
 export type SourceStatus = "active" | "withdrawn" | "unknown" | "not_applicable"
 export type LocalStatus = "allowed" | "rejected" | "excluded" | "used" | "imported" | "expired" | "unknown"
-export type Retention =
-  | { kind: "deadline"; expiresAt: Instant }
-  | { kind: "unknown" }
-  | { kind: "not_applicable" }
+export type Retention = { kind: "deadline"; expiresAt: Instant } | { kind: "unknown" } | { kind: "not_applicable" }
 export interface AvailabilityInput {
   origin: Origin
   /** Untrusted identity metadata only: never proof of tenant access. */
   identity?: { cacheId?: string; externalId?: string; orderId?: string }
   /** Independently established contradictory evidence; never use a more permissive interpretation. */
-  conflicts?: Array<"ORIGIN_CONFLICT" | "SOURCE_CONFLICT" | "IDENTITY_CONFLICT" | "RETENTION_CONFLICT" | "RETENTION_EVIDENCE_INVALID">
+  conflicts?: Array<
+    "ORIGIN_CONFLICT" | "SOURCE_CONFLICT" | "IDENTITY_CONFLICT" | "RETENTION_CONFLICT" | "RETENTION_EVIDENCE_INVALID"
+  >
   /** Missing relation is uncertainty, not proof of a conflicting version. */
   uncertainties?: Array<"EVIDENCE_RELATION_UNKNOWN" | "RETENTION_EVIDENCE_UNVERIFIED">
   source?: Source
@@ -49,25 +48,70 @@ export interface AvailabilityContext {
 export type WindowState = "NOT_STARTED" | "ACTIVE" | "EXPIRED" | "OPEN_ENDED" | "UNKNOWN" | "INVALID"
 export type Freshness = "FRESH" | "STALE" | "UNKNOWN" | "FUTURE" | "INVALID" | "NOT_APPLICABLE"
 export type RetentionState = "VALID" | "AT_BOUNDARY" | "EXPIRED" | "UNKNOWN" | "INVALID" | "NOT_APPLICABLE"
-export type AttachmentState = "NOT_EVALUATED" | "BEFORE_START" | "WITHIN" | "AT_END" | "LATE" | "AFTER_HORIZON" | "UNKNOWN" | "INVALID"
+export type AttachmentState =
+  "NOT_EVALUATED" | "BEFORE_START" | "WITHIN" | "AT_END" | "LATE" | "AFTER_HORIZON" | "UNKNOWN" | "INVALID"
 export type Category = "ELIGIBLE" | "REVIEW_REQUIRED" | "RECHECK_REQUIRED" | "INVALID" | "EXCLUDED"
 export type Reason =
-  | "CONTEXT_INVALID" | "INPUT_INVALID" | "ORIGIN_UNKNOWN" | "SOURCE_UNKNOWN" | "ORIGIN_CONFLICT" | "SOURCE_CONFLICT" | "IDENTITY_CONFLICT"
-  | "RETENTION_CONFLICT" | "RETENTION_EVIDENCE_UNVERIFIED" | "RETENTION_EVIDENCE_INVALID" | "EVIDENCE_RELATION_UNKNOWN"
-  | "PICKUP_START_UNKNOWN" | "PICKUP_END_UNKNOWN" | "PICKUP_START_PASSED"
-  | "PICKUP_WINDOW_NOT_STARTED" | "PICKUP_WINDOW_ACTIVE" | "PICKUP_WINDOW_EXPIRED"
-  | "PICKUP_WINDOW_INVALID" | "PICKUP_DATE_INVALID" | "PICKUP_AFTER_HORIZON"
-  | "DATE_PRECISION_UNKNOWN" | "CALENDAR_DATE_UNRESOLVED" | "LOCAL_TIME_UNRESOLVED"
-  | "SOURCE_TIMEZONE_UNKNOWN" | "SOURCE_TIMEZONE_INVALID"
-  | "ARRIVAL_BEFORE_PICKUP_START" | "ARRIVAL_AT_PICKUP_END" | "ARRIVAL_AFTER_PICKUP_END"
-  | "ARRIVAL_BEFORE_NOW" | "ARRIVAL_AFTER_HORIZON" | "ARRIVAL_INVALID"
-  | "OBSERVATION_TIME_UNKNOWN" | "OBSERVATION_TIME_INVALID" | "OBSERVATION_IN_FUTURE"
-  | "OBSERVATION_POLICY_UNKNOWN" | "OBSERVATION_POLICY_INVALID" | "OBSERVATION_RELIABILITY_UNKNOWN"
-  | "OBSERVATION_STALE" | "RETENTION_UNKNOWN" | "RETENTION_INVALID" | "RETENTION_AT_BOUNDARY"
-  | "RETENTION_EXPIRED" | "RETENTION_OBSERVATION_CONFLICT"
-  | "SOURCE_STATUS_UNKNOWN" | "SOURCE_WITHDRAWN" | "LOCAL_REJECTED" | "LOCAL_EXCLUDED"
-  | "LOCAL_ALREADY_USED" | "LOCAL_IMPORTED" | "LOCAL_EXPIRED" | "LOCAL_STATUS_UNKNOWN"
-export type Clarification = "PICKUP_WINDOW" | "TIME_PRECISION" | "TIMEZONE" | "OBSERVATION" | "RETENTION" | "SOURCE_STATUS" | "LOCAL_STATUS" | "INPUT"
+  | "CONTEXT_INVALID"
+  | "INPUT_INVALID"
+  | "ORIGIN_UNKNOWN"
+  | "SOURCE_UNKNOWN"
+  | "ORIGIN_CONFLICT"
+  | "SOURCE_CONFLICT"
+  | "IDENTITY_CONFLICT"
+  | "RETENTION_CONFLICT"
+  | "RETENTION_EVIDENCE_UNVERIFIED"
+  | "RETENTION_EVIDENCE_INVALID"
+  | "EVIDENCE_RELATION_UNKNOWN"
+  | "PICKUP_START_UNKNOWN"
+  | "PICKUP_END_UNKNOWN"
+  | "PICKUP_START_PASSED"
+  | "PICKUP_WINDOW_NOT_STARTED"
+  | "PICKUP_WINDOW_ACTIVE"
+  | "PICKUP_WINDOW_EXPIRED"
+  | "PICKUP_WINDOW_INVALID"
+  | "PICKUP_DATE_INVALID"
+  | "PICKUP_AFTER_HORIZON"
+  | "DATE_PRECISION_UNKNOWN"
+  | "CALENDAR_DATE_UNRESOLVED"
+  | "LOCAL_TIME_UNRESOLVED"
+  | "SOURCE_TIMEZONE_UNKNOWN"
+  | "SOURCE_TIMEZONE_INVALID"
+  | "ARRIVAL_BEFORE_PICKUP_START"
+  | "ARRIVAL_AT_PICKUP_END"
+  | "ARRIVAL_AFTER_PICKUP_END"
+  | "ARRIVAL_BEFORE_NOW"
+  | "ARRIVAL_AFTER_HORIZON"
+  | "ARRIVAL_INVALID"
+  | "OBSERVATION_TIME_UNKNOWN"
+  | "OBSERVATION_TIME_INVALID"
+  | "OBSERVATION_IN_FUTURE"
+  | "OBSERVATION_POLICY_UNKNOWN"
+  | "OBSERVATION_POLICY_INVALID"
+  | "OBSERVATION_RELIABILITY_UNKNOWN"
+  | "OBSERVATION_STALE"
+  | "RETENTION_UNKNOWN"
+  | "RETENTION_INVALID"
+  | "RETENTION_AT_BOUNDARY"
+  | "RETENTION_EXPIRED"
+  | "RETENTION_OBSERVATION_CONFLICT"
+  | "SOURCE_STATUS_UNKNOWN"
+  | "SOURCE_WITHDRAWN"
+  | "LOCAL_REJECTED"
+  | "LOCAL_EXCLUDED"
+  | "LOCAL_ALREADY_USED"
+  | "LOCAL_IMPORTED"
+  | "LOCAL_EXPIRED"
+  | "LOCAL_STATUS_UNKNOWN"
+export type Clarification =
+  | "PICKUP_WINDOW"
+  | "TIME_PRECISION"
+  | "TIMEZONE"
+  | "OBSERVATION"
+  | "RETENTION"
+  | "SOURCE_STATUS"
+  | "LOCAL_STATUS"
+  | "INPUT"
 export interface AvailabilityResult {
   window: WindowState
   freshness: Freshness
@@ -117,8 +161,11 @@ function validCivil(value: unknown, local: boolean): boolean {
   const m = local
     ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/.exec(value)
     : /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  return !!m && validCalendar(Number(m[1]), Number(m[2]), Number(m[3])) &&
+  return (
+    !!m &&
+    validCalendar(Number(m[1]), Number(m[2]), Number(m[3])) &&
     (!local || (Number(m[4]) <= 23 && Number(m[5]) <= 59 && Number(m[6] ?? 0) <= 59))
+  )
 }
 
 /** Evaluate one load in O(1); a late arrival is scoped to this attachment.
@@ -127,12 +174,31 @@ function validCivil(value: unknown, local: boolean): boolean {
 export function assessLoadAvailability(input: AvailabilityInput, context: AvailabilityContext): AvailabilityResult {
   const reasons = new Set<Reason>()
   const clarifications = new Set<Clarification>()
-  let invalid = false, excluded = false, recheck = false, review = false
-  const markInvalid = (reason: Reason) => { invalid = true; reasons.add(reason); clarifications.add("INPUT") }
-  const markReview = (reason: Reason, clarification: Clarification) => { review = true; reasons.add(reason); clarifications.add(clarification) }
-  const markRecheck = (reason: Reason, clarification: Clarification) => { recheck = true; reasons.add(reason); clarifications.add(clarification) }
-  const block = (reason: Reason) => { excluded = true; reasons.add(reason) }
-  const record = (value: unknown): boolean => value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date)
+  let invalid = false,
+    excluded = false,
+    recheck = false,
+    review = false
+  const markInvalid = (reason: Reason) => {
+    invalid = true
+    reasons.add(reason)
+    clarifications.add("INPUT")
+  }
+  const markReview = (reason: Reason, clarification: Clarification) => {
+    review = true
+    reasons.add(reason)
+    clarifications.add(clarification)
+  }
+  const markRecheck = (reason: Reason, clarification: Clarification) => {
+    recheck = true
+    reasons.add(reason)
+    clarifications.add(clarification)
+  }
+  const block = (reason: Reason) => {
+    excluded = true
+    reasons.add(reason)
+  }
+  const record = (value: unknown): boolean =>
+    value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date)
   const data = record(input) ? input : ({} as AvailabilityInput)
   const ctx = record(context) ? context : ({} as AvailabilityContext)
   if (!record(input)) markInvalid("INPUT_INVALID")
@@ -143,25 +209,39 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
   const now = instantMs(ctx.now)
   const arrival = ctx.arrivalAt == null ? null : instantMs(ctx.arrivalAt)
   const horizon = ctx.horizonAt == null ? null : instantMs(ctx.horizonAt)
-  if (now === null || (ctx.horizonAt != null && horizon === null) ||
-      (now !== null && horizon !== null && horizon < now)) markInvalid("CONTEXT_INVALID")
+  if (
+    now === null ||
+    (ctx.horizonAt != null && horizon === null) ||
+    (now !== null && horizon !== null && horizon < now)
+  )
+    markInvalid("CONTEXT_INVALID")
   if (ctx.sourceTimeZone != null && typeof ctx.sourceTimeZone !== "string") markInvalid("CONTEXT_INVALID")
-  const origin = data.origin === "external" || data.origin === "own" || data.origin === "unknown" ? data.origin : "unknown"
+  const origin =
+    data.origin === "external" || data.origin === "own" || data.origin === "unknown" ? data.origin : "unknown"
   if (origin === "unknown") markReview("ORIGIN_UNKNOWN", "INPUT")
   if (data.conflicts !== undefined) {
     if (!Array.isArray(data.conflicts)) markInvalid("INPUT_INVALID")
-    else for (const conflict of data.conflicts) {
-      if (conflict === "ORIGIN_CONFLICT" || conflict === "SOURCE_CONFLICT" || conflict === "IDENTITY_CONFLICT" || conflict === "RETENTION_CONFLICT") markRecheck(conflict, "INPUT")
-      else if (conflict === "RETENTION_EVIDENCE_INVALID") markInvalid(conflict)
-      else markInvalid("INPUT_INVALID")
-    }
+    else
+      for (const conflict of data.conflicts) {
+        if (
+          conflict === "ORIGIN_CONFLICT" ||
+          conflict === "SOURCE_CONFLICT" ||
+          conflict === "IDENTITY_CONFLICT" ||
+          conflict === "RETENTION_CONFLICT"
+        )
+          markRecheck(conflict, "INPUT")
+        else if (conflict === "RETENTION_EVIDENCE_INVALID") markInvalid(conflict)
+        else markInvalid("INPUT_INVALID")
+      }
   }
   if (data.uncertainties !== undefined) {
     if (!Array.isArray(data.uncertainties)) markInvalid("INPUT_INVALID")
-    else for (const uncertainty of data.uncertainties) {
-      if (uncertainty === "EVIDENCE_RELATION_UNKNOWN" || uncertainty === "RETENTION_EVIDENCE_UNVERIFIED") markRecheck(uncertainty, "INPUT")
-      else markInvalid("INPUT_INVALID")
-    }
+    else
+      for (const uncertainty of data.uncertainties) {
+        if (uncertainty === "EVIDENCE_RELATION_UNKNOWN" || uncertainty === "RETENTION_EVIDENCE_UNVERIFIED")
+          markRecheck(uncertainty, "INPUT")
+        else markInvalid("INPUT_INVALID")
+      }
   }
   if (data.origin !== "external" && data.origin !== "own" && data.origin !== "unknown") markInvalid("INPUT_INVALID")
   const sources: readonly Source[] = ["ati_boards", "ati_exchange", "cargomart", "other", "unknown"]
@@ -176,21 +256,28 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
     }
     if (boundary.kind === "unbounded") {
       if (isEnd) return { kind: "unbounded" }
-      markInvalid("PICKUP_DATE_INVALID"); return { kind: "invalid" }
+      markInvalid("PICKUP_DATE_INVALID")
+      return { kind: "invalid" }
     }
     if (boundary.kind === "instant") {
       const ms = instantMs(boundary.value)
       if (ms !== null) return { kind: "instant", ms }
-      markInvalid("PICKUP_DATE_INVALID"); return { kind: "invalid" }
+      markInvalid("PICKUP_DATE_INVALID")
+      return { kind: "invalid" }
     }
     if (boundary.kind === "stored") {
-      if (instantMs(boundary.value) === null) { markInvalid("PICKUP_DATE_INVALID"); return { kind: "invalid" } }
+      if (instantMs(boundary.value) === null) {
+        markInvalid("PICKUP_DATE_INVALID")
+        return { kind: "invalid" }
+      }
       markReview(isEnd ? "PICKUP_END_UNKNOWN" : "PICKUP_START_UNKNOWN", "PICKUP_WINDOW")
-      markReview("DATE_PRECISION_UNKNOWN", "TIME_PRECISION"); return { kind: "unknown" }
+      markReview("DATE_PRECISION_UNKNOWN", "TIME_PRECISION")
+      return { kind: "unknown" }
     }
     if (boundary.kind === "calendar" || boundary.kind === "local") {
       if (!validCivil(boundary.value, boundary.kind === "local")) {
-        markInvalid("PICKUP_DATE_INVALID"); return { kind: "invalid" }
+        markInvalid("PICKUP_DATE_INVALID")
+        return { kind: "invalid" }
       }
       markReview(isEnd ? "PICKUP_END_UNKNOWN" : "PICKUP_START_UNKNOWN", "PICKUP_WINDOW")
       if (boundary.kind === "calendar") markReview("CALENDAR_DATE_UNRESOLVED", "TIME_PRECISION")
@@ -198,29 +285,37 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
         markReview("LOCAL_TIME_UNRESOLVED", "TIMEZONE")
         if (!ctx.sourceTimeZone) reasons.add("SOURCE_TIMEZONE_UNKNOWN")
         else if (typeof ctx.sourceTimeZone === "string") {
-          try { new Intl.DateTimeFormat("en", { timeZone: ctx.sourceTimeZone }) }
-          catch { reasons.add("SOURCE_TIMEZONE_INVALID") }
+          try {
+            new Intl.DateTimeFormat("en", { timeZone: ctx.sourceTimeZone })
+          } catch {
+            reasons.add("SOURCE_TIMEZONE_INVALID")
+          }
         }
       }
       return { kind: "unknown" }
     }
-    markInvalid("PICKUP_DATE_INVALID"); return { kind: "invalid" }
+    markInvalid("PICKUP_DATE_INVALID")
+    return { kind: "invalid" }
   }
   const start = parseBoundary(data.pickup?.start, false)
   const end = parseBoundary(data.pickup?.end, true)
   let window: WindowState = "UNKNOWN"
   if (start.kind === "invalid" || end.kind === "invalid") window = "INVALID"
   if (start.kind === "instant" && end.kind === "instant" && start.ms > end.ms) {
-    window = "INVALID"; markInvalid("PICKUP_WINDOW_INVALID")
+    window = "INVALID"
+    markInvalid("PICKUP_WINDOW_INVALID")
   }
   if (now !== null && window !== "INVALID") {
     if (start.kind === "instant" && start.ms < now) reasons.add("PICKUP_START_PASSED")
     if (end.kind === "instant" && end.ms < now) {
-      window = "EXPIRED"; block("PICKUP_WINDOW_EXPIRED")
+      window = "EXPIRED"
+      block("PICKUP_WINDOW_EXPIRED")
     } else if (start.kind === "instant" && start.ms > now) {
-      window = "NOT_STARTED"; reasons.add("PICKUP_WINDOW_NOT_STARTED")
+      window = "NOT_STARTED"
+      reasons.add("PICKUP_WINDOW_NOT_STARTED")
     } else if (start.kind === "instant" && end.kind === "instant") {
-      window = "ACTIVE"; reasons.add("PICKUP_WINDOW_ACTIVE")
+      window = "ACTIVE"
+      reasons.add("PICKUP_WINDOW_ACTIVE")
     } else if (start.kind === "instant" && end.kind === "unbounded") window = "OPEN_ENDED"
     if (start.kind === "instant" && horizon !== null && start.ms > horizon) block("PICKUP_AFTER_HORIZON")
   }
@@ -228,7 +323,8 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
   // Priority of the single state: invalid -> horizon -> late -> endpoint -> early.
   let attachment: AttachmentState = ctx.arrivalAt === undefined ? "NOT_EVALUATED" : "UNKNOWN"
   if (ctx.arrivalAt != null && arrival === null) {
-    attachment = "INVALID"; reasons.add("ARRIVAL_INVALID")
+    attachment = "INVALID"
+    reasons.add("ARRIVAL_INVALID")
   } else if (arrival !== null) {
     const beforeNow = now !== null && arrival < now
     const afterHorizon = horizon !== null && arrival > horizon
@@ -255,17 +351,25 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
   let observationAgeMs: number | null = null
   if (origin !== "own") {
     if (maxAge == null) markRecheck("OBSERVATION_POLICY_UNKNOWN", "OBSERVATION")
-    if (data.observation && data.observation.reliability !== "verified") markRecheck("OBSERVATION_RELIABILITY_UNKNOWN", "OBSERVATION")
+    if (data.observation && data.observation.reliability !== "verified")
+      markRecheck("OBSERVATION_RELIABILITY_UNKNOWN", "OBSERVATION")
     const observed = data.observation?.at == null ? null : instantMs(data.observation.at)
-    if (data.observation?.at != null && observed === null) { freshness = "INVALID"; markInvalid("OBSERVATION_TIME_INVALID") }
-    else if (observed === null) markRecheck("OBSERVATION_TIME_UNKNOWN", "OBSERVATION")
+    if (data.observation?.at != null && observed === null) {
+      freshness = "INVALID"
+      markInvalid("OBSERVATION_TIME_INVALID")
+    } else if (observed === null) markRecheck("OBSERVATION_TIME_UNKNOWN", "OBSERVATION")
     else if (now !== null) {
       const age = now - observed
-      if (!Number.isSafeInteger(age)) { freshness = "INVALID"; markInvalid("OBSERVATION_TIME_INVALID") }
-      else if (age < 0) { freshness = "FUTURE"; markRecheck("OBSERVATION_IN_FUTURE", "OBSERVATION") }
-      else {
+      if (!Number.isSafeInteger(age)) {
+        freshness = "INVALID"
+        markInvalid("OBSERVATION_TIME_INVALID")
+      } else if (age < 0) {
+        freshness = "FUTURE"
+        markRecheck("OBSERVATION_IN_FUTURE", "OBSERVATION")
+      } else {
         observationAgeMs = age
-        if (!data.observation || data.observation.reliability !== "verified") markRecheck("OBSERVATION_RELIABILITY_UNKNOWN", "OBSERVATION")
+        if (!data.observation || data.observation.reliability !== "verified")
+          markRecheck("OBSERVATION_RELIABILITY_UNKNOWN", "OBSERVATION")
         if (policyValid && maxAge != null && data.observation?.reliability === "verified") {
           freshness = age <= maxAge ? "FRESH" : "STALE"
           if (freshness === "STALE") markRecheck("OBSERVATION_STALE", "OBSERVATION")
@@ -273,7 +377,8 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
       }
     }
   }
-  if (data.observation && !["verified", "limited", "unknown"].includes(data.observation.reliability)) markInvalid("INPUT_INVALID")
+  if (data.observation && !["verified", "limited", "unknown"].includes(data.observation.reliability))
+    markInvalid("INPUT_INVALID")
 
   let retention: RetentionState = "UNKNOWN"
   // This retention describes external cache storage, not an independent own order.
@@ -289,24 +394,45 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
     markRecheck("RETENTION_UNKNOWN", "RETENTION")
   } else if (data.retention.kind === "deadline") {
     const expires = instantMs(data.retention.expiresAt)
-    if (expires === null) { retention = "INVALID"; markInvalid("RETENTION_INVALID") }
-    else if (now !== null) {
-      if (expires < now) { retention = "EXPIRED"; block("RETENTION_EXPIRED") }
-      else if (expires === now) { retention = "AT_BOUNDARY"; markRecheck("RETENTION_AT_BOUNDARY", "RETENTION") }
-      else retention = "VALID"
+    if (expires === null) {
+      retention = "INVALID"
+      markInvalid("RETENTION_INVALID")
+    } else if (now !== null) {
+      if (expires < now) {
+        retention = "EXPIRED"
+        block("RETENTION_EXPIRED")
+      } else if (expires === now) {
+        retention = "AT_BOUNDARY"
+        markRecheck("RETENTION_AT_BOUNDARY", "RETENTION")
+      } else retention = "VALID"
     }
-  } else { retention = "INVALID"; markInvalid("RETENTION_INVALID") }
+  } else {
+    retention = "INVALID"
+    markInvalid("RETENTION_INVALID")
+  }
   if (retention === "EXPIRED" && freshness === "FRESH") reasons.add("RETENTION_OBSERVATION_CONFLICT")
 
   const sourceStatuses: readonly SourceStatus[] = ["active", "withdrawn", "unknown", "not_applicable"]
-  const sourceStatus = sourceStatuses.includes(data.sourceStatus as SourceStatus) ? data.sourceStatus as SourceStatus : "unknown"
+  const sourceStatus = sourceStatuses.includes(data.sourceStatus as SourceStatus)
+    ? (data.sourceStatus as SourceStatus)
+    : "unknown"
   if (data.sourceStatus !== undefined && !sourceStatuses.includes(data.sourceStatus)) markInvalid("INPUT_INVALID")
   if (origin !== "own") {
     if (sourceStatus === "withdrawn") block("SOURCE_WITHDRAWN")
     else if (sourceStatus !== "active") markReview("SOURCE_STATUS_UNKNOWN", "SOURCE_STATUS")
   } else if (sourceStatus === "withdrawn") reasons.add("SOURCE_WITHDRAWN")
-  const localStatuses: readonly LocalStatus[] = ["allowed", "rejected", "excluded", "used", "imported", "expired", "unknown"]
-  const localStatus = localStatuses.includes(data.localStatus as LocalStatus) ? data.localStatus as LocalStatus : "unknown"
+  const localStatuses: readonly LocalStatus[] = [
+    "allowed",
+    "rejected",
+    "excluded",
+    "used",
+    "imported",
+    "expired",
+    "unknown",
+  ]
+  const localStatus = localStatuses.includes(data.localStatus as LocalStatus)
+    ? (data.localStatus as LocalStatus)
+    : "unknown"
   if (data.localStatus !== undefined && !localStatuses.includes(data.localStatus)) markInvalid("INPUT_INVALID")
   if (localStatus === "rejected") block("LOCAL_REJECTED")
   else if (localStatus === "excluded") block("LOCAL_EXCLUDED")
@@ -316,24 +442,42 @@ export function assessLoadAvailability(input: AvailabilityInput, context: Availa
   else if (localStatus === "unknown") markReview("LOCAL_STATUS_UNKNOWN", "LOCAL_STATUS")
   if (data.additionalLocalStatuses !== undefined) {
     if (!Array.isArray(data.additionalLocalStatuses)) markInvalid("INPUT_INVALID")
-    else for (const status of data.additionalLocalStatuses) {
-      if (!localStatuses.includes(status)) markInvalid("INPUT_INVALID")
-      else if (status === "rejected") block("LOCAL_REJECTED")
-      else if (status === "excluded") block("LOCAL_EXCLUDED")
-      else if (status === "used") block("LOCAL_ALREADY_USED")
-      else if (status === "expired") block("LOCAL_EXPIRED")
-      else if (status === "imported") markReview("LOCAL_IMPORTED", "LOCAL_STATUS")
-    }
+    else
+      for (const status of data.additionalLocalStatuses) {
+        if (!localStatuses.includes(status)) markInvalid("INPUT_INVALID")
+        else if (status === "rejected") block("LOCAL_REJECTED")
+        else if (status === "excluded") block("LOCAL_EXCLUDED")
+        else if (status === "used") block("LOCAL_ALREADY_USED")
+        else if (status === "expired") block("LOCAL_EXPIRED")
+        else if (status === "imported") markReview("LOCAL_IMPORTED", "LOCAL_STATUS")
+      }
   }
 
-  const category: Category = excluded ? "EXCLUDED" : invalid ? "INVALID" : recheck ? "RECHECK_REQUIRED" : review ? "REVIEW_REQUIRED" : "ELIGIBLE"
+  const category: Category = excluded
+    ? "EXCLUDED"
+    : invalid
+      ? "INVALID"
+      : recheck
+        ? "RECHECK_REQUIRED"
+        : review
+          ? "REVIEW_REQUIRED"
+          : "ELIGIBLE"
   return {
-    window, freshness, observationAgeMs, retention, sourceStatus, localStatus, attachment, category,
+    window,
+    freshness,
+    observationAgeMs,
+    retention,
+    sourceStatus,
+    localStatus,
+    attachment,
+    category,
     candidateForReview: category !== "EXCLUDED" && category !== "INVALID",
     automaticTemporalCandidate: category === "ELIGIBLE",
-    attachmentTemporalCandidate: category === "ELIGIBLE" && (attachment === "WITHIN" || attachment === "BEFORE_START" || attachment === "AT_END"),
+    attachmentTemporalCandidate:
+      category === "ELIGIBLE" && (attachment === "WITHIN" || attachment === "BEFORE_START" || attachment === "AT_END"),
     uncertain: invalid || review || recheck,
     attachmentUncertain: attachment === "UNKNOWN",
-    reasons: [...reasons], clarifications: [...clarifications],
+    reasons: [...reasons],
+    clarifications: [...clarifications],
   }
 }

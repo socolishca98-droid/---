@@ -201,7 +201,10 @@ async function main() {
 
   console.log(`организация: ${orgId}`)
   console.log(`база: ${base.city}${base.region ? ` (${base.region})` : ""}, дизель ${fuelPrice} ₽/л`)
-  console.log(`пул ATI: ${atiRows.length} строк, из них с координатами ${oldLoads.length}` + (withoutPoints ? `, без координат ${withoutPoints}` : ""))
+  console.log(
+    `пул ATI: ${atiRows.length} строк, из них с координатами ${oldLoads.length}` +
+      (withoutPoints ? `, без координат ${withoutPoints}` : "")
+  )
   console.log(`машин: ${oldVehicles.length}\n`)
 
   // ── НОВЫЙ расчёт (серверный, тем же путём, что и API) ────────────────────
@@ -276,7 +279,7 @@ async function main() {
           : "",
         `  цепочка: старый [${oldIds || "—"}] / новый [${newIds || "—"}]`,
         `  вывод: ${verdict}`,
-      ].join("\n"),
+      ].join("\n")
     )
   }
 
@@ -287,7 +290,7 @@ async function main() {
   if (overstated > 0) {
     console.log(
       `  ВАЖНО: у ${overstated} маршрутов старый сборщик показывает прибыль ВЫШЕ, чем есть: ` +
-        "работа машины (водитель, износ, ТО) не вычитается",
+        "работа машины (водитель, износ, ТО) не вычитается"
     )
   }
 
@@ -295,7 +298,7 @@ async function main() {
     const stats = fresh.plan.stats
     console.log(
       `\nновый: рассмотрено состояний ${stats.consideredStates}, отсечений ${stats.prunedStates}, ` +
-        `запросов расстояний ${stats.distanceCalls} (из кеша ${stats.distanceCacheHits}), ${fresh.summary.elapsedMs} мс`,
+        `запросов расстояний ${stats.distanceCalls} (из кеша ${stats.distanceCacheHits}), ${fresh.summary.elapsedMs} мс`
     )
   }
 }

@@ -27,8 +27,18 @@ async function main() {
   console.log(`организация: ${orgId}\n`)
 
   const [ati, orders] = await Promise.all([
-    prisma.atiCache.findMany({ where: { organizationId: orgId }, select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true }, orderBy: { scannedAt: "desc" }, take: 400 }),
-    prisma.order.findMany({ where: { organizationId: orgId }, select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true }, orderBy: { createdAt: "desc" }, take: 200 }),
+    prisma.atiCache.findMany({
+      where: { organizationId: orgId },
+      select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true },
+      orderBy: { scannedAt: "desc" },
+      take: 400,
+    }),
+    prisma.order.findMany({
+      where: { organizationId: orgId },
+      select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
   ])
   const selectedIds = selectedScriptIds(ati, orders)
   const result = await planForOrganisation({ organisationId: orgId, source: "both", selectedIds })
@@ -70,14 +80,14 @@ async function main() {
       plan.stops
         .map(
           (stop) =>
-            `${stop.kind === "load" ? "погрузка" : stop.kind === "unload" ? "выгрузка" : "база"} ${stop.place.city}`,
+            `${stop.kind === "load" ? "погрузка" : stop.kind === "unload" ? "выгрузка" : "база"} ${stop.place.city}`
         )
-        .join(" → "),
+        .join(" → ")
     )
     console.log(
       `  ${plan.economics.totalKm} км (порожним ${plan.economics.emptyKm}, ${Math.round(
-        plan.economics.emptyShare * 100,
-      )} %), ${Math.round(hours)} ч, смен ${plan.schedule.shifts}`,
+        plan.economics.emptyShare * 100
+      )} %), ${Math.round(hours)} ч, смен ${plan.schedule.shifts}`
     )
     // Статьи печатаем только те, что реально заполнены. «водитель 0 ₽» —
     // это не «водитель работает бесплатно», а «в настройках организации
@@ -91,15 +101,11 @@ async function main() {
     if (plan.economics.tollsRub !== null && plan.economics.tollsRub > 0) {
       articles.push(`платные дороги ${plan.economics.tollsRub} ₽`)
     }
-    console.log(
-      `  выручка ${plan.economics.revenue} ₽ − ${articles.join(" − ")} = ${plan.economics.netRub} ₽`,
-    )
+    console.log(`  выручка ${plan.economics.revenue} ₽ − ${articles.join(" − ")} = ${plan.economics.netRub} ₽`)
     // Платные дороги отдельной строкой: «неизвестны» — это не ноль в расчёте,
     // и ставить его в цепочку вычитания нельзя.
     if (plan.economics.tollsRub === null) console.log("  ~  платные участки не размечены — в остатке их нет")
-    console.log(
-      `  достоверность: ${plan.confidence}, оптимум доказан: ${plan.exact ? "да" : "нет"}`,
-    )
+    console.log(`  достоверность: ${plan.confidence}, оптимум доказан: ${plan.exact ? "да" : "нет"}`)
     for (const warning of plan.warnings) console.log("  ! ", warning)
     for (const assumption of plan.assumptions) console.log("  ~ ", assumption)
     console.log("  вариантов у машины:", item.variants.length)
@@ -109,7 +115,7 @@ async function main() {
   console.log(
     `\nнезависимая проверка: ${result.plan.validations.length - bad.length} из ${
       result.plan.validations.length
-    } маршрутов без нарушений`,
+    } маршрутов без нарушений`
   )
   for (const item of bad) {
     console.log(`  ✖ ${item.planId}: ${item.result.issues.map((issue) => issue.message).join("; ")}`)

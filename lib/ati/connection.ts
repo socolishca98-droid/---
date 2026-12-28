@@ -77,9 +77,7 @@ export async function getActiveAtiToken(organizationId: string): Promise<AtiToke
   if (!token) return INVALID
 
   // OAuth: access_token живёт 2 часа — обновляем заранее по refresh_token
-  const expiresSoon =
-    connection.expiresAt !== null &&
-    connection.expiresAt.getTime() - Date.now() < 5 * 60 * 1000
+  const expiresSoon = connection.expiresAt !== null && connection.expiresAt.getTime() - Date.now() < 5 * 60 * 1000
   if (connection.kind === "oauth" && expiresSoon) {
     const refreshed = await refreshOAuthToken(connection.id, organizationId)
     if (!refreshed.ok) return refreshed
@@ -91,10 +89,7 @@ export async function getActiveAtiToken(organizationId: string): Promise<AtiToke
 }
 
 /** Обмен refresh_token на новую пару токенов. */
-async function refreshOAuthToken(
-  connectionId: string,
-  organizationId: string,
-): Promise<AtiTokenResult> {
+async function refreshOAuthToken(connectionId: string, organizationId: string): Promise<AtiTokenResult> {
   const connection = await prisma.atiConnection.findFirst({
     where: scopedWhere(organizationId, { id: connectionId }),
   })
@@ -128,7 +123,7 @@ async function refreshOAuthToken(
         }),
         signal: AbortSignal.timeout(10_000),
       },
-      organizationId,
+      organizationId
     )
     if (!response.ok) throw new Error(`ATI ответил ${response.status}`)
     const data: any = await response.json()
@@ -187,9 +182,7 @@ export async function saveManualToken(organizationId: string, token: string) {
   const clean = token.trim()
   if (!clean) throw new Error("Пустой токен")
   if (!isAsciiToken(clean)) {
-    throw new Error(
-      "Токен ATI.SU состоит из латиницы, цифр и знаков — похоже, скопирован не токен",
-    )
+    throw new Error("Токен ATI.SU состоит из латиницы, цифр и знаков — похоже, скопирован не токен")
   }
   const data = {
     tokenEncrypted: encryptSecret(clean),
@@ -209,7 +202,10 @@ export async function saveManualToken(organizationId: string, token: string) {
     // Rotate the opaque connection generation on explicit replacement only.
     // OAuth refresh and verification keep the existing id.
     const id = randomUUID()
-    await prisma.atiConnection.update({ where: { id: existing.id, organizationId }, data: { ...data, id, firmId: null, firmName: null, contactId: null } })
+    await prisma.atiConnection.update({
+      where: { id: existing.id, organizationId },
+      data: { ...data, id, firmId: null, firmName: null, contactId: null },
+    })
     return id
   }
   const created = await prisma.atiConnection.create({
@@ -243,7 +239,7 @@ export async function verifyConnection(organizationId: string) {
         signal: AbortSignal.timeout(10_000),
         cache: "no-store",
       },
-      organizationId,
+      organizationId
     )
     if (!response.ok) {
       const message = atiHttpError(response.status, "Проверка подключения")
@@ -351,7 +347,7 @@ export async function exchangeOAuthCode(organizationId: string, code: string, re
         }),
         signal: AbortSignal.timeout(10_000),
       },
-      organizationId,
+      organizationId
     )
     const data: any = await response.json().catch(() => ({}))
     if (!response.ok || !data?.access_token) {
@@ -376,7 +372,10 @@ export async function exchangeOAuthCode(organizationId: string, code: string, re
     })
     if (existing) {
       // org-audit: ok — существование подключения проверено scopedWhere выше
-      await prisma.atiConnection.update({ where: { id: existing.id, organizationId }, data: { ...values, id: randomUUID() } })
+      await prisma.atiConnection.update({
+        where: { id: existing.id, organizationId },
+        data: { ...values, id: randomUUID() },
+      })
     } else {
       await prisma.atiConnection.create({ data: { ...values, organizationId } })
     }

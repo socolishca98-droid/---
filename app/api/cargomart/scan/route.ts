@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
         code: "cargomart_disabled",
         error: "Разъём Cargomart выключен (CARGOMART_ENABLED=on чтобы включить)",
       },
-      { status: 403 },
+      { status: 403 }
     )
   }
 
@@ -51,9 +51,7 @@ export async function POST(request: NextRequest) {
 
     const search = await searchCargomartLoads({
       departureCode: typeof body.departureCode === "string" ? body.departureCode : null,
-      departureRadiusKm: Number.isFinite(Number(body.departureRadiusKm))
-        ? Number(body.departureRadiusKm)
-        : null,
+      departureRadiusKm: Number.isFinite(Number(body.departureRadiusKm)) ? Number(body.departureRadiusKm) : null,
       weightFromKg: Number.isFinite(Number(body.weightFromKg)) ? Number(body.weightFromKg) : null,
       weightToKg: Number.isFinite(Number(body.weightToKg)) ? Number(body.weightToKg) : null,
       maxPages: Number.isFinite(Number(body.maxPages)) ? Number(body.maxPages) : undefined,
@@ -62,10 +60,7 @@ export async function POST(request: NextRequest) {
     // Ошибка транспорта честно проваливает сборку целиком: полбазы хуже,
     // чем понятное «не получилось».
     if (search.error) {
-      return NextResponse.json(
-        { success: false, error: search.error },
-        { status: 502 },
-      )
+      return NextResponse.json({ success: false, error: search.error }, { status: 502 })
     }
 
     // Demo data must never enter the organisation's working AtiCache.
@@ -91,7 +86,7 @@ export async function POST(request: NextRequest) {
         success: false,
         error: error instanceof Error ? error.message : "Cargomart scan error",
       },
-      { status: 500 },
+      { status: 500 }
     )
   }
 }

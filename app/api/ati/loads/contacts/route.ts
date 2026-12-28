@@ -48,7 +48,10 @@ export async function POST(request: NextRequest) {
       }
       // Explicit user input is available only in this response; the legacy
       // field cannot preserve its provenance without overwriting older data.
-      return NextResponse.json({ success: true, phone: phones[0], name: null, manual: true }, { headers: { "Cache-Control": "private, no-store" } })
+      return NextResponse.json(
+        { success: true, phone: phones[0], name: null, manual: true },
+        { headers: { "Cache-Control": "private, no-store" } }
+      )
     }
 
     // Historical rows do not identify the ATI account or distinguish a manual
@@ -57,7 +60,11 @@ export async function POST(request: NextRequest) {
 
     if (!cache.firmId) {
       return NextResponse.json(
-        { success: false, code: "contact_id_missing", error: "У этого груза фрахтователь не указан — контакт не узнать" },
+        {
+          success: false,
+          code: "contact_id_missing",
+          error: "У этого груза фрахтователь не указан — контакт не узнать",
+        },
         { status: 422 }
       )
     }
@@ -101,12 +108,20 @@ export async function POST(request: NextRequest) {
     // No ATI response is saved into the ambiguous historical phone column.
     const [current, latest] = await Promise.all([
       getActiveAtiToken(org.organizationId),
-      prisma.atiCache.findFirst({ where: scopedWhere(org.organizationId, { id: cache.id }),
-        select: { id: true, firmId: true, rawJson: true } }),
+      prisma.atiCache.findFirst({
+        where: scopedWhere(org.organizationId, { id: cache.id }),
+        select: { id: true, firmId: true, rawJson: true },
+      }),
     ])
     if (!current.ok || current.connectionId !== ati.connectionId) {
-      return NextResponse.json({ success: false, code: "connection_changed",
-        error: "Подключение ATI изменилось во время запроса. Проверьте контакт заново." }, { status: 409 })
+      return NextResponse.json(
+        {
+          success: false,
+          code: "connection_changed",
+          error: "Подключение ATI изменилось во время запроса. Проверьте контакт заново.",
+        },
+        { status: 409 }
+      )
     }
     if (!latest || latest.firmId !== cache.firmId || latest.rawJson !== cache.rawJson) {
       return NextResponse.json(
@@ -119,32 +134,51 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    return NextResponse.json({
-      success: true,
-      phone,
-      name: contacts.name ?? null,
-      cached: false,
-      connectionGeneration: current.connectionId,
-    }, { headers: { "Cache-Control": "private, no-store" } })
+    return NextResponse.json(
+      {
+        success: true,
+        phone,
+        name: contacts.name ?? null,
+        cached: false,
+        connectionGeneration: current.connectionId,
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    )
   } catch (error) {
     if (error instanceof AtiContactError && error.code === "rate_limit") {
       return NextResponse.json(
-        { success: false, code: "ati_rate_limit", retryAfterSeconds: error.retryAfterSeconds,
-          error: "ATI ограничила запросы. Подождите и нажмите ещё раз." },
-        { status: 429, ...(error.retryAfterSeconds === null ? {} : { headers: { "Retry-After": String(error.retryAfterSeconds) } }) }
+        {
+          success: false,
+          code: "ati_rate_limit",
+          retryAfterSeconds: error.retryAfterSeconds,
+          error: "ATI ограничила запросы. Подождите и нажмите ещё раз.",
+        },
+        {
+          status: 429,
+          ...(error.retryAfterSeconds === null ? {} : { headers: { "Retry-After": String(error.retryAfterSeconds) } }),
+        }
       )
     }
     if (error instanceof AtiContactError && error.code === "authentication") {
-      return NextResponse.json({ success: false, code: "ati_authentication", error: "ATI не приняла авторизацию. Проверьте подключение." }, { status: 401 })
+      return NextResponse.json(
+        { success: false, code: "ati_authentication", error: "ATI не приняла авторизацию. Проверьте подключение." },
+        { status: 401 }
+      )
     }
     if (error instanceof AtiContactError && error.code === "access") {
       return NextResponse.json(
-        { success: false, code: "ati_access", error: "ATI отказала в доступе к контакту. Проверьте права подключения." },
+        {
+          success: false,
+          code: "ati_access",
+          error: "ATI отказала в доступе к контакту. Проверьте права подключения.",
+        },
         { status: 403 }
       )
     }
-    if ((error instanceof AtiContactError && error.code === "unavailable") ||
-        (error instanceof Error && error.message === "ATI_CONTACT_UNAVAILABLE")) {
+    if (
+      (error instanceof AtiContactError && error.code === "unavailable") ||
+      (error instanceof Error && error.message === "ATI_CONTACT_UNAVAILABLE")
+    ) {
       return NextResponse.json(
         {
           success: false,
@@ -155,6 +189,9 @@ export async function POST(request: NextRequest) {
       )
     }
     // Do not log provider errors: they can contain sensitive request details.
-    return NextResponse.json({ success: false, code: "ati_unavailable", error: "Не удалось получить контакт фрахтователя. Попробуйте позже." }, { status: 502 })
+    return NextResponse.json(
+      { success: false, code: "ati_unavailable", error: "Не удалось получить контакт фрахтователя. Попробуйте позже." },
+      { status: 502 }
+    )
   }
 }

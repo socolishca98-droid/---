@@ -191,8 +191,11 @@ export class DistanceEngine {
    * bounded commercial insertions are being explored. It never starts requests.
    */
   forkLocal(): DistanceEngine {
-    const fork = new DistanceEngine({ regions: [...this.regions.values()], requestBudget: 0,
-      cacheLimit: Number.MAX_SAFE_INTEGER })
+    const fork = new DistanceEngine({
+      regions: [...this.regions.values()],
+      requestBudget: 0,
+      cacheLimit: Number.MAX_SAFE_INTEGER,
+    })
     for (const [id, code] of this.ids) fork.ids.set(id, code)
     for (const [key, info] of this.cache) fork.cache.set(key, { ...info })
     return fork

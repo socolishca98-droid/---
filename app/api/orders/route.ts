@@ -56,22 +56,30 @@ export async function GET(request: NextRequest) {
     ])
 
     // Compare linked cache contacts only inside the tenant; do not expose the cache row.
-    const cacheIds = [...new Set(orders.flatMap(order => order.atiCacheId ? [order.atiCacheId] : []))]
-    const cacheRows = cacheIds.length ? await prisma.atiCache.findMany({
-      where: { organizationId: org.organizationId, id: { in: cacheIds } },
-      select: { id: true, organizationId: true, contactPhone: true },
-    }) : []
-    const caches = new Map(cacheRows.filter(row => row.organizationId === org.organizationId && cacheIds.includes(row.id)).map(row => [row.id, row]))
+    const cacheIds = [...new Set(orders.flatMap((order) => (order.atiCacheId ? [order.atiCacheId] : [])))]
+    const cacheRows = cacheIds.length
+      ? await prisma.atiCache.findMany({
+          where: { organizationId: org.organizationId, id: { in: cacheIds } },
+          select: { id: true, organizationId: true, contactPhone: true },
+        })
+      : []
+    const caches = new Map(
+      cacheRows
+        .filter((row) => row.organizationId === org.organizationId && cacheIds.includes(row.id))
+        .map((row) => [row.id, row])
+    )
 
     // The order and Client are tenant-scoped independently, including forged relations.
     const flatOrders = orders.map((order) => {
       const { client, ...rest } = order
       const clientPhone = linkedClientPhone(org.organizationId, client)
       const foreignClient = !!order.clientId && (!client || client.organizationId !== org.organizationId)
-      const contact = foreignClient ? null : independentOrderContact(order, {
-        organizationId: org.organizationId,
-        linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null,
-      })
+      const contact = foreignClient
+        ? null
+        : independentOrderContact(order, {
+            organizationId: org.organizationId,
+            linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null,
+          })
       return { ...rest, clientContact: contact ?? "", clientPhone: clientPhone ?? null }
     })
 

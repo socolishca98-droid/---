@@ -57,10 +57,7 @@ export interface EconomicsInput {
    * 0 или не задано — возврата не требуется (или он уже входит в рейс).
    */
   returnCommitmentRub?: number
-  schedule: Pick<
-    Schedule,
-    "drivingHours" | "waitingHours" | "handlingHours" | "shifts" | "startAt" | "endAt"
-  >
+  schedule: Pick<Schedule, "drivingHours" | "waitingHours" | "handlingHours" | "shifts" | "startAt" | "endAt">
   cost: CostProfile
 }
 
@@ -81,9 +78,7 @@ export function driverPay(rule: PayRule, input: EconomicsInput): number {
     case "perTrip":
       return Math.round(rule.perTrip)
     case "mixed":
-      return Math.round(
-        rule.basePerShift * Math.max(1, input.schedule.shifts) + rule.perKm * input.totalKm,
-      )
+      return Math.round(rule.basePerShift * Math.max(1, input.schedule.shifts) + rule.perKm * input.totalKm)
     case "includedInPerKm":
       // Водитель внутри ставки ₽/км — отдельной статьёй его нет.
       return 0
@@ -171,14 +166,27 @@ export function computeEconomics(input: EconomicsInput): Economics {
   const cost = input.cost
   // Invalid numeric inputs are not a zero-cost route. Fail closed rather than
   // serializing NaN/Infinity as null and presenting a plausible-looking total.
-  const numeric = [input.revenue, input.totalKm, input.loadedKm, input.fuelLiters,
-    cost.fuelPricePerL, cost.maintenancePerKm, cost.tiresPerKm, cost.otherPerKm,
-    cost.tollsPerKm, cost.fixedPerDay, input.schedule.drivingHours,
-    input.schedule.waitingHours, input.schedule.handlingHours, input.schedule.shifts,
-    input.schedule.startAt.getTime(), input.schedule.endAt.getTime(),
+  const numeric = [
+    input.revenue,
+    input.totalKm,
+    input.loadedKm,
+    input.fuelLiters,
+    cost.fuelPricePerL,
+    cost.maintenancePerKm,
+    cost.tiresPerKm,
+    cost.otherPerKm,
+    cost.tollsPerKm,
+    cost.fixedPerDay,
+    input.schedule.drivingHours,
+    input.schedule.waitingHours,
+    input.schedule.handlingHours,
+    input.schedule.shifts,
+    input.schedule.startAt.getTime(),
+    input.schedule.endAt.getTime(),
     ...(input.tollsRub === null ? [] : [input.tollsRub]),
     ...(input.revenueConfirmed === undefined ? [] : [input.revenueConfirmed]),
-    ...(input.returnCommitmentRub === undefined ? [] : [input.returnCommitmentRub])]
+    ...(input.returnCommitmentRub === undefined ? [] : [input.returnCommitmentRub]),
+  ]
   if (numeric.some((value) => !Number.isFinite(value)) || input.totalKm < 0 || input.loadedKm < 0)
     throw new RangeError("Некорректные данные для расчёта экономики маршрута")
   const emptyKm = Math.max(0, input.totalKm - input.loadedKm)
@@ -190,10 +198,7 @@ export function computeEconomics(input: EconomicsInput): Economics {
   const otherRub = Math.round(cost.otherPerKm * input.totalKm)
   const tollsRub = input.tollsRub
 
-  const days = Math.max(
-    1,
-    Math.ceil((input.schedule.endAt.getTime() - input.schedule.startAt.getTime()) / 86400000),
-  )
+  const days = Math.max(1, Math.ceil((input.schedule.endAt.getTime() - input.schedule.startAt.getTime()) / 86400000))
   const fixedContributionRub = Math.round(cost.fixedPerDay * days)
 
   const gaps = economicsGaps(input, driverRub)
@@ -203,9 +208,7 @@ export function computeEconomics(input: EconomicsInput): Economics {
   const netRub = Math.round(input.revenue - knownCostRub)
   // Разделение дохода: подтверждённое — деньги, расчётное — ожидание.
   const revenueWhole = Math.round(input.revenue)
-  const revenueConfirmed = Math.round(
-    Math.max(0, Math.min(input.revenueConfirmed ?? input.revenue, input.revenue)),
-  )
+  const revenueConfirmed = Math.round(Math.max(0, Math.min(input.revenueConfirmed ?? input.revenue, input.revenue)))
   const revenueEstimated = Math.max(0, revenueWhole - revenueConfirmed)
   // Нулевой доход не бывает «подтверждённым»: подтверждать нечего. Иначе
   // рейс без единого груза с ценой выглядел бы полностью проверенным.
@@ -219,8 +222,22 @@ export function computeEconomics(input: EconomicsInput): Economics {
           : "unconfirmed"
   const returnCommitmentRub = Math.max(0, Math.round(input.returnCommitmentRub ?? 0))
   const netCommittedRub = netRub - returnCommitmentRub
-  if ([fuelRub, driverRub, maintenanceRub, tiresRub, otherRub, fixedContributionRub,
-    knownCostRub, netRub, netCommittedRub, revenueWhole, revenueConfirmed, revenueEstimated].some((value) => !Number.isFinite(value)))
+  if (
+    [
+      fuelRub,
+      driverRub,
+      maintenanceRub,
+      tiresRub,
+      otherRub,
+      fixedContributionRub,
+      knownCostRub,
+      netRub,
+      netCommittedRub,
+      revenueWhole,
+      revenueConfirmed,
+      revenueEstimated,
+    ].some((value) => !Number.isFinite(value))
+  )
     throw new RangeError("Переполнение при расчёте экономики маршрута")
   const per = (value: number, denominator: number): number | null => {
     if (!(denominator > 0)) return null
@@ -262,7 +279,7 @@ export function computeEconomics(input: EconomicsInput): Economics {
     })(),
     emptyShare: input.totalKm > 0 ? Math.round((emptyKm / input.totalKm) * 100) / 100 : 0,
     unknown: gaps.map((gap) =>
-      gap.inNet ? `${gap.article}: ${gap.reason}` : `${gap.article}: ${gap.reason} (не вычтено)`,
+      gap.inNet ? `${gap.article}: ${gap.reason}` : `${gap.article}: ${gap.reason} (не вычтено)`
     ),
     knownCostRub,
     gaps,

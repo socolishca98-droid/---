@@ -535,7 +535,9 @@ export default function LogistOrderPage() {
                 <OrderStatusChip status={order.status} />
               </div>
 
-              {user?.id && organization?.id && <ManualOrderContact key={`${organization.id}:${user.id}:${order.id}`} orderId={order.id} />}
+              {user?.id && organization?.id && (
+                <ManualOrderContact key={`${organization.id}:${user.id}:${order.id}`} orderId={order.id} />
+              )}
               {!order.clientId ? (
                 <button
                   type="button"

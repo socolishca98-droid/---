@@ -19,20 +19,32 @@ const require = createRequire(import.meta.url)
 // Only the pricing service receives this explicit test double. Its exported
 // ESM namespace is never mutated; the forwarding proxy changes per scenario.
 let pricingStub = null
-const pricingProxy = new Proxy({}, {get(_target, key) {
-  if (!pricingStub || !(key in pricingStub)) throw new Error(`Unexpected pricing Prisma access: ${String(key)}`)
-  return pricingStub[key]
-}})
-globalThis.__pricingEstimateTestProxy = pricingProxy
-registerHooks({resolve(specifier, context, nextResolve) {
-  if (specifier === '../prisma' && context.parentURL?.endsWith('/lib/pricing/service.ts'))
-    return nextResolve('data:text/javascript,' + encodeURIComponent('export const prisma=globalThis.__pricingEstimateTestProxy'), context)
-  try { return nextResolve(specifier, context) } catch (error) {
-    if ((specifier.startsWith('.') || specifier.startsWith('file:')) && !/\.[a-z]+$/i.test(specifier))
-      return nextResolve(specifier + '.ts', context)
-    throw error
+const pricingProxy = new Proxy(
+  {},
+  {
+    get(_target, key) {
+      if (!pricingStub || !(key in pricingStub)) throw new Error(`Unexpected pricing Prisma access: ${String(key)}`)
+      return pricingStub[key]
+    },
   }
-}})
+)
+globalThis.__pricingEstimateTestProxy = pricingProxy
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "../prisma" && context.parentURL?.endsWith("/lib/pricing/service.ts"))
+      return nextResolve(
+        "data:text/javascript," + encodeURIComponent("export const prisma=globalThis.__pricingEstimateTestProxy"),
+        context
+      )
+    try {
+      return nextResolve(specifier, context)
+    } catch (error) {
+      if ((specifier.startsWith(".") || specifier.startsWith("file:")) && !/\.[a-z]+$/i.test(specifier))
+        return nextResolve(specifier + ".ts", context)
+      throw error
+    }
+  },
+})
 // This file exercises pricing with explicit per-test database stubs. Avoid
 // creating a real Prisma client as a side effect before those stubs are set.
 // Unexpected database use fails loudly rather than opening a connection.
@@ -387,7 +399,7 @@ test("S8: подтверждённая цена становится деньг�
     },
   }
   pricingStub = prismaStub
-  const service = await import('../lib/pricing/service.ts')
+  const service = await import("../lib/pricing/service.ts")
   try {
     const result = await service.recordPriceCall({
       organizationId: "org-1",
@@ -415,7 +427,7 @@ test("S8: «не дозвонились» не подменяет цену и н
     priceCall: { create: async ({ data }) => (calls.push(data), { id: "c", ...data, createdAt: NOW }) },
     order: { updateMany: async (args) => (updates.push(args), { count: 1 }) },
   }
-  const service = await import('../lib/pricing/service.ts')
+  const service = await import("../lib/pricing/service.ts")
   try {
     const result = await service.recordPriceCall({
       organizationId: "org-1",
@@ -621,13 +633,13 @@ test("S13: если таблиц истории цен ещё нет, оценк
     throw new Error("The table `main.PriceEstimate` does not exist in the current database.")
   }
   pricingStub = {
-      priceEstimate: { create: boom, createMany: boom, findFirst: boom },
-      priceCall: { create: boom, findMany: boom },
-      atiCache: { findMany: boom },
-      order: { findMany: boom, updateMany: boom },
-      fleetSettings: { findFirst: boom },
+    priceEstimate: { create: boom, createMany: boom, findFirst: boom },
+    priceCall: { create: boom, findMany: boom },
+    atiCache: { findMany: boom },
+    order: { findMany: boom, updateMany: boom },
+    fleetSettings: { findFirst: boom },
   }
-  const service = await import('../lib/pricing/service.ts')
+  const service = await import("../lib/pricing/service.ts")
   try {
     const quotes = await service.quoteMany("org-1", [
       {

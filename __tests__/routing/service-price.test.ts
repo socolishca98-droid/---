@@ -73,7 +73,9 @@ beforeEach(() => {
     project({
       id: "cache-1",
       atiLoadId: "ati-1",
-      status: "new", scannedAt: new Date(), expiresAt: new Date(Date.now() + 48 * 3600000),
+      status: "new",
+      scannedAt: new Date(),
+      expiresAt: new Date(Date.now() + 48 * 3600000),
       organizationId: "org-a",
       routeFrom: "Ярославль",
       routeTo: "Тутаев",
@@ -86,7 +88,9 @@ beforeEach(() => {
   )
   m.orders.mockImplementation(
     project({
-      id: "order-1", status: "search", createdAt: new Date(),
+      id: "order-1",
+      status: "search",
+      createdAt: new Date(),
       organizationId: "org-a",
       routeFrom: "Тутаев",
       routeTo: "Ярославль",

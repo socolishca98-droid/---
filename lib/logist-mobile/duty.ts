@@ -26,15 +26,7 @@ import {
 } from "./route-builder"
 import { samePlace } from "./city-norm"
 import { displayCity, formatCount, formatMoney, shortCity } from "./format"
-import {
-  cityGenitive,
-  cityPrepositional,
-  cleanCity,
-  fromCity,
-  inCity,
-  InCity,
-  FromCity,
-} from "./city-case"
+import { cityGenitive, cityPrepositional, cleanCity, fromCity, inCity, InCity, FromCity } from "./city-case"
 
 export { cleanCity, fromCity, inCity, InCity, FromCity, cityGenitive, cityPrepositional }
 
@@ -65,7 +57,7 @@ export const DEFAULT_DUTY: DutySettings = {
 export function dutyIsDue(
   settings: DutySettings,
   lastRunAt: Date | string | null,
-  now: Date = new Date(),
+  now: Date = new Date()
 ): { due: boolean; reason: string; nextAt: Date | null } {
   const nice = normalizeDutySettings(settings)
   if (!nice.enabled) {
@@ -117,7 +109,9 @@ export function normalizeDutySettings(input: Partial<DutySettings> | null | unde
   return {
     enabled: raw.enabled === undefined ? DEFAULT_DUTY.enabled : Boolean(raw.enabled),
     // 0 — «только вручную», это допустимое значение, поэтому не подменяем его
-    intervalMin: Number.isFinite(interval) ? Math.min(240, Math.max(0, Math.round(interval))) : DEFAULT_DUTY.intervalMin,
+    intervalMin: Number.isFinite(interval)
+      ? Math.min(240, Math.max(0, Math.round(interval)))
+      : DEFAULT_DUTY.intervalMin,
     fromHour,
     // Конец раньше начала — это «через полночь»: 22 → 6. Оставляем как есть.
     toHour: toHour === fromHour ? Math.min(24, fromHour + 1) : toHour,
@@ -278,8 +272,7 @@ export function buildDutyFeedDetailed(input: DutyFeedInput): {
     if (loadedKm <= 0) continue
 
     // Один конец рейса у базы — это либо выезд из дома, либо обратка домой.
-    const pickupKm =
-      input.basePoint && load.fromPoint ? roadKm(input.basePoint, load.fromPoint) : 0
+    const pickupKm = input.basePoint && load.fromPoint ? roadKm(input.basePoint, load.fromPoint) : 0
 
     // Обратный путь. Координат выгрузки часто нет (биржа отдаёт их не всегда),
     // и раньше возврат считался нулевым: рейс Ярославль → Новосибирск за
@@ -309,8 +302,7 @@ export function buildDutyFeedDetailed(input: DutyFeedInput): {
     // 82 832 ₽ остатка вместо 31 856 ₽. Теперь на такой случай есть типовой
     // расход по классу машины, а в подписи честно сказано, что он типовой.
     const fuel = fuelFor(vehicle, totalKm, load.weightKg ?? 0)
-    const fuelRub =
-      input.fuelPriceRubPerL !== null ? fuel.liters * input.fuelPriceRubPerL : 0
+    const fuelRub = input.fuelPriceRubPerL !== null ? fuel.liters * input.fuelPriceRubPerL : 0
     const workRub = input.operatingCostPerKm * totalKm
     const netRub = Math.round(revenue - fuelRub - workRub)
     const netPerKm = totalKm > 0 ? netRub / totalKm : 0
@@ -330,9 +322,8 @@ export function buildDutyFeedDetailed(input: DutyFeedInput): {
     const emptyCost =
       homeKm > 0
         ? Math.round(
-            (input.fuelPriceRubPerL !== null
-              ? fuelFor(vehicle, homeKm, 0).liters * input.fuelPriceRubPerL
-              : 0) + input.operatingCostPerKm * homeKm,
+            (input.fuelPriceRubPerL !== null ? fuelFor(vehicle, homeKm, 0).liters * input.fuelPriceRubPerL : 0) +
+              input.operatingCostPerKm * homeKm
           )
         : 0
 
@@ -347,8 +338,7 @@ export function buildDutyFeedDetailed(input: DutyFeedInput): {
     else if (isAlmostGone(load, now)) kind = "expiring"
     else continue
 
-    const score =
-      netRub + (fromAway ? emptyCost : 0) + (kind === "new" ? 1000 : 0) + (priceUp ? 500 : 0)
+    const score = netRub + (fromAway ? emptyCost : 0) + (kind === "new" ? 1000 : 0) + (priceUp ? 500 : 0)
 
     items.push({
       kind,
@@ -386,7 +376,7 @@ export function buildDutyFeedDetailed(input: DutyFeedInput): {
           cleanCity(other.load.fromCity) === cleanCity(item.load.fromCity) &&
           cleanCity(other.load.toCity) === cleanCity(item.load.toCity) &&
           loadPrice(other.load) === loadPrice(item.load) &&
-          (other.load.weightKg ?? 0) === (item.load.weightKg ?? 0),
+          (other.load.weightKg ?? 0) === (item.load.weightKg ?? 0)
       )
       return twin === index
     })
@@ -412,18 +402,14 @@ const TYPICAL_CONSUMPTION_L_PER_100: Array<{ upToKg: number; l: number }> = [
 export function fuelFor(
   vehicle: BuilderVehicle,
   distanceKm: number,
-  loadKg: number,
+  loadKg: number
 ): { liters: number; assumed: boolean } {
   const known = estimateFuelL(vehicle, distanceKm, loadKg)
   if (known !== null) return { liters: known, assumed: false }
   const capacity = Number(vehicle.capacity)
   const typical = Number.isFinite(capacity) && capacity > 0 ? capacity : 20000
   const row = TYPICAL_CONSUMPTION_L_PER_100.find((item) => typical <= item.upToKg)
-  const liters = estimateFuelL(
-    { ...vehicle, fuelConsumptionPer100: row?.l ?? 30 },
-    distanceKm,
-    loadKg,
-  )
+  const liters = estimateFuelL({ ...vehicle, fuelConsumptionPer100: row?.l ?? 30 }, distanceKm, loadKg)
   return { liters: liters ?? 0, assumed: true }
 }
 
@@ -433,10 +419,8 @@ function smallestFitting(load: BuilderLoad, vehicles: BuilderVehicle[]): Builder
     .filter((vehicle) => loadFitsVehicle(load, vehicle))
     .sort(
       (a, b) =>
-        (Number(a.capacity) || Number.POSITIVE_INFINITY) -
-          (Number(b.capacity) || Number.POSITIVE_INFINITY) ||
-        (Number(a.volume) || Number.POSITIVE_INFINITY) -
-          (Number(b.volume) || Number.POSITIVE_INFINITY),
+        (Number(a.capacity) || Number.POSITIVE_INFINITY) - (Number(b.capacity) || Number.POSITIVE_INFINITY) ||
+        (Number(a.volume) || Number.POSITIVE_INFINITY) - (Number(b.volume) || Number.POSITIVE_INFINITY)
     )[0]
 }
 
@@ -460,7 +444,7 @@ function dutyTitle(
   load: BuilderLoad,
   revenue: number,
   fromAway: AwayVehicle | undefined,
-  oldPrice: number | null,
+  oldPrice: number | null
 ): string {
   const where = `${cleanCity(load.fromCity)} → ${cleanCity(load.toCity)}`
   if (kind === "backhaul" && fromAway) {
@@ -491,16 +475,11 @@ function dutyNote(input: {
 }): string {
   const { kind, load, netRub, netPerKm, vehicle, fromAway, oldPrice, emptyCost } = input
   const money = `останется ${formatMoney(netRub)} (${netPerKm} ₽/км), машина ${vehicle.plate}`
-  const fuelNote = input.fuelAssumed
-    ? " Топливо — по типовому расходу: в карточке машины он не задан."
-    : ""
+  const fuelNote = input.fuelAssumed ? " Топливо — по типовому расходу: в карточке машины он не задан." : ""
 
   if (kind === "backhaul" && fromAway) {
     const tail = fromAway.kind === "стоит" ? "уже стоит" : "приедет"
-    const saving =
-      emptyCost > 0
-        ? ` Вместо ${formatMoney(emptyCost)} на порожний ход домой.`
-        : ""
+    const saving = emptyCost > 0 ? ` Вместо ${formatMoney(emptyCost)} на порожний ход домой.` : ""
     // Госномер уже назван в начале фразы — второй раз «машина <номер>» лишний.
     const moneyNoPlate = `останется ${formatMoney(netRub)} (${netPerKm} ₽/км)`
     return `${fromAway.plate} ${tail} ${inCity(fromAway.city)}. ${moneyNoPlate}, груз везёт эта же машина.${saving}${fuelNote}`
@@ -534,19 +513,12 @@ export function dutyHeadline(items: DutyItem[], farCount = 0): string {
   }
   const backhauls = items.filter((item) => item.kind === "backhaul")
   const best = items[0]
-  const parts = [
-    `${formatCount(items.length, ["груз", "груза", "грузов"])} стоит внимания`,
-  ]
+  const parts = [`${formatCount(items.length, ["груз", "груза", "грузов"])} стоит внимания`]
   if (backhauls.length > 0) {
-    parts.push(
-      `${formatCount(backhauls.length, ["обратка", "обратки", "обраток"])} под ваши машины`,
-    )
+    parts.push(`${formatCount(backhauls.length, ["обратка", "обратки", "обраток"])} под ваши машины`)
   }
   parts.push(`лучший: ${best.title}`)
-  const tail =
-    farCount > 0
-      ? ` Плюс ${farCount} дальних — в помощнике сборки.`
-      : ""
+  const tail = farCount > 0 ? ` Плюс ${farCount} дальних — в помощнике сборки.` : ""
   return `${parts.join(", ")}.${tail}`
 }
 
@@ -580,9 +552,7 @@ export function vehicleHints(input: {
   for (const away of input.away ?? []) {
     const there = (input.loads ?? []).filter((load) => samePlace(load.fromCity, away.city))
     const vehicle = byPlate.get(away.plate)
-    const fitting = vehicle
-      ? there.filter((load) => loadFitsVehicle(load, vehicle) && loadPrice(load) > 0).length
-      : 0
+    const fitting = vehicle ? there.filter((load) => loadFitsVehicle(load, vehicle) && loadPrice(load) > 0).length : 0
     const withPrice = there.filter((load) => loadPrice(load) > 0).length
     let note: string
     if (there.length === 0) {
@@ -592,8 +562,7 @@ export function vehicleHints(input: {
         `${InCity(away.city)} ${formatCount(withPrice, ["груз", "груза", "грузов"])} со ставкой, ` +
         `но ни один не влезает в машину`
     } else {
-      note =
-        `${InCity(away.city)} ${formatCount(fitting, ["подходящий груз", "подходящих груза", "подходящих грузов"])}`
+      note = `${InCity(away.city)} ${formatCount(fitting, ["подходящий груз", "подходящих груза", "подходящих грузов"])}`
     }
     hints.push({
       plate: away.plate,
@@ -611,7 +580,7 @@ export function vehicleHints(input: {
 
 /** Города, где сейчас машины: из рейсов и заказов. */
 export function awayFromTrips(
-  trips: { plate: string | null; city: string | null; kind: AwayVehicle["kind"] }[],
+  trips: { plate: string | null; city: string | null; kind: AwayVehicle["kind"] }[]
 ): AwayVehicle[] {
   const out: AwayVehicle[] = []
   for (const trip of trips) {

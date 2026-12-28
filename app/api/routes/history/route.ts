@@ -126,7 +126,10 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
-    const linkedPhones = await linkedOrderClientPhones(org.organizationId, rows.flatMap(route => route.orders))
+    const linkedPhones = await linkedOrderClientPhones(
+      org.organizationId,
+      rows.flatMap((route) => route.orders)
+    )
     const now = new Date()
     const ledger = await loadLedgerForClassification(prisma, org.organizationId)
     const annotate = (order: HistoryOrder): HistoryOrder => ({
@@ -158,7 +161,9 @@ export async function GET(request: NextRequest) {
             status: order.status,
             statusLabel: orderStatusLabel(order.status),
             clientName: order.clientName,
-            clientContact: linkedPhones.get(order.id) ?? independentOrderContact(order as HistoryOrder & { source?: string | null; atiCacheId?: string | null }),
+            clientContact:
+              linkedPhones.get(order.id) ??
+              independentOrderContact(order as HistoryOrder & { source?: string | null; atiCacheId?: string | null }),
             client: client ? { ...client, phone: linkedPhones.get(order.id) ?? null } : null,
             price: (order as { price?: number | null }).price ?? null,
             agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,

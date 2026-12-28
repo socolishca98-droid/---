@@ -386,8 +386,14 @@ describe("автоматический помощник: серверный ко
     // Legacy Order.clientContact has no provenance. Link these three own orders
     // to an independently maintained client instead of trusting that field.
     const chainClient = cid("chainClient")
-    memoryDb.insert("client", { id: chainClient, organizationId: world.orgA,
-      name: "Клиент цепочки", nameKey: "клиент цепочки", phone: "+79161234567", phones: null })
+    memoryDb.insert("client", {
+      id: chainClient,
+      organizationId: world.orgA,
+      name: "Клиент цепочки",
+      nameKey: "клиент цепочки",
+      phone: "+79161234567",
+      phones: null,
+    })
     const a = order("chainNn", world.orgA, {
       routeTo: "Нижний Новгород",
       weight: 4000,

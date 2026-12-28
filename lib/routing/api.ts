@@ -95,7 +95,8 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
   // A malformed explicit selection must never become an unrestricted pool,
   // even when this parser is called outside the HTTP handler.
   const hasSelection = Object.prototype.hasOwnProperty.call(raw, "selectedIds")
-  const validSelection = Array.isArray(raw.selectedIds) &&
+  const validSelection =
+    Array.isArray(raw.selectedIds) &&
     raw.selectedIds.every((item: unknown) => typeof item === "string" && item.trim().length > 0)
   const selectedIds = hasSelection ? (validSelection ? idList(raw.selectedIds) : []) : undefined
 
@@ -139,8 +140,10 @@ export function parsePlanRequest(body: unknown, now: Date = new Date()): PlanReq
   const optionalRadius = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 5000 ? v : undefined
   return {
-    candidateScope: raw.candidateScope === "SELECTED_ONLY" || raw.candidateScope === "ORG_CACHE_DISCOVERY"
-      ? raw.candidateScope : undefined,
+    candidateScope:
+      raw.candidateScope === "SELECTED_ONLY" || raw.candidateScope === "ORG_CACHE_DISCOVERY"
+        ? raw.candidateScope
+        : undefined,
     selectedIds,
     contactableOnly: raw.contactableOnly === true,
     bodyOverrideIds: idList(raw.bodyOverrideIds),
@@ -190,11 +193,23 @@ export function serializePlan(plan: RoutePlan) {
 }
 
 /** Одна машина в ответе: рекомендация, варианты для экрана и счёт найденного. */
-export function serializeVehiclePlan(item: PlanResult, strategy?: import("./economic-strategy").EconomicStrategy, legacyStats = false) {
+export function serializeVehiclePlan(
+  item: PlanResult,
+  strategy?: import("./economic-strategy").EconomicStrategy,
+  legacyStats = false
+) {
   // The insertion search is unchanged. Keep its diagnostic available as an
   // additive field, without inserting a new element into the legacy array.
-  const beam = legacyStats ? item.stats.truncations?.filter(message => message.startsWith("вставки beam:")) ?? [] : []
-  const stats = beam.length ? { ...item.stats, truncations: item.stats.truncations.filter(message => !message.startsWith("вставки beam:")), insertionBeamDiagnostic: beam.join("\n") } : item.stats
+  const beam = legacyStats
+    ? (item.stats.truncations?.filter((message) => message.startsWith("вставки beam:")) ?? [])
+    : []
+  const stats = beam.length
+    ? {
+        ...item.stats,
+        truncations: item.stats.truncations.filter((message) => !message.startsWith("вставки beam:")),
+        insertionBeamDiagnostic: beam.join("\n"),
+      }
+    : item.stats
   return {
     vehicleId: item.vehicleId,
     ...(strategy ? { economicStrategy: strategy } : {}),
@@ -226,26 +241,43 @@ export function serializeVehiclePlan(item: PlanResult, strategy?: import("./econ
  */
 /** The additional strategy metadata is opt-in on the HTTP boundary. */
 export function wantsModernStrategy(body: unknown): boolean {
-  const flags = ["ATI_BOARDS_OBSERVATIONS", "ROUTE_MANUAL_ORDER_CONTACTS", "ROUTE_MANUAL_IMPORT",
-    "ROUTE_MANUAL_IMPORT_STORE", "ROUTE_ORG_CACHE_DISCOVERY", "ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY",
-    "ROUTE_PRELIMINARY_MODE", "ROUTE_COMMERCIAL_MODE", "ROUTE_RATE_ESTIMATE", "ROUTE_LABOUR_ADVISORY",
-    "ROUTE_LABOUR_ENFORCE", "ROUTE_LEG_RECALC", "ROUTE_LOGIST_ACTIONS"]
-  if (flags.some(flag => process.env[flag] === "1")) return true
+  const flags = [
+    "ATI_BOARDS_OBSERVATIONS",
+    "ROUTE_MANUAL_ORDER_CONTACTS",
+    "ROUTE_MANUAL_IMPORT",
+    "ROUTE_MANUAL_IMPORT_STORE",
+    "ROUTE_ORG_CACHE_DISCOVERY",
+    "ROUTE_ORG_CACHE_DISCOVERY_TEST_ONLY",
+    "ROUTE_PRELIMINARY_MODE",
+    "ROUTE_COMMERCIAL_MODE",
+    "ROUTE_RATE_ESTIMATE",
+    "ROUTE_LABOUR_ADVISORY",
+    "ROUTE_LABOUR_ENFORCE",
+    "ROUTE_LEG_RECALC",
+    "ROUTE_LOGIST_ACTIONS",
+  ]
+  if (flags.some((flag) => process.env[flag] === "1")) return true
   if (!body || typeof body !== "object") return false
   const request = body as Record<string, unknown>
-  return request.preliminaryMode === true || request.commercialMode === true ||
-    request.candidateScope === "ORG_CACHE_DISCOVERY" || Array.isArray(request.manualImportLoads) ||
+  return (
+    request.preliminaryMode === true ||
+    request.commercialMode === true ||
+    request.candidateScope === "ORG_CACHE_DISCOVERY" ||
+    Array.isArray(request.manualImportLoads) ||
     Array.isArray(request.confirmedPickupIds)
+  )
 }
 export function planResponse(result: OptimizerOutput, options: { includeEconomicStrategy?: boolean } = {}) {
   const base = {
     readiness: result.readiness,
-    ...(result.reasons ? {reasons:result.reasons} : {}),
+    ...(result.reasons ? { reasons: result.reasons } : {}),
     ...(result.contactPhones ? { contactPhones: result.contactPhones } : {}),
     ...(result.commercial ? { commercial: result.commercial } : {}),
     ...(process.env.ROUTE_LOGIST_ACTIONS === "1" ? { actions: result.actions ?? [] } : {}),
-    ...(process.env.ROUTE_LEG_RECALC === "1" ? { legRecalcEnabled:true } : {}),
-    ...(process.env.ROUTE_LEG_RECALC === "1" && typeof result.summary.now === "string" ? { planStartAt:result.summary.now } : {}),
+    ...(process.env.ROUTE_LEG_RECALC === "1" ? { legRecalcEnabled: true } : {}),
+    ...(process.env.ROUTE_LEG_RECALC === "1" && typeof result.summary.now === "string"
+      ? { planStartAt: result.summary.now }
+      : {}),
     ...(result.discoveredLoads ? { discoveredLoads: result.discoveredLoads } : {}),
     summary: result.summary,
   }
@@ -261,7 +293,13 @@ export function planResponse(result: OptimizerOutput, options: { includeEconomic
     ok: true as const,
     organisationId: result.plan.organisationId,
     stats: result.plan.stats,
-    perVehicle: result.plan.perVehicle.map(item => serializeVehiclePlan(item, options.includeEconomicStrategy === false ? undefined : result.economicStrategies?.[item.vehicleId], options.includeEconomicStrategy === false)),
+    perVehicle: result.plan.perVehicle.map((item) =>
+      serializeVehiclePlan(
+        item,
+        options.includeEconomicStrategy === false ? undefined : result.economicStrategies?.[item.vehicleId],
+        options.includeEconomicStrategy === false
+      )
+    ),
     // Проверка независимым валидатором — в ответе, а не «в логах»: если правило
     // нарушено, это видно и API, и экрану.
     validations: result.plan.validations.map((entry) => ({

@@ -15,10 +15,12 @@ type State = { plan: RoutePlan; moves: CapacityMove[] }
 /** Insert a load and its unload at every ordered event position, including overlap. */
 export function insertionBeam(context: BuildContext, seedGroups: RoutePlan[][], ordered: LoadOrder[]): RoutePlan[] {
   if (!context.settings.consolidationEnabled) return []
-  const byId = new Map(context.orders.map(order => [order.id, order]))
-  const groups = seedGroups.map(group => [...group].sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub))
+  const byId = new Map(context.orders.map((order) => [order.id, order]))
+  const groups = seedGroups.map((group) =>
+    [...group].sort((a, b) => b.economics.netCommittedRub - a.economics.netCommittedRub)
+  )
   const sorted: RoutePlan[] = []
-  for (let i = 0; i < Math.max(0, ...groups.map(group => group.length)); i++)
+  for (let i = 0; i < Math.max(0, ...groups.map((group) => group.length)); i++)
     for (const group of groups) if (group[i]) sorted.push(group[i])
   const initial: State[] = []
   const signatures = new Set<string>()
@@ -28,13 +30,17 @@ export function insertionBeam(context: BuildContext, seedGroups: RoutePlan[][], 
     for (const stop of plan.stops) {
       if (stop.kind === "return") continue
       const order = stop.orderId ? byId.get(stop.orderId) : undefined
-      if (!order) { missing = true; break }
+      if (!order) {
+        missing = true
+        break
+      }
       moves.push({ kind: stop.kind, order })
     }
     if (missing || !moves.length) continue
-    const key = moves.map(m => `${m.kind}:${m.order.id}`).join("|")
+    const key = moves.map((m) => `${m.kind}:${m.order.id}`).join("|")
     if (signatures.has(key)) continue
-    signatures.add(key); initial.push({ plan, moves })
+    signatures.add(key)
+    initial.push({ plan, moves })
     if (initial.length >= INSERTION_SEED_LIMIT) break
   }
   const candidates = ordered.slice(0, INSERTION_ORDER_LIMIT)
@@ -57,11 +63,17 @@ export function insertionBeam(context: BuildContext, seedGroups: RoutePlan[][], 
             const moves = [...state.moves]
             moves.splice(load, 0, { kind: "load", order })
             moves.splice(unload, 0, { kind: "unload", order })
-            const signature = moves.map(m => `${m.kind}:${m.order.id}`).join("|")
+            const signature = moves.map((m) => `${m.kind}:${m.order.id}`).join("|")
             if (signatures.has(signature)) continue
-            signatures.add(signature); attempts++
-            const result = materialize(context, moves, { model: "consolidated", includeReturn: context.settings.returnMode !== "free", exact: false })
-            if (!result.plan || !validatePlan(result.plan, context.orders, context.vehicle, context.settings).ok) continue
+            signatures.add(signature)
+            attempts++
+            const result = materialize(context, moves, {
+              model: "consolidated",
+              includeReturn: context.settings.returnMode !== "free",
+              exact: false,
+            })
+            if (!result.plan || !validatePlan(result.plan, context.orders, context.vehicle, context.settings).ok)
+              continue
             next.push({ plan: result.plan, moves })
           }
           if (attempts >= stateLimit) break
@@ -72,8 +84,11 @@ export function insertionBeam(context: BuildContext, seedGroups: RoutePlan[][], 
     }
     next.sort((a, b) => b.plan.economics.netCommittedRub - a.plan.economics.netCommittedRub)
     beam = next.slice(0, INSERTION_BEAM_WIDTH)
-    output.push(...beam.map(item => item.plan))
+    output.push(...beam.map((item) => item.plan))
   }
-  if (initial.length) context.stats.truncations.push(`вставки beam: основ ${initial.length}/${INSERTION_SEED_LIMIT}, попыток ${attempts}/${INSERTION_ATTEMPT_LIMIT}, планов ${output.length}, глубина ${INSERTION_BEAM_DEPTH}; перебор неполный`)
+  if (initial.length)
+    context.stats.truncations.push(
+      `вставки beam: основ ${initial.length}/${INSERTION_SEED_LIMIT}, попыток ${attempts}/${INSERTION_ATTEMPT_LIMIT}, планов ${output.length}, глубина ${INSERTION_BEAM_DEPTH}; перебор неполный`
+    )
   return output
 }

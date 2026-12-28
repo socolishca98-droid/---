@@ -4,7 +4,7 @@ const raw = process.env.V19_FIXED_NOW
 if (raw) {
   const RealDate = Date
   const instant = RealDate.parse(raw)
-  if (!Number.isFinite(instant)) throw new Error('invalid diagnostic clock')
+  if (!Number.isFinite(instant)) throw new Error("invalid diagnostic clock")
   function FixedDate(...args) {
     if (!new.target) return new RealDate(instant).toString()
     return Reflect.construct(RealDate, args.length ? args : [instant], new.target)

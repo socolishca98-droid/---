@@ -31,20 +31,15 @@ vi.mock("@/lib/routing/geo/route-geocoder", async (original) => ({
 }))
 let forbiddenFetch: ReturnType<typeof vi.fn>
 afterEach(() => {
-  try { expect(forbiddenFetch).not.toHaveBeenCalled() }
-  finally { vi.unstubAllGlobals() }
+  try {
+    expect(forbiddenFetch).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  routeContext,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as mobileRouteGet } from "@/app/api/m/route/route"
 import { GET as mobileNotificationsGet, POST as mobileNotificationsPost } from "@/app/api/m/notifications/route"
@@ -59,10 +54,7 @@ let cookieDriverA: string
 let cookieDriverB: string
 
 /** Точка рейса: заказ, привязанный к рейсу и водителю. */
-function seedPoint(
-  slug: string,
-  overrides: Record<string, unknown> = {},
-): string {
+function seedPoint(slug: string, overrides: Record<string, unknown> = {}): string {
   const id = cid(slug)
   memoryDb.insert("order", {
     id,
@@ -89,9 +81,7 @@ function seedPoint(
 
 /** Уведомления водителя А (как их видит мобильное приложение). */
 async function driverNotifications(cookie = cookieDriverA) {
-  const response = await mobileNotificationsGet(
-    makeRequest("GET", "/api/m/notifications", { cookie }),
-  )
+  const response = await mobileNotificationsGet(makeRequest("GET", "/api/m/notifications", { cookie }))
   const data = await jsonOf(response)
   return { response, data }
 }
@@ -101,8 +91,11 @@ function notificationsOf(userId: string) {
 }
 
 beforeEach(async () => {
-  geo.addresses.mockClear(); geo.route.mockClear()
-  forbiddenFetch = vi.fn(async () => { throw new Error("external fetch is forbidden") })
+  geo.addresses.mockClear()
+  geo.route.mockClear()
+  forbiddenFetch = vi.fn(async () => {
+    throw new Error("external fetch is forbidden")
+  })
   vi.stubGlobal("fetch", forbiddenFetch)
   world = seedWorld()
 
@@ -137,9 +130,7 @@ describe("рейс водителя в мобильном приложении (
     expect(anonymous.status).toBe(401)
 
     // водительский роут читает только водительскую cookie
-    const staff = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieA }),
-    )
+    const staff = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieA }))
     expect(staff.status).toBe(401)
   })
 
@@ -154,9 +145,7 @@ describe("рейс водителя в мобильном приложении (
       price: 20000,
     })
 
-    const response = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }),
-    )
+    const response = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }))
     const data = await jsonOf(response)
 
     expect(response.status).toBe(200)
@@ -184,9 +173,7 @@ describe("рейс водителя в мобильном приложении (
   it("водитель Б не видит ни рейс, ни точки организации А", async () => {
     seedPoint("mobForeign1")
 
-    const response = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieDriverB }),
-    )
+    const response = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverB }))
     const data = await jsonOf(response)
 
     expect(response.status).toBe(200)
@@ -225,9 +212,7 @@ describe("рейс водителя в мобильном приложении (
       clientContact: "",
     })
 
-    const response = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }),
-    )
+    const response = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }))
     const data = await jsonOf(response)
 
     expect(data.proposedLoads).toHaveLength(1)
@@ -249,7 +234,7 @@ describe("уведомление водителю о назначенном ре
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId], driverId: world.driverA, vehicleId: world.vehicleA },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -278,7 +263,7 @@ describe("уведомление водителю о назначенном ре
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId] },
-      }),
+      })
     )
 
     expect(response.status).toBe(200)
@@ -297,7 +282,7 @@ describe("уведомление водителю о назначенном ре
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId], driverId: world.driverB },
-      }),
+      })
     )
 
     expect(response.status).toBe(404)
@@ -320,7 +305,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: world.driverA },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(first.status).toBe(200)
 
@@ -334,7 +319,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: world.driverA },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(second.status).toBe(200)
     expect(notificationsOf(world.driverUserA)).toHaveLength(1)
@@ -369,7 +354,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: another, vehicleId: null },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(third.status).toBe(200)
     expect(notificationsOf(anotherUser)).toHaveLength(1)
@@ -400,7 +385,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: noAccountDriver, vehicleId: null },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
 
     expect(response.status).toBe(200)
@@ -461,7 +446,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "read", id: foreign },
-      }),
+      })
     )
     expect(memoryDb.find("notification", foreign)?.isRead).toBe(false)
 
@@ -470,7 +455,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "read", id: mine },
-      }),
+      })
     )
     expect(await jsonOf(marked)).toEqual({ success: true })
     expect(memoryDb.find("notification", mine)?.isRead).toBe(true)
@@ -480,7 +465,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "remove", id: foreign },
-      }),
+      })
     )
     expect(memoryDb.find("notification", foreign)).toBeTruthy()
 
@@ -490,7 +475,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "clear" },
-      }),
+      })
     )
     expect(notificationsOf(world.driverUserA)).toHaveLength(0)
     expect(memoryDb.find("notification", foreign)).toBeTruthy()
@@ -507,7 +492,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "readAll" },
-      }),
+      })
     )
 
     expect(notificationsOf(world.driverUserA).every((row) => row.isRead === true)).toBe(true)
@@ -522,7 +507,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "launch" },
-      }),
+      })
     )
     expect(unknown.status).toBe(400)
 
@@ -530,7 +515,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "read" },
-      }),
+      })
     )
     expect(withoutId.status).toBe(400)
   })
@@ -542,7 +527,7 @@ describe("смена статуса своего заказа водителем
 
     const anonymous = await mobileOrderPatch(
       makeRequest("PATCH", `/api/m/orders/${orderId}`, { body: { status: "control" } }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(anonymous.status).toBe(401)
 
@@ -552,7 +537,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(staff.status).toBe(401)
   })
@@ -565,7 +550,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverB,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(foreign.status).toBe(404)
 
@@ -579,7 +564,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(closed.status).toBe(400)
   })
@@ -592,7 +577,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "delivered" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const data = await jsonOf(response)
 
@@ -609,7 +594,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const data = await jsonOf(response)
 
@@ -635,7 +620,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const repeatData = await jsonOf(repeat)
 

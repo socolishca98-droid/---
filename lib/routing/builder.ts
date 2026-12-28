@@ -22,7 +22,16 @@
 import { canCarryTogether, capacityProfile, type CapacityMove } from "./capacity"
 import { DistanceEngine, type SegmentInfo } from "./distance"
 import { computeEconomics, driverPay } from "./economics"
-import { driveSegment, lateBy, orderWindowProblem, pickupTimeProblem, readyFrom, readyFromMs, windowBoundary, type DriveState } from "./time"
+import {
+  driveSegment,
+  lateBy,
+  orderWindowProblem,
+  pickupTimeProblem,
+  readyFrom,
+  readyFromMs,
+  windowBoundary,
+  type DriveState,
+} from "./time"
 import { rateStatus } from "../pricing/status"
 import type {
   CapacityUse,
@@ -56,9 +65,16 @@ const MS_HOUR = 3600000
  * the actual approach from the immediately preceding operation (not a
  * straight-line approximation). The full completed route still passes the
  * normal materializer and validator, including delivery and return checks. */
-export function pickupFeasibility(context: BuildContext, input: {
-  order: LoadOrder; first: boolean; legKm: number; startAt: Date; onboard: LoadOrder[]
-}): string | null {
+export function pickupFeasibility(
+  context: BuildContext,
+  input: {
+    order: LoadOrder
+    first: boolean
+    legKm: number
+    startAt: Date
+    onboard: LoadOrder[]
+  }
+): string | null {
   const { settings, vehicle, now } = context
   const radius = input.first ? settings.startRadiusKm : settings.pickupDetourKm
   if (radius !== undefined && input.legKm > radius + 1e-6) return "превышен радиус подъезда к погрузке"
@@ -67,9 +83,9 @@ export function pickupFeasibility(context: BuildContext, input: {
   const depart = now.getTime() + settings.preparationHours * MS_HOUR
   if (input.startAt.getTime() - depart > settings.maxRouteHours * MS_HOUR + 1e-6)
     return "погрузка за пределами горизонта рейса"
-  const moves: CapacityMove[] = [...input.onboard, input.order].map(order => ({ kind: "load", order }))
+  const moves: CapacityMove[] = [...input.onboard, input.order].map((order) => ({ kind: "load", order }))
   const capacity = capacityProfile(moves, vehicle, { maxConcurrent: settings.maxConcurrentOrders })
-  return capacity.feasible ? null : capacity.violation ?? "превышение вместимости"
+  return capacity.feasible ? null : (capacity.violation ?? "превышение вместимости")
 }
 
 /** Часы на погрузку/выгрузку по массе — настраиваемая функция организации. */
@@ -177,7 +193,16 @@ function takeOrder(context: BuildContext, label: Label, orderIndex: number, mask
   const driveToPickup = driveSegment(new Date(label.time), deadhead.hours, label.state, settings)
   const ready = readyFrom(driveToPickup.arriveAt, order.pickup, order.window.pickup.from, settings.openingHour)
   const lateWarnings: string[] = []
-  if (pickupFeasibility(context, { order, first: label.last < 0, legKm: deadhead.km, startAt: ready.startAt, onboard: [] })) return null
+  if (
+    pickupFeasibility(context, {
+      order,
+      first: label.last < 0,
+      legKm: deadhead.km,
+      startAt: ready.startAt,
+      onboard: [],
+    })
+  )
+    return null
 
   const handle = handlingHours(order.weightKg, settings)
   const afterLoad = new Date(ready.startAt.getTime() + handle * MS_HOUR)
@@ -473,18 +498,30 @@ export function materialize(
     const drive = driveSegment(clock, info.hours, state, settings)
     state = drive.state
     const window = move.kind === "load" ? order.window.pickup : order.window.delivery
-    if (window.to && !assumptions.includes("Окна ограничивают начало операций; сроки их завершения требуют уточнения.")) {
+    if (
+      window.to &&
+      !assumptions.includes("Окна ограничивают начало операций; сроки их завершения требуют уточнения.")
+    ) {
       assumptions.push("Окна ограничивают начало операций; сроки их завершения требуют уточнения.")
     }
     const ready = readyFrom(drive.arriveAt, target, window.from, settings.openingHour)
     waitingHours += ready.waitingHours
     const late = lateBy(ready.startAt, window.to)
     if (move.kind === "load") {
-      const problem = pickupFeasibility(context, { order, first: pickedCount === 0, legKm: info.km, startAt: ready.startAt, onboard: [...carried.values()] })
+      const problem = pickupFeasibility(context, {
+        order,
+        first: pickedCount === 0,
+        legKm: info.km,
+        startAt: ready.startAt,
+        onboard: [...carried.values()],
+      })
       if (problem) return { plan: null, infeasible: `погрузка заказа ${order.id}: ${problem}` }
     }
     if (late !== null) {
-      return { plan: null, infeasible: `${move.kind === "load" ? "погрузка" : "выгрузка"} заказа ${order.id} начинается позже окна` }
+      return {
+        plan: null,
+        infeasible: `${move.kind === "load" ? "погрузка" : "выгрузка"} заказа ${order.id} начинается позже окна`,
+      }
     }
     const handle = handlingHours(order.weightKg, settings)
     handlingTotal += handle
@@ -518,8 +555,14 @@ export function materialize(
       const orderKm = carriedDistance.get(order.id) ?? 0
       const orderRevenue = order.rate.basis === "perKm" ? order.rate.amount * Math.max(orderKm, 0) : order.rate.amount
       revenue += orderRevenue
-      orderRevenues.push({ orderId: order.id, amount: orderRevenue, rateAmount: order.rate.amount,
-        basis: order.rate.basis ?? "perTrip", status: rateStatus(order.rate), source: order.rate.source })
+      orderRevenues.push({
+        orderId: order.id,
+        amount: orderRevenue,
+        rateAmount: order.rate.amount,
+        basis: order.rate.basis ?? "perTrip",
+        status: rateStatus(order.rate),
+        source: order.rate.source,
+      })
       if (rateStatus(order.rate) === "CONFIRMED") confirmedRevenue += orderRevenue
     }
   }
@@ -823,7 +866,11 @@ function buildEvents(stops: PlannedStop[], departAt: Date): Schedule["events"] {
 // Модель А: точный поиск по подмножествам
 // ---------------------------------------------------------------------------
 
-export interface SearchUsage { sequential:number; required:number; free:number }
+export interface SearchUsage {
+  sequential: number
+  required: number
+  free: number
+}
 export interface SearchOptions {
   maxResults?: number
   /** Предел заказов для точного перебора */
@@ -837,11 +884,11 @@ export interface SearchOptions {
   firstId?: string
   /** Optional measured legacy usage and optional lower internal testing caps. */
   stateUsage?: SearchUsage
-  testStateCaps?: {sequential?:number; consolidated?:number}
+  testStateCaps?: { sequential?: number; consolidated?: number }
   /** Seeds only: check the cap before each transition, including within a node. */
   strictSeedBudget?: boolean
   /** Separate return-mode budgets: preferred performs two distinct searches. */
-  consolidatedBudgets?: { required: {left:number}; free: {left:number} }
+  consolidatedBudgets?: { required: { left: number }; free: { left: number } }
 }
 
 export function searchSequential(context: BuildContext, options: SearchOptions = {}): RoutePlan[] {
@@ -1583,7 +1630,9 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
   let bestNetSoFar: number | null = null
   let exhaustive = true
   const completeness = { incomplete: false, ambiguousCityOverlap: false }
-  const budget = options.consolidatedBudgets?.[settings.returnMode === "free" ? "free" : "required"] ?? { left: options.testStateCaps?.consolidated ?? CONSOLIDATED_STATE_BUDGET }
+  const budget = options.consolidatedBudgets?.[settings.returnMode === "free" ? "free" : "required"] ?? {
+    left: options.testStateCaps?.consolidated ?? CONSOLIDATED_STATE_BUDGET,
+  }
   context.stats.consideredGroups = 0
   for (const { group, bound, boundUnsafe } of shortlist) {
     // Отсечение по границе допустимо только для БЕЗОПАСНОЙ границы: для наборов
@@ -1675,8 +1724,16 @@ export function searchConsolidated(context: BuildContext, options: SearchOptions
 
 /** Эвристика сокращения больших наборов, не доказательство оптимальности. */
 function heuristicDominatesConsolidated(a: ConsolidatedNode, b: ConsolidatedNode): boolean {
-  if (a.clock > b.clock || a.cost > b.cost || a.drivingHours > b.drivingHours + 1e-9 || a.sinceRest > b.sinceRest + 1e-9) return false
-  return a.clock < b.clock || a.cost < b.cost || a.drivingHours < b.drivingHours - 1e-9 || a.sinceRest < b.sinceRest - 1e-9
+  if (
+    a.clock > b.clock ||
+    a.cost > b.cost ||
+    a.drivingHours > b.drivingHours + 1e-9 ||
+    a.sinceRest > b.sinceRest + 1e-9
+  )
+    return false
+  return (
+    a.clock < b.clock || a.cost < b.cost || a.drivingHours < b.drivingHours - 1e-9 || a.sinceRest < b.sinceRest - 1e-9
+  )
 }
 
 /**
@@ -1948,7 +2005,10 @@ function bestConsolidatedOrder(
               continue
             }
           }
-          if (strictSeedBudget && budget.left <= 0) { truncated = true; break }
+          if (strictSeedBudget && budget.left <= 0) {
+            truncated = true
+            break
+          }
           const weightAfter = node.kg + (kind === "load" ? (order.weightKg ?? 0) : -(order.weightKg ?? 0))
           const volumeAfter = node.m3 + (kind === "load" ? (order.volumeM3 ?? 0) : -(order.volumeM3 ?? 0))
           const countAfter = node.count + (kind === "load" ? 1 : -1)
@@ -1996,19 +2056,37 @@ function bestConsolidatedOrder(
           // состояний обходится дороже всего остального поиска.
           const window = kind === "load" ? order.window.pickup : order.window.delivery
           const handle = handlingHours(order.weightKg, settings)
-          const drive = driveSegment(new Date(node.clock), legHours,
-            { sinceRest: node.sinceRest, restHours: node.restHours, drivingHours: node.drivingHours }, settings)
+          const drive = driveSegment(
+            new Date(node.clock),
+            legHours,
+            { sinceRest: node.sinceRest, restHours: node.restHours, drivingHours: node.drivingHours },
+            settings
+          )
           const arrivalMs = drive.arriveAt.getTime()
-          const startMs = window.from || settings.openingHour > 0
-            ? readyFromMs(arrivalMs, (kind === "load" ? order.pickup : order.delivery).timeZone,
-                window.from, settings.openingHour).startMs
-            : arrivalMs
+          const startMs =
+            window.from || settings.openingHour > 0
+              ? readyFromMs(
+                  arrivalMs,
+                  (kind === "load" ? order.pickup : order.delivery).timeZone,
+                  window.from,
+                  settings.openingHour
+                ).startMs
+              : arrivalMs
           const latestStart = windowBoundary(window.to)
-          const pickupProblem = kind === "load" ? pickupFeasibility(context, {
-            order, first: node.pickedMask === 0, legKm, startAt: new Date(startMs),
-            onboard: group.filter((_, i) => Boolean(node.pickedMask & (1 << i)) && !(node.doneMask & (1 << i))),
-          }) : null
-          if (pickupProblem || (kind === "unload" && latestStart !== null && (!Number.isFinite(latestStart) || startMs > latestStart))) {
+          const pickupProblem =
+            kind === "load"
+              ? pickupFeasibility(context, {
+                  order,
+                  first: node.pickedMask === 0,
+                  legKm,
+                  startAt: new Date(startMs),
+                  onboard: group.filter((_, i) => Boolean(node.pickedMask & (1 << i)) && !(node.doneMask & (1 << i))),
+                })
+              : null
+          if (
+            pickupProblem ||
+            (kind === "unload" && latestStart !== null && (!Number.isFinite(latestStart) || startMs > latestStart))
+          ) {
             context.stats.prunedStates += 1
             continue
           }

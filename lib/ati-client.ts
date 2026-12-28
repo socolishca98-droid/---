@@ -271,7 +271,11 @@ export async function scanAtiLoads(params?: any) {
   const customFilters: ScanFilters = params?.filters || DEFAULT_FILTERS
   const seenIds = new Set<string>()
   // Capture before the provider request; never accept provenance from a load.
-  const boardsContext = { organizationId, connectionGeneration: typeof params?.connectionGeneration === "string" ? params.connectionGeneration : "", startedAt: new Date() }
+  const boardsContext = {
+    organizationId,
+    connectionGeneration: typeof params?.connectionGeneration === "string" ? params.connectionGeneration : "",
+    startedAt: new Date(),
+  }
 
   // Города профиля расписания (ATI id) → ключи имён: официальный поиск по
   // площадкам не фильтрует гео на сервере, поэтому отбираем по ответу.
@@ -301,11 +305,25 @@ export async function scanAtiLoads(params?: any) {
     if (params?.manualMode) {
       if (source === "both") {
         const [boardsResult, exchangeResult] = await Promise.all([
-          manualSearch(params, customFilters, token, organizationId, process.env.ATI_BOARDS_OBSERVATIONS === "1" ? new Set<string>() : seenIds, boardsContext).catch((error: any) => ({
+          manualSearch(
+            params,
+            customFilters,
+            token,
+            organizationId,
+            process.env.ATI_BOARDS_OBSERVATIONS === "1" ? new Set<string>() : seenIds,
+            boardsContext
+          ).catch((error: any) => ({
             success: false,
             error: error?.message ?? "Площадки не ответили",
           })),
-          exchangeManualSearch(params, customFilters, token, organizationId, process.env.ATI_BOARDS_OBSERVATIONS === "1" ? new Set<string>() : seenIds, boardsContext).catch((error: any) => ({
+          exchangeManualSearch(
+            params,
+            customFilters,
+            token,
+            organizationId,
+            process.env.ATI_BOARDS_OBSERVATIONS === "1" ? new Set<string>() : seenIds,
+            boardsContext
+          ).catch((error: any) => ({
             success: false,
             error: error?.message ?? "Биржа не ответила",
           })),
@@ -436,13 +454,24 @@ export async function scanAtiLoads(params?: any) {
     const exchangePicked: any[] = []
     // Source is assigned by the server's response path, not by item fields.
     // Select each source before the legacy merge/deduplication.
-    for (const [sourceRows, target] of [[boardCandidates, boardPicked], [exchangeLoads, exchangePicked]] as const) {
+    for (const [sourceRows, target] of [
+      [boardCandidates, boardPicked],
+      [exchangeLoads, exchangePicked],
+    ] as const) {
       for (const load of sourceRows) {
         const id = typeof load?.id === "string" && load.id.trim() ? load.id : ""
-        if (!id) { funnel.missingIdentity += 1; continue }
-        if (seenIds.has(id)) { funnel.repeatedIdentity += 1; continue }
-        if (addIfNew(load, customFilters, seenIds)) { picked.push(load); target.push(load) }
-        else funnel.filtered += 1
+        if (!id) {
+          funnel.missingIdentity += 1
+          continue
+        }
+        if (seenIds.has(id)) {
+          funnel.repeatedIdentity += 1
+          continue
+        }
+        if (addIfNew(load, customFilters, seenIds)) {
+          picked.push(load)
+          target.push(load)
+        } else funnel.filtered += 1
       }
     }
     funnel.selected = picked.length
@@ -551,7 +580,11 @@ async function manualSearch(
     if (addIfNew(load, filters, seenIds)) allLoads.push(load)
   }
 
-  const { rows: saved, created, updated } = process.env.ATI_BOARDS_OBSERVATIONS === "1"
+  const {
+    rows: saved,
+    created,
+    updated,
+  } = process.env.ATI_BOARDS_OBSERVATIONS === "1"
     ? await saveBoardsWithUnavailableFallback({ ...boardsContext, loads: allLoads })
     : await saveToCache(allLoads, organizationId)
   return {
@@ -680,15 +713,25 @@ function findCityIdByName(name: unknown): number | null {
  * legacy table, permissions error, or revoked scope as an availability issue. */
 export function isMissingBoardObservationStorage(error: unknown): boolean {
   if (!error || typeof error !== "object") return false
-  const e = error as { code?: unknown; message?: unknown; meta?: { table?: unknown; code?: unknown; message?: unknown } }
-  const detail = [e.message, e.meta?.table, e.meta?.message].filter(x => typeof x === "string").join(" ")
+  const e = error as {
+    code?: unknown
+    message?: unknown
+    meta?: { table?: unknown; code?: unknown; message?: unknown }
+  }
+  const detail = [e.message, e.meta?.table, e.meta?.message].filter((x) => typeof x === "string").join(" ")
   if (!/\b(?:AtiBoardsAccessScope|ExternalLoadObservation)\b/i.test(detail)) return false
   if (e.code === "P2021") return true
-  return (e.code === "P2010" || e.code === "42P01" || e.meta?.code === "42P01" || e.code === undefined) && /relation[\s\S]*does not exist/i.test(detail)
+  return (
+    (e.code === "P2010" || e.code === "42P01" || e.meta?.code === "42P01" || e.code === undefined) &&
+    /relation[\s\S]*does not exist/i.test(detail)
+  )
 }
 
 export async function saveBoardsWithUnavailableFallback(context: {
-  organizationId: string; connectionGeneration: string; startedAt: Date; loads: readonly unknown[]
+  organizationId: string
+  connectionGeneration: string
+  startedAt: Date
+  loads: readonly unknown[]
 }) {
   try {
     return await saveBoardObservations(context)
@@ -704,13 +747,19 @@ export async function saveBoardsWithUnavailableFallback(context: {
 /** The unverified source never receives boards provenance. When observations
  * are enabled, reject responses from a replaced/disconnected connection before
  * they can modify even the legacy cache. No extra provider calls are made. */
-async function saveUnverifiedCache(loads: unknown[], organizationId: string,
-  context: { connectionGeneration: string }) {
+async function saveUnverifiedCache(
+  loads: unknown[],
+  organizationId: string,
+  context: { connectionGeneration: string }
+) {
   if (process.env.ATI_BOARDS_OBSERVATIONS !== "1") return saveToCache(loads, organizationId)
   if (!loads.length) return { rows: [], created: 0, updated: 0 }
   if (!context.connectionGeneration) throw new Error("unverified_connection_missing")
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const locked = await tx.atiConnection.updateMany({ where: { id: context.connectionGeneration, organizationId, status: "active" }, data: { status: "active" } })
+    const locked = await tx.atiConnection.updateMany({
+      where: { id: context.connectionGeneration, organizationId, status: "active" },
+      data: { status: "active" },
+    })
     if (locked.count !== 1) throw new Error("unverified_connection_changed")
     return saveToCache(loads, organizationId, tx)
   })
@@ -784,11 +833,17 @@ async function saveToCache(
       const incomingDistance = Number(item.route?.distance)
       const distanceKnown = Number.isFinite(incomingDistance) && incomingDistance > 0
       const previousRoute: { routeFrom?: string | null; routeTo?: string | null } = existing
-      const routeChanged = Boolean((routeFrom && routeFrom !== previousRoute.routeFrom) || (routeTo && routeTo !== previousRoute.routeTo))
-      const samePoint = (a: unknown, b: unknown) => isUsablePoint(a) && isUsablePoint(b) && a.lat === b.lat && a.lng === b.lng
+      const routeChanged = Boolean(
+        (routeFrom && routeFrom !== previousRoute.routeFrom) || (routeTo && routeTo !== previousRoute.routeTo)
+      )
+      const samePoint = (a: unknown, b: unknown) =>
+        isUsablePoint(a) && isUsablePoint(b) && a.lat === b.lat && a.lng === b.lng
       // City names alone cannot prove that a route is unchanged. Preserve an
       // older distance only when both actual endpoint coordinates agree.
-      const sameRoute = !routeChanged && samePoint(item.loading?.point, oldPoints.fromPoint) && samePoint(item.unloading?.point, oldPoints.toPoint)
+      const sameRoute =
+        !routeChanged &&
+        samePoint(item.loading?.point, oldPoints.fromPoint) &&
+        samePoint(item.unloading?.point, oldPoints.toPoint)
       const incomingWeight = Number(item.load?.weight)
       const weightKnown = Number.isFinite(incomingWeight) && incomingWeight > 0
       // Отсутствующая или снятая ставка не должна оставаться подтверждённой.
@@ -990,7 +1045,15 @@ function decorateCacheRow(row: any): any {
     }
   }
   const { rawJson: _rawJson, ...rest } = row
-  return { ...rest, contactPhone: historicalAtiContact(), contactName: null, fromPoint, toPoint, source, firmUrl: atiFirmUrl(rest.firmId) }
+  return {
+    ...rest,
+    contactPhone: historicalAtiContact(),
+    contactName: null,
+    fromPoint,
+    toPoint,
+    source,
+    firmUrl: atiFirmUrl(rest.firmId),
+  }
 }
 
 /**
@@ -1075,13 +1138,38 @@ export async function getAtiCache(params: any) {
     // Preserve the existing AtiCache response fields without exposing future
     // internal columns; rawJson is consumed by decorateCacheRow, never returned.
     select: {
-      id: true, organizationId: true, atiLoadId: true, routeFrom: true, routeFromId: true,
-      routeTo: true, routeToId: true, distance: true, weight: true, volume: true,
-      cargoType: true, truckType: true, loadingType: true, price: true, priceType: true,
-      priceStatus: true, priceRaw: true, paymentType: true, vatIncluded: true,
-      loadingDate: true, unloadingDate: true, firmId: true, firmName: true,
-      contactName: true, contactPhone: true, note: true, rawJson: true, status: true,
-      aiScore: true, aiReason: true, scannedAt: true, expiresAt: true,
+      id: true,
+      organizationId: true,
+      atiLoadId: true,
+      routeFrom: true,
+      routeFromId: true,
+      routeTo: true,
+      routeToId: true,
+      distance: true,
+      weight: true,
+      volume: true,
+      cargoType: true,
+      truckType: true,
+      loadingType: true,
+      price: true,
+      priceType: true,
+      priceStatus: true,
+      priceRaw: true,
+      paymentType: true,
+      vatIncluded: true,
+      loadingDate: true,
+      unloadingDate: true,
+      firmId: true,
+      firmName: true,
+      contactName: true,
+      contactPhone: true,
+      note: true,
+      rawJson: true,
+      status: true,
+      aiScore: true,
+      aiReason: true,
+      scannedAt: true,
+      expiresAt: true,
     },
   })
 

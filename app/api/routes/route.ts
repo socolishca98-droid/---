@@ -282,7 +282,10 @@ export async function GET(request: NextRequest) {
         })
     }
 
-    const linkedPhones = await linkedOrderClientPhones(org.organizationId, rows.flatMap(route => route.orders))
+    const linkedPhones = await linkedOrderClientPhones(
+      org.organizationId,
+      rows.flatMap((route) => route.orders)
+    )
     const routes = (rows as RouteListRow[]).map((route) => {
       // ── Обратное плечо: конец рейса против базы компании ──
       const endpointCity = routeEndpointCity(route.orders)
@@ -363,7 +366,10 @@ export async function GET(request: NextRequest) {
         ...serializeRoute(route),
         driver: route.driver,
         vehicle: route.vehicle,
-        orders: route.orders.map((order) => ({ ...order, clientContact: (order.id ? linkedPhones.get(order.id) : undefined) ?? independentOrderContact(order) ?? "" })),
+        orders: route.orders.map((order) => ({
+          ...order,
+          clientContact: (order.id ? linkedPhones.get(order.id) : undefined) ?? independentOrderContact(order) ?? "",
+        })),
         stats,
         backhaul,
         fuelAudit,
@@ -601,7 +607,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const alreadyInRoute = linked.filter((order) => order.routeId || order.archivedAt || order.assignedDriverId || order.assignedVehicleId)
+    const alreadyInRoute = linked.filter(
+      (order) => order.routeId || order.archivedAt || order.assignedDriverId || order.assignedVehicleId
+    )
     if (alreadyInRoute.length > 0) {
       return NextResponse.json(
         {
@@ -650,7 +658,9 @@ export async function POST(request: NextRequest) {
 
     // Existing orders are already scoped and may outlive their cache rows.
     // New references, however, must point to a cache row of this organisation.
-    const newCacheIds = payloadCacheIds.filter((id) => !existingByCache.some((order: { atiCacheId: string | null }) => order.atiCacheId === id))
+    const newCacheIds = payloadCacheIds.filter(
+      (id) => !existingByCache.some((order: { atiCacheId: string | null }) => order.atiCacheId === id)
+    )
     if (newCacheIds.length > 0) {
       const caches = await prisma.atiCache.findMany({
         where: scopedWhere(org.organizationId, { id: { in: newCacheIds } }),
@@ -661,10 +671,24 @@ export async function POST(request: NextRequest) {
       }
       // A cache row is a proposal, not a confirmed order. Creating a route
       // directly from it would let clients drop the preliminary marker.
-      return NextResponse.json({ success: false, code: "confirmation_required", error: "Предварительный груз нельзя сразу включить в рейс. Сначала оформите и согласуйте заказ." }, { status: 409 })
+      return NextResponse.json(
+        {
+          success: false,
+          code: "confirmation_required",
+          error: "Предварительный груз нельзя сразу включить в рейс. Сначала оформите и согласуйте заказ.",
+        },
+        { status: 409 }
+      )
     }
 
-    const conflicting = existingByCache.filter((order) => order.routeId || order.archivedAt || order.assignedDriverId || order.assignedVehicleId || !isOrderRouteable(order.status))
+    const conflicting = existingByCache.filter(
+      (order) =>
+        order.routeId ||
+        order.archivedAt ||
+        order.assignedDriverId ||
+        order.assignedVehicleId ||
+        !isOrderRouteable(order.status)
+    )
     if (conflicting.length > 0) {
       return NextResponse.json(
         {
@@ -975,7 +999,14 @@ export async function POST(request: NextRequest) {
           const next = canChangeOrderStatus(existing.status, "in_route") ? "in_route" : current
 
           const claimed = await tx.order.updateMany({
-            where: scopedWhere(org.organizationId, { id: existing.id, routeId: null, archivedAt: null, assignedDriverId: null, assignedVehicleId: null, status: existing.status }),
+            where: scopedWhere(org.organizationId, {
+              id: existing.id,
+              routeId: null,
+              archivedAt: null,
+              assignedDriverId: null,
+              assignedVehicleId: null,
+              status: existing.status,
+            }),
             data: {
               routeId: route.id,
               routeSequence: sequence,

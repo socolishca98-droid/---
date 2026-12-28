@@ -15,14 +15,23 @@ async function authorize(request: NextRequest, params: Params["params"]) {
   if (auth.error) return { ok: false as const, response: auth.error }
   const org = requireStaffOrganization(auth.user)
   if (!org.ok) return { ok: false as const, response: org.response }
-  if (process.env.ROUTE_MANUAL_ORDER_CONTACTS !== "1") return { ok: false as const,
-    response: NextResponse.json({ success: false, code: "manual_contacts_disabled" }, { status: 409, headers }) }
+  if (process.env.ROUTE_MANUAL_ORDER_CONTACTS !== "1")
+    return {
+      ok: false as const,
+      response: NextResponse.json({ success: false, code: "manual_contacts_disabled" }, { status: 409, headers }),
+    }
   const { id } = await params
-  if (typeof id !== "string" || !id.trim() || id.length > 200) return { ok: false as const,
-    response: NextResponse.json({ success: false, code: "invalid_order" }, { status: 400, headers }) }
+  if (typeof id !== "string" || !id.trim() || id.length > 200)
+    return {
+      ok: false as const,
+      response: NextResponse.json({ success: false, code: "invalid_order" }, { status: 400, headers }),
+    }
   const order = await prisma.order.findFirst({ where: scopedWhere(org.organizationId, { id }), select: { id: true } })
-  if (!order) return { ok: false as const,
-    response: NextResponse.json({ success: false, code: "order_not_found" }, { status: 404, headers }) }
+  if (!order)
+    return {
+      ok: false as const,
+      response: NextResponse.json({ success: false, code: "order_not_found" }, { status: 404, headers }),
+    }
   return { ok: true as const, organizationId: org.organizationId, userId: org.userId, orderId: order.id }
 }
 
@@ -34,9 +43,19 @@ export async function GET(request: NextRequest, { params }: Params) {
       where: { organizationId_orderId: { organizationId: scope.organizationId, orderId: scope.orderId } },
       select: { phone: true },
     })
-    return NextResponse.json({ success: true, phone: contact?.phone ?? null, origin: contact ? "MANUAL" : null }, { headers })
+    return NextResponse.json(
+      { success: true, phone: contact?.phone ?? null, origin: contact ? "MANUAL" : null },
+      { headers }
+    )
   } catch {
-    return NextResponse.json({ success: false, code: "manual_contacts_unavailable", message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления." }, { status: 503, headers })
+    return NextResponse.json(
+      {
+        success: false,
+        code: "manual_contacts_unavailable",
+        message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления.",
+      },
+      { status: 503, headers }
+    )
   }
 }
 
@@ -45,8 +64,13 @@ export async function PUT(request: NextRequest, { params }: Params) {
   if (!scope.ok) return scope.response
   const body: unknown = await request.json().catch(() => null)
   // No caller-supplied provenance, organization, linked cache or actor.
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-      Object.keys(body).some(key => key !== "phone") || !("phone" in body)) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).some((key) => key !== "phone") ||
+    !("phone" in body)
+  ) {
     return NextResponse.json({ success: false, code: "invalid_contact" }, { status: 400, headers })
   }
   const raw = (body as { phone: unknown }).phone
@@ -65,6 +89,13 @@ export async function PUT(request: NextRequest, { params }: Params) {
     return NextResponse.json({ success: true, phone: contact.phone, origin: "MANUAL" }, { headers })
   } catch {
     // Errors can contain query parameters: never log or return them here.
-    return NextResponse.json({ success: false, code: "manual_contacts_unavailable", message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления." }, { status: 503, headers })
+    return NextResponse.json(
+      {
+        success: false,
+        code: "manual_contacts_unavailable",
+        message: "Ручные контакты недоступны: требуется обновление базы. Отключите функцию до обновления.",
+      },
+      { status: 503, headers }
+    )
   }
 }

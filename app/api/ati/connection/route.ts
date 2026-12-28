@@ -14,12 +14,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization } from "@/lib/org"
-import {
-  connectionStatus,
-  disconnectAti,
-  isAsciiToken,
-  saveManualToken,
-} from "@/lib/ati/connection"
+import { connectionStatus, disconnectAti, isAsciiToken, saveManualToken } from "@/lib/ati/connection"
 import { logAudit } from "@/lib/audit"
 import { getClientIp } from "@/lib/rate-limiter"
 
@@ -43,10 +38,7 @@ export async function POST(request: NextRequest) {
 
   // Подключение затрагивает всю организацию — доступно сотрудникам штаба
   if (!["admin", "logist"].includes(auth.value.user.role)) {
-    return NextResponse.json(
-      { success: false, error: "Подключать ATI.SU могут сотрудники штаба" },
-      { status: 403 },
-    )
+    return NextResponse.json({ success: false, error: "Подключать ATI.SU могут сотрудники штаба" }, { status: 403 })
   }
 
   let body: { token?: unknown }
@@ -64,7 +56,7 @@ export async function POST(request: NextRequest) {
         error:
           "Нужен access_token ATI.SU: создайте его в разделе «Мои токены» (ati.su/developers/tokens) по client_id нашего продукта",
       },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -75,7 +67,7 @@ export async function POST(request: NextRequest) {
         error:
           "Токен ATI.SU состоит из латиницы, цифр и знаков — похоже, скопирован не токен. Возьмите его в разделе «Мои токены» (ati.su/developers/tokens)",
       },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -96,10 +88,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (error: any) {
     console.error("[ati/connection] ошибка сохранения подключения:", error)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
 
@@ -110,10 +99,7 @@ export async function DELETE(request: NextRequest) {
   if (!org.ok) return org.response
 
   if (!["admin", "logist"].includes(auth.value.user.role)) {
-    return NextResponse.json(
-      { success: false, error: "Отключать ATI.SU могут сотрудники штаба" },
-      { status: 403 },
-    )
+    return NextResponse.json({ success: false, error: "Отключать ATI.SU могут сотрудники штаба" }, { status: 403 })
   }
 
   await disconnectAti(org.organizationId)

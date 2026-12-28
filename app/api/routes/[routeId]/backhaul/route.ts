@@ -8,12 +8,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import {
-  backhaulCandidates,
-  emptyReturnKm,
-  routeEndpointCity,
-  showBackhaulWarning,
-} from "@/lib/routes/backhaul"
+import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
 import { normalizeCity } from "@/lib/routes/optimizer"
 
 type RouteParams = { params: Promise<{ routeId: string }> }
@@ -52,9 +47,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     })
     const baseCity = normalizeCity(settings?.baseAddress ?? "")
     const basePoint =
-      settings?.baseLat != null && settings?.baseLng != null
-        ? { lat: settings.baseLat, lng: settings.baseLng }
-        : null
+      settings?.baseLat != null && settings?.baseLng != null ? { lat: settings.baseLat, lng: settings.baseLng } : null
 
     const endpointCity = routeEndpointCity(route.orders)
     const lastEvent = route.events?.[0] ?? null
@@ -92,9 +85,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     })
   } catch (error: any) {
     console.error("[Route Backhaul] GET Error:", error)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

@@ -297,7 +297,16 @@ export interface ExcludedLoad {
 
 export interface BuiltRoute {
   /** Server-provided ID/timing claims; timestamps are comparison-only. */
-  recalculation?: { planStartAt:string; planOptions?:Record<string,unknown>; keepIds?:string[]; agreedPrices?:Array<{id:string;amount:number}>; vehicleId:string; selectedIds:string[]; includeReturn:boolean; operations:Array<{kind:"load"|"unload";orderId:string;startAt:string;endAt:string}> }
+  recalculation?: {
+    planStartAt: string
+    planOptions?: Record<string, unknown>
+    keepIds?: string[]
+    agreedPrices?: Array<{ id: string; amount: number }>
+    vehicleId: string
+    selectedIds: string[]
+    includeReturn: boolean
+    operations: Array<{ kind: "load" | "unload"; orderId: string; startAt: string; endAt: string }>
+  }
   economicStrategy?: import("../routing/economic-strategy").EconomicStrategy
   /** Read-only opportunities for this exact server plan, never a dispatchable plan. */
   commercial?: CommercialReport
@@ -310,7 +319,15 @@ export interface BuiltRoute {
     loadingHours: number | null
     unloadingHours: number | null
     returned: ReturnOption
-    segments: Array<{ from: string; to: string; km: number; kind: "loaded" | "deadhead"; source: string; weightKg?: number | null; fuelLiters?: number }>
+    segments: Array<{
+      from: string
+      to: string
+      km: number
+      kind: "loaded" | "deadhead"
+      source: string
+      weightKg?: number | null
+      fuelLiters?: number
+    }>
     orderRevenues: NonNullable<RoutePlan["orderRevenues"]>
   }
   /** A proposal, not permission to prepare or dispatch orders. */
@@ -811,12 +828,11 @@ function dayStart(date: Date): number {
 
 /** Дата загрузки груза, если она озвучена и её можно прочитать. */
 function loadDate(load: BuilderLoad, preliminaryMode = false): Date | null {
-  const candidates = [load.loadingDate, ...(preliminaryMode ? [load.pickupWindow?.from] : [])]
-    .flatMap((value) => {
-      if (!value) return []
-      const date = new Date(value)
-      return Number.isFinite(date.getTime()) ? [date] : []
-    })
+  const candidates = [load.loadingDate, ...(preliminaryMode ? [load.pickupWindow?.from] : [])].flatMap((value) => {
+    if (!value) return []
+    const date = new Date(value)
+    return Number.isFinite(date.getTime()) ? [date] : []
+  })
   return candidates.length ? new Date(Math.max(...candidates.map((date) => date.getTime()))) : null
 }
 
@@ -2094,7 +2110,13 @@ function buildRouteFor(options: BuildRouteOptions, maxHoursOption?: number): Bui
   // Until the fallback can independently reconstruct arrival including all
   // rest, do not promise a route for a known pickup end.
   const candidates = options.preliminaryMode
-    ? preliminaryPool(options.loads.filter((load) => !!options.preliminaryOrganizationId && load.organizationId === options.preliminaryOrganizationId), now, excludeIds).filter((load) => load.pickupWindow?.to == null)
+    ? preliminaryPool(
+        options.loads.filter(
+          (load) => !!options.preliminaryOrganizationId && load.organizationId === options.preliminaryOrganizationId
+        ),
+        now,
+        excludeIds
+      ).filter((load) => load.pickupWindow?.to == null)
     : options.loads
   for (const load of candidates) {
     if (load.status !== "new") {

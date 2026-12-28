@@ -68,7 +68,14 @@ export interface ServerPlan {
   orderRevenues?: NonNullable<BuiltRoute["economicsDetails"]>["orderRevenues"]
   stops: ServerStop[]
   segments: ServerSegment[]
-  schedule: { startAt: string; endAt: string; shifts: number; drivingHours?: number; waitingHours?: number; restHours?: number }
+  schedule: {
+    startAt: string
+    endAt: string
+    shifts: number
+    drivingHours?: number
+    waitingHours?: number
+    restHours?: number
+  }
   economics: {
     revenue: number
     fuelLiters?: number
@@ -282,7 +289,8 @@ function toBuiltRoute(
   const handling = (kind: "load" | "unload"): number | null => {
     const stops = plan.stops.filter((stop) => stop.kind === kind)
     return stops.every((stop) => Number.isFinite(stop.handlingHours))
-      ? stops.reduce((sum, stop) => sum + stop.handlingHours, 0) : null
+      ? stops.reduce((sum, stop) => sum + stop.handlingHours, 0)
+      : null
   }
 
   // Путь для карты: база → города остановок по порядку.
@@ -368,8 +376,15 @@ function toBuiltRoute(
       loadingHours: handling("load"),
       unloadingHours: handling("unload"),
       returned: plan.returned,
-      segments: plan.segments.map((segment) => ({ from: segment.from.city, to: segment.to.city, km: segment.km,
-        kind: segment.kind, source: segment.source, weightKg: segment.weightKg, fuelLiters: segment.fuelLiters })),
+      segments: plan.segments.map((segment) => ({
+        from: segment.from.city,
+        to: segment.to.city,
+        km: segment.km,
+        kind: segment.kind,
+        source: segment.source,
+        weightKg: segment.weightKg,
+        fuelLiters: segment.fuelLiters,
+      })),
       orderRevenues: plan.orderRevenues ?? [],
     },
     totalRevenue: Math.round(plan.economics.revenue),
@@ -592,12 +607,26 @@ export function serverFailureReason(perVehicle: ServerVehiclePlan[]): string | n
 
 /** Convert a validated recalc response using the same complete-plan mapper as
  * ordinary responses. Never substitute a partially mapped route. */
-export function routeFromRecalculatedPlan(plan:ServerPlan, previous:BuiltRoute, loads:BuilderLoad[]):BuiltRoute | null {
- if(!previous.vehicle || plan.vehicleId!==previous.vehicle.id)return null
- const result=variantsFromServer({perVehicle:[{vehicleId:plan.vehicleId,organisationId:'',recommended:plan,variants:[],rejected:[]}]},{
-  loads,vehicles:[previous.vehicle],startCity:previous.startCity,startPoint:previous.startPoint,returnCity:previous.returnCity,
-  returnPoint:previous.returnPoint,returnBy:previous.returnBy,maxHours:previous.maxHours})
- const route=result[0]?.route
- if(!route || route.legs.length!==plan.orderIds.length)return null
- return {...route,economicStrategy:previous.economicStrategy,preliminary:previous.preliminary}
+export function routeFromRecalculatedPlan(
+  plan: ServerPlan,
+  previous: BuiltRoute,
+  loads: BuilderLoad[]
+): BuiltRoute | null {
+  if (!previous.vehicle || plan.vehicleId !== previous.vehicle.id) return null
+  const result = variantsFromServer(
+    { perVehicle: [{ vehicleId: plan.vehicleId, organisationId: "", recommended: plan, variants: [], rejected: [] }] },
+    {
+      loads,
+      vehicles: [previous.vehicle],
+      startCity: previous.startCity,
+      startPoint: previous.startPoint,
+      returnCity: previous.returnCity,
+      returnPoint: previous.returnPoint,
+      returnBy: previous.returnBy,
+      maxHours: previous.maxHours,
+    }
+  )
+  const route = result[0]?.route
+  if (!route || route.legs.length !== plan.orderIds.length) return null
+  return { ...route, economicStrategy: previous.economicStrategy, preliminary: previous.preliminary }
 }

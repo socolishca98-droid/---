@@ -9,9 +9,25 @@ export function preliminaryEligible(load: BuilderLoad, now: Date, excluded: Read
   if (excluded.has(load.id) || (load.loadId && excluded.has(load.loadId))) return false
   if (load.availabilityOrigin !== "own" && load.availabilityOrigin !== "external") return false
   if (load.availabilityOrigin === "external" && load.status !== "new") return false
-  if (load.availabilityOrigin === "own" && (load.isOwnOrder !== true || load.ownRouteId !== null ||
-    load.ownArchivedAt !== null || load.ownAssignedDriverId !== null || load.ownAssignedVehicleId !== null ||
-    !["search", "negotiation", "agreed", "new", "processing", "needs_clarification", "proposed", "confirmed"].includes(load.ownOrderStatus ?? ""))) return false
+  if (
+    load.availabilityOrigin === "own" &&
+    (load.isOwnOrder !== true ||
+      load.ownRouteId !== null ||
+      load.ownArchivedAt !== null ||
+      load.ownAssignedDriverId !== null ||
+      load.ownAssignedVehicleId !== null ||
+      ![
+        "search",
+        "negotiation",
+        "agreed",
+        "new",
+        "processing",
+        "needs_clarification",
+        "proposed",
+        "confirmed",
+      ].includes(load.ownOrderStatus ?? ""))
+  )
+    return false
   const decision = preliminaryBuilderLoad(load, now)
   if (!decision.canCalculate) return false
   // Cache expiry at the boundary is rejected by the server. Missing TTL is
@@ -23,22 +39,30 @@ export function preliminaryEligible(load: BuilderLoad, now: Date, excluded: Read
 /** Reconcile before filtering: forbidden evidence cannot be erased by an older
  * positive snapshot. Cross-kind string collisions are rejected, not merged.
  */
-export function preliminaryPool(loads: readonly BuilderLoad[], now: Date, excluded: ReadonlySet<string> = new Set()): BuilderLoad[] {
+export function preliminaryPool(
+  loads: readonly BuilderLoad[],
+  now: Date,
+  excluded: ReadonlySet<string> = new Set()
+): BuilderLoad[] {
   // A local fallback cannot authenticate or safely join mixed tenants.
-  const tenants = new Set(loads.flatMap((load) => load.organizationId ? [load.organizationId] : []))
+  const tenants = new Set(loads.flatMap((load) => (load.organizationId ? [load.organizationId] : [])))
   if (tenants.size > 1) return []
   const groups = new Map<string, BuilderLoad[]>()
   for (const load of loads) {
     const origin = load.availabilityOrigin
     if (origin !== "own" && origin !== "external") continue
-    const key = `${origin}:${origin === "external" ? (load.loadId || load.id) : load.id}`
+    const key = `${origin}:${origin === "external" ? load.loadId || load.id : load.id}`
     const group = groups.get(key) ?? []
     group.push(load)
     groups.set(key, group)
   }
-  const linked = new Set(loads.filter((load) => load.availabilityOrigin === "own" && load.ownAtiCacheId).map((load) => load.ownAtiCacheId))
+  const linked = new Set(
+    loads.filter((load) => load.availabilityOrigin === "own" && load.ownAtiCacheId).map((load) => load.ownAtiCacheId)
+  )
   const ownIds = new Set(loads.filter((load) => load.availabilityOrigin === "own").map((load) => load.id))
-  const externalIds = new Set(loads.filter((load) => load.availabilityOrigin === "external").map((load) => load.loadId || load.id))
+  const externalIds = new Set(
+    loads.filter((load) => load.availabilityOrigin === "external").map((load) => load.loadId || load.id)
+  )
   const collisions = new Set([...ownIds].filter((id) => externalIds.has(id)))
   const result: BuilderLoad[] = []
   for (const group of groups.values()) {
@@ -52,18 +76,36 @@ export function preliminaryPool(loads: readonly BuilderLoad[], now: Date, exclud
       const t = value == null ? NaN : new Date(value).getTime()
       return Number.isFinite(t) ? t : -Infinity
     }
-    const best = group.reduce((current, row) => time(row.scannedAt) > time(current.scannedAt) ? row : current)
-    const sameSnapshot = group.find((row) => row.id === best.id && time(row.scannedAt) === time(best.scannedAt) && (row.fromPoint || row.toPoint))
-    result.push(sameSnapshot ? { ...best, fromPoint: best.fromPoint ?? sameSnapshot.fromPoint, toPoint: best.toPoint ?? sameSnapshot.toPoint } : best)
+    const best = group.reduce((current, row) => (time(row.scannedAt) > time(current.scannedAt) ? row : current))
+    const sameSnapshot = group.find(
+      (row) => row.id === best.id && time(row.scannedAt) === time(best.scannedAt) && (row.fromPoint || row.toPoint)
+    )
+    result.push(
+      sameSnapshot
+        ? {
+            ...best,
+            fromPoint: best.fromPoint ?? sameSnapshot.fromPoint,
+            toPoint: best.toPoint ?? sameSnapshot.toPoint,
+          }
+        : best
+    )
   }
   return result
 }
 
 /** Combine all page inputs before applying any eligibility or deduplication. */
 export function mergePreliminaryInputs(
-  initial: readonly BuilderLoad[], found: readonly BuilderLoad[], extra: readonly BuilderLoad[],
-  now: Date, excluded: ReadonlySet<string>, organizationId: string | null | undefined,
+  initial: readonly BuilderLoad[],
+  found: readonly BuilderLoad[],
+  extra: readonly BuilderLoad[],
+  now: Date,
+  excluded: ReadonlySet<string>,
+  organizationId: string | null | undefined
 ): BuilderLoad[] {
   if (!organizationId) return []
-  return preliminaryPool([...initial, ...found, ...extra].filter((row) => row.organizationId === organizationId), now, excluded)
+  return preliminaryPool(
+    [...initial, ...found, ...extra].filter((row) => row.organizationId === organizationId),
+    now,
+    excluded
+  )
 }
