@@ -738,3 +738,9 @@ HTML: без браузера выделяется приближённый ви
 | mirror test            | 3 timeout          | test:build FAIL TS2322                      | среда baseline / регрессия ветки | ветка да             |
 
 Детали и текущая незавершённость: [v24/v25 status](./route-builder-v24-status.md), [контактный аудит](./route-builder-v25-contact-audit.md). Чек-лист владельца выше сохраняется.
+
+### v25 — результат третьего push (локальное дополнение, не отправлено)
+
+`f469a81`: CI push `52400388988` и PR `52400394189` — lint/Prettier, typecheck, test, ledger-postgres и build PASS; security FAIL (baseline npm audit: 2 high), docker SKIP на ветке. Real-env `52400394215` cancelled, но опубликованный отчёт: 1–10b PASS, 11/11a FAIL, 11b INFO. Единственное различие 25 тел — `GET /api/payments`, `$.orders[0].clientContact`: собственный Client вместо пустого baseline; SSR-расхождение устранено. Golden не менялся. Mirror: format/lint/tsc PASS, test FAIL на baseline timeout `route-estimate.test.ts:624,734`; baseline дополнительно `driver-route.test.ts:125`; audit на обеих ветках FAIL (2 high).
+
+**CI/CD НЕ ЗЕЛЁНЫЙ.** `lib/documents/load.ts:189` возвращает сырой контакт в печатные документы; полная построчная контактная классификация и четыре сценария для каждой поверхности не завершены. `lib/ati/contact-policy.ts:24–34` fail-closed при недоступном cache и неразбираемых номерах также при известной организации. Конфликт между 11a-идентичностью и правилом собственного Client не разрешён. Нельзя считать синтетические результаты проверкой реальных ATI, OSRM, браузера, нагрузки или production. Три разрешённых push исчерпаны; это дополнение остаётся локальным.
