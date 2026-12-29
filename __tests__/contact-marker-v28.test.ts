@@ -3,6 +3,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync, readdirSync } from "node:fs"
 import path from "node:path"
+import { inspect } from "node:util"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { extractPhones } from "@/lib/clients/normalize"
@@ -54,6 +55,13 @@ async function inspectResponse(response: Response, expectedStatus = 200) {
   return text
 }
 
+async function inspectForbidden(response: Response) {
+  // Inspect the body even when the actual status is wrong; the explicit 403
+  // assertion below still fails and the guard cannot record this case.
+  await inspectResponse(response, response.status)
+  expect(response.status).toBe(403)
+}
+
 function checkTarget() {
   const url = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/invalid")
   if (
@@ -80,6 +88,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
   const queries: string[] = []
   const passed = new Map<string, Set<string>>()
   const rejected = new Map<string, Set<string>>()
+  const associationPassed = new Set<string>()
   const cookies = new Map<string, string>()
   const deadline = new Date(Date.now() + 86400000)
 
@@ -285,11 +294,13 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           const captured: string[] = []
           const spies = (["log", "warn", "error", "info"] as const).map((name) =>
             vi.spyOn(console, name).mockImplementation((...args) => {
-              captured.push(args.map(String).join(" "))
+              captured.push(
+                args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" ")
+              )
             })
           )
-          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-            captured.push(String(input))
+          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+            captured.push(inspect({ input, init }, { depth: null }))
             throw new Error("External requests are forbidden in the contact fixture")
           })
           try {
@@ -374,7 +385,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             { params: Promise.resolve({ id: orderId }) }
           )
         else response = await notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
-        await inspectResponse(response, 403)
+        await inspectForbidden(response)
         const key = `${entry.file} GET`
         if (!rejected.has(key)) rejected.set(key, new Set())
         rejected.get(key)!.add(side)
@@ -388,7 +399,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       const response = await eventsGet(new NextRequest(`http://localhost/api/routes/${routeId}/events`, { headers }), {
         params: Promise.resolve({ routeId }),
       })
-      await inspectResponse(response, 403)
+      await inspectForbidden(response)
       const key = "app/api/routes/[routeId]/events/route.ts GET"
       if (!rejected.has(key)) rejected.set(key, new Set())
       rejected.get(key)!.add(side)
@@ -410,11 +421,11 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
         const captured: string[] = []
         const spies = (["log", "warn", "error", "info"] as const).map((name) =>
           vi.spyOn(console, name).mockImplementation((...args) => {
-            captured.push(args.map(String).join(" "))
+            captured.push(args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" "))
           })
         )
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-          captured.push(String(input))
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          captured.push(inspect({ input, init }, { depth: null }))
           throw new Error("External requests are forbidden in the contact fixture")
         })
         try {
@@ -459,7 +470,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
         }),
         { params: Promise.resolve({ id }) }
       )
-      await inspectResponse(response, 403)
+      await inspectForbidden(response)
       const key = "app/api/orders/[id]/route.ts PATCH"
       if (!rejected.has(key)) rejected.set(key, new Set())
       rejected.get(key)!.add(side)
@@ -482,11 +493,11 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
         const captured: string[] = []
         const spies = (["log", "warn", "error", "info"] as const).map((name) =>
           vi.spyOn(console, name).mockImplementation((...args) => {
-            captured.push(args.map(String).join(" "))
+            captured.push(args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" "))
           })
         )
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-          captured.push(String(input))
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          captured.push(inspect({ input, init }, { depth: null }))
           throw new Error("External requests are forbidden in the contact fixture")
         })
         try {
@@ -532,7 +543,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           body: JSON.stringify({ orderId: recordId("order", side), isPaid: true }),
         })
       )
-      await inspectResponse(response, 403)
+      await inspectForbidden(response)
       const key = "app/api/payments/route.ts PATCH"
       if (!rejected.has(key)) rejected.set(key, new Set())
       rejected.get(key)!.add(side)
@@ -638,11 +649,13 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           const captured: string[] = []
           const spies = (["log", "warn", "error", "info"] as const).map((name) =>
             vi.spyOn(console, name).mockImplementation((...args) => {
-              captured.push(args.map(String).join(" "))
+              captured.push(
+                args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" ")
+              )
             })
           )
-          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-            captured.push(String(input))
+          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+            captured.push(inspect({ input, init }, { depth: null }))
             throw new Error("External requests are forbidden in the contact fixture")
           })
           try {
@@ -702,7 +715,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
               context: { params: Promise<{ id: string; routeId: string }> }
             ) => Promise<Response>
           )(request, { params: Promise.resolve({ id, routeId }) })
-          await inspectResponse(response, 403)
+          await inspectForbidden(response)
           const key = `${entry.file} GET`
           if (!rejected.has(key)) rejected.set(key, new Set())
           rejected.get(key)!.add(`${side}-${role}`)
@@ -735,6 +748,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           atiCacheId: cacheId,
           routeId,
           clientName: "Other",
+          clientContact: "",
           routeFrom: "Тула",
           routeTo: "Москва",
           distance: 200,
@@ -808,7 +822,87 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       const events = JSON.parse(await inspectResponse(eventResponse)).events
       expect(events.find((event: { id: string }) => event.id === ownEvent.id).data).toBe(`Свой клиент ${allowedPhone}`)
       expect(events.find((event: { id: string }) => event.id === foreignEvent.id).data).toBeNull()
+      associationPassed.add(side)
     }, 30000)
+
+  const clientGetCases = [
+    { file: "app/api/clients/[clientId]/route.ts", kind: "detail" },
+    { file: "app/api/clients/export/route.ts", kind: "csv" },
+  ] as const
+  for (const entry of clientGetCases)
+    for (const side of ["a", "b"]) {
+      for (const role of ["admin", "logist"])
+        it(`GET ${entry.file} / ${side} ${role}: own client and export`, async () => {
+          const { GET } =
+            entry.kind === "detail"
+              ? await import("@/app/api/clients/[clientId]/route")
+              : await import("@/app/api/clients/export/route")
+          const clientId = recordId("client", side),
+            captured: string[] = []
+          const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+            vi.spyOn(console, name).mockImplementation((...args) => {
+              captured.push(
+                args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" ")
+              )
+            })
+          )
+          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+            captured.push(inspect({ input, init }, { depth: null }))
+            throw new Error("External requests are forbidden in the contact fixture")
+          })
+          try {
+            const start = queries.length
+            const response = await (
+              GET as (request: NextRequest, context: { params: Promise<{ clientId: string }> }) => Promise<Response>
+            )(
+              new NextRequest(`http://localhost/api/clients/${entry.kind === "detail" ? clientId : "export"}`, {
+                headers: { cookie: cookies.get(`${side}-${role}`)! },
+              }),
+              { params: Promise.resolve({ clientId }) }
+            )
+            const text = await inspectResponse(response)
+            expect(extractPhones(text)).toContain(allowedPhone)
+            if (entry.kind === "detail") {
+              const payload = JSON.parse(text)
+              expect(payload.client.id).toBe(clientId)
+              expect(payload.orders.some((order: { id: string }) => order.id === recordId("order", side))).toBe(true)
+            } else {
+              expect(response.headers.get("content-type")).toMatch(/^text\/csv/i)
+              expect(response.headers.get("x-clients-count")).not.toBe("0")
+              expect(text).toContain(`Client ${side}`)
+            }
+            expect(
+              queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
+            ).toBeLessThanOrEqual(1)
+            for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
+            const key = `${entry.file} GET`
+            if (!passed.has(key)) passed.set(key, new Set())
+            passed.get(key)!.add(`${side}-${role}`)
+          } finally {
+            fetchSpy.mockRestore()
+            for (const spy of spies) spy.mockRestore()
+          }
+        }, 30000)
+      it(`GET ${entry.file} / ${side} driver denied`, async () => {
+        const { GET } =
+          entry.kind === "detail"
+            ? await import("@/app/api/clients/[clientId]/route")
+            : await import("@/app/api/clients/export/route")
+        const clientId = recordId("client", side)
+        const response = await (
+          GET as (request: NextRequest, context: { params: Promise<{ clientId: string }> }) => Promise<Response>
+        )(
+          new NextRequest(`http://localhost/api/clients/${entry.kind === "detail" ? clientId : "export"}`, {
+            headers: { cookie: cookies.get(`${side}-driver`)! },
+          }),
+          { params: Promise.resolve({ clientId }) }
+        )
+        await inspectForbidden(response)
+        const key = `${entry.file} GET`
+        if (!rejected.has(key)) rejected.set(key, new Set())
+        rejected.get(key)!.add(side)
+      }, 30000)
+    }
 
   it("guard: every inventoried method has real passing coverage or a model-specific exclusion", () => {
     const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
@@ -837,9 +931,11 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     const missing = methods.filter((key) => {
       const entry = cases.find((candidate) => `${candidate.file} GET` === key)
       const extra = extraGetCases.find((candidate) => `${candidate.file} GET` === key)
+      const client = clientGetCases.find((candidate) => `${candidate.file} GET` === key)
       const roles: readonly string[] | undefined =
         entry?.roles ??
         extra?.roles ??
+        (client ? ["admin", "logist"] : undefined) ??
         (["app/api/orders/[id]/route.ts PATCH", "app/api/payments/route.ts PATCH"].includes(key)
           ? ["admin", "logist"]
           : undefined)
@@ -848,6 +944,8 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       return ["a", "b"].some(
         (side) =>
           roles.some((role) => !done.has(`${side}-${role}`)) ||
+          (["app/api/notifications/route.ts GET", "app/api/routes/[routeId]/events/route.ts GET"].includes(key) &&
+            !associationPassed.has(side)) ||
           (extra
             ? extra.denied.some((role) => !rejected.get(key)?.has(`${side}-${role}`))
             : !rejected.get(key)?.has(side))

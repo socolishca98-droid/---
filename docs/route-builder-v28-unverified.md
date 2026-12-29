@@ -1,6 +1,6 @@
 # v28: непроверенные API-методы
 
-Снимок на `b52c7ba`, real-env `52578686827`. Инвентарь: 229 методов; полностью проверен 1 GET (`app/api/routes/[routeId]/events/route.ts`); изменяющих проверено 0; исключений с причинами 0; не проверено 228. Проверенные успешные ответы, для которых отдельно не выполнены отрицательные роли, оставлены в списке. Это не список найденных утечек.
+Снимок на `0e0e267`, real-env `52582522569`. Инвентарь: 229 методов; полностью проверено 0 GET и 0 изменяющих; исключений с причинами 0; не закрыто 229. Guard того прогона сообщил 228: GET событий он преждевременно засчитал, хотя дополнительный тест сопоставления завершился ошибкой фикстуры. Guard исправлен для следующего прогона. Проверенные успешные ответы без отдельно выполненных отрицательных ролей оставлены в списке. Это не список найденных утечек.
 
 - `app/api/admin/accounts/[id]/route.ts PATCH`
 - `app/api/admin/accounts/route.ts GET`
@@ -199,6 +199,7 @@
 - `app/api/routes/[routeId]/backhaul/route.ts GET`
 - `app/api/routes/[routeId]/complete/route.ts POST`
 - `app/api/routes/[routeId]/documents/route.ts GET`
+- `app/api/routes/[routeId]/events/route.ts GET`
 - `app/api/routes/[routeId]/expenses/route.ts GET`
 - `app/api/routes/[routeId]/expenses/route.ts POST`
 - `app/api/routes/[routeId]/history/route.ts GET`
