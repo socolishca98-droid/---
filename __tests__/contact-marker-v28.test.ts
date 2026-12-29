@@ -1519,6 +1519,32 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       }, 30000)
     }
 
+  it("guard: every inventoried page has real passing role-render coverage or a proven exclusion", () => {
+    const classification = JSON.parse(readFileSync("docs/route-builder-contact-classification-v29.json", "utf8")) as {
+      pageEntries: {
+        file: string
+        disposition: string
+        models: string[]
+        externalCalls: string[]
+        unknownCount: number
+      }[]
+    }
+    // There is currently no integrated role-render fixture. Never treat a
+    // static classification or a client-only source file as a successful render.
+    const missing = classification.pageEntries
+      .filter((page) => {
+        if (page.disposition === "exclude") {
+          expect(page.models).toEqual([])
+          expect(page.externalCalls).toEqual([])
+          expect(page.unknownCount).toBe(0)
+          return false
+        }
+        return true
+      })
+      .map((page) => `${page.file}: no role-render fixture or marker/side-effect inspection`)
+    expect(missing, `Unverified pages (${missing.length}):\n${missing.join("\n")}`).toEqual([])
+  })
+
   it("guard: every inventoried method has real passing coverage or a model-specific exclusion", () => {
     const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
     const methods = [
