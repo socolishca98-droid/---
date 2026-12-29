@@ -62,6 +62,11 @@ export async function resolveRoutePhones(organizationId: string, _ati: Ati[], or
         .map((client) => [client.id, availablePhone(...clientPhones(client), client.phone)])
     )
     for (const row of orders) {
+      // Baseline chose an Order phone first, then the linked cache phone,
+      // and only then the linked Client. Do not replace a hidden or already
+      // selected baseline value with a different Client phone.
+      const cache = row.atiCacheId ? caches.get(row.atiCacheId) : null
+      if (availablePhone(row.clientContact, cache?.contactPhone)) continue
       const phone = row.clientId ? byId.get(row.clientId) : null
       if (phone) result.set(row.id, phone)
     }

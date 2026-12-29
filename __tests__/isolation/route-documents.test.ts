@@ -15,6 +15,7 @@ import { memoryDb } from "../__mocks__/prisma-memory"
 import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as documentsGet } from "@/app/api/routes/[routeId]/documents/route"
+import { extractPhones } from "@/lib/clients/normalize"
 
 let world: World
 let cookieA: string
@@ -301,6 +302,7 @@ describe("v26: contact provenance in printed documents", () => {
       const json = JSON.stringify(data)
       expect(json).not.toContain("8 912 345-67-89")
       expect(json).not.toContain("+7 (912) 345-67-89")
+      expect(extractPhones(json)).not.toContain("+79123456789")
       expect(json).not.toContain("+7 915 678-90-12")
       expect(data.documents.every((doc: { kind: string }) => doc.kind === kind)).toBe(true)
       if (kind !== "waybill") {

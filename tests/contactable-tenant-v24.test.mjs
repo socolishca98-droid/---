@@ -37,6 +37,9 @@ test("tenant Client, independent Order and distinct linked contact; never cache 
     [],
     [
       { ...base, id: "client", clientId: "client-a" },
+      { ...base, id: "client-independent", clientId: "client-a", clientContact: "+70000000444" },
+      { ...base, id: "client-cache-copy", clientId: "client-a", atiCacheId: "cache", clientContact: "+70000000333" },
+      { ...base, id: "client-cache-empty", clientId: "client-a", atiCacheId: "cache" },
       { ...base, id: "manual", clientContact: "+70000000444" },
       { ...base, id: "different", atiCacheId: "cache", clientContact: "+70000000555" },
       { ...base, id: "same", atiCacheId: "cache", clientContact: "+7 (000) 000-03-33" },
@@ -53,6 +56,7 @@ test("tenant Client, independent Order and distinct linked contact; never cache 
   assert.deepEqual(
     [...result],
     [
+      ["client-independent", "+70000000444"],
       ["manual", "+70000000444"],
       ["different", "+70000000555"],
       ["client", "+70000000111"],
