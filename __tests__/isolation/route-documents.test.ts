@@ -12,15 +12,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  routeContext,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as documentsGet } from "@/app/api/routes/[routeId]/documents/route"
 
@@ -83,7 +75,7 @@ async function callDocuments(routeId: string, cookie: string, types?: string) {
   const query = types === undefined ? "" : `?types=${encodeURIComponent(types)}`
   const response = await documentsGet(
     makeRequest("GET", `/api/routes/${routeId}/documents${query}`, { cookie }),
-    routeContext({ routeId }),
+    routeContext({ routeId })
   )
   return { response, data: await jsonOf(response) }
 }
@@ -114,7 +106,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
   it("без сессии — 401, водительская сессия штабной роут не открывает", async () => {
     const anonymous = await documentsGet(
       makeRequest("GET", `/api/routes/${world.routeA}/documents`),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(anonymous.status).toBe(401)
 
@@ -149,13 +141,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     expect(data.kinds).toEqual(["ttn", "waybill", "contract"])
     expect(data.route.id).toBe(world.routeA)
     expect(data.route.ordersCount).toBe(2)
-    expect(data.documents.map((doc: any) => doc.kind)).toEqual([
-      "ttn",
-      "ttn",
-      "waybill",
-      "contract",
-      "contract",
-    ])
+    expect(data.documents.map((doc: any) => doc.kind)).toEqual(["ttn", "ttn", "waybill", "contract", "contract"])
   })
 
   it("в документах — реквизиты своей организации, машина и водитель своего рейса", async () => {
@@ -178,7 +164,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     const carrierFields = Object.fromEntries(
       ttn.blocks
         .find((block: any) => block.title === "Перевозчик")
-        .fields.map((field: any) => [field.label, field.value]),
+        .fields.map((field: any) => [field.label, field.value])
     )
     expect(carrierFields["Наименование"]).toBe("ИП Фролов Иван Александрович")
     expect(carrierFields["ИНН"]).toBe("760100000000")
@@ -192,7 +178,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     const crewFields = Object.fromEntries(
       waybill.blocks
         .find((block: any) => block.title === "Транспорт и водитель")
-        .fields.map((field: any) => [field.label, field.value]),
+        .fields.map((field: any) => [field.label, field.value])
     )
     expect(crewFields["Госномер"]).toBe("А001АА77")
     expect(crewFields["Марка, модель"]).toBe("Volvo FH")
@@ -248,10 +234,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     expect(waybillOnly.data.documents[0].kind).toBe("waybill")
 
     const contractsOnly = await callDocuments(world.routeA, cookieA, "contract")
-    expect(contractsOnly.data.documents.map((doc: any) => doc.kind)).toEqual([
-      "contract",
-      "contract",
-    ])
+    expect(contractsOnly.data.documents.map((doc: any) => doc.kind)).toEqual(["contract", "contract"])
   })
 
   it("неизвестный вид документа — 400 со списком допустимых", async () => {
