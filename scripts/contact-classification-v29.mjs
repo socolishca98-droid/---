@@ -3,7 +3,7 @@
 // dynamic calls/imports and external modules prevent exclusion. No runtime code
 // from the application or external service is executed.
 import ts from "typescript"
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, statSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 const root = process.cwd()
@@ -17,7 +17,8 @@ const routes = (dir) =>
     const file = path.join(dir, entry.name)
     return entry.isDirectory() ? routes(file) : entry.name === "route.ts" ? [file] : []
   })
-const existsFile = (file) => existsSync(file) && !file.includes(`${path.sep}node_modules${path.sep}`)
+const existsFile = (file) =>
+  existsSync(file) && statSync(file).isFile() && !file.includes(`${path.sep}node_modules${path.sep}`)
 function resolve(from, specifier) {
   let base
   if (specifier.startsWith("@/")) base = path.join(root, specifier.slice(2))
@@ -142,6 +143,29 @@ for (const relative of routes("app/api").sort()) {
       disposition: result.models.length || result.externalCalls.length || result.unknownCount ? "test" : "exclude",
     })
 }
+// Include all page entrypoints, not only files with a server directive. Client
+// entrypoints can still be part of a server-rendered tree and unknown cannot
+// be used as a safety exemption.
+const pages = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(dir, entry.name)
+    return entry.isDirectory() ? pages(file) : /^page\.(tsx?|jsx?)$/.test(entry.name) ? [file] : []
+  })
+const pageEntries = pages("app")
+  .sort()
+  .map((file) => {
+    const result = closure(path.resolve(file))
+    return {
+      file,
+      ...result,
+      disposition: result.models.length || result.externalCalls.length || result.unknownCount ? "test" : "exclude",
+    }
+  })
+const pageTotals = {
+  total: pageEntries.length,
+  test: pageEntries.filter((entry) => entry.disposition === "test").length,
+  excluded: pageEntries.filter((entry) => entry.disposition === "exclude").length,
+}
 const totals = {
   total: entries.length,
   test: entries.filter((entry) => entry.disposition === "test").length,
@@ -152,6 +176,8 @@ const payload = {
   method: "TypeScript AST; over-approximate transitive local imports and calls; unknown prevents exclusion",
   totals,
   entries,
+  pageTotals,
+  pageEntries,
 }
 if (process.argv.includes("--check")) {
   const old = JSON.parse(readFileSync("docs/route-builder-contact-classification-v29.json", "utf8"))
@@ -160,4 +186,4 @@ if (process.argv.includes("--check")) {
 if (process.argv.includes("--write")) {
   writeFileSync("docs/route-builder-contact-classification-v29.json", JSON.stringify(payload, null, 2) + "\n")
 }
-console.log(JSON.stringify(totals))
+console.log(JSON.stringify({ api: totals, pages: pageTotals }))

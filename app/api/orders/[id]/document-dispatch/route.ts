@@ -34,7 +34,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     const caches = await linkedOrderCaches(org.organizationId, [order])
     const entries = dispatchHistory(rows).map((entry) => ({
       ...entry,
-      recipient: hideHistoricalContactText(entry.recipient, org.organizationId, [order], caches) ?? "",
+      recipient: hideHistoricalContactText(entry.recipient, org.organizationId, [order], caches),
     }))
     return NextResponse.json({ success: true, entries })
   } catch (error) {
@@ -76,6 +76,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       select: { id: true, organizationId: true, atiCacheId: true },
     })
     if (!order) return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
+    const caches = await linkedOrderCaches(org.organizationId, [order])
     const entry = await prisma.orderNegotiation.create({
       data: {
         organizationId: org.organizationId,
@@ -86,13 +87,12 @@ export async function POST(request: NextRequest, { params }: Params) {
         authorName: auth.value.user.name ?? auth.value.user.email ?? null,
       },
     })
-    const caches = await linkedOrderCaches(org.organizationId, [order])
     const described = describeDispatch(entry)
     return NextResponse.json({
       success: true,
       entry: described && {
         ...described,
-        recipient: hideHistoricalContactText(described.recipient, org.organizationId, [order], caches) ?? "",
+        recipient: hideHistoricalContactText(described.recipient, org.organizationId, [order], caches),
       },
     })
   } catch (error) {

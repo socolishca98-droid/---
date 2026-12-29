@@ -21,6 +21,19 @@ test("AST classification covers the current inventory and is conservative about 
     if (entry.disposition === "exclude")
       assert.ok(!entry.models.length && !entry.externalCalls.length && !entry.unknownCount)
   }
+  const pages = [
+    ...readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8").matchAll(
+      /^- `(app\/(?:[^`]+\/)?page\.tsx)`/gm
+    ),
+  ]
+    .map((match) => match[1])
+    .sort()
+  assert.deepEqual(data.pageEntries.map((entry) => entry.file).sort(), pages)
+  assert.equal(data.pageTotals.total, pages.length)
+  for (const entry of data.pageEntries) {
+    if (entry.disposition === "exclude")
+      assert.ok(!entry.models.length && !entry.externalCalls.length && !entry.unknownCount)
+  }
   const orders = data.entries.find((entry) => entry.file === "app/api/orders/route.ts" && entry.method === "GET")
   assert.ok(orders.models.includes("Order") && orders.models.includes("AtiCache"))
   assert.equal(orders.disposition, "test")

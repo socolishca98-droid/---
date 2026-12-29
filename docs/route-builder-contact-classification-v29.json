@@ -1334,18 +1334,28 @@
     {
       "file": "app/api/document-dispatch/route.ts",
       "method": "GET",
-      "models": ["Driver", "Order", "OrderNegotiation", "Organization", "Route", "Session", "User"],
+      "models": [
+        "AtiCache",
+        "Client",
+        "Driver",
+        "Order",
+        "OrderNegotiation",
+        "Organization",
+        "Route",
+        "Session",
+        "User"
+      ],
       "externalCalls": ["mail", "notification"],
-      "unknownCount": 134,
+      "unknownCount": 203,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (phone || \"\").replace",
-        "call target not proven: /^\\d{1,7}$/.test",
-        "call target not proven: ArrayBuffer",
-        "call target not proven: AuthSecretError",
-        "call target not proven: Boolean"
+        "call target not proven: /(^|\\s)0\\s*%|без\\s*ндс|не\\s*облага/.test",
+        "call target not proven: /(^|\\s)ндс(\\s|$)|с\\s*ндс/.test",
+        "call target not proven: /10\\s*%/.test",
+        "call target not proven: /20\\s*%/.test"
       ],
-      "modules": 7,
+      "modules": 10,
       "disposition": "test"
     },
     {
@@ -5093,6 +5103,1270 @@
         "call target not proven: (phone || \"\").replace"
       ],
       "modules": 10,
+      "disposition": "test"
+    }
+  ],
+  "pageTotals": {
+    "total": 77,
+    "test": 77,
+    "excluded": 0
+  },
+  "pageEntries": [
+    {
+      "file": "app/audit/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 300,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some",
+        "call target not proven: (await snapshot()).filter",
+        "call target not proven: (parts[0][0] + parts[1][0]).toUpperCase"
+      ],
+      "modules": 34,
+      "disposition": "test"
+    },
+    {
+      "file": "app/chat/page.tsx",
+      "models": ["ChatMessage", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 341,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (async () => {\n        try {\n          await taskRef.current()\n          // Успех — сбрасы",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   "
+      ],
+      "modules": 39,
+      "disposition": "test"
+    },
+    {
+      "file": "app/clients/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 516,
+      "unknownExamples": [
+        "call target not proven: (\n                    [\n                      [\"all\", `Все · ${plan.rows.length}`],\n      ",
+        "call target not proven: (\n                  [\n                    {\n                      id: \"merge\" as const,\n  ",
+        "call target not proven: (() => {\n                                  const assigned = Object.entries(mapping).find((",
+        "call target not proven: (Array.isArray(row) ? row : []).map",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes"
+      ],
+      "modules": 46,
+      "disposition": "test"
+    },
+    {
+      "file": "app/dashboard/page.tsx",
+      "models": ["Driver", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 646,
+      "unknownExamples": [
+        "call target not proven: (() => {\n                            const age = formatAgeSeconds(driver.gpsAgeSec)\n      ",
+        "call target not proven: (THEMES as string[]).includes",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 50,
+      "disposition": "test"
+    },
+    {
+      "file": "app/docs/page.tsx",
+      "models": ["Route"],
+      "externalCalls": ["file/storage", "notification"],
+      "unknownCount": 56,
+      "unknownExamples": [
+        "JSON module contents not analyzed",
+        "call target not proven: Array.from",
+        "call target not proven: Array.from(yaml.matchAll(/^ {2}(\\/[\\w/{}\\-.:]+):/gm)).map",
+        "call target not proven: Date",
+        "call target not proven: METHOD_ORDER.filter",
+        "call target not proven: METHOD_ORDER.indexOf"
+      ],
+      "modules": 6,
+      "disposition": "test"
+    },
+    {
+      "file": "app/driver/page.tsx",
+      "models": [],
+      "externalCalls": [],
+      "unknownCount": 16,
+      "unknownExamples": [
+        "call target not proven: buttonVariants",
+        "call target not proven: clsx",
+        "call target not proven: cn",
+        "call target not proven: cva",
+        "call target not proven: router.replace",
+        "call target not proven: twMerge"
+      ],
+      "modules": 4,
+      "disposition": "test"
+    },
+    {
+      "file": "app/drivers/page.tsx",
+      "models": ["Driver", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 302,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      try {\n        const payload = await fetchJsonCached<T>(url, { ttlMs }",
+        "call target not proven: (async () => {\n    try {\n      const res = await fetch(key, { cache: \"no-store\" })\n      c",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 31,
+      "disposition": "test"
+    },
+    {
+      "file": "app/fleet/page.tsx",
+      "models": [
+        "ChatMessage",
+        "Driver",
+        "FleetSettings",
+        "Order",
+        "Organization",
+        "Photo",
+        "Route",
+        "Session",
+        "User",
+        "Vehicle"
+      ],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 528,
+      "unknownExamples": [
+        "call target not proven: (ACTIVE_LOAD_STATUSES as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   "
+      ],
+      "modules": 53,
+      "disposition": "test"
+    },
+    {
+      "file": "app/forgot-password/page.tsx",
+      "models": ["Driver", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 135,
+      "unknownExamples": [
+        "call target not proven: (() => {\n    let s = 20261012 >>> 0\n    return () => {\n      s = (s + 0x6d2b79f5) >>> 0\n  ",
+        "call target not proven: (-pitch).toFixed",
+        "call target not proven: (0.22 + rnd() * 0.5).toFixed",
+        "call target not proven: (0.6 + rnd() * 0.7).toFixed",
+        "call target not proven: (clamp(depth / 420, 0, 1) * mf).toFixed",
+        "call target not proven: (phone || \"\").replace"
+      ],
+      "modules": 9,
+      "disposition": "test"
+    },
+    {
+      "file": "app/fuel/page.tsx",
+      "models": ["Driver", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 294,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some",
+        "call target not proven: (await snapshot()).filter",
+        "call target not proven: (parts[0][0] + parts[1][0]).toUpperCase"
+      ],
+      "modules": 34,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/audit/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 199,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 13,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/chat/[driverId]/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 208,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 15,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/chat/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 205,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 15,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/clients/[id]/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 317,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (amount % BigInt(100)).toString"
+      ],
+      "modules": 21,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/clients/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 199,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 15,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/documents/page.tsx",
+      "models": ["Client", "Driver", "Order", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 348,
+      "unknownExamples": [
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (Object.keys(MAIL_TEMPLATE_LABELS) as MailTemplateKind[]).map",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace"
+      ],
+      "modules": 25,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/drivers/[id]/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 563,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (abs / BigInt(\"100\")).toLocaleString",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim"
+      ],
+      "modules": 39,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/drivers/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 196,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/duty/page.tsx",
+      "models": [],
+      "externalCalls": [],
+      "unknownCount": 2,
+      "unknownExamples": ["call target not proven: redirect", "external module next/navigation"],
+      "modules": 1,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/fleet/[id]/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 563,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (abs / BigInt(\"100\")).toLocaleString",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim"
+      ],
+      "modules": 39,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/fleet/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 373,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 28,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/fuel/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 190,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/history/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 323,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (amount % BigInt(100)).toString"
+      ],
+      "modules": 20,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/map/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 295,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 13,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/more/page.tsx",
+      "models": ["Driver", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail"],
+      "unknownCount": 140,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (pathname ?? \"\").split",
+        "call target not proven: (pathname ?? \"\").split(\"?\")[0].split",
+        "call target not proven: (pathname ?? \"\").split(\"?\")[0].split(\"#\")[0].replace",
+        "call target not proven: (phone || \"\").replace",
+        "call target not proven: (value ?? \"\").trim"
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/notifications/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 185,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/orders/[id]/doc/page.tsx",
+      "models": ["Client", "Order", "Route"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 199,
+      "unknownExamples": [
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (Object.keys(MAIL_TEMPLATE_LABELS) as MailTemplateKind[]).map",
+        "call target not proven: (kg / 1000).toLocaleString",
+        "call target not proven: (vatType ?? \"\").trim",
+        "call target not proven: (vatType ?? \"\").trim().toLowerCase",
+        "call target not proven: Array.isArray"
+      ],
+      "modules": 13,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/orders/[id]/page.tsx",
+      "models": [
+        "Client",
+        "Driver",
+        "ManualOrderContact",
+        "Order",
+        "Organization",
+        "Route",
+        "Session",
+        "User",
+        "Vehicle"
+      ],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 634,
+      "unknownExamples": [
+        "call target not proven: (CLOSED_ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (Object.keys(MAIL_TEMPLATE_LABELS) as MailTemplateKind[]).map"
+      ],
+      "modules": 42,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/orders/new/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 500,
+      "unknownExamples": [
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (Object.keys(MAIL_TEMPLATE_LABELS) as MailTemplateKind[]).map",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (kg / 1000).toLocaleString",
+        "call target not proven: (pathname ?? \"\").split",
+        "call target not proven: (pathname ?? \"\").split(\"?\")[0].split"
+      ],
+      "modules": 25,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/orders/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 346,
+      "unknownExamples": [
+        "call target not proven: (CLOSED_ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: ([\"in_route\", \"documents\", \"assigned\", \"control\"] as OrderStatus[]).includes",
+        "call target not proven: (address ?? \"\").replace"
+      ],
+      "modules": 23,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/organization/page.tsx",
+      "models": ["Driver", "MailConnection", "Order", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 237,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 378,
+      "unknownExamples": [
+        "call target not proven: (\n    [\n      {\n        key: \"pending\",\n        href: \"/lm/users\",\n        icon: UserPlus,",
+        "call target not proven: (CLOSED_ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: ([\"in_route\", \"documents\", \"assigned\", \"control\"] as OrderStatus[]).includes"
+      ],
+      "modules": 25,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/payments/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 329,
+      "unknownExamples": [
+        "call target not proven: (\n                [\n                  [\"7d\", \"7 дн\"],\n                  [\"30d\", \"Месяц\"],\n",
+        "call target not proven: (\n                [\n                  [\"pending\", \"К оплате\"],\n                  [\"review\"",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (amount % BigInt(100)).toString"
+      ],
+      "modules": 22,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/photos/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 184,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/reports/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 301,
+      "unknownExamples": [
+        "call target not proven: (\n                [\n                  { id: \"finance\", label: \"Финансы\" },\n               ",
+        "call target not proven: (() => {\n                      const maxVal = Math.max(\n                        report.fin",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (amount % BigInt(100)).toString",
+        "call target not proven: (amount % BigInt(100)).toString().padStart"
+      ],
+      "modules": 17,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/routes/[id]/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 566,
+      "unknownExamples": [
+        "call target not proven: ((vehicle.capacity ?? 0) / 1000).toFixed",
+        "call target not proven: ((weight + addWeight) / 1000).toFixed",
+        "call target not proven: (CLOSED_ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes"
+      ],
+      "modules": 38,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/routes/assistant/page.tsx",
+      "models": ["AssistantDraft", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["AI", "fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 2303,
+      "unknownExamples": [
+        "AST parse diagnostics",
+        "call target not proven: (\n                [\n                  [\"both\", \"Всё\"],\n                  [\"boards\", \"Площа",
+        "call target not proven: (() => {\n          const detail = route.economicsDetails\n          const e = detail.econom",
+        "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
+        "call target not proven: (() => {\n    if (options.openRouteNoReturnCommitment || !(returned.kind === \"none\" && opti",
+        "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter"
+      ],
+      "modules": 99,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/routes/manual/page.tsx",
+      "models": ["Driver", "Order", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["AI", "fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 555,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n      try {\n        const response = await fetch(\"/api/geo/route-shape\", {\n"
+      ],
+      "modules": 32,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/routes/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "mail", "notification"],
+      "unknownCount": 342,
+      "unknownExamples": [
+        "call target not proven: ((vehicle.capacity ?? 0) / 1000).toFixed",
+        "call target not proven: ((weight + addWeight) / 1000).toFixed",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ON_THE_ROAD_ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes"
+      ],
+      "modules": 19,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/search/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 266,
+      "unknownExamples": [
+        "call target not proven: (\n                  [\n                    [\"both\", \"Всё\"],\n                    [\"boards\", ",
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace"
+      ],
+      "modules": 17,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/settings/page.tsx",
+      "models": ["Driver", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 257,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (form.baseAddress ?? \"\").trim",
+        "call target not proven: (form.driverPayKind ?? \"\").trim",
+        "call target not proven: (form.parkName ?? \"\").trim",
+        "call target not proven: (form[field.key] ?? \"\").trim",
+        "call target not proven: (form[field] ?? \"\").trim"
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/lm/users/page.tsx",
+      "models": ["Driver", "InviteCode", "Order", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "mail"],
+      "unknownCount": 208,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace",
+        "call target not proven: (beforeStreet || firstPart)\n    .replace(/^(г|город|гор)\\.?\\s+/i, \"\")\n    .replace(/\\.$/, "
+      ],
+      "modules": 13,
+      "disposition": "test"
+    },
+    {
+      "file": "app/login/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 367,
+      "unknownExamples": [
+        "AST parse diagnostics",
+        "call target not proven: \"=\".repeat",
+        "call target not proven: (() => {\n    let s = 20261012 >>> 0\n    return () => {\n      s = (s + 0x6d2b79f5) >>> 0\n  ",
+        "call target not proven: (-pitch).toFixed",
+        "call target not proven: (0.22 + rnd() * 0.5).toFixed",
+        "call target not proven: (0.6 + rnd() * 0.7).toFixed"
+      ],
+      "modules": 20,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/chat/page.tsx",
+      "models": ["ChatMessage", "Driver", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 232,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n        try {\n          await taskRef.current()\n          // Успех — сбрасы",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n      try {\n        await taskRef.current()\n      } catch {\n        failure",
+        "call target not proven: (async () => {\n      try {\n        const res = await fetch(\"/api/m/me\", { cache: \"no-store"
+      ],
+      "modules": 13,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/login/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 419,
+      "unknownExamples": [
+        "AST parse diagnostics",
+        "call target not proven: \"=\".repeat",
+        "call target not proven: (() => {\n    let s = 20261012 >>> 0\n    return () => {\n      s = (s + 0x6d2b79f5) >>> 0\n  ",
+        "call target not proven: (-pitch).toFixed",
+        "call target not proven: (0.22 + rnd() * 0.5).toFixed",
+        "call target not proven: (0.6 + rnd() * 0.7).toFixed"
+      ],
+      "modules": 20,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/maintenance/page.tsx",
+      "models": ["Driver", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 200,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 11,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/nearby/page.tsx",
+      "models": ["Driver", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 219,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 12,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/notifications/page.tsx",
+      "models": ["Driver", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 237,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/orders/[id]/page.tsx",
+      "models": ["Driver", "Order", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 233,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 12,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/orders/page.tsx",
+      "models": ["Driver", "Order", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 196,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 12,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/page.tsx",
+      "models": ["Driver", "Notification", "Order", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 534,
+      "unknownExamples": [
+        "call target not proven: \"=\".repeat",
+        "call target not proven: (() => {\n    if (!nextStage) return null\n    const point = activeOrder\n    const city = (a",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (STARTED_TRIP_STATUSES as readonly string[]).includes"
+      ],
+      "modules": 37,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/photo/page.tsx",
+      "models": ["Driver", "Order", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 233,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 15,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/profile/page.tsx",
+      "models": ["Driver", "Order", "Photo", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 302,
+      "unknownExamples": [
+        "call target not proven: (address ?? \"\").replace",
+        "call target not proven: (address ?? \"\").trim",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s"
+      ],
+      "modules": 17,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/vehicle-expenses/page.tsx",
+      "models": ["Driver", "Photo", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 247,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 12,
+      "disposition": "test"
+    },
+    {
+      "file": "app/m/vehicle/page.tsx",
+      "models": ["Driver", "Photo", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 200,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      const time = now()\n      if (time - lastFailureAt < retryDelayMs) {\n ",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=driver\", { cache: \"no-s",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 12,
+      "disposition": "test"
+    },
+    {
+      "file": "app/maintenance/page.tsx",
+      "models": ["Driver", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 335,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some",
+        "call target not proven: (await snapshot()).filter",
+        "call target not proven: (data?.vehicles ?? []).map"
+      ],
+      "modules": 36,
+      "disposition": "test"
+    },
+    {
+      "file": "app/orders/[id]/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 498,
+      "unknownExamples": [
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (Object.keys(MAIL_TEMPLATE_LABELS) as MailTemplateKind[]).map",
+        "call target not proven: (amount % BigInt(100)).toString"
+      ],
+      "modules": 42,
+      "disposition": "test"
+    },
+    {
+      "file": "app/orders/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 921,
+      "unknownExamples": [
+        "call target not proven: (\n                      [\n                        \"dogruz\",\n                        \"bundl",
+        "call target not proven: (\n                      [\n                        [\"both\", \"Всё\"],\n                       ",
+        "call target not proven: (\n                [\n                  [\"routeFrom\", \"Откуда\"],\n                  [\"routeTo",
+        "call target not proven: ((availableCapacityKg ?? 0) / 1000).toFixed",
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (GROUP_COLORS as any).find"
+      ],
+      "modules": 59,
+      "disposition": "test"
+    },
+    {
+      "file": "app/organization/page.tsx",
+      "models": ["Driver", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 344,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      try {\n        const payload = await fetchJsonCached<T>(url, { ttlMs }",
+        "call target not proven: (async () => {\n    try {\n      const res = await fetch(key, { cache: \"no-store\" })\n      c",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 37,
+      "disposition": "test"
+    },
+    {
+      "file": "app/owner/dev/page.tsx",
+      "models": ["Driver", "Organization", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 158,
+      "unknownExamples": [
+        "call target not proven: (api.data?.sessions ?? []).map",
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: /Android/i.test",
+        "call target not proven: /Chrome|Chromium|CriOS|Edg|FxiOS/i.test",
+        "call target not proven: /CriOS|Chrome|Chromium/i.test",
+        "call target not proven: /Edg/i.test"
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/owner/journal/page.tsx",
+      "models": ["Driver", "Organization", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail"],
+      "unknownCount": 114,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (overview.data?.organizations ?? []).map",
+        "call target not proven: /недостаточно прав/i.test",
+        "call target not proven: ACTION_OPTIONS.map",
+        "call target not proven: Boolean",
+        "call target not proven: Date"
+      ],
+      "modules": 13,
+      "disposition": "test"
+    },
+    {
+      "file": "app/owner/open-account/page.tsx",
+      "models": ["Driver", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage"],
+      "unknownCount": 32,
+      "unknownExamples": [
+        "call target not proven: Date",
+        "call target not proven: Date.now",
+        "call target not proven: Error",
+        "call target not proven: JSON.parse",
+        "call target not proven: String",
+        "call target not proven: URLSearchParams"
+      ],
+      "modules": 3,
+      "disposition": "test"
+    },
+    {
+      "file": "app/owner/org/[id]/page.tsx",
+      "models": ["Driver", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail"],
+      "unknownCount": 151,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (journal.data?.items ?? []).map",
+        "call target not proven: /iPhone|iPad|Android/i.test",
+        "call target not proven: /недостаточно прав/i.test",
+        "call target not proven: Boolean",
+        "call target not proven: Date"
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/owner/page.tsx",
+      "models": ["Driver", "Organization", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail"],
+      "unknownCount": 141,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n    const res = await fetch(\"/api/auth/session?kind=staff\", { cache: \"no-st",
+        "call target not proven: (data?.organizations ?? []).map",
+        "call target not proven: (data?.recent ?? []).slice",
+        "call target not proven: (data?.recent ?? []).slice(0, 12).map",
+        "call target not proven: /iPhone|iPad|Android/i.test",
+        "call target not proven: /недостаточно прав/i.test"
+      ],
+      "modules": 14,
+      "disposition": "test"
+    },
+    {
+      "file": "app/page.tsx",
+      "models": ["Driver"],
+      "externalCalls": [],
+      "unknownCount": 49,
+      "unknownExamples": [
+        "call target not proven: \"=\".repeat",
+        "call target not proven: (phone || \"\").replace",
+        "call target not proven: ArrayBuffer",
+        "call target not proven: AuthSecretError",
+        "call target not proven: Date.now",
+        "call target not proven: JSON.parse"
+      ],
+      "modules": 3,
+      "disposition": "test"
+    },
+    {
+      "file": "app/payments/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 484,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (amount % BigInt(100)).toString",
+        "call target not proven: (amount % BigInt(100)).toString().padStart",
+        "call target not proven: (amount / BigInt(100)).toLocaleString"
+      ],
+      "modules": 47,
+      "disposition": "test"
+    },
+    {
+      "file": "app/photos/page.tsx",
+      "models": [
+        "ChatMessage",
+        "Client",
+        "Driver",
+        "Order",
+        "Organization",
+        "Photo",
+        "Route",
+        "Session",
+        "User",
+        "Vehicle"
+      ],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 360,
+      "unknownExamples": [
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes",
+        "call target not proven: (ORDER_STATUSES as readonly string[]).includes",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      try {\n        const payload = await fetchJsonCached<T>(url, { ttlMs }"
+      ],
+      "modules": 39,
+      "disposition": "test"
+    },
+    {
+      "file": "app/print/route/[routeId]/page.tsx",
+      "models": [],
+      "externalCalls": ["fetch/network"],
+      "unknownCount": 45,
+      "unknownExamples": [
+        "call target not proven: Array.isArray",
+        "call target not proven: Error",
+        "call target not proven: block.fields.map",
+        "call target not proven: buttonVariants",
+        "call target not proven: clsx",
+        "call target not proven: cn"
+      ],
+      "modules": 4,
+      "disposition": "test"
+    },
+    {
+      "file": "app/privacy/page.tsx",
+      "models": [],
+      "externalCalls": ["mail"],
+      "unknownCount": 9,
+      "unknownExamples": [
+        "call target not proven: String",
+        "call target not proven: String(process.env.LEGAL_OPERATOR_EMAIL ?? \"\").trim",
+        "call target not proven: String(process.env.LEGAL_OPERATOR_NAME ?? \"\").trim",
+        "call target not proven: operatorEmail",
+        "call target not proven: operatorName",
+        "external module lucide-react"
+      ],
+      "modules": 3,
+      "disposition": "test"
+    },
+    {
+      "file": "app/register/page.tsx",
+      "models": ["Driver", "InviteCode", "Organization", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 155,
+      "unknownExamples": [
+        "call target not proven: (() => {\n    let s = 20261012 >>> 0\n    return () => {\n      s = (s + 0x6d2b79f5) >>> 0\n  ",
+        "call target not proven: (-pitch).toFixed",
+        "call target not proven: (0.22 + rnd() * 0.5).toFixed",
+        "call target not proven: (0.6 + rnd() * 0.7).toFixed",
+        "call target not proven: (clamp(depth / 420, 0, 1) * mf).toFixed",
+        "call target not proven: (phone || \"\").replace"
+      ],
+      "modules": 11,
+      "disposition": "test"
+    },
+    {
+      "file": "app/reports/page.tsx",
+      "models": ["Client", "Driver", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 321,
+      "unknownExamples": [
+        "call target not proven: (amount % BigInt(100)).toString",
+        "call target not proven: (amount % BigInt(100)).toString().padStart",
+        "call target not proven: (amount / BigInt(100)).toLocaleString",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      try {\n        const payload = await fetchJsonCached<T>(url, { ttlMs }"
+      ],
+      "modules": 35,
+      "disposition": "test"
+    },
+    {
+      "file": "app/reports/time/page.tsx",
+      "models": ["Driver", "Order", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 305,
+      "unknownExamples": [
+        "call target not proven: (TRIP_ONLY_STATUSES as readonly string[]).includes",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some",
+        "call target not proven: (await snapshot()).filter"
+      ],
+      "modules": 30,
+      "disposition": "test"
+    },
+    {
+      "file": "app/reset-password/page.tsx",
+      "models": ["Driver", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "notification"],
+      "unknownCount": 143,
+      "unknownExamples": [
+        "call target not proven: (() => {\n    let s = 20261012 >>> 0\n    return () => {\n      s = (s + 0x6d2b79f5) >>> 0\n  ",
+        "call target not proven: (-pitch).toFixed",
+        "call target not proven: (0.22 + rnd() * 0.5).toFixed",
+        "call target not proven: (0.6 + rnd() * 0.7).toFixed",
+        "call target not proven: (clamp(depth / 420, 0, 1) * mf).toFixed",
+        "call target not proven: (phone || \"\").replace"
+      ],
+      "modules": 9,
+      "disposition": "test"
+    },
+    {
+      "file": "app/routes/page.tsx",
+      "models": ["Client", "Driver", "Order", "Organization", "Photo", "Route", "Session", "User", "Vehicle"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 856,
+      "unknownExamples": [
+        "call target not proven: ((route.totalWeight ?? 0) / 1000).toFixed",
+        "call target not proven: (Array.isArray(orderStatuses) ? orderStatuses : [])\n    .map",
+        "call target not proven: (Array.isArray(orderStatuses) ? orderStatuses : [])\n    .map((s) => normalizeOrderStatus(t",
+        "call target not proven: (DOCUMENT_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_KINDS as readonly string[]).includes",
+        "call target not proven: (NEGOTIATION_STATUSES as readonly string[]).includes"
+      ],
+      "modules": 67,
+      "disposition": "test"
+    },
+    {
+      "file": "app/settings/page.tsx",
+      "models": ["Driver", "Notification", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 446,
+      "unknownExamples": [
+        "call target not proven: \"=\".repeat",
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some",
+        "call target not proven: (await snapshot()).filter"
+      ],
+      "modules": 36,
+      "disposition": "test"
+    },
+    {
+      "file": "app/terms/page.tsx",
+      "models": [],
+      "externalCalls": ["mail"],
+      "unknownCount": 9,
+      "unknownExamples": [
+        "call target not proven: String",
+        "call target not proven: String(process.env.LEGAL_OPERATOR_EMAIL ?? \"\").trim",
+        "call target not proven: String(process.env.LEGAL_OPERATOR_NAME ?? \"\").trim",
+        "call target not proven: operatorEmail",
+        "call target not proven: operatorName",
+        "external module lucide-react"
+      ],
+      "modules": 3,
+      "disposition": "test"
+    },
+    {
+      "file": "app/users/page.tsx",
+      "models": ["Driver", "Organization", "Photo", "Route", "Session", "User"],
+      "externalCalls": ["fetch/network", "file/storage", "mail", "notification"],
+      "unknownCount": 313,
+      "unknownExamples": [
+        "call target not proven: (async () => {\n      const time = now()\n      // После перезапуска вкладки незавершённая о",
+        "call target not proven: (async () => {\n      const time = now()\n      const items = (await snapshot()).filter(\n   ",
+        "call target not proven: (async () => {\n      try {\n        const payload = await fetchJsonCached<T>(url, { ttlMs }",
+        "call target not proven: (async () => {\n    try {\n      const res = await fetch(key, { cache: \"no-store\" })\n      c",
+        "call target not proven: (await queue.list()).find",
+        "call target not proven: (await queue.list()).some"
+      ],
+      "modules": 35,
       "disposition": "test"
     }
   ]

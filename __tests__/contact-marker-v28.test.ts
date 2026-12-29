@@ -731,11 +731,11 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           }
           try {
             await seed(0)
-            const first = await call(0)
+            await call(0)
             await seed(1)
-            const second = await call(1)
-            expect(second).toBe(first)
-            scalingPassed.add(`${key} ${side}`)
+            await call(1)
+            // Two independent single-record POSTs do not demonstrate batching
+            // within one API call; leave scaling unverified for the guard.
             if (!passed.has(key)) passed.set(key, new Set())
             passed.get(key)!.add(`${side}-${role}`)
           } finally {
@@ -778,6 +778,47 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
         rejected.get(key)!.add(side)
       }, 30000)
     }
+
+  // Regression for the cross-order dispatch list; the full guard still needs
+  // multi-record scaling and the remaining side-effect channels.
+  for (const side of ["a", "b"])
+    for (const role of ["admin", "logist"])
+      it(`GET app/api/document-dispatch/route.ts / ${side} ${role}: historical recipient hidden`, async () => {
+        const organizationId = orgId(side)
+        const routeId = recordId("route", side)
+        const captured: string[] = []
+        const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+          vi.spyOn(console, name).mockImplementation((...args) => {
+            captured.push(args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" "))
+          })
+        )
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          captured.push(inspect({ input, init }, { depth: null }))
+          throw new Error("External requests are forbidden in the contact fixture")
+        })
+        try {
+          await db.route.update({ where: { id: routeId }, data: { status: "completed" } })
+          const beforeRows = await snapshotRows(organizationId)
+          const { GET } = await import("@/app/api/document-dispatch/route")
+          const response = await GET(
+            new NextRequest("http://localhost/api/document-dispatch", {
+              headers: { cookie: cookies.get(`${side}-${role}`)! },
+            })
+          )
+          const payload = JSON.parse(await inspectResponse(response))
+          expect(payload.routes.some((route: { id: string }) => route.id === routeId)).toBe(true)
+          const item = payload.entries.find((entry: { orderId: string }) => entry.orderId === recordId("order", side))
+          expect(item).toBeTruthy()
+          expect(item.recipient).toBeNull()
+          for (const marker of markers)
+            expect(extractPhones(captured.join("\n")), "marker in console or outgoing request").not.toContain(marker)
+          await assertNoNewMarkerRows(organizationId, beforeRows)
+        } finally {
+          await db.route.update({ where: { id: routeId }, data: { status: "planned" } })
+          fetchSpy.mockRestore()
+          for (const spy of spies) spy.mockRestore()
+        }
+      }, 30000)
 
   const scaleCases = [
     { key: "app/api/orders/route.ts GET", kind: "orders", role: "admin" },
