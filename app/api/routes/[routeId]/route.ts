@@ -8,7 +8,7 @@ import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-c
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
@@ -224,6 +224,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       success: true,
       route: {
         ...serializeRoute(route),
+        notes: hideHistoricalContactText(route.notes, org.organizationId, route.orders, linkedCaches),
         statusLabel: routeStatusLabel(route.status),
         driver: route.driver,
         vehicle: route.vehicle,
@@ -233,8 +234,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             source?: string | null
             atiCacheId?: string | null
             clientContact?: string | null
+            organizationId?: string | null
+            requirements?: string | null
+            aiReason?: string | null
           }) => ({
             ...order,
+            requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+            aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
             clientContact:
               baselineOrderContact(
                 order,
@@ -246,7 +252,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
               ) ?? "",
           })
         ),
-        manualWaypoints,
+        manualWaypoints:
+          manualWaypoints?.map((waypoint) => ({
+            ...waypoint,
+            label: hideHistoricalContactText(waypoint.label, org.organizationId, route.orders, linkedCaches) ?? "",
+          })) ?? null,
         manualReturnBy: plan?.returnBy ?? null,
         stats,
         economics,
@@ -498,6 +508,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       updated: hasOrderSequence ? (orderSequence?.length ?? 0) : 0,
       route: {
         ...serializeRoute(updated),
+        notes: hideHistoricalContactText(updated.notes, org.organizationId, updated.orders, linkedCaches),
         statusLabel: routeStatusLabel(updated.status),
         orders: updated.orders.map(
           (order: {
@@ -505,8 +516,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             source?: string | null
             atiCacheId?: string | null
             clientContact?: string | null
+            organizationId?: string | null
+            requirements?: string | null
+            aiReason?: string | null
           }) => ({
             ...order,
+            requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+            aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
             clientContact:
               baselineOrderContact(
                 order,

@@ -41,16 +41,26 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const eventOrderIds = [...new Set(events.flatMap((event) => (event.orderId ? [event.orderId] : [])))]
     const orders = await prisma.order.findMany({
       where: scopedWhere(org.organizationId, { OR: [{ routeId }, { id: { in: eventOrderIds } }] }),
-      select: { organizationId: true, atiCacheId: true },
+      select: { id: true, routeId: true, organizationId: true, atiCacheId: true },
     })
     const caches = await linkedOrderCaches(org.organizationId, orders)
     return NextResponse.json({
       success: true,
-      events: events.map((event) => ({
-        ...event,
-        data: hideHistoricalContactText(event.data, org.organizationId, orders, caches),
-        address: hideHistoricalContactText(event.address, org.organizationId, orders, caches),
-      })),
+      events: events.map((event) => {
+        const related = event.orderId
+          ? orders.filter((order) => order.id === event.orderId)
+          : orders.filter((order) => order.routeId === routeId)
+        const context =
+          event.orderId && related.length === 0
+            ? [{ organizationId: org.organizationId, atiCacheId: event.orderId }]
+            : related
+        const contextCaches = event.orderId && related.length === 0 ? new Map() : caches
+        return {
+          ...event,
+          data: hideHistoricalContactText(event.data, org.organizationId, context, contextCaches),
+          address: hideHistoricalContactText(event.address, org.organizationId, context, contextCaches),
+        }
+      }),
     })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown error"

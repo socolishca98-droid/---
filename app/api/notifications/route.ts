@@ -77,15 +77,27 @@ export async function GET(request: NextRequest) {
       orderIds.length || routeIds.length
         ? await prisma.order.findMany({
             where: scopedWhere(org.organizationId, { OR: [{ id: { in: orderIds } }, { routeId: { in: routeIds } }] }),
-            select: { organizationId: true, atiCacheId: true },
+            select: { id: true, routeId: true, organizationId: true, atiCacheId: true },
           })
         : []
     const caches = await linkedOrderCaches(org.organizationId, orders)
-    const safeNotifications = notifications.map((item) => ({
-      ...item,
-      title: hideHistoricalContactText(item.title, org.organizationId, orders, caches) ?? "",
-      message: hideHistoricalContactText(item.message, org.organizationId, orders, caches) ?? "",
-    }))
+    const safeNotifications = notifications.map((item) => {
+      const related = item.orderId
+        ? orders.filter((order) => order.id === item.orderId)
+        : item.routeId
+          ? orders.filter((order) => order.routeId === item.routeId)
+          : []
+      const context =
+        item.orderId && related.length === 0
+          ? [{ organizationId: org.organizationId, atiCacheId: item.orderId }]
+          : related
+      const contextCaches = item.orderId && related.length === 0 ? new Map() : caches
+      return {
+        ...item,
+        title: hideHistoricalContactText(item.title, org.organizationId, context, contextCaches) ?? "",
+        message: hideHistoricalContactText(item.message, org.organizationId, context, contextCaches) ?? "",
+      }
+    })
     return NextResponse.json({ success: true, unread, notifications: safeNotifications })
   } catch (error: any) {
     console.error("[notifications] ошибка:", error)

@@ -466,6 +466,79 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     }, 30000)
   }
 
+  for (const side of ["a", "b"]) {
+    for (const role of ["admin", "logist"])
+      it(`PATCH app/api/payments/route.ts / ${side} ${role}: response and side effects`, async () => {
+        const { PATCH } = await import("@/app/api/payments/route")
+        const organizationId = orgId(side),
+          orderId = recordId("order", side)
+        const beforeEntries = await db.orderNegotiation.findMany({
+          where: { organizationId, orderId },
+          select: { id: true },
+        })
+        const beforeNotifications = await db.notification.findMany({ where: { organizationId }, select: { id: true } })
+        const entryIds = new Set(beforeEntries.map((row: { id: string }) => row.id))
+        const notificationIds = new Set(beforeNotifications.map((row: { id: string }) => row.id))
+        const captured: string[] = []
+        const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+          vi.spyOn(console, name).mockImplementation((...args) => {
+            captured.push(args.map(String).join(" "))
+          })
+        )
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          captured.push(String(input))
+          throw new Error("External requests are forbidden in the contact fixture")
+        })
+        try {
+          const start = queries.length
+          const response = await PATCH(
+            new NextRequest("http://localhost/api/payments", {
+              method: "PATCH",
+              headers: { cookie: cookies.get(`${side}-${role}`)!, "content-type": "application/json" },
+              body: JSON.stringify({ orderId, isPaid: true }),
+            })
+          )
+          expect(response.status).toBe(200)
+          const payload = await response.clone().json()
+          expect(payload.order.id).toBe(orderId)
+          await inspectResponse(response)
+          const cacheReads = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query))
+          expect(cacheReads, "one AtiCache query per request").toHaveLength(1)
+          const newEntries = (await db.orderNegotiation.findMany({ where: { organizationId, orderId } })).filter(
+            (row: { id: string }) => !entryIds.has(row.id)
+          )
+          const newNotifications = (await db.notification.findMany({ where: { organizationId } })).filter(
+            (row: { id: string }) => !notificationIds.has(row.id)
+          )
+          for (const marker of markers)
+            expect(
+              extractPhones(JSON.stringify({ newEntries, newNotifications, captured })),
+              "marker in side effects"
+            ).not.toContain(marker)
+          const key = "app/api/payments/route.ts PATCH"
+          if (!passed.has(key)) passed.set(key, new Set())
+          passed.get(key)!.add(`${side}-${role}`)
+        } finally {
+          fetchSpy.mockRestore()
+          for (const spy of spies) spy.mockRestore()
+        }
+      }, 30000)
+    it(`PATCH app/api/payments/route.ts / ${side} driver denied`, async () => {
+      const { PATCH } = await import("@/app/api/payments/route")
+      const response = await PATCH(
+        new NextRequest("http://localhost/api/payments", {
+          method: "PATCH",
+          headers: { cookie: cookies.get(`${side}-driver`)!, "content-type": "application/json" },
+          body: JSON.stringify({ orderId: recordId("order", side), isPaid: true }),
+        })
+      )
+      await inspectResponse(response, 403)
+      const key = "app/api/payments/route.ts PATCH"
+      if (!rejected.has(key)) rejected.set(key, new Set())
+      rejected.get(key)!.add(side)
+    }, 30000)
+  }
+
   it("deleted linked cache fails closed in orders and documents while an own Client stays visible", async () => {
     const side = "a",
       organizationId = orgId(side),
@@ -526,6 +599,13 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
   }, 30000)
   const extraGetCases = [
     { file: "app/api/routes/route.ts", kind: "route-list", roles: ["admin", "logist"], denied: ["driver"] },
+    { file: "app/api/orders/[id]/route.ts", kind: "order-detail", roles: ["admin", "logist"], denied: ["driver"] },
+    {
+      file: "app/api/drivers/[id]/active-order/route.ts",
+      kind: "active-order",
+      roles: ["admin", "logist"],
+      denied: ["driver"],
+    },
     { file: "app/api/routes/[routeId]/route.ts", kind: "route-detail", roles: ["admin", "logist"], denied: ["driver"] },
     { file: "app/api/payments/route.ts", kind: "payments", roles: ["admin", "logist"], denied: ["driver"] },
     { file: "app/api/m/orders/route.ts", kind: "mobile-list", roles: ["driver"], denied: ["admin", "logist"] },
@@ -538,17 +618,21 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           const { GET } =
             entry.kind === "route-list"
               ? await import("@/app/api/routes/route")
-              : entry.kind === "route-detail"
-                ? await import("@/app/api/routes/[routeId]/route")
-                : entry.kind === "payments"
-                  ? await import("@/app/api/payments/route")
-                  : entry.kind === "mobile-list"
-                    ? await import("@/app/api/m/orders/route")
-                    : await import("@/app/api/m/orders/[id]/route")
-          const id = recordId("order", side),
+              : entry.kind === "order-detail"
+                ? await import("@/app/api/orders/[id]/route")
+                : entry.kind === "active-order"
+                  ? await import("@/app/api/drivers/[id]/active-order/route")
+                  : entry.kind === "route-detail"
+                    ? await import("@/app/api/routes/[routeId]/route")
+                    : entry.kind === "payments"
+                      ? await import("@/app/api/payments/route")
+                      : entry.kind === "mobile-list"
+                        ? await import("@/app/api/m/orders/route")
+                        : await import("@/app/api/m/orders/[id]/route")
+          const id = recordId(entry.kind === "active-order" ? "driver" : "order", side),
             routeId = recordId("route", side)
           const request = new NextRequest(
-            `http://localhost/api/${entry.kind === "route-list" ? "routes" : entry.kind === "route-detail" ? `routes/${routeId}` : entry.kind === "payments" ? "payments" : `m/orders/${entry.kind === "mobile-detail" ? id : ""}`}`,
+            `http://localhost/api/${entry.kind === "route-list" ? "routes" : entry.kind === "route-detail" ? `routes/${routeId}` : entry.kind === "order-detail" ? `orders/${id}` : entry.kind === "active-order" ? `drivers/${id}/active-order` : entry.kind === "payments" ? "payments" : `m/orders/${entry.kind === "mobile-detail" ? id : ""}`}`,
             { headers: { cookie: cookies.get(`${side}-${role}`)! } }
           )
           const captured: string[] = []
@@ -575,6 +659,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             if (entry.kind === "route-list")
               expect(payload.routes.some((route: { id: string }) => route.id === recordId("route", side))).toBe(true)
             else if (entry.kind === "route-detail") expect(payload.route.id).toBe(routeId)
+            else if (entry.kind === "active-order") expect(payload.order.id).toBe(recordId("order", side))
             else if (entry.kind === "mobile-list" || entry.kind === "payments")
               expect(payload.orders.some((order: { id: string }) => order.id === id)).toBe(true)
             else expect(payload.order.id).toBe(id)
@@ -594,17 +679,21 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           const { GET } =
             entry.kind === "route-list"
               ? await import("@/app/api/routes/route")
-              : entry.kind === "route-detail"
-                ? await import("@/app/api/routes/[routeId]/route")
-                : entry.kind === "payments"
-                  ? await import("@/app/api/payments/route")
-                  : entry.kind === "mobile-list"
-                    ? await import("@/app/api/m/orders/route")
-                    : await import("@/app/api/m/orders/[id]/route")
-          const id = recordId("order", side),
+              : entry.kind === "order-detail"
+                ? await import("@/app/api/orders/[id]/route")
+                : entry.kind === "active-order"
+                  ? await import("@/app/api/drivers/[id]/active-order/route")
+                  : entry.kind === "route-detail"
+                    ? await import("@/app/api/routes/[routeId]/route")
+                    : entry.kind === "payments"
+                      ? await import("@/app/api/payments/route")
+                      : entry.kind === "mobile-list"
+                        ? await import("@/app/api/m/orders/route")
+                        : await import("@/app/api/m/orders/[id]/route")
+          const id = recordId(entry.kind === "active-order" ? "driver" : "order", side),
             routeId = recordId("route", side)
           const request = new NextRequest(
-            `http://localhost/api/${entry.kind === "route-list" ? "routes" : entry.kind === "route-detail" ? `routes/${routeId}` : entry.kind === "payments" ? "payments" : `m/orders/${entry.kind === "mobile-detail" ? id : ""}`}`,
+            `http://localhost/api/${entry.kind === "route-list" ? "routes" : entry.kind === "route-detail" ? `routes/${routeId}` : entry.kind === "order-detail" ? `orders/${id}` : entry.kind === "active-order" ? `drivers/${id}/active-order` : entry.kind === "payments" ? "payments" : `m/orders/${entry.kind === "mobile-detail" ? id : ""}`}`,
             { headers: { cookie: cookies.get(`${side}-${role}`)! } }
           )
           const response = await (
@@ -619,6 +708,107 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           rejected.get(key)!.add(`${side}-${role}`)
         }, 30000)
     }
+
+  for (const side of ["a", "b"])
+    it(`notification and event matching is scoped to the linked order / ${side}`, async () => {
+      const organizationId = orgId(side),
+        routeId = recordId("route", side),
+        orderId = recordId("order", side)
+      const otherId = recordId("unrelated-order", side),
+        cacheId = recordId("unrelated-cache", side)
+      await db.atiCache.create({
+        data: {
+          id: cacheId,
+          organizationId,
+          atiLoadId: recordId("unrelated-load", side),
+          routeFrom: "Тула",
+          routeTo: "Москва",
+          contactPhone: allowedPhone,
+          expiresAt: deadline,
+        },
+      })
+      await db.order.create({
+        data: {
+          id: otherId,
+          organizationId,
+          source: "ATI",
+          atiCacheId: cacheId,
+          routeId,
+          clientName: "Other",
+          routeFrom: "Тула",
+          routeTo: "Москва",
+          distance: 200,
+          weight: 1000,
+          cargoType: "Fixture",
+          status: "in_route",
+        },
+      })
+      const ownNote = await db.notification.create({
+        data: {
+          organizationId,
+          userId: "all_staff",
+          userRole: "staff",
+          type: "fixture",
+          title: "Own client",
+          message: `Свой клиент ${allowedPhone}`,
+          orderId,
+        },
+      })
+      await db.notification.create({
+        data: {
+          organizationId,
+          userId: "all_staff",
+          userRole: "staff",
+          type: "fixture",
+          title: "Other",
+          message: "Другое уведомление",
+          orderId: otherId,
+        },
+      })
+      const missingNote = await db.notification.create({
+        data: {
+          organizationId,
+          userId: "all_staff",
+          userRole: "staff",
+          type: "fixture",
+          title: "Missing",
+          message: `Контакт ${side === "a" ? markerA : markerB}`,
+          orderId: recordId("does-not-exist", side),
+        },
+      })
+      const ownEvent = await db.routeEvent.create({
+        data: {
+          organizationId,
+          routeId,
+          driverId: recordId("driver", side),
+          orderId,
+          type: "note",
+          data: `Свой клиент ${allowedPhone}`,
+        },
+      })
+      const foreignEvent = await db.routeEvent.create({
+        data: {
+          organizationId,
+          routeId,
+          driverId: recordId("driver", side),
+          orderId: recordId("order", side === "a" ? "b" : "a"),
+          type: "note",
+          data: `Контакт ${side === "a" ? markerA : markerB}`,
+        },
+      })
+      const headers = { cookie: cookies.get(`${side}-admin`)! }
+      const noteResponse = await notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
+      const notes = JSON.parse(await inspectResponse(noteResponse)).notifications
+      expect(notes.find((note: { id: string }) => note.id === ownNote.id).message).toBe(`Свой клиент ${allowedPhone}`)
+      expect(notes.find((note: { id: string }) => note.id === missingNote.id).message).toBe("")
+      const eventResponse = await eventsGet(
+        new NextRequest(`http://localhost/api/routes/${routeId}/events`, { headers }),
+        { params: Promise.resolve({ routeId }) }
+      )
+      const events = JSON.parse(await inspectResponse(eventResponse)).events
+      expect(events.find((event: { id: string }) => event.id === ownEvent.id).data).toBe(`Свой клиент ${allowedPhone}`)
+      expect(events.find((event: { id: string }) => event.id === foreignEvent.id).data).toBeNull()
+    }, 30000)
 
   it("guard: every inventoried method has real passing coverage or a model-specific exclusion", () => {
     const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
@@ -648,7 +838,11 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       const entry = cases.find((candidate) => `${candidate.file} GET` === key)
       const extra = extraGetCases.find((candidate) => `${candidate.file} GET` === key)
       const roles: readonly string[] | undefined =
-        entry?.roles ?? extra?.roles ?? (key === "app/api/orders/[id]/route.ts PATCH" ? ["admin", "logist"] : undefined)
+        entry?.roles ??
+        extra?.roles ??
+        (["app/api/orders/[id]/route.ts PATCH", "app/api/payments/route.ts PATCH"].includes(key)
+          ? ["admin", "logist"]
+          : undefined)
       if (!roles) return true // No model-specific exemptions have been established yet.
       const done = passed.get(key) ?? new Set<string>()
       return ["a", "b"].some(

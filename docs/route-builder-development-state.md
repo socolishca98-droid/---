@@ -1478,3 +1478,7 @@ CI: 230 файлов не проходят Prettier; пробное формат
 ### v28: результат третьего push
 
 `b33715e`: CI push `52574657076` и PR `52574667714` — lint/typecheck/test/ledger/build PASS, security FAIL, docker SKIP. Real-env `52574667639`: 8c FAIL (13 failed, 35 passed); пять исправленных групп GET и PATCH для обеих разрешённых ролей вернули непустые ответы без метки, 12 отказов вернули 401 вместо требуемого 403. Полностью по guard закрыт только GET route events; осталось 228 методов. Остальные шаги, 11A (25 тел) и отдельный Docker build PASS. Счёт успешных ответов не равен покрытию всего маршрута: роли и побочные каналы проверены не везде.
+
+### v28: результат четвёртого push
+
+`b52c7ba`: CI push `52578680701` и PR `52578686817`: lint/typecheck/test/ledger/build PASS, security FAIL, docker SKIP. Real-env `52578686827`: 8c FAIL (39 failed, 39 passed); метки в GET списка и карточки рейса, списке и карточке заказов водителя. GET payments прошёл для допустимых ролей, но не прошёл отдельную проверку 403. 11A PASS, отдельный Docker PASS, остальные отчётные шаги PASS (11b INFO). Список оставшихся 228 методов: `docs/route-builder-v28-unverified.md`.

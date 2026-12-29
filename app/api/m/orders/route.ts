@@ -2,7 +2,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
@@ -83,6 +83,8 @@ export async function GET(request: NextRequest) {
     const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
     const publicOrders = orders.map((order) => ({
       ...order,
+      requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+      aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
       clientContact:
         baselineOrderContact(
           order,

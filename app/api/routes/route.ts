@@ -12,7 +12,7 @@ import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
@@ -103,7 +103,14 @@ type RouteListRow = Parameters<typeof serializeRoute>[0] & {
     status: string
     fuelConsumptionPer100: number | null
   } | null
-  orders: (RouteOrderLike & { source?: string | null; atiCacheId?: string | null; clientContact?: string | null })[]
+  orders: (RouteOrderLike & {
+    source?: string | null
+    atiCacheId?: string | null
+    clientContact?: string | null
+    organizationId?: string | null
+    requirements?: string | null
+    aiReason?: string | null
+  })[]
   /** Расходы рейса для сверки топлива: только тип и литры */
   expenses: Array<{ type: string; liters: number | null; amount: number | null }>
   /** Последняя точка позиции — для оценки порожнего обратного плеча */
@@ -369,10 +376,13 @@ export async function GET(request: NextRequest) {
 
       return {
         ...serializeRoute(route),
+        notes: hideHistoricalContactText(route.notes, org.organizationId, route.orders, linkedCaches),
         driver: route.driver,
         vehicle: route.vehicle,
         orders: route.orders.map((order) => ({
           ...order,
+          requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+          aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
           clientContact:
             baselineOrderContact(
               order,
