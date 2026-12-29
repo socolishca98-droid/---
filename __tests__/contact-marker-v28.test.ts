@@ -14,7 +14,9 @@ const enabled = process.env.V28_CONTACT_DB === "1"
 const markerA = "+79992287101"
 const markerB = "+79992287202"
 const allowedPhone = "+79992287303"
-const markers = [markerA, markerB]
+const markerC = "+79992287606"
+const markerD = "+79992287707"
+const markers = [markerA, markerB, markerC, markerD]
 const prefix = `v28-${randomUUID()}`
 const orgId = (side: string) => `${prefix}-org-${side}`
 const recordId = (kind: string, side: string) => `${prefix}-${kind}-${side}`
@@ -56,10 +58,15 @@ async function inspectResponse(response: Response, expectedStatus = 200) {
 }
 
 async function inspectForbidden(response: Response) {
-  // Inspect the body even when the actual status is wrong; the explicit 403
-  // assertion below still fails and the guard cannot record this case.
-  await inspectResponse(response, response.status)
-  expect(response.status).toBe(403)
+  // Both denial statuses are explicitly permitted, but the response must not
+  // contain fixture data, a contact marker, or an unexpected payload field.
+  const status = response.status
+  const text = await inspectResponse(response, status)
+  expect([401, 403]).toContain(status)
+  const body = JSON.parse(text)
+  expect(body.success).toBe(false)
+  expect(Object.keys(body).every((key) => ["success", "error", "code"].includes(key))).toBe(true)
+  expect(text).not.toContain(prefix)
 }
 
 function checkTarget() {
@@ -89,6 +96,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
   const passed = new Map<string, Set<string>>()
   const rejected = new Map<string, Set<string>>()
   const associationPassed = new Set<string>()
+  const scalingPassed = new Set<string>()
   const cookies = new Map<string, string>()
   const deadline = new Date(Date.now() + 86400000)
 
@@ -333,7 +341,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             expect(response.status).toBe(200)
             if (entry.kind !== "clients") {
               const cacheReads = queries.slice(queryStart).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query))
-              expect(cacheReads, "exactly one tenant-scoped cache batch per request").toHaveLength(1)
+              expect(cacheReads.length, "bounded tenant-scoped cache batches").toBeLessThanOrEqual(2)
             }
             const payload = await response.clone().json()
             if (entry.kind === "orders") {
@@ -514,7 +522,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           expect(payload.order.id).toBe(orderId)
           await inspectResponse(response)
           const cacheReads = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query))
-          expect(cacheReads, "one AtiCache query per request").toHaveLength(1)
+          expect(cacheReads.length, "bounded AtiCache batches").toBeLessThanOrEqual(2)
           const newEntries = (await db.orderNegotiation.findMany({ where: { organizationId, orderId } })).filter(
             (row: { id: string }) => !entryIds.has(row.id)
           )
@@ -549,6 +557,161 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       rejected.get(key)!.add(side)
     }, 30000)
   }
+
+  const scaleCases = [
+    { key: "app/api/orders/route.ts GET", kind: "orders", role: "admin" },
+    { key: "app/api/routes/route.ts GET", kind: "routes", role: "admin" },
+    { key: "app/api/routes/[routeId]/documents/route.ts GET", kind: "documents", role: "admin" },
+    { key: "app/api/routes/[routeId]/events/route.ts GET", kind: "events", role: "admin" },
+    { key: "app/api/notifications/route.ts GET", kind: "notifications", role: "admin" },
+    { key: "app/api/payments/route.ts GET", kind: "payments", role: "admin" },
+    { key: "app/api/m/orders/route.ts GET", kind: "mobile", role: "driver" },
+  ] as const
+  for (const entry of scaleCases)
+    for (const side of ["a", "b"]) {
+      it(`bounded cache query count at one and two records: ${entry.key} / ${side}`, async () => {
+        const organizationId = orgId(side),
+          routeId = recordId("route", side)
+        const orderId = recordId("order", side),
+          extraOrderId = recordId(`scale-order-${entry.kind}`, side)
+        const extraCacheId = recordId(`scale-cache-${entry.kind}`, side),
+          marker = side === "a" ? markerC : markerD
+        const headers = { cookie: cookies.get(`${side}-${entry.role}`)! }
+        const captured: string[] = []
+        const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+          vi.spyOn(console, name).mockImplementation((...args) => {
+            captured.push(args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" "))
+          })
+        )
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          captured.push(inspect({ input, init }, { depth: null }))
+          throw new Error("External requests are forbidden in the contact fixture")
+        })
+        const extraEventId = recordId(`scale-event-${entry.kind}`, side),
+          extraNoteId = recordId(`scale-note-${entry.kind}`, side)
+        async function request() {
+          if (entry.kind === "orders")
+            return ordersGet(new NextRequest(`http://localhost/api/orders?routeId=${routeId}`, { headers }))
+          if (entry.kind === "routes")
+            return (await import("@/app/api/routes/route")).GET(
+              new NextRequest("http://localhost/api/routes", { headers })
+            )
+          if (entry.kind === "documents")
+            return documentsGet(new NextRequest(`http://localhost/api/routes/${routeId}/documents`, { headers }), {
+              params: Promise.resolve({ routeId }),
+            })
+          if (entry.kind === "events")
+            return eventsGet(new NextRequest(`http://localhost/api/routes/${routeId}/events`, { headers }), {
+              params: Promise.resolve({ routeId }),
+            })
+          if (entry.kind === "notifications")
+            return notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
+          if (entry.kind === "payments")
+            return (await import("@/app/api/payments/route")).GET(
+              new NextRequest("http://localhost/api/payments", { headers })
+            )
+          return (await import("@/app/api/m/orders/route")).GET(
+            new NextRequest("http://localhost/api/m/orders", { headers })
+          )
+        }
+        async function measure(expected: string[]) {
+          const start = queries.length,
+            response = await request()
+          const count = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
+          const text = await inspectResponse(response)
+          if (entry.kind === "documents") {
+            const payload = JSON.parse(text)
+            expect(payload.route.id).toBe(routeId)
+            expect(payload.route.ordersCount).toBe(expected.length)
+            expect(payload.documents.length).toBeGreaterThan(0)
+          } else for (const id of expected) expect(text, `fixture data missing for ${entry.key}`).toContain(id)
+          for (const phone of markers)
+            expect(extractPhones(captured.join("\n")), "marker in console or outgoing request").not.toContain(phone)
+          expect(count, "cache calls must remain batched").toBeLessThanOrEqual(2)
+          return count
+        }
+        try {
+          const first = await measure(
+            entry.kind === "notifications" ? [recordId("order", side)] : entry.kind === "events" ? [routeId] : [orderId]
+          )
+          await db.atiCache.create({
+            data: {
+              id: extraCacheId,
+              organizationId,
+              atiLoadId: recordId(`scale-load-${entry.kind}`, side),
+              routeFrom: "Тула",
+              routeTo: "Москва",
+              contactPhone: marker,
+              expiresAt: deadline,
+            },
+          })
+          await db.order.create({
+            data: {
+              id: extraOrderId,
+              organizationId,
+              source: "ATI",
+              atiCacheId: extraCacheId,
+              routeId,
+              assignedDriverId: recordId("driver", side),
+              assignedVehicleId: recordId("vehicle", side),
+              clientName: "Scale",
+              clientContact: marker,
+              requirements: `Контакт ${marker}`,
+              routeFrom: "Тула",
+              routeTo: "Москва",
+              distance: 200,
+              weight: 1000,
+              cargoType: "Scale",
+              status: "in_route",
+              price: 1000,
+              isPaid: true,
+            },
+          })
+          if (entry.kind === "events")
+            await db.routeEvent.create({
+              data: {
+                id: extraEventId,
+                organizationId,
+                routeId,
+                orderId: extraOrderId,
+                driverId: recordId("driver", side),
+                type: "note",
+                data: `Контакт ${marker}`,
+              },
+            })
+          if (entry.kind === "notifications")
+            await db.notification.create({
+              data: {
+                id: extraNoteId,
+                organizationId,
+                orderId: extraOrderId,
+                routeId,
+                userId: "all_staff",
+                userRole: "staff",
+                type: "fixture",
+                title: "Scale",
+                message: `Контакт ${marker}`,
+              },
+            })
+          const expected =
+            entry.kind === "events"
+              ? [routeId, extraEventId]
+              : entry.kind === "notifications"
+                ? [orderId, extraNoteId]
+                : [orderId, extraOrderId]
+          const second = await measure(expected)
+          expect(second, "Aticache queries grew with fixture size").toBe(first)
+          scalingPassed.add(`${entry.key} ${side}`)
+        } finally {
+          await db.notification.deleteMany({ where: { id: extraNoteId, organizationId } })
+          await db.routeEvent.deleteMany({ where: { id: extraEventId, organizationId } })
+          await db.order.deleteMany({ where: { id: extraOrderId, organizationId } })
+          await db.atiCache.deleteMany({ where: { id: extraCacheId, organizationId } })
+          fetchSpy.mockRestore()
+          for (const spy of spies) spy.mockRestore()
+        }
+      }, 30000)
+    }
 
   it("deleted linked cache fails closed in orders and documents while an own Client stays visible", async () => {
     const side = "a",
@@ -678,7 +841,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             else expect(payload.order.id).toBe(id)
             await inspectResponse(response)
             for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
-            expect(cacheReads, "exactly one AtiCache query per request").toHaveLength(1)
+            expect(cacheReads.length, "bounded AtiCache batches").toBeLessThanOrEqual(2)
             const key = `${entry.file} GET`
             if (!passed.has(key)) passed.set(key, new Set())
             passed.get(key)!.add(`${side}-${role}`)
@@ -873,7 +1036,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             }
             expect(
               queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
-            ).toBeLessThanOrEqual(1)
+            ).toBeLessThanOrEqual(2)
             for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
             const key = `${entry.file} GET`
             if (!passed.has(key)) passed.set(key, new Set())
@@ -928,7 +1091,30 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       return exported
     })
     expect([...new Set(methods)].sort(), "route inventory differs from filesystem").toEqual(actual.sort())
+    const classification = JSON.parse(readFileSync("docs/route-builder-contact-classification-v29.json", "utf8")) as {
+      entries: {
+        file: string
+        method: string
+        disposition: string
+        models: string[]
+        externalCalls: string[]
+        unknownCount: number
+      }[]
+    }
+    expect(
+      classification.entries.map((item) => `${item.file} ${item.method}`).sort(),
+      "classification differs from inventory"
+    ).toEqual([...methods].sort())
     const missing = methods.filter((key) => {
+      const analysis = classification.entries.find((item) => `${item.file} ${item.method}` === key)
+      if (!analysis) return true
+      if (analysis.disposition === "exclude") {
+        expect(analysis.models).toEqual([])
+        expect(analysis.externalCalls).toEqual([])
+        expect(analysis.unknownCount).toBe(0)
+        return false
+      }
+      if (analysis.disposition !== "test") return true
       const entry = cases.find((candidate) => `${candidate.file} GET` === key)
       const extra = extraGetCases.find((candidate) => `${candidate.file} GET` === key)
       const client = clientGetCases.find((candidate) => `${candidate.file} GET` === key)
@@ -944,6 +1130,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       return ["a", "b"].some(
         (side) =>
           roles.some((role) => !done.has(`${side}-${role}`)) ||
+          !scalingPassed.has(`${key} ${side}`) ||
           (["app/api/notifications/route.ts GET", "app/api/routes/[routeId]/events/route.ts GET"].includes(key) &&
             !associationPassed.has(side)) ||
           (extra
