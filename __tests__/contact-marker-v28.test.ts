@@ -134,11 +134,28 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     const after = await snapshotRows(organizationId)
     for (const [model, values] of after) {
       const old = before.get(model)
-      for (const [id, value] of values)
-        if (!old?.has(id)) {
+      for (const [id, value] of values) {
+        const previous = old?.get(id)
+        if (!previous) {
           for (const marker of markers)
             expect(extractPhones(JSON.stringify(value)), `marker in new ${model} record`).not.toContain(marker)
+          continue
         }
+        // Detect newly introduced marker values per field without failing on a
+        // historical marker already present in that same field before the call.
+        const compare = (after: unknown, before: unknown, field: string) => {
+          if (typeof after === "string") {
+            const oldPhones = typeof before === "string" ? extractPhones(before) : []
+            for (const marker of markers)
+              if (!oldPhones.includes(marker))
+                expect(extractPhones(after), `new marker in ${model}.${field}`).not.toContain(marker)
+          } else if (after && typeof after === "object" && !(after instanceof Date)) {
+            const oldObject = before && typeof before === "object" ? (before as Record<string, unknown>) : {}
+            for (const [key, child] of Object.entries(after)) compare(child, oldObject[key], `${field}.${key}`)
+          }
+        }
+        compare(value, previous, String(id))
+      }
     }
   }
 
@@ -819,6 +836,114 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           for (const spy of spies) spy.mockRestore()
         }
       }, 30000)
+
+  for (const side of ["a", "b"]) {
+    it(`GET app/api/document-dispatch/route.ts / ${side} driver denied`, async () => {
+      const { GET } = await import("@/app/api/document-dispatch/route")
+      await inspectForbidden(
+        await GET(
+          new NextRequest("http://localhost/api/document-dispatch", {
+            headers: { cookie: cookies.get(`${side}-driver`)! },
+          })
+        )
+      )
+    }, 30000)
+
+    it(`GET app/api/document-dispatch/route.ts / ${side}: one vs two linked orders`, async () => {
+      const organizationId = orgId(side)
+      const routeId = recordId("route", side)
+      const orderId = recordId("order", side)
+      const extraOrder = recordId("dispatch-list-scale-order", side)
+      const extraCache = recordId("dispatch-list-scale-cache", side)
+      const extraEntry = recordId("dispatch-list-scale-entry", side)
+      const marker = side === "a" ? markerC : markerD
+      const captured: string[] = []
+      const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+        vi.spyOn(console, name).mockImplementation((...args) => {
+          captured.push(args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" "))
+        })
+      )
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        captured.push(inspect({ input, init }, { depth: null }))
+        throw new Error("External requests are forbidden in the contact fixture")
+      })
+      async function call(ids: string[]) {
+        const { GET } = await import("@/app/api/document-dispatch/route")
+        const start = queries.length
+        const response = await GET(
+          new NextRequest("http://localhost/api/document-dispatch", {
+            headers: { cookie: cookies.get(`${side}-admin`)! },
+          })
+        )
+        const count = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
+        const payload = JSON.parse(await inspectResponse(response))
+        for (const id of ids) {
+          const item = payload.entries.find((entry: { orderId: string }) => entry.orderId === id)
+          expect(item).toBeTruthy()
+          expect(item.recipient).toBeNull()
+        }
+        for (const phone of markers) expect(extractPhones(captured.join("\n"))).not.toContain(phone)
+        expect(count).toBeLessThanOrEqual(2)
+        return count
+      }
+      try {
+        await db.route.update({ where: { id: routeId }, data: { status: "completed" } })
+        const one = await call([orderId])
+        await db.atiCache.create({
+          data: {
+            id: extraCache,
+            organizationId,
+            atiLoadId: `${extraCache}-load`,
+            routeFrom: "Тула",
+            routeTo: "Москва",
+            contactPhone: marker,
+            expiresAt: deadline,
+          },
+        })
+        await db.order.create({
+          data: {
+            id: extraOrder,
+            organizationId,
+            source: "ATI",
+            atiCacheId: extraCache,
+            routeId,
+            clientName: "Scale",
+            clientContact: marker,
+            routeFrom: "Тула",
+            routeTo: "Москва",
+            distance: 200,
+            weight: 1000,
+            cargoType: "Scale",
+            status: "in_route",
+          },
+        })
+        await db.orderNegotiation.create({
+          data: {
+            id: extraEntry,
+            organizationId,
+            orderId: extraOrder,
+            kind: "document_dispatch",
+            text: JSON.stringify({
+              version: 1,
+              document: "act",
+              source: "manual",
+              channel: "messenger",
+              recipient: marker,
+            }),
+          },
+        })
+        const two = await call([orderId, extraOrder])
+        expect(two).toBe(one)
+      } finally {
+        await db.orderNegotiation.deleteMany({ where: { id: extraEntry, organizationId } })
+        await db.order.deleteMany({ where: { id: extraOrder, organizationId } })
+        await db.atiCache.deleteMany({ where: { id: extraCache, organizationId } })
+        await db.route.update({ where: { id: routeId }, data: { status: "planned" } })
+        fetchSpy.mockRestore()
+        for (const spy of spies) spy.mockRestore()
+      }
+    }, 30000)
+  }
 
   const scaleCases = [
     { key: "app/api/orders/route.ts GET", kind: "orders", role: "admin" },
