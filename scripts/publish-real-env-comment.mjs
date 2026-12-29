@@ -14,7 +14,7 @@ export function commentParts(report, { sha, runId, max = 60000 }) {
       m[2].toUpperCase(),
     ])
   )
-  const missing = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "7b", "8b", "10", "10b", "11", "11a"].filter(
+  const missing = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "7b", "8b", "8c", "10", "10b", "11", "11a"].filter(
     (id) => statuses.get(id) !== "PASS"
   )
   const limited = /^ОГРАНИЧЕНИЯ ШАГА 11:/m.test(report)

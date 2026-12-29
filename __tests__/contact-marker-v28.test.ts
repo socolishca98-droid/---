@@ -1,6 +1,7 @@
 // Real PostgreSQL contact fixture. In regular CI it is skipped; only the
 // explicitly guarded disposable scratch_test workflow is allowed to enable it.
 import { randomBytes, randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { extractPhones } from "@/lib/clients/normalize"
@@ -21,14 +22,35 @@ const recordId = (kind: string, side: string) => `${prefix}-${kind}-${side}`
 async function inspectResponse(response: Response, expectedStatus = 200) {
   expect(response.status).toBe(expectedStatus)
   const contentType = response.headers.get("content-type") ?? ""
-  expect(contentType).not.toMatch(/pdf|zip|octet-stream|image\//i)
+  expect(contentType, "unsupported or opaque response format").toMatch(
+    /^(?:text\/|application\/(?:[\w.-]+\+)?(?:json|xml)(?:;|$)|application\/javascript(?:;|$))/i
+  )
   const bytes = Buffer.from(await response.arrayBuffer())
-  const variants = [bytes.toString("utf8"), bytes.toString("utf16le"), JSON.stringify([...response.headers])]
+  const text = bytes.toString("utf8")
+  const variants = [text, bytes.toString("utf16le"), JSON.stringify([...response.headers])]
+  const collectStrings = (value: unknown) => {
+    if (typeof value === "string") variants.push(value)
+    else if (Array.isArray(value)) value.forEach(collectStrings)
+    else if (value && typeof value === "object") Object.values(value).forEach(collectStrings)
+  }
+  try {
+    collectStrings(JSON.parse(text))
+  } catch {
+    /* text and HTML need not be JSON */
+  }
+  try {
+    variants.push(decodeURIComponent(text))
+  } catch {
+    /* not URI encoded */
+  }
+  variants.push(
+    text.replace(/&#(\d+);/g, (_, digits: string) => String.fromCodePoint(Number(digits))).replace(/&plus;/gi, "+")
+  )
   for (const variant of variants) {
     const phones = extractPhones(variant)
     for (const marker of markers) expect(phones, `marker in response or headers (${contentType})`).not.toContain(marker)
   }
-  return bytes.toString("utf8")
+  return text
 }
 
 function checkTarget() {
@@ -49,6 +71,12 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
   let db: any
   let ordersGet: typeof import("@/app/api/orders/route").GET
   let documentsGet: typeof import("@/app/api/routes/[routeId]/documents/route").GET
+  let negotiationGet: typeof import("@/app/api/orders/[id]/negotiation/route").GET
+  let eventsGet: typeof import("@/app/api/routes/[routeId]/events/route").GET
+  let notificationsGet: typeof import("@/app/api/notifications/route").GET
+  let clientsGet: typeof import("@/app/api/clients/route").GET
+  const passed = new Map<string, Set<string>>()
+  const rejected = new Map<string, Set<string>>()
   const cookies = new Map<string, string>()
   const deadline = new Date(Date.now() + 86400000)
 
@@ -63,6 +91,10 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     vi.doMock("server-only", () => ({}))
     ;({ GET: ordersGet } = await import("@/app/api/orders/route"))
     ;({ GET: documentsGet } = await import("@/app/api/routes/[routeId]/documents/route"))
+    ;({ GET: negotiationGet } = await import("@/app/api/orders/[id]/negotiation/route"))
+    ;({ GET: eventsGet } = await import("@/app/api/routes/[routeId]/events/route"))
+    ;({ GET: notificationsGet } = await import("@/app/api/notifications/route"))
+    ;({ GET: clientsGet } = await import("@/app/api/clients/route"))
 
     for (const side of ["a", "b"]) {
       const organizationId = orgId(side)
@@ -169,8 +201,8 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       await db.notification.create({
         data: {
           organizationId,
-          userId: recordId("admin", side),
-          userRole: "admin",
+          userId: "all_staff",
+          userRole: "staff",
           type: "fixture",
           title: "Fixture",
           message: `Контакт ${marker}`,
@@ -212,6 +244,130 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     expect(await db.notification.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
     expect(await db.manualRoutePlan.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
   })
+
+  // A case is recorded only after a successful, nonempty response and all
+  // marker/side-channel checks. No handler is mocked. Real coverage requires
+  // every allowed role in both organizations.
+  const cases = [
+    { file: "app/api/orders/route.ts", roles: ["admin", "logist"], kind: "orders" },
+    { file: "app/api/clients/route.ts", roles: ["admin", "logist"], kind: "clients" },
+    { file: "app/api/routes/[routeId]/documents/route.ts", roles: ["admin", "logist"], kind: "documents" },
+    { file: "app/api/orders/[id]/negotiation/route.ts", roles: ["admin", "logist"], kind: "negotiation" },
+    { file: "app/api/notifications/route.ts", roles: ["admin", "logist"], kind: "notifications" },
+    { file: "app/api/routes/[routeId]/events/route.ts", roles: ["admin", "logist", "driver"], kind: "events" },
+  ] as const
+
+  for (const entry of cases)
+    for (const side of ["a", "b"])
+      for (const role of entry.roles) {
+        it(`GET ${entry.file} / ${side} ${role}: nonempty and no marker`, async () => {
+          const captured: string[] = []
+          const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+            vi.spyOn(console, name).mockImplementation((...args) => {
+              captured.push(args.map(String).join(" "))
+            })
+          )
+          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            captured.push(String(input))
+            throw new Error("External requests are forbidden in the contact fixture")
+          })
+          try {
+            const headers = { cookie: cookies.get(`${side}-${role}`)! }
+            const routeId = recordId("route", side),
+              orderId = recordId("order", side)
+            let response: Response
+            if (entry.kind === "orders")
+              response = await ordersGet(new NextRequest(`http://localhost/api/orders?routeId=${routeId}`, { headers }))
+            else if (entry.kind === "clients")
+              response = await clientsGet(new NextRequest("http://localhost/api/clients", { headers }))
+            else if (entry.kind === "documents")
+              response = await documentsGet(
+                new NextRequest(`http://localhost/api/routes/${routeId}/documents`, { headers }),
+                { params: Promise.resolve({ routeId }) }
+              )
+            else if (entry.kind === "negotiation")
+              response = await negotiationGet(
+                new NextRequest(`http://localhost/api/orders/${orderId}/negotiation`, { headers }),
+                { params: Promise.resolve({ id: orderId }) }
+              )
+            else if (entry.kind === "notifications")
+              response = await notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
+            else
+              response = await eventsGet(
+                new NextRequest(`http://localhost/api/routes/${routeId}/events`, { headers }),
+                { params: Promise.resolve({ routeId }) }
+              )
+            expect(response.status).toBe(200)
+            const payload = await response.clone().json()
+            if (entry.kind === "orders") {
+              expect(payload.orders.some((item: { id: string }) => item.id === orderId)).toBe(true)
+              expect(payload.orders.find((item: { id: string }) => item.id === orderId).clientPhone).toBe(allowedPhone)
+            } else if (entry.kind === "clients") {
+              const client = payload.clients.find((item: { id: string }) => item.id === recordId("client", side))
+              expect(client?.phone).toBe(allowedPhone)
+            } else if (entry.kind === "documents") {
+              expect(payload.route.ordersCount).toBeGreaterThan(0)
+              expect(payload.documents.length).toBeGreaterThan(0)
+            } else if (entry.kind === "negotiation") {
+              expect(payload.order.id).toBe(orderId)
+              expect(payload.entries.length).toBeGreaterThan(0)
+            } else if (entry.kind === "notifications") expect(payload.notifications.length).toBeGreaterThan(0)
+            else expect(payload.events.length).toBeGreaterThan(0)
+            await inspectResponse(response)
+            for (const marker of markers)
+              expect(extractPhones(captured.join("\n")), "marker in console or fetch").not.toContain(marker)
+            const key = `${entry.file} GET`
+            if (!passed.has(key)) passed.set(key, new Set())
+            passed.get(key)!.add(`${side}-${role}`)
+          } finally {
+            fetchSpy.mockRestore()
+            for (const spy of spies) spy.mockRestore()
+          }
+        }, 30000)
+      }
+
+  for (const entry of cases.filter((candidate) => candidate.kind !== "events"))
+    for (const side of ["a", "b"]) {
+      it(`GET ${entry.file} / ${side} driver is denied without marker`, async () => {
+        const headers = { cookie: cookies.get(`${side}-driver`)! }
+        const routeId = recordId("route", side),
+          orderId = recordId("order", side)
+        let response: Response
+        if (entry.kind === "orders")
+          response = await ordersGet(new NextRequest(`http://localhost/api/orders?routeId=${routeId}`, { headers }))
+        else if (entry.kind === "clients")
+          response = await clientsGet(new NextRequest("http://localhost/api/clients", { headers }))
+        else if (entry.kind === "documents")
+          response = await documentsGet(
+            new NextRequest(`http://localhost/api/routes/${routeId}/documents`, { headers }),
+            { params: Promise.resolve({ routeId }) }
+          )
+        else if (entry.kind === "negotiation")
+          response = await negotiationGet(
+            new NextRequest(`http://localhost/api/orders/${orderId}/negotiation`, { headers }),
+            { params: Promise.resolve({ id: orderId }) }
+          )
+        else response = await notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
+        await inspectResponse(response, 403)
+        const key = `${entry.file} GET`
+        if (!rejected.has(key)) rejected.set(key, new Set())
+        rejected.get(key)!.add(side)
+      }, 30000)
+    }
+
+  for (const side of ["a", "b"]) {
+    it(`GET route events / ${side} driver is denied the other organization's route`, async () => {
+      const routeId = recordId("route", side === "a" ? "b" : "a")
+      const headers = { cookie: cookies.get(`${side}-driver`)! }
+      const response = await eventsGet(new NextRequest(`http://localhost/api/routes/${routeId}/events`, { headers }), {
+        params: Promise.resolve({ routeId }),
+      })
+      await inspectResponse(response, 403)
+      const key = "app/api/routes/[routeId]/events/route.ts GET"
+      if (!rejected.has(key)) rejected.set(key, new Set())
+      rejected.get(key)!.add(side)
+    }, 30000)
+  }
 
   it("deleted linked cache fails closed in orders and documents while an own Client stays visible", async () => {
     const side = "a",
@@ -271,6 +427,24 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       expect(extractPhones(documentText)).toContain(allowedPhone)
     }
   }, 30000)
+  it("guard: every inventoried method has real passing coverage or a model-specific exclusion", () => {
+    const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
+    const methods = [
+      ...inventory.matchAll(
+        /^\| `(app\/api\/[^`]+\/route\.ts)`\s*\|\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\|/gm
+      ),
+    ].map((match) => `${match[1]} ${match[2]}`)
+    expect(methods.length).toBeGreaterThan(0)
+    const missing = methods.filter((key) => {
+      const entry = cases.find((candidate) => `${candidate.file} GET` === key)
+      if (!entry) return true // No model-specific exemptions have been established yet.
+      const done = passed.get(key) ?? new Set<string>()
+      return ["a", "b"].some(
+        (side) => entry.roles.some((role) => !done.has(`${side}-${role}`)) || !rejected.get(key)?.has(side)
+      )
+    })
+    expect(missing, `Unverified methods (${missing.length}):\n${missing.join("\n")}`).toEqual([])
+  })
 })
 
 // Exercises the shared scanner independently of database availability.
@@ -281,6 +455,11 @@ describe("v28 response marker scanner", () => {
     ).rejects.toThrow()
     await expect(
       inspectResponse(new Response("ok", { headers: { "x-contact": "+7 999 228 72 02" } }))
+    ).rejects.toThrow()
+    await expect(
+      inspectResponse(
+        new Response('{"phone":"\\u002b79992287101"}', { headers: { "content-type": "application/json" } })
+      )
     ).rejects.toThrow()
     await expect(
       inspectResponse(new Response("opaque", { headers: { "content-type": "application/pdf" } }))

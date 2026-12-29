@@ -143,21 +143,28 @@ jobs:
           fi
           node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" --ci-report-only --summary-file=artifacts/real-env-summary.md
           if grep -qE '^6f: (расхождений нет|НАХОДКА)' artifacts/real-env-report.md; then
-            # Reuse the verified local scratch_test and generated PostgreSQL client.
-            # The fixture rejects non-loopback, non-CI and differently named DBs.
-            env V28_CONTACT_DB=1 DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" \
-              NODE_OPTIONS="--require=$GITHUB_WORKSPACE/tests/support/offline-network-guard.cjs" \
-              node node_modules/vitest/vitest.mjs run __tests__/contact-marker-v28.test.ts
             if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_suites; then
               node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_suites" --with-sql-suites --sql-suites-only --ci-report-only
             else
               echo '::error::Could not create isolated scratch_suites'
               exit 1
             fi
+            # Reuse scratch_test only after schema preparation. Preserve and
+            # sanitize test diagnostics even when the coverage guard fails.
+            set +e
+            env V28_CONTACT_DB=1 DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" \
+              NODE_OPTIONS="--require=$GITHUB_WORKSPACE/tests/support/offline-network-guard.cjs" \
+              node node_modules/vitest/vitest.mjs run __tests__/contact-marker-v28.test.ts > "$RUNNER_TEMP/contact-v28.log" 2>&1
+            marker_status=$?
+            set -e
+            V28_CONTACT_LOG="$RUNNER_TEMP/contact-v28.log" V28_CONTACT_STATUS="$marker_status" \
+              V28_PASSWORD_FILE="$RUNNER_TEMP/real-env-password" node scripts/real-env-contact-report.mjs
+            if test "$marker_status" -ne 0; then exit "$marker_status"; fi
           else
             printf '\n## 7b/8b: SKIP\nШаг 6f не достигнут; SQL-наборы не запускались.\n' >> artifacts/real-env-report.md
           fi
       - name: Build on a third empty database
+        if: always()
         shell: bash
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

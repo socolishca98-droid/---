@@ -4,7 +4,7 @@ import path from "node:path"
 
 // 11b is deliberately informational. Missing and duplicated rows fail closed.
 export function checkReport(report) {
-  const required = ["1", "2", "3", "4", "5", "6", "7", "7b", "7c", "8", "8b", "9", "10", "10b", "11", "11a"]
+  const required = ["1", "2", "3", "4", "5", "6", "7", "7b", "7c", "8", "8b", "8c", "9", "10", "10b", "11", "11a"]
   const results = new Map(required.map((key) => [key, []]))
   for (const line of report.split(/\r?\n/)) {
     const match = /^\|\s*(\d+[a-z]?)\.[^|]*\|\s*([^|]+?)\s*\|/i.exec(line)
