@@ -18,7 +18,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { DISPATCH_KIND, DISPATCH_CANCEL_KIND } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -106,12 +106,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         routeTo: order.routeTo,
         clientName: order.clientName,
         clientContact:
-          linkedClientPhone(org.organizationId, order.client) ??
-          independentOrderContact(order, {
-            organizationId: org.organizationId,
-            linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
-          }) ??
-          "",
+          baselineOrderContact(
+            order,
+            {
+              organizationId: org.organizationId,
+              linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+            },
+            linkedClientPhone(org.organizationId, order.client)
+          ) ?? "",
         nextFollowUpAt: order.nextFollowUpAt ? new Date(order.nextFollowUpAt).toISOString() : null,
       },
       entries: entries.map(describeEntry),

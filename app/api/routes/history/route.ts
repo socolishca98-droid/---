@@ -21,7 +21,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -178,17 +178,16 @@ export async function GET(request: NextRequest) {
             status: order.status,
             statusLabel: orderStatusLabel(order.status),
             clientName: order.clientName,
-            clientContact:
-              linkedPhones.get(order.id) ??
-              independentOrderContact(
-                order as HistoryOrder & { organizationId?: string | null; atiCacheId?: string | null },
-                {
-                  organizationId: org.organizationId,
-                  linkedCache: (order as HistoryOrder & { atiCacheId?: string | null }).atiCacheId
-                    ? caches.get((order as HistoryOrder & { atiCacheId: string }).atiCacheId)
-                    : null,
-                }
-              ),
+            clientContact: baselineOrderContact(
+              order as HistoryOrder & { organizationId?: string | null; atiCacheId?: string | null },
+              {
+                organizationId: org.organizationId,
+                linkedCache: (order as HistoryOrder & { atiCacheId?: string | null }).atiCacheId
+                  ? caches.get((order as HistoryOrder & { atiCacheId: string }).atiCacheId)
+                  : null,
+              },
+              linkedPhones.get(order.id)
+            ),
             client: client ? { ...client, phone: linkedPhones.get(order.id) ?? null } : null,
             price: (order as { price?: number | null }).price ?? null,
             agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,

@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
-import { historicalAtiContact, independentOrderContact } from "../ati/contact-policy"
+import { baselineOrderContact, historicalAtiContact } from "../ati/contact-policy"
 
 export type PrepareItem = {
   source: "order" | "cache"
@@ -319,12 +319,11 @@ export async function prepareOrders(
   for (let index = 0; index < result.length; index++) {
     const order = contactOrders[index]
     result[index].clientContact =
-      (order.clientId ? clientMap.get(order.clientId) : null) ??
-      independentOrderContact(order, {
-        organizationId,
-        linkedCache: order.atiCacheId ? cacheMap.get(order.atiCacheId) : null,
-      }) ??
-      ""
+      baselineOrderContact(
+        order,
+        { organizationId, linkedCache: order.atiCacheId ? cacheMap.get(order.atiCacheId) : null },
+        order.clientId ? clientMap.get(order.clientId) : null
+      ) ?? ""
   }
   return result
 }

@@ -19,7 +19,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
@@ -54,12 +54,14 @@ export async function GET(request: NextRequest) {
     const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
     const loads = orders.map((order: any) => {
       const contact =
-        linkedPhones.get(order.id) ??
-        independentOrderContact(order, {
-          organizationId: org.organizationId,
-          linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
-        }) ??
-        ""
+        baselineOrderContact(
+          order,
+          {
+            organizationId: org.organizationId,
+            linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+          },
+          linkedPhones.get(order.id)
+        ) ?? ""
       const status = normalizeOrderStatus(order.status) ?? "search"
       return {
         // ── прежняя форма ответа (экран песочницы читает эти ключи) ──

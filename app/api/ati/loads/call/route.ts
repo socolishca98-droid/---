@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
-import { historicalAtiContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, historicalAtiContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -144,12 +144,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
       }
       const linkedCaches = await linkedOrderCaches(org.organizationId, [order])
-      contactPhone =
-        linkedClientPhone(org.organizationId, order.client) ??
-        independentOrderContact(order, {
+      contactPhone = baselineOrderContact(
+        order,
+        {
           organizationId: org.organizationId,
           linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
-        })
+        },
+        linkedClientPhone(org.organizationId, order.client)
+      )
     }
 
     const saved = await recordPriceCall({

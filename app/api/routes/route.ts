@@ -12,7 +12,7 @@ import { matchesExpectedPoints } from "@/lib/routing/expected-points"
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { backhaulCandidates, emptyReturnKm, routeEndpointCity, showBackhaulWarning } from "@/lib/routes/backhaul"
@@ -374,12 +374,14 @@ export async function GET(request: NextRequest) {
         orders: route.orders.map((order) => ({
           ...order,
           clientContact:
-            (order.id ? linkedPhones.get(order.id) : undefined) ??
-            independentOrderContact(order, {
-              organizationId: org.organizationId,
-              linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
-            }) ??
-            "",
+            baselineOrderContact(
+              order,
+              {
+                organizationId: org.organizationId,
+                linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+              },
+              order.id ? linkedPhones.get(order.id) : undefined
+            ) ?? "",
         })),
         stats,
         backhaul,

@@ -8,7 +8,7 @@ import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-c
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
@@ -236,12 +236,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           }) => ({
             ...order,
             clientContact:
-              linkedPhones.get(order.id) ??
-              independentOrderContact(order, {
-                organizationId: org.organizationId,
-                linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
-              }) ??
-              "",
+              baselineOrderContact(
+                order,
+                {
+                  organizationId: org.organizationId,
+                  linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+                },
+                linkedPhones.get(order.id)
+              ) ?? "",
           })
         ),
         manualWaypoints,
@@ -506,12 +508,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           }) => ({
             ...order,
             clientContact:
-              linkedPhones.get(order.id) ??
-              independentOrderContact(order, {
-                organizationId: org.organizationId,
-                linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
-              }) ??
-              "",
+              baselineOrderContact(
+                order,
+                {
+                  organizationId: org.organizationId,
+                  linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+                },
+                linkedPhones.get(order.id)
+              ) ?? "",
           })
         ),
         stats: buildStats(updated.orders),

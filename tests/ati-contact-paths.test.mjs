@@ -131,7 +131,7 @@ test("draft contact uses only an explicitly linked tenant Client", async () => {
     const result = await draft(request({ ids: ["order-own", "order-imported", "cache-A"] }))
     assert.equal(result.status, 200)
     const by = new Map(result.body.loads.map((x) => [x.id, x]))
-    assert.equal(by.get("order-own").contactPhone, "+70000000002")
+    assert.equal(by.get("order-own").contactPhone, manualPhone)
     assert.equal(by.get("order-imported").contactPhone, null)
     assert.equal(by.get("cache-A").contactPhone, null)
   } finally {
@@ -145,11 +145,8 @@ test("call to linked order uses only its tenant Client contact", async () => {
   manual.client = { organizationId: "A", phone: "+70000000002" }
   imported.client = { organizationId: "B", phone: "+70000000003" }
   try {
-    assert.equal(
-      (await call(request({ orderId: "order-own", outcome: "unanswered" }))).body.contactPhone,
-      "+70000000002"
-    )
-    assert.equal(state.record.contactPhone, "+70000000002")
+    assert.equal((await call(request({ orderId: "order-own", outcome: "unanswered" }))).body.contactPhone, manualPhone)
+    assert.equal(state.record.contactPhone, manualPhone)
     assert.equal((await call(request({ orderId: "order-imported", outcome: "unanswered" }))).body.contactPhone, null)
   } finally {
     delete manual.client
@@ -181,8 +178,14 @@ test("draft and call enforce own Client, manual, linked copy, distinct and forei
       {
         client: { organizationId: "A", phone: "+70000000002" },
         atiCacheId: "cache-A",
-        clientContact: phone,
+        clientContact: "+70000000002",
         expected: "+70000000002",
+      },
+      {
+        client: { organizationId: "A", phone: "+70000000002" },
+        atiCacheId: "cache-A",
+        clientContact: phone,
+        expected: null,
       },
       { client: null, atiCacheId: null, clientContact: manualPhone, expected: manualPhone },
       { client: null, atiCacheId: "cache-A", clientContact: phone, expected: null },

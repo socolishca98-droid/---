@@ -661,9 +661,24 @@ describe("v25: driver contact provenance", () => {
     const own = seedPoint("v25-driver-client-order", {
       clientId: ownClient,
       atiCacheId: cacheIds[0],
+      clientContact: "+70000000111",
+      archivedAt: null,
+    })
+    const ownCopiedCache = cid("v26-driver-client-copy-cache")
+    memoryDb.insert("atiCache", {
+      id: ownCopiedCache,
+      organizationId: world.orgA,
+      atiLoadId: "v26-driver-client-copy",
+      status: "new",
+      contactPhone: "+70000000333",
+    })
+    const ownCopied = seedPoint("v26-driver-client-copy", {
+      clientId: ownClient,
+      atiCacheId: ownCopiedCache,
       clientContact: "+70000000333",
       archivedAt: null,
     })
+    const ownEmpty = seedPoint("v26-driver-client-empty", { clientId: ownClient, clientContact: "", archivedAt: null })
     const manual = seedPoint("v25-driver-manual", { clientContact: "+70000000444", archivedAt: null })
     const same = seedPoint("v25-driver-copy", {
       atiCacheId: cacheIds[1],
@@ -688,6 +703,8 @@ describe("v25: driver contact provenance", () => {
     })
     const cases = [
       [own, "+70000000111"],
+      [ownCopied, ""],
+      [ownEmpty, ""],
       [manual, "+70000000444"],
       [same, ""],
       [different, "+70000000555"],

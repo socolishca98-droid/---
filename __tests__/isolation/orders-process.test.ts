@@ -1081,7 +1081,16 @@ describe("контакт связанного клиента в списке з�
       phone: "+70000000222",
     })
     const cacheId = seedCacheRow("cachePhoneOnly", { contactPhone: "+70000000333" })
-    const ownOrder = seedOrder("ownphone", world.orgA, { clientId: own, routeId: world.routeA })
+    const ownOrder = seedOrder("ownphone", world.orgA, {
+      clientId: own,
+      routeId: world.routeA,
+      clientContact: "+70000000111",
+    })
+    const ownEmptyOrder = seedOrder("ownphone-empty", world.orgA, {
+      clientId: own,
+      routeId: world.routeA,
+      clientContact: "",
+    })
     const cacheOrder = seedOrder("cachephone", world.orgA, {
       clientId: null,
       atiCacheId: cacheId,
@@ -1100,6 +1109,7 @@ describe("контакт связанного клиента в списке з�
     expect(JSON.stringify(body)).not.toContain("+70000000333")
     for (const [id, expected] of [
       [ownOrder, "+70000000111"],
+      [ownEmptyOrder, ""],
       [cacheOrder, ""],
       [foreignOrder, ""],
     ] as const) {
@@ -1131,6 +1141,7 @@ describe("контакт связанного клиента в списке з�
     expect(historyById.get(foreignOrder).client.phone).toBeNull()
     for (const [id, expected] of [
       [ownOrder, "+70000000111"],
+      [ownEmptyOrder, ""],
       [foreignOrder, ""],
     ] as const) {
       const fromCache = await takeFromCachePost(
@@ -1147,6 +1158,7 @@ describe("контакт связанного клиента в списке з�
     ]) {
       const byId = new Map(orders.map((order: any) => [order.id, order])) as Map<string, any>
       expect(byId.get(ownOrder).clientContact).toBe("+70000000111")
+      expect(byId.get(ownEmptyOrder).clientContact ?? "").toBe("")
       expect(byId.get(cacheOrder).clientContact ?? "").toBe("")
       expect(byId.get(foreignOrder).clientContact ?? "").toBe("")
       expect(JSON.stringify(orders)).not.toContain("+70000000222")
@@ -1169,7 +1181,7 @@ describe("v21: сравнение номера заказа с tenant-scoped ATI
     const ownClient = seedOrder("v21-client", world.orgA, {
       clientId: client,
       atiCacheId: cache,
-      clientContact: "8 900 111-22-33",
+      clientContact: "+7 901 555-11-22",
     })
     const noCache = seedOrder("v21-manual", world.orgA, { clientContact: "+7 902 111-22-33" })
     const copied = seedOrder("v21-copy", world.orgA, { atiCacheId: cache, clientContact: "8 900 111-22-33" })
@@ -1221,7 +1233,16 @@ describe("history contact provenance", () => {
       nameKey: "own",
       phone: "+70000000111",
     })
-    const ownClient = seedOrder("history-client", world.orgA, { routeId: world.routeA, clientId })
+    const ownClient = seedOrder("history-client", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      clientContact: "+70000000111",
+    })
+    const emptyClient = seedOrder("history-client-empty", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      clientContact: "",
+    })
     const manual = seedOrder("history-manual", world.orgA, { routeId: world.routeA, clientContact: "+70000000444" })
     const different = seedOrder("history-different", world.orgA, {
       routeId: world.routeA,
@@ -1240,6 +1261,7 @@ describe("history contact provenance", () => {
     const route = body.routes.find((value: any) => value.id === world.routeA)
     const byId = new Map(route.orders.map((value: any) => [value.id, value])) as Map<string, any>
     expect(byId.get(ownClient).clientContact).toBe("+70000000111")
+    expect(byId.get(emptyClient).clientContact).toBe("")
     expect(byId.get(manual).clientContact).toBe("+70000000444")
     expect(byId.get(different).clientContact).toBe("+70000000555")
     expect(byId.get(same).clientContact).toBeNull()
@@ -1260,13 +1282,15 @@ describe("from-cache existing order contact provenance", () => {
       nameKey: "own",
       phone: "+70000000111",
     })
-    const client = seedOrder("take-client", world.orgA, { clientId })
+    const client = seedOrder("take-client", world.orgA, { clientId, clientContact: "+70000000111" })
+    const emptyClient = seedOrder("take-client-empty", world.orgA, { clientId, clientContact: "" })
     const manual = seedOrder("take-manual", world.orgA, { clientContact: "+70000000444" })
     const different = seedOrder("take-different", world.orgA, { atiCacheId: cacheId, clientContact: "+70000000555" })
     const same = seedOrder("take-same", world.orgA, { atiCacheId: cacheId, clientContact: "+7 (000) 000-03-33" })
     const foreign = seedOrder("take-foreign", world.orgB, { clientContact: "+70000000666" })
     for (const [id, expected] of [
       [client, "+70000000111"],
+      [emptyClient, ""],
       [manual, "+70000000444"],
       [different, "+70000000555"],
       [same, ""],
@@ -1312,8 +1336,15 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
       routeId: world.routeA,
       clientId,
       atiCacheId: cacheIds[0],
+      clientContact: "+70000000111",
+    })
+    const ownCopied = seedOrder("v25-own-copy", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      atiCacheId: seedCacheRow("v25-own-copy-cache", { contactPhone: "+70000000333" }),
       clientContact: "+70000000333",
     })
+    const ownEmpty = seedOrder("v25-own-empty", world.orgA, { routeId: world.routeA, clientId, clientContact: "" })
     const manual = seedOrder("v25-manual", world.orgA, { routeId: world.routeA, clientContact: "+70000000444" })
     const same = seedOrder("v25-copy", world.orgA, {
       routeId: world.routeA,
@@ -1349,6 +1380,8 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
       const route = index === 0 ? body.routes.find((value: any) => value.id === world.routeA) : body.route
       const orders = new Map(route.orders.map((value: any) => [value.id, value])) as Map<string, any>
       expect(orders.get(own).clientContact).toBe("+70000000111")
+      expect(orders.get(ownCopied).clientContact).toBe("")
+      expect(orders.get(ownEmpty).clientContact).toBe("")
       expect(orders.get(manual).clientContact).toBe("+70000000444")
       expect(orders.get(same).clientContact).toBe("")
       expect(orders.get(different).clientContact).toBe("+70000000555")
@@ -1383,9 +1416,18 @@ describe("v25: tenant-scoped contact comparison across route and order surfaces"
     })
     const cases = [
       [
-        seedOrder("v25-p-client", world.orgA, { clientId, atiCacheId: cacheIds[0], clientContact: "+70000000333" }),
+        seedOrder("v25-p-client", world.orgA, { clientId, atiCacheId: cacheIds[0], clientContact: "+70000000111" }),
         "+70000000111",
       ],
+      [
+        seedOrder("v26-p-client-copy", world.orgA, {
+          clientId,
+          atiCacheId: seedCacheRow("v26-p-client-copy-cache", { contactPhone: "+70000000333" }),
+          clientContact: "+70000000333",
+        }),
+        "",
+      ],
+      [seedOrder("v26-p-client-empty", world.orgA, { clientId, clientContact: "" }), ""],
       [seedOrder("v25-p-manual", world.orgA, { clientContact: "+70000000444" }), "+70000000444"],
       [seedOrder("v25-p-copy", world.orgA, { atiCacheId: cacheIds[1], clientContact: "+70000000333" }), ""],
       [
@@ -1460,6 +1502,11 @@ describe("v25: sandbox contact provenance", () => {
     const own = seedOrder("v25-s-client", world.orgA, {
       clientId,
       atiCacheId: cacheIds[0],
+      clientContact: "+70000000111",
+    })
+    const ownCopied = seedOrder("v26-s-own-copy", world.orgA, {
+      clientId,
+      atiCacheId: seedCacheRow("v26-s-client-copy-cache", { contactPhone: "+70000000333" }),
       clientContact: "+70000000333",
     })
     const manual = seedOrder("v25-s-manual", world.orgA, { clientContact: "+70000000444" })
@@ -1480,6 +1527,7 @@ describe("v25: sandbox contact provenance", () => {
     const byId = new Map(body.map((row: any) => [row.id, row])) as Map<string, any>
     for (const [id, expected] of [
       [own, "+70000000111"],
+      [ownCopied, ""],
       [manual, "+70000000444"],
       [same, ""],
       [different, "+70000000555"],

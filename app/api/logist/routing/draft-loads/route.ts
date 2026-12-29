@@ -3,7 +3,7 @@ import { z } from "zod"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
-import { historicalAtiContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, historicalAtiContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 
 export const dynamic = "force-dynamic"
@@ -137,12 +137,14 @@ export async function POST(request: NextRequest) {
         distanceKm: row.distance,
         firmName: row.clientName,
         firmUrl: null,
-        contactPhone:
-          linkedClientPhone(org.organizationId, row.client) ??
-          independentOrderContact(row, {
+        contactPhone: baselineOrderContact(
+          row,
+          {
             organizationId: org.organizationId,
             linkedCache: row.atiCacheId ? linkedCaches.get(row.atiCacheId) : null,
-          }),
+          },
+          linkedClientPhone(org.organizationId, row.client)
+        ),
         loadingDate: null,
         status: "new",
         isOwnOrder: true,

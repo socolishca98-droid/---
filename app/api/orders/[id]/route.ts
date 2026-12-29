@@ -5,7 +5,7 @@ import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
-import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { prisma } from "@/lib/prisma"
@@ -132,12 +132,12 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const foreignClient = !!order.clientId && (!client || client.organizationId !== __org.organizationId)
     const contact = foreignClient
       ? null
-      : independentOrderContact(order, { organizationId: __org.organizationId, linkedCache })
+      : baselineOrderContact(order, { organizationId: __org.organizationId, linkedCache }, ownClient)
     return NextResponse.json({
       success: true,
       order: {
         ...rest,
-        clientContact: ownClient ?? contact ?? "",
+        clientContact: contact ?? "",
         clientKind: client?.organizationId === __org.organizationId ? client.clientKind : null,
       },
     })
@@ -726,7 +726,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       success: true,
       order: {
         ...updatedOrder,
-        clientContact: linkedPhones.get(updatedOrder.id) ?? independentOrderContact(updatedOrder, contactContext) ?? "",
+        clientContact: baselineOrderContact(updatedOrder, contactContext, linkedPhones.get(updatedOrder.id)) ?? "",
       },
       ...(clientWarning ? { warning: clientWarning } : {}),
     })

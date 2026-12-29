@@ -19,7 +19,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
-import { historicalAtiContact, independentOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, historicalAtiContact } from "@/lib/ati/contact-policy"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -63,7 +63,7 @@ function publicOrder(
   const { clientId: _clientId, organizationId: _organizationId, ...publicFields } = order
   return {
     ...publicFields,
-    clientContact: linkedPhone ?? independentOrderContact(order, { organizationId, linkedCache }) ?? "",
+    clientContact: baselineOrderContact(order, { organizationId, linkedCache }, linkedPhone) ?? "",
     status,
     stage: orderStageOf(status),
     statusLabel: orderStatusLabel(status),

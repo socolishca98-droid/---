@@ -8,7 +8,7 @@ import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { clientNameKey } from "@/lib/clients/normalize"
-import { independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -76,10 +76,11 @@ export async function GET(request: NextRequest) {
       const foreignClient = !!order.clientId && (!client || client.organizationId !== org.organizationId)
       const contact = foreignClient
         ? null
-        : independentOrderContact(order, {
-            organizationId: org.organizationId,
-            linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null,
-          })
+        : baselineOrderContact(
+            order,
+            { organizationId: org.organizationId, linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null },
+            clientPhone
+          )
       return { ...rest, clientContact: contact ?? "", clientPhone: clientPhone ?? null }
     })
 

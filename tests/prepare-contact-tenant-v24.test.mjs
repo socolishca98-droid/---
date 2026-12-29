@@ -34,7 +34,9 @@ const base = {
   archivedAt: null,
 }
 const rows = [
-  { ...base, id: "client", clientId: "own-client" },
+  { ...base, id: "client", clientId: "own-client", clientContact: "+70000000111" },
+  { ...base, id: "client-empty", clientId: "own-client" },
+  { ...base, id: "client-copy", clientId: "own-client", atiCacheId: "cache", clientContact: "+70000000333" },
   { ...base, id: "manual", clientContact: "+70000000444" },
   { ...base, id: "different", atiCacheId: "cache", clientContact: "+70000000555" },
   { ...base, id: "same", atiCacheId: "cache", clientContact: "+7 (000) 000-03-33" },
@@ -76,10 +78,13 @@ const input = (ids) => ({
 })
 test("prepare batch returns own Client and independent Order, never cache or foreign", async () => {
   cacheCalls = 0
-  const results = await prepareOrders(tx, input(["client", "manual", "different", "same"]))
+  const results = await prepareOrders(
+    tx,
+    input(["client", "client-empty", "client-copy", "manual", "different", "same"])
+  )
   assert.deepEqual(
     results.map((row) => row.clientContact),
-    ["+70000000111", "+70000000444", "+70000000555", ""]
+    ["+70000000111", "", "", "+70000000444", "+70000000555", ""]
   )
   assert.equal(cacheCalls, 1)
   assert.doesNotMatch(JSON.stringify(results), /\+70000000333|\+70000000666|\+70000000888/)
