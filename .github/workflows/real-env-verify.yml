@@ -143,6 +143,11 @@ jobs:
           fi
           node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" --ci-report-only --summary-file=artifacts/real-env-summary.md
           if grep -qE '^6f: (расхождений нет|НАХОДКА)' artifacts/real-env-report.md; then
+            # Reuse the verified local scratch_test and generated PostgreSQL client.
+            # The fixture rejects non-loopback, non-CI and differently named DBs.
+            env V28_CONTACT_DB=1 DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" \
+              NODE_OPTIONS="--require=$GITHUB_WORKSPACE/tests/support/offline-network-guard.cjs" \
+              node node_modules/vitest/vitest.mjs run __tests__/contact-marker-v28.test.ts
             if docker exec --user postgres "$POSTGRES_CONTAINER" createdb -U postgres scratch_suites; then
               node scripts/real-env-verify.mjs "--database-url=postgresql://postgres:${password}@127.0.0.1:5432/scratch_suites" --with-sql-suites --sql-suites-only --ci-report-only
             else

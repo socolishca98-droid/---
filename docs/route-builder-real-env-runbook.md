@@ -103,3 +103,7 @@ v19: 11a — блокирующее сравнение без флагов, 11b 
 Информационный ci-mirror и его глобальные правила OUTPUT удалены; причина предыдущих отмен не установлена. В конце verify `scripts/real-env-report-gate.mjs` требует по одной строке PASS для 1–10b и 11/11a (включая 7b/7c/8b), а 11b остаётся INFO. Сборка SQL-тестов также учитывается в 7b. Отдельный blocking `docker-build` повторяет buildx/build из ci.yml с `push: false`, без логина в реестр, secrets и production-переменных; права только contents:read.
 
 `Dockerfile` использует postinstall Prisma generate и `npm run build:safe` (generate + `next build`), а не deploy SQL. По коду внешняя БД в этот job не передаётся; факт успешной сборки должен подтвердить Actions. Локально нет Docker/настоящего PostgreSQL, поэтому эти проверки не объявлены PASS. Стенд работает только с собственным одноразовым PostgreSQL; реальные ATI/OSRM и production не использовать.
+
+### v28: marker fixture
+
+После шага 6f на том же одноразовом `scratch_test` запускается `__tests__/contact-marker-v28.test.ts` с настоящим Prisma Client и сетевым guard. Нужны успешные Actions на конкретном хеше: локальный пропуск DB-тестов не PASS. Сейчас покрытие неполное: сканер явно отказывает на непрозрачных PDF/zip/бинарных файлах вместо ложного PASS, общая проверка всех API и побочных каналов отсутствует.
