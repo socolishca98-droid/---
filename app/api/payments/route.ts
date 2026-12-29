@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
-import { independentOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { notify } from "@/lib/notifications/create"
@@ -79,12 +79,11 @@ async function paymentOrderContacts(organizationId: string, orders: OrderRow[]) 
   const phones = await linkedOrderClientPhones(organizationId, orders)
   return orders.map((order) => ({
     ...order,
-    clientContact:
-      phones.get(order.id) ??
-      independentOrderContact(order, {
-        organizationId,
-        linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null,
-      }),
+    clientContact: baselineOrderContact(
+      order,
+      { organizationId, linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null },
+      phones.get(order.id)
+    ),
   }))
 }
 

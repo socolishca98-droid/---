@@ -7,6 +7,8 @@
 // заказы другой организации в документы не попадут.
 
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { clientNameKey } from "@/lib/clients/normalize"
 import { scopedWhere } from "@/lib/org"
 
@@ -108,6 +110,8 @@ export async function loadRouteDocuments(params: {
     orderBy: [{ routeSequence: "asc" }, { createdAt: "asc" }],
     select: {
       id: true,
+      organizationId: true,
+      atiCacheId: true,
       routeFrom: true,
       routeTo: true,
       cargoType: true,
@@ -171,6 +175,7 @@ export async function loadRouteDocuments(params: {
     select: { name: true },
   })
 
+  const caches = await linkedOrderCaches(organizationId, orders)
   const documentOrders: DocumentOrder[] = orders.map((order) => {
     const client =
       (order.clientId ? clientById.get(order.clientId) : undefined) ?? clientByName.get(clientNameKey(order.clientName))
@@ -186,7 +191,13 @@ export async function loadRouteDocuments(params: {
       createdAt: order.createdAt ?? new Date(),
       clientName: order.clientName ?? null,
       // Контакт в заказе — снимок на момент заказа; пустой добираем из карточки
-      clientContact: order.clientContact || (client?.contactName ?? null),
+      clientContact: order.clientContact
+        ? baselineOrderContact(
+            order,
+            { organizationId, linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null },
+            order.clientId ? clientById.get(order.clientId)?.phone : null
+          )
+        : (client?.contactName ?? null),
       clientInn: client?.inn ?? null,
       clientKpp: client?.kpp ?? null,
       clientAddress: client?.address ?? null,

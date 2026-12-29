@@ -21,16 +21,15 @@ export function independentOrderContact(
     linkedCache?: { id: string; organizationId: string | null; contactPhone: string | null } | null
   }
 ): string | null {
-  if (!context || order.organizationId !== context.organizationId || !order.clientContact?.trim()) return null
+  if (!context?.organizationId || order.organizationId !== context.organizationId || !order.clientContact?.trim())
+    return null
   if (!order.atiCacheId) return order.clientContact
   const cache = context.linkedCache
   if (!cache || cache.organizationId !== context.organizationId || cache.id !== order.atiCacheId) return null
   if (!cache.contactPhone?.trim()) return order.clientContact
   const orderPhones = extractPhones(order.clientContact)
   const cachePhones = extractPhones(cache.contactPhone)
-  // Unknown parsing is not evidence that a linked historical phone is different.
-  if (!orderPhones.length || !cachePhones.length || orderPhones.some((phone) => cachePhones.includes(phone)))
-    return null
+  if (orderPhones.some((phone) => cachePhones.includes(phone))) return null
   return order.clientContact
 }
 
@@ -46,4 +45,22 @@ export function linkedClientPhone(
     | undefined
 ): string | null {
   return client?.organizationId === organizationId ? client.phone : null
+}
+
+/** Retain only the original order value; a tenant-linked Client may establish
+ * that its single phone is already present, but is never a replacement value. */
+export function baselineOrderContact(
+  order: Parameters<typeof independentOrderContact>[0],
+  context: NonNullable<Parameters<typeof independentOrderContact>[1]>,
+  clientPhone?: string | null
+): string | null {
+  if (!context.organizationId || order.organizationId !== context.organizationId) return null
+  const raw = order.clientContact
+  if (typeof raw === "string" && !raw.trim()) return raw
+  if (raw && clientPhone) {
+    const orderPhones = extractPhones(raw)
+    const ownPhones = extractPhones(clientPhone)
+    if (orderPhones.length === 1 && ownPhones.length === 1 && orderPhones[0] === ownPhones[0]) return raw
+  }
+  return independentOrderContact(order, context)
 }

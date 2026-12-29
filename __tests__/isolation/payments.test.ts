@@ -754,8 +754,13 @@ describe("v25: payment contact provenance", () => {
           clientContact: "+70000000333",
           dueDate: PAST,
         }),
+        null,
+      ],
+      [
+        seedOrder("v26-payment-client-baseline", { clientId: ownClient, clientContact: "+70000000111", dueDate: PAST }),
         "+70000000111",
       ],
+      [seedOrder("v26-payment-empty-baseline", { clientId: ownClient, clientContact: "", dueDate: PAST }), ""],
       [seedOrder("v25-payment-manual", { clientContact: "+70000000444", dueDate: PAST }), "+70000000444"],
       [seedOrder("v25-payment-copy", { atiCacheId: cacheIds[1], clientContact: "+70000000333", dueDate: PAST }), null],
       [

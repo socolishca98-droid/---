@@ -264,3 +264,52 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     expect(payload).not.toContain("ИП Фролов Иван Александрович")
   })
 })
+
+describe("v26: contact provenance in printed documents", () => {
+  for (const kind of ["ttn", "waybill", "contract", "invoice", "act"]) {
+    it(`${kind} does not disclose a linked historical cache phone`, async () => {
+      const cacheId = cid(`v26-doc-cache-${kind}`)
+      memoryDb.insert("atiCache", {
+        id: cacheId,
+        organizationId: world.orgA,
+        atiLoadId: `v26-doc-load-${kind}`,
+        status: "new",
+        contactPhone: "+7 (912) 345-67-89",
+      })
+      const clientId = cid(`v26-doc-client-${kind}`)
+      memoryDb.insert("client", {
+        id: clientId,
+        organizationId: world.orgA,
+        name: "V26 Doc Client",
+        nameKey: `v26docclient${kind}`,
+        phone: "+7 913 456-78-90",
+      })
+      seedOrder(`v26-doc-copied-${kind}`, { atiCacheId: cacheId, clientContact: "8 912 345-67-89 доб. 12" })
+      seedOrder(`v26-doc-manual-${kind}`, { clientContact: "+7 914 567-89-01" })
+      seedOrder(`v26-doc-own-${kind}`, { clientId, clientName: "V26 Doc Client", clientContact: "+7 913 456-78-90" })
+      memoryDb.insert("order", {
+        id: cid(`v26-doc-foreign-${kind}`),
+        organizationId: world.orgB,
+        routeId: world.routeA,
+        clientContact: "+7 915 678-90-12",
+        routeFrom: "Чужой город",
+        routeTo: "Чужой город",
+        status: "in_route",
+      })
+      const { response, data } = await callDocuments(world.routeA, cookieA, kind)
+      expect(response.status).toBe(200)
+      const json = JSON.stringify(data)
+      expect(json).not.toContain("8 912 345-67-89")
+      expect(json).not.toContain("+7 (912) 345-67-89")
+      expect(json).not.toContain("+7 915 678-90-12")
+      expect(data.documents.every((doc: { kind: string }) => doc.kind === kind)).toBe(true)
+      if (kind !== "waybill") {
+        expect(json).toContain("+7 914 567-89-01")
+        expect(json).toContain("+7 913 456-78-90")
+      }
+      const foreign = await callDocuments(world.routeA, cookieB, kind)
+      expect(foreign.response.status).toBe(404)
+      expect(JSON.stringify(foreign.data)).not.toContain("+7 914 567-89-01")
+    })
+  }
+})
