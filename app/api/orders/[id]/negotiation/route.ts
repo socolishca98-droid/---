@@ -18,7 +18,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { DISPATCH_KIND, DISPATCH_CANCEL_KIND } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
-import { baselineOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, hideHistoricalContactText, linkedClientPhone } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -116,7 +116,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           ) ?? "",
         nextFollowUpAt: order.nextFollowUpAt ? new Date(order.nextFollowUpAt).toISOString() : null,
       },
-      entries: entries.map(describeEntry),
+      entries: entries.map((entry) => {
+        const described = describeEntry(entry)
+        return {
+          ...described,
+          text: hideHistoricalContactText(described.text, org.organizationId, [order], linkedCaches),
+        }
+      }),
     })
   } catch (error) {
     console.error("[orders/negotiation GET] error:", error)

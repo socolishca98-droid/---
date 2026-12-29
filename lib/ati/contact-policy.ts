@@ -64,3 +64,27 @@ export function baselineOrderContact(
   }
   return independentOrderContact(order, context)
 }
+
+/** Hide a free-text field if it contains a phone from a linked ATI cache.
+ * Orders and caches must come from tenant-scoped reads. Missing/foreign linked
+ * cache means a phone-bearing field is hidden; text without phones is retained.
+ * The original field is either returned unchanged or hidden, never replaced.
+ */
+export function hideHistoricalContactText(
+  value: string | null | undefined,
+  organizationId: string,
+  orders: ReadonlyArray<{ organizationId?: string | null; atiCacheId?: string | null }>,
+  caches: ReadonlyMap<string, { id: string; organizationId: string | null; contactPhone: string | null }>
+): string | null {
+  if (value == null) return null
+  const phones = extractPhones(value)
+  if (!phones.length) return value
+  if (!organizationId || orders.some((order) => order.organizationId !== organizationId)) return null
+  for (const order of orders) {
+    if (!order.atiCacheId) continue
+    const cache = caches.get(order.atiCacheId)
+    if (!cache || cache.id !== order.atiCacheId || cache.organizationId !== organizationId) return null
+    if (extractPhones(cache.contactPhone).some((phone) => phones.includes(phone))) return null
+  }
+  return value
+}

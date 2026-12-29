@@ -70,11 +70,13 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let db: any
   let ordersGet: typeof import("@/app/api/orders/route").GET
+  let orderPatch: typeof import("@/app/api/orders/[id]/route").PATCH
   let documentsGet: typeof import("@/app/api/routes/[routeId]/documents/route").GET
   let negotiationGet: typeof import("@/app/api/orders/[id]/negotiation/route").GET
   let eventsGet: typeof import("@/app/api/routes/[routeId]/events/route").GET
   let notificationsGet: typeof import("@/app/api/notifications/route").GET
   let clientsGet: typeof import("@/app/api/clients/route").GET
+  const queries: string[] = []
   const passed = new Map<string, Set<string>>()
   const rejected = new Map<string, Set<string>>()
   const cookies = new Map<string, string>()
@@ -84,12 +86,16 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     checkTarget()
     process.env.AUTH_SECRET = randomBytes(32).toString("hex")
     const { PrismaClient } = await import("@prisma/client")
-    db = new PrismaClient()
+    db = new PrismaClient({ log: [{ emit: "event", level: "query" }] })
+    db.$on("query", (event: { query: string }) => {
+      queries.push(event.query)
+    })
     // Only the Prisma transport is redirected to the real client: handlers,
     // session verification, and document generation remain the actual code.
     vi.doMock("@/lib/prisma", () => ({ prisma: db }))
     vi.doMock("server-only", () => ({}))
     ;({ GET: ordersGet } = await import("@/app/api/orders/route"))
+    ;({ PATCH: orderPatch } = await import("@/app/api/orders/[id]/route"))
     ;({ GET: documentsGet } = await import("@/app/api/routes/[routeId]/documents/route"))
     ;({ GET: negotiationGet } = await import("@/app/api/orders/[id]/negotiation/route"))
     ;({ GET: eventsGet } = await import("@/app/api/routes/[routeId]/events/route"))
@@ -276,6 +282,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             const routeId = recordId("route", side),
               orderId = recordId("order", side)
             let response: Response
+            const queryStart = queries.length
             if (entry.kind === "orders")
               response = await ordersGet(new NextRequest(`http://localhost/api/orders?routeId=${routeId}`, { headers }))
             else if (entry.kind === "clients")
@@ -298,6 +305,10 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
                 { params: Promise.resolve({ routeId }) }
               )
             expect(response.status).toBe(200)
+            if (entry.kind !== "clients") {
+              const cacheReads = queries.slice(queryStart).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query))
+              expect(cacheReads, "exactly one tenant-scoped cache batch per request").toHaveLength(1)
+            }
             const payload = await response.clone().json()
             if (entry.kind === "orders") {
               expect(payload.orders.some((item: { id: string }) => item.id === orderId)).toBe(true)
@@ -364,6 +375,77 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       })
       await inspectResponse(response, 403)
       const key = "app/api/routes/[routeId]/events/route.ts GET"
+      if (!rejected.has(key)) rejected.set(key, new Set())
+      rejected.get(key)!.add(side)
+    }, 30000)
+  }
+
+  for (const side of ["a", "b"])
+    for (const role of ["admin", "logist"]) {
+      it(`PATCH app/api/orders/[id]/route.ts / ${side} ${role}: response and new side effects`, async () => {
+        const organizationId = orgId(side),
+          id = recordId("order", side)
+        const beforeEntries = await db.orderNegotiation.findMany({
+          where: { organizationId, orderId: id },
+          select: { id: true },
+        })
+        const beforeNotifications = await db.notification.findMany({ where: { organizationId }, select: { id: true } })
+        const entryIds = new Set(beforeEntries.map((row: { id: string }) => row.id))
+        const notificationIds = new Set(beforeNotifications.map((row: { id: string }) => row.id))
+        const captured: string[] = []
+        const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+          vi.spyOn(console, name).mockImplementation((...args) => {
+            captured.push(args.map(String).join(" "))
+          })
+        )
+        const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+          captured.push(String(input))
+          throw new Error("External requests are forbidden in the contact fixture")
+        })
+        try {
+          const response = await orderPatch(
+            new NextRequest(`http://localhost/api/orders/${id}`, {
+              method: "PATCH",
+              headers: { cookie: cookies.get(`${side}-${role}`)!, "content-type": "application/json" },
+              body: JSON.stringify({ requirements: `Контакт ${side === "a" ? markerA : markerB}` }),
+            }),
+            { params: Promise.resolve({ id }) }
+          )
+          expect(response.status).toBe(200)
+          const payload = await response.clone().json()
+          expect(payload.order.id).toBe(id)
+          await inspectResponse(response)
+          const newEntries = (await db.orderNegotiation.findMany({ where: { organizationId, orderId: id } })).filter(
+            (row: { id: string }) => !entryIds.has(row.id)
+          )
+          const newNotifications = (await db.notification.findMany({ where: { organizationId } })).filter(
+            (row: { id: string }) => !notificationIds.has(row.id)
+          )
+          const sideEffects = JSON.stringify({ newEntries, newNotifications, captured })
+          for (const marker of markers)
+            expect(extractPhones(sideEffects), "marker in new side effects").not.toContain(marker)
+          const key = "app/api/orders/[id]/route.ts PATCH"
+          if (!passed.has(key)) passed.set(key, new Set())
+          passed.get(key)!.add(`${side}-${role}`)
+        } finally {
+          fetchSpy.mockRestore()
+          for (const spy of spies) spy.mockRestore()
+        }
+      }, 30000)
+    }
+  for (const side of ["a", "b"]) {
+    it(`PATCH app/api/orders/[id]/route.ts / ${side} driver is denied`, async () => {
+      const id = recordId("order", side)
+      const response = await orderPatch(
+        new NextRequest(`http://localhost/api/orders/${id}`, {
+          method: "PATCH",
+          headers: { cookie: cookies.get(`${side}-driver`)!, "content-type": "application/json" },
+          body: JSON.stringify({ requirements: "fixture" }),
+        }),
+        { params: Promise.resolve({ id }) }
+      )
+      await inspectResponse(response, 403)
+      const key = "app/api/orders/[id]/route.ts PATCH"
       if (!rejected.has(key)) rejected.set(key, new Set())
       rejected.get(key)!.add(side)
     }, 30000)
@@ -437,10 +519,12 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     expect(methods.length).toBeGreaterThan(0)
     const missing = methods.filter((key) => {
       const entry = cases.find((candidate) => `${candidate.file} GET` === key)
-      if (!entry) return true // No model-specific exemptions have been established yet.
+      const roles: readonly string[] | undefined =
+        entry?.roles ?? (key === "app/api/orders/[id]/route.ts PATCH" ? ["admin", "logist"] : undefined)
+      if (!roles) return true // No model-specific exemptions have been established yet.
       const done = passed.get(key) ?? new Set<string>()
       return ["a", "b"].some(
-        (side) => entry.roles.some((role) => !done.has(`${side}-${role}`)) || !rejected.get(key)?.has(side)
+        (side) => roles.some((role) => !done.has(`${side}-${role}`)) || !rejected.get(key)?.has(side)
       )
     })
     expect(missing, `Unverified methods (${missing.length}):\n${missing.join("\n")}`).toEqual([])

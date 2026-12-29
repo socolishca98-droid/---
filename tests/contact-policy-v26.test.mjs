@@ -48,3 +48,18 @@ test("linked Client can preserve but cannot add or replace the baseline value", 
   assert.equal(baselineOrderContact({ ...row, clientContact: "" }, ctx, "+7 912 345 67 89"), "")
   assert.equal(baselineOrderContact({ ...row, clientContact: "+7 912 345 67 89" }, ctx, "+7 913 345 67 89"), null)
 })
+
+test("linked historical phones are hidden in free text without replacing independent values", async () => {
+  const { hideHistoricalContactText } = await import("../lib/ati/contact-policy.ts")
+  const orders = [{ organizationId: "A", atiCacheId: "cache" }]
+  const caches = new Map([["cache", cache]])
+  assert.equal(hideHistoricalContactText("Позвонить 8 (912) 345-67-89", "A", orders, caches), null)
+  assert.equal(hideHistoricalContactText('{"phone":"+79123456789"}', "A", orders, caches), null)
+  assert.equal(
+    hideHistoricalContactText("Позвонить +7 913 345-67-89", "A", orders, caches),
+    "Позвонить +7 913 345-67-89"
+  )
+  assert.equal(hideHistoricalContactText("Важная заметка", "A", orders, new Map()), "Важная заметка")
+  assert.equal(hideHistoricalContactText("Позвонить +7 913 345-67-89", "A", orders, new Map()), null)
+  assert.equal(hideHistoricalContactText("Позвонить +7 913 345-67-89", "B", orders, caches), null)
+})

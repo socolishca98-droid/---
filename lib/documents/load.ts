@@ -7,7 +7,7 @@
 // заказы другой организации в документы не попадут.
 
 import { prisma } from "@/lib/prisma"
-import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { clientNameKey } from "@/lib/clients/normalize"
 import { scopedWhere } from "@/lib/org"
@@ -206,7 +206,7 @@ export async function loadRouteDocuments(params: {
       vatType: order.vatType ?? null,
       deferredDays: order.deferredDays ?? null,
       deadline: order.deadline ?? null,
-      notes: order.requirements ?? null,
+      notes: hideHistoricalContactText(order.requirements, organizationId, [order], caches),
     }
   })
 
@@ -224,7 +224,7 @@ export async function loadRouteDocuments(params: {
     totalCostRub: route.totalCost ?? null,
     fuelExpenseRub: route.fuelExpense ?? null,
     cargoWeightKg: route.cargoWeight ?? null,
-    notes: route.notes ?? null,
+    notes: hideHistoricalContactText(route.notes, organizationId, orders, caches),
     baseAddress: settings?.baseAddress ?? null,
     orders: documentOrders,
     crew: {

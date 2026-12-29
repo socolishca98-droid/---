@@ -8,7 +8,7 @@ import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { clientNameKey } from "@/lib/clients/normalize"
-import { baselineOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { baselineOrderContact, hideHistoricalContactText, linkedClientPhone } from "@/lib/ati/contact-policy"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -81,7 +81,13 @@ export async function GET(request: NextRequest) {
             { organizationId: org.organizationId, linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null },
             clientPhone
           )
-      return { ...rest, clientContact: contact ?? "", clientPhone: clientPhone ?? null }
+      return {
+        ...rest,
+        clientContact: contact ?? "",
+        clientPhone: clientPhone ?? null,
+        requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], caches),
+        aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], caches),
+      }
     })
 
     return NextResponse.json({

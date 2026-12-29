@@ -16,6 +16,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireStaff } from "@/lib/auth/session"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
+import { hideHistoricalContactText } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 
 /** Роли, которым адресованы штабные уведомления. */
 const STAFF_ROLES = ["admin", "logist", "staff"]
@@ -69,7 +71,22 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
-    return NextResponse.json({ success: true, unread, notifications })
+    const orderIds = [...new Set(notifications.flatMap((item) => (item.orderId ? [item.orderId] : [])))]
+    const routeIds = [...new Set(notifications.flatMap((item) => (item.routeId ? [item.routeId] : [])))]
+    const orders =
+      orderIds.length || routeIds.length
+        ? await prisma.order.findMany({
+            where: scopedWhere(org.organizationId, { OR: [{ id: { in: orderIds } }, { routeId: { in: routeIds } }] }),
+            select: { organizationId: true, atiCacheId: true },
+          })
+        : []
+    const caches = await linkedOrderCaches(org.organizationId, orders)
+    const safeNotifications = notifications.map((item) => ({
+      ...item,
+      title: hideHistoricalContactText(item.title, org.organizationId, orders, caches) ?? "",
+      message: hideHistoricalContactText(item.message, org.organizationId, orders, caches) ?? "",
+    }))
+    return NextResponse.json({ success: true, unread, notifications: safeNotifications })
   } catch (error: any) {
     console.error("[notifications] ошибка:", error)
     return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })

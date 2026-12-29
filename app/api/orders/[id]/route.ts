@@ -5,7 +5,12 @@ import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
-import { baselineOrderContact, independentOrderContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import {
+  baselineOrderContact,
+  hideHistoricalContactText,
+  independentOrderContact,
+  linkedClientPhone,
+} from "@/lib/ati/contact-policy"
 import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { prisma } from "@/lib/prisma"
@@ -138,6 +143,18 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       order: {
         ...rest,
         clientContact: contact ?? "",
+        requirements: hideHistoricalContactText(
+          order.requirements,
+          __org.organizationId,
+          [order],
+          new Map(linkedCache ? [[linkedCache.id, linkedCache]] : [])
+        ),
+        aiReason: hideHistoricalContactText(
+          order.aiReason,
+          __org.organizationId,
+          [order],
+          new Map(linkedCache ? [[linkedCache.id, linkedCache]] : [])
+        ),
         clientKind: client?.organizationId === __org.organizationId ? client.clientKind : null,
       },
     })
@@ -727,6 +744,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       order: {
         ...updatedOrder,
         clientContact: baselineOrderContact(updatedOrder, contactContext, linkedPhones.get(updatedOrder.id)) ?? "",
+        requirements: hideHistoricalContactText(
+          updatedOrder.requirements,
+          __org.organizationId,
+          [updatedOrder],
+          linkedCaches
+        ),
+        aiReason: hideHistoricalContactText(updatedOrder.aiReason, __org.organizationId, [updatedOrder], linkedCaches),
       },
       ...(clientWarning ? { warning: clientWarning } : {}),
     })
