@@ -1,7 +1,8 @@
 // Real PostgreSQL contact fixture. In regular CI it is skipped; only the
 // explicitly guarded disposable scratch_test workflow is allowed to enable it.
 import { randomBytes, randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
+import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { extractPhones } from "@/lib/clients/normalize"
@@ -227,7 +228,21 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
         },
       })
       await db.manualRoutePlan.create({
-        data: { organizationId, routeId: recordId("route", side), payload: JSON.stringify({ phone: marker }) },
+        data: {
+          organizationId,
+          routeId: recordId("route", side),
+          payload: JSON.stringify({
+            version: 1,
+            vehicleId: recordId("vehicle", side),
+            driverId: recordId("driver", side),
+            start: { kind: "selected", lat: 57.6, lng: 39.8, label: `Контакт ${marker}` },
+            orders: [],
+            legs: [],
+            operations: [],
+            economics: { revenue: 0, knownCostRub: 0, netRub: 0, totalKm: 0 },
+            phone: marker,
+          }),
+        },
       })
     }
   }, 30000)
@@ -509,6 +524,102 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       expect(extractPhones(documentText)).toContain(allowedPhone)
     }
   }, 30000)
+  const extraGetCases = [
+    { file: "app/api/routes/route.ts", kind: "route-list", roles: ["admin", "logist"], denied: ["driver"] },
+    { file: "app/api/routes/[routeId]/route.ts", kind: "route-detail", roles: ["admin", "logist"], denied: ["driver"] },
+    { file: "app/api/payments/route.ts", kind: "payments", roles: ["admin", "logist"], denied: ["driver"] },
+    { file: "app/api/m/orders/route.ts", kind: "mobile-list", roles: ["driver"], denied: ["admin", "logist"] },
+    { file: "app/api/m/orders/[id]/route.ts", kind: "mobile-detail", roles: ["driver"], denied: ["admin", "logist"] },
+  ] as const
+  for (const entry of extraGetCases)
+    for (const side of ["a", "b"]) {
+      for (const role of entry.roles)
+        it(`GET ${entry.file} / ${side} ${role}: fixture and marker`, async () => {
+          const { GET } =
+            entry.kind === "route-list"
+              ? await import("@/app/api/routes/route")
+              : entry.kind === "route-detail"
+                ? await import("@/app/api/routes/[routeId]/route")
+                : entry.kind === "payments"
+                  ? await import("@/app/api/payments/route")
+                  : entry.kind === "mobile-list"
+                    ? await import("@/app/api/m/orders/route")
+                    : await import("@/app/api/m/orders/[id]/route")
+          const id = recordId("order", side),
+            routeId = recordId("route", side)
+          const request = new NextRequest(
+            `http://localhost/api/${entry.kind === "route-list" ? "routes" : entry.kind === "route-detail" ? `routes/${routeId}` : entry.kind === "payments" ? "payments" : `m/orders/${entry.kind === "mobile-detail" ? id : ""}`}`,
+            { headers: { cookie: cookies.get(`${side}-${role}`)! } }
+          )
+          const captured: string[] = []
+          const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+            vi.spyOn(console, name).mockImplementation((...args) => {
+              captured.push(args.map(String).join(" "))
+            })
+          )
+          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            captured.push(String(input))
+            throw new Error("External requests are forbidden in the contact fixture")
+          })
+          try {
+            const start = queries.length
+            const response = await (
+              GET as (
+                request: NextRequest,
+                context: { params: Promise<{ id: string; routeId: string }> }
+              ) => Promise<Response>
+            )(request, { params: Promise.resolve({ id, routeId }) })
+            expect(response.status).toBe(200)
+            const cacheReads = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query))
+            const payload = await response.clone().json()
+            if (entry.kind === "route-list")
+              expect(payload.routes.some((route: { id: string }) => route.id === recordId("route", side))).toBe(true)
+            else if (entry.kind === "route-detail") expect(payload.route.id).toBe(routeId)
+            else if (entry.kind === "mobile-list" || entry.kind === "payments")
+              expect(payload.orders.some((order: { id: string }) => order.id === id)).toBe(true)
+            else expect(payload.order.id).toBe(id)
+            await inspectResponse(response)
+            for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
+            expect(cacheReads, "exactly one AtiCache query per request").toHaveLength(1)
+            const key = `${entry.file} GET`
+            if (!passed.has(key)) passed.set(key, new Set())
+            passed.get(key)!.add(`${side}-${role}`)
+          } finally {
+            fetchSpy.mockRestore()
+            for (const spy of spies) spy.mockRestore()
+          }
+        }, 30000)
+      for (const role of entry.denied)
+        it(`GET ${entry.file} / ${side} ${role} denied`, async () => {
+          const { GET } =
+            entry.kind === "route-list"
+              ? await import("@/app/api/routes/route")
+              : entry.kind === "route-detail"
+                ? await import("@/app/api/routes/[routeId]/route")
+                : entry.kind === "payments"
+                  ? await import("@/app/api/payments/route")
+                  : entry.kind === "mobile-list"
+                    ? await import("@/app/api/m/orders/route")
+                    : await import("@/app/api/m/orders/[id]/route")
+          const id = recordId("order", side),
+            routeId = recordId("route", side)
+          const request = new NextRequest(
+            `http://localhost/api/${entry.kind === "route-list" ? "routes" : entry.kind === "route-detail" ? `routes/${routeId}` : entry.kind === "payments" ? "payments" : `m/orders/${entry.kind === "mobile-detail" ? id : ""}`}`,
+            { headers: { cookie: cookies.get(`${side}-${role}`)! } }
+          )
+          const response = await (
+            GET as (
+              request: NextRequest,
+              context: { params: Promise<{ id: string; routeId: string }> }
+            ) => Promise<Response>
+          )(request, { params: Promise.resolve({ id, routeId }) })
+          await inspectResponse(response, 403)
+          const key = `${entry.file} GET`
+          if (!rejected.has(key)) rejected.set(key, new Set())
+          rejected.get(key)!.add(`${side}-${role}`)
+        }, 30000)
+    }
+
   it("guard: every inventoried method has real passing coverage or a model-specific exclusion", () => {
     const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
     const methods = [
@@ -517,14 +628,35 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       ),
     ].map((match) => `${match[1]} ${match[2]}`)
     expect(methods.length).toBeGreaterThan(0)
+    const routeFiles = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const file = path.join(dir, entry.name)
+        return entry.isDirectory() ? routeFiles(file) : entry.name === "route.ts" ? [file] : []
+      })
+    const actual = routeFiles("app/api").flatMap((file) => {
+      const content = readFileSync(file, "utf8")
+      const exported = [
+        ...content.matchAll(
+          /export\s+(?:async\s+function|const|function)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g
+        ),
+      ].map((match) => `${file} ${match[1]}`)
+      expect(exported.length, `${file}: route exports require review`).toBeGreaterThan(0)
+      return exported
+    })
+    expect([...new Set(methods)].sort(), "route inventory differs from filesystem").toEqual(actual.sort())
     const missing = methods.filter((key) => {
       const entry = cases.find((candidate) => `${candidate.file} GET` === key)
+      const extra = extraGetCases.find((candidate) => `${candidate.file} GET` === key)
       const roles: readonly string[] | undefined =
-        entry?.roles ?? (key === "app/api/orders/[id]/route.ts PATCH" ? ["admin", "logist"] : undefined)
+        entry?.roles ?? extra?.roles ?? (key === "app/api/orders/[id]/route.ts PATCH" ? ["admin", "logist"] : undefined)
       if (!roles) return true // No model-specific exemptions have been established yet.
       const done = passed.get(key) ?? new Set<string>()
       return ["a", "b"].some(
-        (side) => roles.some((role) => !done.has(`${side}-${role}`)) || !rejected.get(key)?.has(side)
+        (side) =>
+          roles.some((role) => !done.has(`${side}-${role}`)) ||
+          (extra
+            ? extra.denied.some((role) => !rejected.get(key)?.has(`${side}-${role}`))
+            : !rejected.get(key)?.has(side))
       )
     })
     expect(missing, `Unverified methods (${missing.length}):\n${missing.join("\n")}`).toEqual([])
