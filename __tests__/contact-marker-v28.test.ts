@@ -69,6 +69,18 @@ async function inspectForbidden(response: Response) {
   expect(text).not.toContain(prefix)
 }
 
+// Fail closed when a modified field contains a marker, even if the old field
+// also contained it: a set-of-phones comparison cannot detect copied duplicates.
+function markerWrites(after: unknown, before: unknown, path = "record"): string[] {
+  if (typeof after === "string") {
+    if (after === before) return []
+    return markers.some((marker) => extractPhones(after).includes(marker)) ? [path] : []
+  }
+  if (!after || typeof after !== "object" || after instanceof Date) return []
+  const oldObject = before && typeof before === "object" ? (before as Record<string, unknown>) : {}
+  return Object.entries(after).flatMap(([key, child]) => markerWrites(child, oldObject[key], `${path}.${key}`))
+}
+
 function checkTarget() {
   const url = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/invalid")
   if (
@@ -141,20 +153,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             expect(extractPhones(JSON.stringify(value)), `marker in new ${model} record`).not.toContain(marker)
           continue
         }
-        // Detect newly introduced marker values per field without failing on a
-        // historical marker already present in that same field before the call.
-        const compare = (after: unknown, before: unknown, field: string) => {
-          if (typeof after === "string") {
-            const oldPhones = typeof before === "string" ? extractPhones(before) : []
-            for (const marker of markers)
-              if (!oldPhones.includes(marker))
-                expect(extractPhones(after), `new marker in ${model}.${field}`).not.toContain(marker)
-          } else if (after && typeof after === "object" && !(after instanceof Date)) {
-            const oldObject = before && typeof before === "object" ? (before as Record<string, unknown>) : {}
-            for (const [key, child] of Object.entries(after)) compare(child, oldObject[key], `${field}.${key}`)
-          }
-        }
-        compare(value, previous, String(id))
+        expect(markerWrites(value, previous, `${model}.${String(id)}`), "marker in modified record").toEqual([])
       }
     }
   }
@@ -1662,6 +1661,13 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
 
 // Exercises the shared scanner independently of database availability.
 describe("v28 response marker scanner", () => {
+  it("fails closed on markers in changed fields, including duplicates of historical values", () => {
+    const before = { text: `Исторический ${markerA}`, unchanged: markerB, nested: { field: "ok" } }
+    expect(markerWrites(before, before)).toEqual([])
+    expect(markerWrites({ ...before, text: `${before.text}; ещё ${markerA}` }, before)).toEqual(["record.text"])
+    expect(markerWrites({ ...before, nested: { field: markerA } }, before)).toEqual(["record.nested.field"])
+    expect(markerWrites({ ...before, nested: { field: "safe" } }, before)).toEqual([])
+  })
   it("detects both phone representations in body and headers and fails closed on opaque PDFs", async () => {
     await expect(
       inspectResponse(new Response("phone 8 (999) 228-71-01", { headers: { "content-type": "text/plain" } }))
