@@ -68,3 +68,16 @@ test("10b uses the fourth database of the existing service and always reports fa
   assert.match(section, /10b\. Production build \| FAIL/)
   assert.doesNotMatch(section, /secrets\.|pull_request_target|contents:\s*write/i)
 })
+
+test("v27 removes runner-wide firewall, gates the report and builds Docker without pushing", () => {
+  const workflow = readFileSync(".github/workflows/real-env-verify.yml", "utf8")
+  const formerMirror = readFileSync("scripts/real-env-ci-mirror.mjs", "utf8")
+  assert.doesNotMatch(workflow, /ci-mirror|iptables|ip6tables/)
+  assert.doesNotMatch(formerMirror, /iptables|ip6tables|spawnSync|function mirror/)
+  assert.match(workflow, /node scripts\/real-env-report-gate\.mjs artifacts\/real-env-report\.md/)
+  assert.match(workflow, /docker-build:/)
+  assert.match(workflow, /docker\/setup-buildx-action@v3/)
+  assert.match(workflow, /docker\/build-push-action@v5/)
+  assert.match(workflow, /push:\s*false/)
+  assert.doesNotMatch(workflow, /docker\/login-action|build-args:|secrets\./)
+})

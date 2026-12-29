@@ -883,7 +883,8 @@ export async function runSqlSuites({
       TZ: "UTC",
       NODE_NO_WARNINGS: "1",
     }
-    let bad = 0
+    // A failed compilation cannot be masked by passing tests or stale output.
+    let bad = Number(Boolean(build.code))
     for (const file of NODE_EXCLUDED) {
       const r = await run("7b", process.execPath, ["--test", path.join(ROOT, "tests", file)], extra)
       bad += Number(Boolean(r.code))

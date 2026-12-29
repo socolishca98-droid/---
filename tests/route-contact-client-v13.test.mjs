@@ -24,7 +24,7 @@ registerHooks({
   },
 })
 const { resolveRoutePhones } = await import("../lib/routing/contactable.ts")
-test("linked own client is visible, foreign client and historical ATI phones are not", async () => {
+test("an unscoped order cannot cause a Client substitution or disclose historical ATI phones", async () => {
   const row = (id, clientId) => ({
     id,
     clientId,
@@ -40,5 +40,28 @@ test("linked own client is visible, foreign client and historical ATI phones are
     []
   )
   assert.deepEqual(query.where, { organizationId: "org-a", id: { in: ["own", "foreign"] } })
-  assert.deepEqual([...result], [["own-order", "+79161234567"]])
+  assert.deepEqual([...result], [])
+})
+
+test("baseline Client fallback remains available for an explicitly scoped order with no earlier phone", async () => {
+  const base = { organizationId: "org-a", clientContact: "", source: "manual", clientName: null, atiCacheId: null }
+  const result = await resolveRoutePhones(
+    "org-a",
+    [],
+    [
+      { ...base, id: "own", clientId: "own" },
+      { ...base, id: "foreign-client", clientId: "foreign" },
+      { ...base, id: "foreign-order", organizationId: "org-b", clientId: "own" },
+      { ...base, id: "independent", clientId: "own", clientContact: "+7 902 111-22-33" },
+    ],
+    []
+  )
+  assert.deepEqual(
+    [...result],
+    [
+      ["independent", "+79021112233"],
+      ["own", "+79161234567"],
+    ]
+  )
+  assert.doesNotMatch(JSON.stringify([...result]), /999|70000000001/)
 })

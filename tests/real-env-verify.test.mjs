@@ -570,6 +570,20 @@ test("SQL suites require local scratch_suites, prove emptiness and run each requ
     assert.doesNotMatch(c.env.NODE_OPTIONS, /node-typescript-offline/)
   }
 })
+test("SQL suites report failed test build even when the individual tests pass", async () => {
+  const result = await runSqlSuites({
+    url: "postgresql://u:p@localhost/scratch_suites",
+    env,
+    runner: async (call) => ({ code: call.step === "7b-build" ? 2 : 0, output: "synthetic" }),
+    readReport: async () => "| 9. Итог | PASS | 0 |\n",
+    writeReport: async () => {},
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(
+    result.rows.map((row) => row.status),
+    ["FAIL", "PASS"]
+  )
+})
 test("SQL suites refuse nonempty DB before executing tests", async () => {
   const calls = []
   const result = await runSqlSuites({
