@@ -100,6 +100,48 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
   const cookies = new Map<string, string>()
   const deadline = new Date(Date.now() + 86400000)
 
+  // Compare created rows rather than rejecting pre-existing historical fixture
+  // markers. These are the contact/history/notification models exercised by
+  // the currently registered GET handlers; other side effects remain open.
+  async function snapshotRows(organizationId: string) {
+    const delegates = [
+      "order",
+      "client",
+      "atiCache",
+      "route",
+      "orderNegotiation",
+      "notification",
+      "routeEvent",
+      "manualRoutePlan",
+    ] as const
+    const rows = await Promise.all(
+      delegates.map(async (name) => [name, await db[name].findMany({ where: { organizationId } })] as const)
+    )
+    return new Map(
+      rows.map(([name, values]) => [
+        name,
+        new Map(
+          values.map((value: { id?: string; routeId?: string }) => {
+            const id = name === "manualRoutePlan" ? value.routeId : value.id
+            if (!id) throw new Error(`Missing ${name} record key`)
+            return [id, value]
+          })
+        ),
+      ])
+    )
+  }
+  async function assertNoNewMarkerRows(organizationId: string, before: Awaited<ReturnType<typeof snapshotRows>>) {
+    const after = await snapshotRows(organizationId)
+    for (const [model, values] of after) {
+      const old = before.get(model)
+      for (const [id, value] of values)
+        if (!old?.has(id)) {
+          for (const marker of markers)
+            expect(extractPhones(JSON.stringify(value)), `marker in new ${model} record`).not.toContain(marker)
+        }
+    }
+  }
+
   beforeAll(async () => {
     checkTarget()
     process.env.AUTH_SECRET = randomBytes(32).toString("hex")
@@ -222,6 +264,20 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       await db.orderNegotiation.create({
         data: { organizationId, orderId: recordId("order", side), kind: "note", text: `Контакт ${marker}` },
       })
+      await db.orderNegotiation.create({
+        data: {
+          organizationId,
+          orderId: recordId("order", side),
+          kind: "document_dispatch",
+          text: JSON.stringify({
+            version: 1,
+            document: "invoice",
+            source: "manual",
+            channel: "messenger",
+            recipient: marker,
+          }),
+        },
+      })
       await db.notification.create({
         data: {
           organizationId,
@@ -277,7 +333,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     expect(await db.organization.count({ where: { id: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
     expect(await db.user.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(6)
     expect(await db.atiCache.count({ where: { id: { in: [recordId("cache", "a"), recordId("cache", "b")] } } })).toBe(2)
-    expect(await db.orderNegotiation.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
+    expect(await db.orderNegotiation.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(4)
     expect(await db.routeEvent.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
     expect(await db.notification.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
     expect(await db.manualRoutePlan.count({ where: { organizationId: { in: [orgId("a"), orgId("b")] } } })).toBe(2)
@@ -291,6 +347,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     { file: "app/api/clients/route.ts", roles: ["admin", "logist"], kind: "clients" },
     { file: "app/api/routes/[routeId]/documents/route.ts", roles: ["admin", "logist"], kind: "documents" },
     { file: "app/api/orders/[id]/negotiation/route.ts", roles: ["admin", "logist"], kind: "negotiation" },
+    { file: "app/api/orders/[id]/document-dispatch/route.ts", roles: ["admin", "logist"], kind: "dispatch-history" },
     { file: "app/api/notifications/route.ts", roles: ["admin", "logist"], kind: "notifications" },
     { file: "app/api/routes/[routeId]/events/route.ts", roles: ["admin", "logist", "driver"], kind: "events" },
   ] as const
@@ -316,6 +373,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             const routeId = recordId("route", side),
               orderId = recordId("order", side)
             let response: Response
+            const beforeRows = await snapshotRows(orgId(side))
             const queryStart = queries.length
             if (entry.kind === "orders")
               response = await ordersGet(new NextRequest(`http://localhost/api/orders?routeId=${routeId}`, { headers }))
@@ -331,6 +389,12 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
                 new NextRequest(`http://localhost/api/orders/${orderId}/negotiation`, { headers }),
                 { params: Promise.resolve({ id: orderId }) }
               )
+            else if (entry.kind === "dispatch-history")
+              response = await (
+                await import("@/app/api/orders/[id]/document-dispatch/route")
+              ).GET(new NextRequest(`http://localhost/api/orders/${orderId}/document-dispatch`, { headers }), {
+                params: Promise.resolve({ id: orderId }),
+              })
             else if (entry.kind === "notifications")
               response = await notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
             else
@@ -356,11 +420,15 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             } else if (entry.kind === "negotiation") {
               expect(payload.order.id).toBe(orderId)
               expect(payload.entries.length).toBeGreaterThan(0)
+            } else if (entry.kind === "dispatch-history") {
+              expect(payload.entries.length).toBeGreaterThan(0)
+              expect(payload.entries[0].orderId).toBe(orderId)
             } else if (entry.kind === "notifications") expect(payload.notifications.length).toBeGreaterThan(0)
             else expect(payload.events.length).toBeGreaterThan(0)
             await inspectResponse(response)
             for (const marker of markers)
               expect(extractPhones(captured.join("\n")), "marker in console or fetch").not.toContain(marker)
+            await assertNoNewMarkerRows(orgId(side), beforeRows)
             const key = `${entry.file} GET`
             if (!passed.has(key)) passed.set(key, new Set())
             passed.get(key)!.add(`${side}-${role}`)
@@ -392,6 +460,12 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             new NextRequest(`http://localhost/api/orders/${orderId}/negotiation`, { headers }),
             { params: Promise.resolve({ id: orderId }) }
           )
+        else if (entry.kind === "dispatch-history")
+          response = await (
+            await import("@/app/api/orders/[id]/document-dispatch/route")
+          ).GET(new NextRequest(`http://localhost/api/orders/${orderId}/document-dispatch`, { headers }), {
+            params: Promise.resolve({ id: orderId }),
+          })
         else response = await notificationsGet(new NextRequest("http://localhost/api/notifications", { headers }))
         await inspectForbidden(response)
         const key = `${entry.file} GET`
@@ -558,6 +632,153 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     }, 30000)
   }
 
+  // Each mutating scenario owns fresh orders and cache rows: running another
+  // role or case cannot turn a previous mutation into evidence for this one.
+  const mutationCases = [
+    { file: "app/api/orders/[id]/negotiation/route.ts", method: "POST", kind: "negotiation" },
+    { file: "app/api/orders/[id]/document-dispatch/route.ts", method: "POST", kind: "dispatch" },
+  ] as const
+  for (const entry of mutationCases)
+    for (const side of ["a", "b"]) {
+      for (const role of ["admin", "logist"])
+        it(`${entry.method} ${entry.file} / ${side} ${role}: fresh records and side effects`, async () => {
+          const organizationId = orgId(side),
+            key = `${entry.file} ${entry.method}`
+          const ids = [0, 1].map((i) => recordId(`v29-${entry.kind}-${role}-order-${i}`, side))
+          const caches = [0, 1].map((i) => recordId(`v29-${entry.kind}-${role}-cache-${i}`, side))
+          const markerOffset =
+            (entry.kind === "dispatch" ? 40 : 0) + (side === "b" ? 20 : 0) + (role === "logist" ? 10 : 0)
+          const phoneMarkers = [0, 1].map((i) => `+7999228${String(8000 + markerOffset + i)}`)
+          markers.push(...phoneMarkers)
+          const captured: string[] = []
+          const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+            vi.spyOn(console, name).mockImplementation((...args) => {
+              captured.push(
+                args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" ")
+              )
+            })
+          )
+          const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+            captured.push(inspect({ input, init }, { depth: null }))
+            throw new Error("External requests are forbidden in the contact fixture")
+          })
+          async function seed(i: number) {
+            await db.atiCache.create({
+              data: {
+                id: caches[i],
+                organizationId,
+                atiLoadId: `${caches[i]}-load`,
+                routeFrom: "Тула",
+                routeTo: "Москва",
+                contactPhone: phoneMarkers[i],
+                expiresAt: deadline,
+              },
+            })
+            await db.order.create({
+              data: {
+                id: ids[i],
+                organizationId,
+                source: "ATI",
+                atiCacheId: caches[i],
+                clientName: "Fresh",
+                clientContact: phoneMarkers[i],
+                routeFrom: "Тула",
+                routeTo: "Москва",
+                distance: 200,
+                weight: 1000,
+                cargoType: "Fixture",
+                status: "negotiation",
+              },
+            })
+          }
+          async function call(i: number) {
+            const { POST } =
+              entry.kind === "negotiation"
+                ? await import("@/app/api/orders/[id]/negotiation/route")
+                : await import("@/app/api/orders/[id]/document-dispatch/route")
+            const body =
+              entry.kind === "negotiation"
+                ? { kind: "note", text: "Проверенная запись" }
+                : { document: "invoice", channel: "messenger", recipient: allowedPhone }
+            const beforeRows = await snapshotRows(organizationId)
+            const before = queries.length
+            const response = await POST(
+              new NextRequest(
+                `http://localhost/api/orders/${ids[i]}/${entry.kind === "negotiation" ? "negotiation" : "document-dispatch"}`,
+                {
+                  method: "POST",
+                  headers: { cookie: cookies.get(`${side}-${role}`)!, "content-type": "application/json" },
+                  body: JSON.stringify(body),
+                }
+              ),
+              { params: Promise.resolve({ id: ids[i] }) }
+            )
+            const count = queries.slice(before).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
+            const payload = JSON.parse(await inspectResponse(response))
+            expect(payload.entry.orderId).toBe(ids[i])
+            expect(payload.entry.id).toBeTruthy()
+            const created = await db.orderNegotiation.findMany({ where: { organizationId, orderId: ids[i] } })
+            expect(created.length).toBeGreaterThan(0)
+            const notices = await db.notification.findMany({ where: { organizationId, orderId: ids[i] } })
+            for (const marker of markers)
+              expect(
+                extractPhones(JSON.stringify({ created, notices, captured })),
+                "marker in side effects"
+              ).not.toContain(marker)
+            await assertNoNewMarkerRows(organizationId, beforeRows)
+            expect(count).toBeLessThanOrEqual(2)
+            return count
+          }
+          try {
+            await seed(0)
+            const first = await call(0)
+            await seed(1)
+            const second = await call(1)
+            expect(second).toBe(first)
+            scalingPassed.add(`${key} ${side}`)
+            if (!passed.has(key)) passed.set(key, new Set())
+            passed.get(key)!.add(`${side}-${role}`)
+          } finally {
+            try {
+              await db.notification.deleteMany({ where: { organizationId, orderId: { in: ids } } })
+              await db.orderNegotiation.deleteMany({ where: { organizationId, orderId: { in: ids } } })
+              await db.order.deleteMany({ where: { organizationId, id: { in: ids } } })
+              await db.atiCache.deleteMany({ where: { organizationId, id: { in: caches } } })
+            } finally {
+              markers.splice(markers.length - phoneMarkers.length, phoneMarkers.length)
+              fetchSpy.mockRestore()
+              for (const spy of spies) spy.mockRestore()
+            }
+          }
+        }, 30000)
+      it(`${entry.method} ${entry.file} / ${side} driver denied`, async () => {
+        const { POST } =
+          entry.kind === "negotiation"
+            ? await import("@/app/api/orders/[id]/negotiation/route")
+            : await import("@/app/api/orders/[id]/document-dispatch/route")
+        const id = recordId("order", side)
+        const body =
+          entry.kind === "negotiation"
+            ? { kind: "note", text: "Проверенная запись" }
+            : { document: "invoice", channel: "messenger", recipient: allowedPhone }
+        const response = await POST(
+          new NextRequest(
+            `http://localhost/api/orders/${id}/${entry.kind === "negotiation" ? "negotiation" : "document-dispatch"}`,
+            {
+              method: "POST",
+              headers: { cookie: cookies.get(`${side}-driver`)!, "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }
+          ),
+          { params: Promise.resolve({ id }) }
+        )
+        await inspectForbidden(response)
+        const key = `${entry.file} ${entry.method}`
+        if (!rejected.has(key)) rejected.set(key, new Set())
+        rejected.get(key)!.add(side)
+      }, 30000)
+    }
+
   const scaleCases = [
     { key: "app/api/orders/route.ts GET", kind: "orders", role: "admin" },
     { key: "app/api/routes/route.ts GET", kind: "routes", role: "admin" },
@@ -713,6 +934,67 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       }, 30000)
     }
 
+  for (const side of ["a", "b"])
+    it(`bounded dispatch history cache reads for one and two entries / ${side}`, async () => {
+      const organizationId = orgId(side),
+        id = recordId("order", side),
+        extraId = recordId("scale-dispatch-entry", side)
+      const headers = { cookie: cookies.get(`${side}-admin`)! }
+      const captured: string[] = []
+      const spies = (["log", "warn", "error", "info"] as const).map((name) =>
+        vi.spyOn(console, name).mockImplementation((...args) => {
+          captured.push(args.map((arg) => (typeof arg === "string" ? arg : inspect(arg, { depth: null }))).join(" "))
+        })
+      )
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        captured.push(inspect({ input, init }, { depth: null }))
+        throw new Error("External requests are forbidden in the contact fixture")
+      })
+      async function call(expected: number) {
+        const { GET } = await import("@/app/api/orders/[id]/document-dispatch/route")
+        const start = queries.length
+        const response = await GET(
+          new NextRequest(`http://localhost/api/orders/${id}/document-dispatch`, { headers }),
+          { params: Promise.resolve({ id }) }
+        )
+        const cacheReads = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
+        const body = JSON.parse(await inspectResponse(response))
+        expect(body.entries.length).toBe(expected)
+        expect(body.entries.every((entry: { orderId: string }) => entry.orderId === id)).toBe(true)
+        for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
+        expect(cacheReads).toBeLessThanOrEqual(2)
+        return cacheReads
+      }
+      try {
+        const one = await call(1)
+        await db.orderNegotiation.create({
+          data: {
+            id: extraId,
+            organizationId,
+            orderId: id,
+            kind: "document_dispatch",
+            text: JSON.stringify({
+              version: 1,
+              document: "act",
+              source: "manual",
+              channel: "messenger",
+              recipient: side === "a" ? markerA : markerB,
+            }),
+          },
+        })
+        const two = await call(2)
+        expect(two).toBe(one)
+        scalingPassed.add(`app/api/orders/[id]/document-dispatch/route.ts GET ${side}`)
+      } finally {
+        try {
+          await db.orderNegotiation.deleteMany({ where: { id: extraId, organizationId } })
+        } finally {
+          fetchSpy.mockRestore()
+          for (const spy of spies) spy.mockRestore()
+        }
+      }
+    }, 30000)
+
   it("deleted linked cache fails closed in orders and documents while an own Client stays visible", async () => {
     const side = "a",
       organizationId = orgId(side),
@@ -822,6 +1104,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             throw new Error("External requests are forbidden in the contact fixture")
           })
           try {
+            const beforeRows = await snapshotRows(orgId(side))
             const start = queries.length
             const response = await (
               GET as (
@@ -842,6 +1125,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             await inspectResponse(response)
             for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
             expect(cacheReads.length, "bounded AtiCache batches").toBeLessThanOrEqual(2)
+            await assertNoNewMarkerRows(orgId(side), beforeRows)
             const key = `${entry.file} GET`
             if (!passed.has(key)) passed.set(key, new Set())
             passed.get(key)!.add(`${side}-${role}`)
@@ -1014,6 +1298,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             throw new Error("External requests are forbidden in the contact fixture")
           })
           try {
+            const beforeRows = await snapshotRows(orgId(side))
             const start = queries.length
             const response = await (
               GET as (request: NextRequest, context: { params: Promise<{ clientId: string }> }) => Promise<Response>
@@ -1038,6 +1323,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
               queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
             ).toBeLessThanOrEqual(2)
             for (const marker of markers) expect(extractPhones(captured.join("\n"))).not.toContain(marker)
+            await assertNoNewMarkerRows(orgId(side), beforeRows)
             const key = `${entry.file} GET`
             if (!passed.has(key)) passed.set(key, new Set())
             passed.get(key)!.add(`${side}-${role}`)
@@ -1105,16 +1391,55 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
       classification.entries.map((item) => `${item.file} ${item.method}`).sort(),
       "classification differs from inventory"
     ).toEqual([...methods].sort())
+    // One row per inventoried method. Unknown parameters/roles are explicit,
+    // not inferred from another endpoint or treated as a passing test.
+    const methodTable = classification.entries.map((analysis) => {
+      const key = `${analysis.file} ${analysis.method}`
+      const initial = cases.find((item) => `${item.file} GET` === key)
+      const extra = extraGetCases.find((item) => `${item.file} GET` === key)
+      const client = clientGetCases.find((item) => `${item.file} GET` === key)
+      const mutation =
+        ["app/api/orders/[id]/route.ts PATCH", "app/api/payments/route.ts PATCH"].includes(key) ||
+        mutationCases.some((item) => `${item.file} ${item.method}` === key)
+      const roles: readonly string[] | null =
+        initial?.roles ?? extra?.roles ?? (client || mutation ? ["admin", "logist"] : null)
+      return {
+        key,
+        analysis,
+        roles,
+        parameters: roles
+          ? {
+              id: "fixture order/client/driver where required",
+              routeId: "fixture route where required",
+              tenant: "both",
+            }
+          : null,
+        body: !mutation
+          ? null
+          : key.includes("payments")
+            ? { orderId: "fixture order", isPaid: true }
+            : key.includes("document-dispatch")
+              ? { document: "invoice", channel: "messenger", recipient: "own client phone" }
+              : key.includes("negotiation")
+                ? { kind: "note", text: "Проверенная запись" }
+                : { requirements: "fixture marker" },
+        expectedFixture: roles ? "successful nonempty fixture response, checked markers and side effects" : null,
+        unverifiedReason: roles ? null : "scenario, roles, fixture and successful call not yet established",
+      }
+    })
+    expect(methodTable).toHaveLength(methods.length)
+    expect(new Set(methodTable.map((row) => row.key)).size).toBe(methods.length)
     const missing = methods.filter((key) => {
-      const analysis = classification.entries.find((item) => `${item.file} ${item.method}` === key)
-      if (!analysis) return true
+      const row = methodTable.find((item) => item.key === key)
+      const analysis = row?.analysis
+      if (!row || !analysis) return true
       if (analysis.disposition === "exclude") {
         expect(analysis.models).toEqual([])
         expect(analysis.externalCalls).toEqual([])
         expect(analysis.unknownCount).toBe(0)
         return false
       }
-      if (analysis.disposition !== "test") return true
+      if (analysis.disposition !== "test" || !row.roles || !row.parameters || !row.expectedFixture) return true
       const entry = cases.find((candidate) => `${candidate.file} GET` === key)
       const extra = extraGetCases.find((candidate) => `${candidate.file} GET` === key)
       const client = clientGetCases.find((candidate) => `${candidate.file} GET` === key)
@@ -1122,7 +1447,8 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
         entry?.roles ??
         extra?.roles ??
         (client ? ["admin", "logist"] : undefined) ??
-        (["app/api/orders/[id]/route.ts PATCH", "app/api/payments/route.ts PATCH"].includes(key)
+        (["app/api/orders/[id]/route.ts PATCH", "app/api/payments/route.ts PATCH"].includes(key) ||
+        mutationCases.some((item) => `${item.file} ${item.method}` === key)
           ? ["admin", "logist"]
           : undefined)
       if (!roles) return true // No model-specific exemptions have been established yet.

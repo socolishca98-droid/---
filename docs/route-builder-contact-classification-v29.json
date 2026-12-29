@@ -3327,35 +3327,55 @@
     {
       "file": "app/api/orders/[id]/document-dispatch/route.ts",
       "method": "GET",
-      "models": ["Driver", "Order", "OrderNegotiation", "Organization", "Route", "Session", "User"],
+      "models": [
+        "AtiCache",
+        "Client",
+        "Driver",
+        "Order",
+        "OrderNegotiation",
+        "Organization",
+        "Route",
+        "Session",
+        "User"
+      ],
       "externalCalls": ["mail", "notification"],
-      "unknownCount": 131,
+      "unknownCount": 197,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (phone || \"\").replace",
-        "call target not proven: /[\\r\\n]/.test",
-        "call target not proven: ArrayBuffer",
-        "call target not proven: AuthSecretError",
-        "call target not proven: Boolean"
+        "call target not proven: /(^|\\s)0\\s*%|без\\s*ндс|не\\s*облага/.test",
+        "call target not proven: /(^|\\s)ндс(\\s|$)|с\\s*ндс/.test",
+        "call target not proven: /10\\s*%/.test",
+        "call target not proven: /20\\s*%/.test"
       ],
-      "modules": 7,
+      "modules": 10,
       "disposition": "test"
     },
     {
       "file": "app/api/orders/[id]/document-dispatch/route.ts",
       "method": "POST",
-      "models": ["Driver", "Order", "OrderNegotiation", "Organization", "Route", "Session", "User"],
+      "models": [
+        "AtiCache",
+        "Client",
+        "Driver",
+        "Order",
+        "OrderNegotiation",
+        "Organization",
+        "Route",
+        "Session",
+        "User"
+      ],
       "externalCalls": ["mail", "notification"],
-      "unknownCount": 131,
+      "unknownCount": 197,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (phone || \"\").replace",
-        "call target not proven: /[\\r\\n]/.test",
-        "call target not proven: ArrayBuffer",
-        "call target not proven: AuthSecretError",
-        "call target not proven: Boolean"
+        "call target not proven: /(^|\\s)0\\s*%|без\\s*ндс|не\\s*облага/.test",
+        "call target not proven: /(^|\\s)ндс(\\s|$)|с\\s*ндс/.test",
+        "call target not proven: /10\\s*%/.test",
+        "call target not proven: /20\\s*%/.test"
       ],
-      "modules": 7,
+      "modules": 10,
       "disposition": "test"
     },
     {
