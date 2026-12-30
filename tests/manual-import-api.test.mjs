@@ -132,3 +132,24 @@ test("missing storage is explained without leaking database diagnostics", async 
     model.findMany = old
   }
 })
+
+test("manual CSV may echo and store an explicitly submitted phone in a free-text field", async () => {
+  // Positive control: this is caller input, not proof of ATI provenance.
+  // It documents the open question rather than claiming the output is clean.
+  process.env.ROUTE_MANUAL_IMPORT = "1"
+  process.env.ROUTE_MANUAL_IMPORT_STORE = "1"
+  globalThis.__csvAuth.organizationId = "a"
+  const marker = "+79992287101"
+  const input = `откуда;куда;дата погрузки с;вес т;комментарий\nМосква;Рязань;2026-10-22;8;Телефон ${marker}`
+  try {
+    const response = await POST(req("POST", input))
+    assert.equal(response.status, 200)
+    assert.equal(response.body.accepted.length, 1)
+    assert.match(response.body.accepted[0].comment, /\+79992287101/)
+    assert.ok(state.some((row) => row.comment?.includes(marker) && row.payload.includes(marker)))
+    const loaded = await GET(req())
+    assert.ok(loaded.body.accepted.some((row) => row.comment?.includes(marker)))
+  } finally {
+    state.length = 0
+  }
+})
