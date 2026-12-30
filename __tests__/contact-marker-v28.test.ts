@@ -1001,6 +1001,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             new NextRequest("http://localhost/api/m/orders", { headers })
           )
         }
+        const measuredCacheReads: number[] = []
         async function measure(expected: string[]) {
           // Drain Prisma query events from fixture setup before starting the
           // measured API request; include events delivered just after it ends.
@@ -1009,6 +1010,7 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
             response = await request()
           await new Promise<void>((resolve) => setImmediate(resolve))
           const count = queries.slice(start).filter((query) => /\bSELECT\b[\s\S]*"AtiCache"/i.test(query)).length
+          measuredCacheReads.push(count)
           const text = await inspectResponse(response)
           if (entry.kind === "documents") {
             const payload = JSON.parse(text)
@@ -1100,6 +1102,9 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
           await db.atiCache.deleteMany({ where: { id: extraCacheId, organizationId } })
           fetchSpy.mockRestore()
           for (const spy of spies) spy.mockRestore()
+          console.info(
+            `Cache reads: ${entry.key} / ${side} ${entry.role}; 1 and 2 records: ${measuredCacheReads.join(", ")}`
+          )
         }
       }, 30000)
     }
