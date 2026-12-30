@@ -28,7 +28,8 @@ import type { CommercialOpportunity, CommercialReport } from "./commercial"
 import { parseAddress } from "./geo/address"
 import { extractPhones } from "../clients/normalize"
 import { hasExplicitHouse } from "./geo/house"
-import { serverFailureReason, variantsFromServer, type ServerVehiclePlan } from "./view"
+import { variantsFromServer, type ServerVehiclePlan } from "./view"
+import { emptyReasonHeadline } from "./empty-reasons"
 import { diagnosticRecord, isAvailabilityShadowEnabled } from "./availability-diagnostics"
 
 export interface ServerPlanOutcome {
@@ -582,11 +583,12 @@ export async function requestServerPlan(
   ).filter((variant) => (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id)))
 
   if (variants.length === 0) {
-    const reason = serverFailureReason(payload.perVehicle ?? [])
     return {
       variants: [],
       origin: "server",
-      note: `На сервере цепочка не собралась${reason ? ` (${reason})` : ""}. Проверьте согласованные грузы и ограничения.`,
+      note: payload.reasons
+        ? `На сервере цепочка не собралась. ${emptyReasonHeadline(payload.reasons)}`
+        : "На сервере цепочка не собралась. Проверьте согласованные грузы, даты и ограничения.",
       ...(commercial ? { commercial } : {}),
       ...(payload.reasons ? { reasons: payload.reasons } : {}),
     }

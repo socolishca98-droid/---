@@ -1,3 +1,4 @@
+import { decodeBoardName } from "@/lib/ati/board-name"
 // app/api/ati/loads/route.ts
 //
 // Список из кэша организации. GET не делает сбор: возвращает stale, когда
@@ -149,7 +150,11 @@ export async function GET(request: NextRequest) {
     try {
       const ati = await getActiveAtiToken(organizationId)
       if (ati.ok) {
-        sourceBoards = await fetchBoardInfo(ati.token, organizationId)
+        sourceBoards = (await fetchBoardInfo(ati.token, organizationId)).map((board) => ({
+          ...board,
+          // Display text only: React still renders it as text, never as HTML.
+          name: decodeBoardName(board.name),
+        }))
       }
     } catch {
       sourceBoards = []

@@ -1,6 +1,16 @@
 /** Explanations only: each observed excluded ID is counted at most once. */
 export type ExclusionKind =
-  "beforeAccounting" | "noContact" | "window" | "ttl" | "weight" | "volume" | "radius" | "body" | "other"
+  | "beforeAccounting"
+  | "noContact"
+  | "window"
+  | "ttl"
+  | "weight"
+  | "volume"
+  | "radius"
+  | "body"
+  | "price"
+  | "horizon"
+  | "other"
 export interface EmptyReasons {
   total: number
   counts: Record<ExclusionKind, number>
@@ -15,10 +25,14 @@ const empty = (): EmptyReasons["counts"] => ({
   volume: 0,
   radius: 0,
   body: 0,
+  price: 0,
+  horizon: 0,
   other: 0,
 })
 export function exclusionKind(text: string): ExclusionKind {
   const s = text.toLocaleLowerCase("ru")
+  if (/цен[аыуе]|ставк/.test(s)) return "price"
+  if (/лимит.*\sч(?:\s|:|$)|горизонт|лимит.*час/.test(s)) return "horizon"
   if (/контакт|телефон/.test(s)) return "noContact"
   if (/актуальност|срок хранения|ttl|ист[её]к|просроч/.test(s)) return "ttl"
   if (/окн|дата|время погруз|срок погруз/.test(s)) return "window"
@@ -56,6 +70,8 @@ export function formatEmptyReasons(reasons: EmptyReasons): string {
     volume: "объём",
     radius: "радиус",
     body: "кузов",
+    price: "нет подтверждённой ставки",
+    horizon: "срок маршрута",
     other: "другие причины",
   }
   const parts = (Object.keys(labels) as ExclusionKind[])
@@ -64,4 +80,39 @@ export function formatEmptyReasons(reasons: EmptyReasons): string {
   return reasons.total
     ? `Не показано ${reasons.total} грузов по учтённым причинам: ${parts.join(", ")}.${reasons.incomplete ? " Выборка неполная." : ""}`
     : `Учтённых исключений нет; причина отсутствия маршрута может быть в других ограничениях.${reasons.incomplete ? " Выборка неполная." : ""}`
+}
+
+/** Largest observed category, not a claim about exclusions outside this sample. */
+export function emptyReasonHeadline(reasons: EmptyReasons): string {
+  const actions: Record<ExclusionKind, string> = {
+    beforeAccounting: "Проверьте выбранные грузы и обновите поиск.",
+    noContact: "Проверьте контакты или снимите фильтр контактов.",
+    window: "Проверьте даты и окна погрузки.",
+    ttl: "Обновите биржу и проверьте актуальность грузов.",
+    weight: "Проверьте грузоподъёмность машины.",
+    volume: "Проверьте объём кузова.",
+    radius: "Проверьте радиус подачи машины.",
+    body: "Проверьте тип кузова машины и требования груза.",
+    price: "Согласуйте ставку с грузовладельцем.",
+    horizon: "Проверьте срок маршрута и даты погрузки.",
+    other: "Проверьте ограничения маршрута и выбранные грузы.",
+  }
+  const labels: Record<ExclusionKind, string> = {
+    beforeAccounting: "отсеяны до учёта",
+    noContact: "нет подтверждённого контакта",
+    window: "окно погрузки",
+    ttl: "актуальность",
+    weight: "масса",
+    volume: "объём",
+    radius: "радиус",
+    body: "тип кузова",
+    price: "нет подтверждённой ставки",
+    horizon: "срок маршрута",
+    other: "другие причины",
+  }
+  const keys = Object.keys(actions) as ExclusionKind[]
+  const max = Math.max(...keys.map((key) => reasons.counts[key] ?? 0))
+  if (max === 0) return "Причина по имеющимся данным не определена. Проверьте даты и ограничения маршрута."
+  const leaders = keys.filter((key) => (reasons.counts[key] ?? 0) === max)
+  return `Среди учтённых отказов чаще: ${leaders.map((key) => `${labels[key]} — ${max}`).join(", ")}. ${leaders.map((key) => actions[key]).join(" ")}${reasons.incomplete ? " Данные неполные, общая причина может отличаться." : ""}`
 }

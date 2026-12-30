@@ -1574,14 +1574,14 @@ databaseSuite("v28: real PostgreSQL contact marker fixture", () => {
     const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
     const methods = [
       ...inventory.matchAll(
-        /^\| `(app\/api\/[^`]+\/route\.ts)`\s*\|\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\|/gm
+        /^\| `(app\/api\/[^`]+\/route\.(?:ts|tsx|js|jsx))`\s*\|\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\|/gm
       ),
     ].map((match) => `${match[1]} ${match[2]}`)
     expect(methods.length).toBeGreaterThan(0)
     const routeFiles = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const file = path.join(dir, entry.name)
-        return entry.isDirectory() ? routeFiles(file) : entry.name === "route.ts" ? [file] : []
+        return entry.isDirectory() ? routeFiles(file) : /^route\.(?:ts|tsx|js|jsx)$/.test(entry.name) ? [file] : []
       })
     const actual = routeFiles("app/api").flatMap((file) => {
       const content = readFileSync(file, "utf8")
