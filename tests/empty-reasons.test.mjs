@@ -172,3 +172,27 @@ test("v31 board names decode quotes but not arbitrary HTML", async () => {
   assert.equal(decodeBoardName("Площадка &quot;Тест&quot; &#34;A&#x22;"), 'Площадка "Тест" "A"')
   assert.equal(decodeBoardName("&lt;script&gt; &amp;quot;"), "&lt;script&gt; &amp;quot;")
 })
+
+test("v31 client shows the dominant observed category for a no-plan response", async () => {
+  const { requestServerPlan } = await import("../lib/routing/client.ts")
+  const reasons = emptyReasons({
+    withoutContact: [],
+    skipped: [],
+    incomplete: true,
+    rejected: [
+      { orderId: "a", reason: "нужен кузов «рефрижератор»" },
+      { orderId: "b", reason: "нужен кузов «рефрижератор»" },
+      { orderId: "c", reason: "не влезает в лимит 168 ч: получилось 169 ч" },
+      { orderId: "d", reason: "не влезает в лимит 168 ч: получилось 170 ч" },
+      { orderId: "e", reason: "не влезает в лимит 168 ч: получилось 171 ч" },
+    ],
+  })
+  const result = await requestServerPlan(
+    { loads: [], vehicles: [], startCity: "Тест", startPoint: { lat: 55, lng: 38 }, maxHours: 168 },
+    async () => new Response(JSON.stringify({ ok: true, perVehicle: [], reasons }), { status: 200 })
+  )
+  assert.equal(result.variants.length, 0)
+  assert.match(result.note, /срок маршрута — 3/)
+  assert.match(result.note, /Данные неполные/)
+  assert.deepEqual(result.reasons, reasons)
+})

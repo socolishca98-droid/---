@@ -78,7 +78,7 @@ export function formatEmptyReasons(reasons: EmptyReasons): string {
     .filter((k) => reasons.counts[k] > 0)
     .map((k) => `${reasons.counts[k]} — ${labels[k]}`)
   return reasons.total
-    ? `Не показано ${reasons.total} грузов по учтённым причинам: ${parts.join(", ")}.${reasons.incomplete ? " Выборка неполная." : ""}`
+    ? `В расчёте учтены исключения для ${reasons.total} грузов: ${parts.join(", ")}.${reasons.incomplete ? " Выборка неполная." : ""}`
     : `Учтённых исключений нет; причина отсутствия маршрута может быть в других ограничениях.${reasons.incomplete ? " Выборка неполная." : ""}`
 }
 
