@@ -21,6 +21,8 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { routeOrdersOrderBy } from "@/lib/routes/service"
@@ -100,7 +102,6 @@ export async function GET(request: NextRequest) {
                   id: true,
                   name: true,
                   inn: true,
-                  phone: true,
                   email: true,
                   address: true,
                   paymentType: true,
@@ -125,6 +126,27 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
+    const linkedPhones = await linkedOrderClientPhones(
+      org.organizationId,
+      rows.flatMap((route) => route.orders)
+    )
+    const cacheIds = [
+      ...new Set(
+        rows.flatMap((route) => route.orders.flatMap((order) => (order.atiCacheId ? [order.atiCacheId] : [])))
+      ),
+    ]
+    const linkedCaches = cacheIds.length
+      ? await prisma.atiCache.findMany({
+          where: { organizationId: org.organizationId, id: { in: cacheIds } },
+          select: { id: true, organizationId: true, contactPhone: true },
+        })
+      : []
+    const caches = new Map(
+      linkedCaches
+        .filter((cache) => cache.organizationId === org.organizationId && cacheIds.includes(cache.id))
+        .map((cache) => [cache.id, cache])
+    )
+
     const now = new Date()
     const ledger = await loadLedgerForClassification(prisma, org.organizationId)
     const annotate = (order: HistoryOrder): HistoryOrder => ({
@@ -144,6 +166,7 @@ export async function GET(request: NextRequest) {
       .map((route) => {
         const orders = historyOrdersInOrder(route as unknown as HistoryRoute).map((order) => {
           const payment = orderPaymentState(annotate(order), now)
+          const client = (order as unknown as { client?: Record<string, unknown> | null }).client
           return {
             id: order.id,
             routeSequence: (order as { routeSequence?: number | null }).routeSequence ?? null,
@@ -155,8 +178,17 @@ export async function GET(request: NextRequest) {
             status: order.status,
             statusLabel: orderStatusLabel(order.status),
             clientName: order.clientName,
-            clientContact: order.clientContact,
-            client: (order as { client?: unknown }).client ?? null,
+            clientContact: baselineOrderContact(
+              order as HistoryOrder & { organizationId?: string | null; atiCacheId?: string | null },
+              {
+                organizationId: org.organizationId,
+                linkedCache: (order as HistoryOrder & { atiCacheId?: string | null }).atiCacheId
+                  ? caches.get((order as HistoryOrder & { atiCacheId: string }).atiCacheId)
+                  : null,
+              },
+              linkedPhones.get(order.id)
+            ),
+            client: client ? { ...client, phone: linkedPhones.get(order.id) ?? null } : null,
             price: (order as { price?: number | null }).price ?? null,
             agreedPrice: (order as { agreedPrice?: number | null }).agreedPrice ?? null,
             payment,

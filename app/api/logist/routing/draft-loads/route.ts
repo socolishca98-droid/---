@@ -3,6 +3,8 @@ import { z } from "zod"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization } from "@/lib/org"
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, historicalAtiContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 
 export const dynamic = "force-dynamic"
 function point(value: unknown): { lat: number; lng: number } | null {
@@ -69,6 +71,7 @@ export async function POST(request: NextRequest) {
         },
         select: {
           id: true,
+          organizationId: true,
           routeFrom: true,
           routeTo: true,
           weight: true,
@@ -80,10 +83,14 @@ export async function POST(request: NextRequest) {
           distance: true,
           clientName: true,
           clientContact: true,
+          client: { select: { organizationId: true, phone: true } },
+          source: true,
+          atiCacheId: true,
           updatedAt: true,
         },
       }),
     ])
+    const linkedCaches = await linkedOrderCaches(org.organizationId, orders)
     const loads = [
       ...caches.map((row) => {
         let raw: { fromPoint?: unknown; toPoint?: unknown; source?: unknown } = {}
@@ -107,7 +114,7 @@ export async function POST(request: NextRequest) {
           distanceKm: row.distance,
           firmName: row.firmName,
           firmUrl: null,
-          contactPhone: row.contactPhone,
+          contactPhone: historicalAtiContact(),
           scannedAt: row.scannedAt,
           loadingDate: row.loadingDate,
           status: row.status,
@@ -130,7 +137,14 @@ export async function POST(request: NextRequest) {
         distanceKm: row.distance,
         firmName: row.clientName,
         firmUrl: null,
-        contactPhone: row.clientContact,
+        contactPhone: baselineOrderContact(
+          row,
+          {
+            organizationId: org.organizationId,
+            linkedCache: row.atiCacheId ? linkedCaches.get(row.atiCacheId) : null,
+          },
+          linkedClientPhone(org.organizationId, row.client)
+        ),
         loadingDate: null,
         status: "new",
         isOwnOrder: true,

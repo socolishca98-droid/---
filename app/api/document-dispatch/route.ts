@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { hideHistoricalContactText } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { dispatchHistory, DISPATCH_KIND, DISPATCH_CANCEL_KIND } from "@/lib/documents/dispatch"
@@ -22,7 +24,15 @@ export async function GET(request: NextRequest) {
       id: string
       name: string | null
       completedAt: Date | null
-      orders: Array<{ id: string; clientName: string | null; routeFrom: string; routeTo: string; status: string }>
+      orders: Array<{
+        id: string
+        organizationId: string | null
+        atiCacheId: string | null
+        clientName: string | null
+        routeFrom: string
+        routeTo: string
+        status: string
+      }>
     }> = await prisma.route.findMany({
       where: scopedWhere(org.organizationId, { status: "completed" }),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -34,7 +44,15 @@ export async function GET(request: NextRequest) {
         completedAt: true,
         orders: {
           where: scopedWhere(org.organizationId),
-          select: { id: true, clientName: true, routeFrom: true, routeTo: true, status: true },
+          select: {
+            id: true,
+            organizationId: true,
+            atiCacheId: true,
+            clientName: true,
+            routeFrom: true,
+            routeTo: true,
+            status: true,
+          },
           orderBy: { createdAt: "asc" },
         },
       },
@@ -50,10 +68,23 @@ export async function GET(request: NextRequest) {
           orderBy: { createdAt: "desc" },
         })
       : []
-    const entries = dispatchHistory(rows)
+    const orders = page.flatMap((route) => route.orders)
+    const caches = await linkedOrderCaches(org.organizationId, orders)
+    const ordersById = new Map(orders.map((order) => [order.id, order]))
+    const entries = dispatchHistory(rows).map((entry) => {
+      const order = ordersById.get(entry.orderId)
+      return {
+        ...entry,
+        recipient: order ? hideHistoricalContactText(entry.recipient, org.organizationId, [order], caches) : null,
+      }
+    })
+    const publicRoutes = page.map((route) => ({
+      ...route,
+      orders: route.orders.map(({ organizationId: _organizationId, atiCacheId: _atiCacheId, ...order }) => order),
+    }))
     return NextResponse.json({
       success: true,
-      routes: page,
+      routes: publicRoutes,
       entries,
       hasMore: routes.length > LIMIT,
       limit: LIMIT,

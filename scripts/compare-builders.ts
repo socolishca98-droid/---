@@ -21,6 +21,7 @@ import { fuelPriceForRegion } from "@/lib/fleet/fuel-price"
 import { buildRouteVariants, type BuilderLoad, type BuilderVehicle } from "@/lib/logist-mobile/route-builder"
 import { baseFromSettings, cityKey, placeFromCity, type CityRow, type FleetSettingsRow } from "@/lib/routing/adapter"
 import { planForOrganisation } from "@/lib/routing/service"
+import { planLoadedAti } from "./route-script-selection"
 
 type Point = { lat: number; lng: number }
 
@@ -200,11 +201,14 @@ async function main() {
 
   console.log(`организация: ${orgId}`)
   console.log(`база: ${base.city}${base.region ? ` (${base.region})` : ""}, дизель ${fuelPrice} ₽/л`)
-  console.log(`пул ATI: ${atiRows.length} строк, из них с координатами ${oldLoads.length}` + (withoutPoints ? `, без координат ${withoutPoints}` : ""))
+  console.log(
+    `пул ATI: ${atiRows.length} строк, из них с координатами ${oldLoads.length}` +
+      (withoutPoints ? `, без координат ${withoutPoints}` : "")
+  )
   console.log(`машин: ${oldVehicles.length}\n`)
 
   // ── НОВЫЙ расчёт (серверный, тем же путём, что и API) ────────────────────
-  const fresh = await planForOrganisation({ organisationId: orgId, source: "ati", poolLimit: 120 })
+  const fresh = await planLoadedAti(atiRows, orgId, planForOrganisation)
   if (!fresh.readiness.ok || !fresh.plan) {
     console.log("новый сборщик: расчёт невозможен —", fresh.readiness.blockers.join("; "))
   }
@@ -275,7 +279,7 @@ async function main() {
           : "",
         `  цепочка: старый [${oldIds || "—"}] / новый [${newIds || "—"}]`,
         `  вывод: ${verdict}`,
-      ].join("\n"),
+      ].join("\n")
     )
   }
 
@@ -286,7 +290,7 @@ async function main() {
   if (overstated > 0) {
     console.log(
       `  ВАЖНО: у ${overstated} маршрутов старый сборщик показывает прибыль ВЫШЕ, чем есть: ` +
-        "работа машины (водитель, износ, ТО) не вычитается",
+        "работа машины (водитель, износ, ТО) не вычитается"
     )
   }
 
@@ -294,7 +298,7 @@ async function main() {
     const stats = fresh.plan.stats
     console.log(
       `\nновый: рассмотрено состояний ${stats.consideredStates}, отсечений ${stats.prunedStates}, ` +
-        `запросов расстояний ${stats.distanceCalls} (из кеша ${stats.distanceCacheHits}), ${fresh.summary.elapsedMs} мс`,
+        `запросов расстояний ${stats.distanceCalls} (из кеша ${stats.distanceCacheHits}), ${fresh.summary.elapsedMs} мс`
     )
   }
 }

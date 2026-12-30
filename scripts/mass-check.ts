@@ -30,6 +30,7 @@
 import { prisma } from "@/lib/prisma"
 import { settingsFromOrg, type FleetSettingsRow } from "@/lib/routing/adapter"
 import { planForOrganisation } from "@/lib/routing/service"
+import { selectedScriptIds } from "./route-script-selection"
 import type { RoutePlan, Settings } from "@/lib/routing/types"
 
 const argv = process.argv.slice(2)
@@ -122,12 +123,24 @@ function checkPlan(where: string, plan: RoutePlan, settings: Settings) {
 }
 
 /** Идентификаторы заказов, которые принадлежат организации (по её пулу). */
-async function ownOrderIds(organisationId: string): Promise<Set<string>> {
+async function ownOrderIds(organisationId: string): Promise<{ own: Set<string>; selectedIds: string[] }> {
   const [ati, orders] = await Promise.all([
-    prisma.atiCache.findMany({ where: { organizationId: organisationId }, select: { atiLoadId: true } }),
-    prisma.order.findMany({ where: { organizationId: organisationId }, select: { id: true } }),
+    prisma.atiCache.findMany({
+      where: { organizationId: organisationId },
+      select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true },
+    }),
+    prisma.order.findMany({
+      where: { organizationId: organisationId },
+      select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true },
+    }),
   ])
-  return new Set([...ati.map((row) => row.atiLoadId), ...orders.map((row) => row.id)])
+  return {
+    own: new Set([
+      ...ati.map((row: { atiLoadId: string }) => row.atiLoadId),
+      ...orders.map((row: { id: string }) => row.id),
+    ]),
+    selectedIds: selectedScriptIds(ati, orders),
+  }
 }
 
 async function main(): Promise<void> {
@@ -137,7 +150,9 @@ async function main(): Promise<void> {
     orderBy: { createdAt: "asc" },
   })
   console.log(`организаций в базе: ${organisations.length}`)
-  console.log(`сочетания: пул ${POOL_LIMITS.join("/")}, горизонт ${HORIZONS.join("/")} ч${quick ? " (быстрый режим)" : ""}\n`)
+  console.log(
+    `сочетания: пул ${POOL_LIMITS.join("/")}, горизонт ${HORIZONS.join("/")} ч${quick ? " (быстрый режим)" : ""}\n`
+  )
 
   const summary: Array<{
     organisation: string
@@ -157,21 +172,19 @@ async function main(): Promise<void> {
       where: { organizationId: organisation.id },
     })) as unknown as FleetSettingsRow | null
     const settings = settingsFromOrg(settingsRow)
-    const own = await ownOrderIds(organisation.id)
+    const { own, selectedIds } = await ownOrderIds(organisation.id)
 
     for (const poolLimit of POOL_LIMITS) {
       for (const horizonHours of HORIZONS) {
         const where = `${organisation.name.slice(0, 18)} / пул ${poolLimit} / ${horizonHours} ч`
-        const one = { organisationId: organisation.id, poolLimit, horizonHours, geocodeMissing: false }
+        const one = { organisationId: organisation.id, poolLimit, horizonHours, geocodeMissing: false, selectedIds }
         const started = Date.now()
         const result = await planForOrganisation(one)
         const elapsed = Date.now() - started
         const second = await planForOrganisation(one)
 
         if (!result.plan) {
-          console.log(
-            `${where}: плана нет — ${result.readiness.blockers[0] ?? "причина не записана"} (${elapsed} мс)`,
-          )
+          console.log(`${where}: плана нет — ${result.readiness.blockers[0] ?? "причина не записана"} (${elapsed} мс)`)
           failedBlocker(where, result.readiness.blockers)
           summary.push({
             organisation: organisation.name,
@@ -227,7 +240,7 @@ async function main(): Promise<void> {
             result.plan.perVehicle.map((item) => [
               item.vehicleId,
               item.recommended ? signature(item.recommended) : "нет",
-            ]),
+            ])
           )
           for (const item of second.plan.perVehicle) {
             const before = first.get(item.vehicleId) ?? "нет"
@@ -253,7 +266,7 @@ async function main(): Promise<void> {
         console.log(
           `${where}: машин ${result.plan.perVehicle.length}, с маршрутом ${withPlan} ` +
             `(сборных ${consolidated}), рекомендаций ${recommended}, нарушений ${invalid}, ` +
-            `${elapsed} мс, пул ${result.summary.ordersUsable}/${result.summary.ordersInPool}`,
+            `${elapsed} мс, пул ${result.summary.ordersUsable}/${result.summary.ordersInPool}`
         )
         summary.push({
           organisation: organisation.name,
@@ -273,13 +286,20 @@ async function main(): Promise<void> {
   // Отдельно: по каждой машине своей организации, на среднем пуле.
   const main = organisations[0]
   if (main) {
-    const base = await planForOrganisation({ organisationId: main.id, poolLimit: 120, geocodeMissing: false })
+    const { selectedIds } = await ownOrderIds(main.id)
+    const base = await planForOrganisation({
+      organisationId: main.id,
+      poolLimit: 120,
+      geocodeMissing: false,
+      selectedIds,
+    })
     const vehicles = base.plan?.perVehicle.map((item) => item.vehicleId) ?? []
     console.log(`\nпо машинам (${main.name.slice(0, 20)}): ${vehicles.length}`)
     for (const vehicleId of vehicles) {
       const where = `${vehicleId}`
       const one = await planForOrganisation({
         organisationId: main.id,
+        selectedIds,
         poolLimit: 120,
         vehicleId,
         geocodeMissing: false,
@@ -296,7 +316,7 @@ async function main(): Promise<void> {
       console.log(
         `  ${where}: ${plan.model === "consolidated" ? "сборная" : "последовательная"}, ` +
           `грузов ${plan.orderIds.length}, ${round(plan.economics.totalKm)} км, ` +
-          `календарь ${round(calendar)} ч, остаток ${round(plan.economics.netCommittedRub)} ₽`,
+          `календарь ${round(calendar)} ч, остаток ${round(plan.economics.netCommittedRub)} ₽`
       )
       const mainSettingsRow = (await prisma.fleetSettings.findFirst({
         where: { organizationId: main.id },

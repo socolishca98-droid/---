@@ -1,0 +1,319 @@
+# v29: что остаётся непроверенным
+
+Строгий учёт: все 229 API-методов и все 77 страниц остаются открытыми до проверки полного набора каналов, включая изменённые и созданные записи всех затронутых моделей, файлы, почту, уведомления и ролевой рендер. Классификация — консервативная верхняя оценка, исключений нет. По guard запуска `ac08c96` прошли 9 методов, но один POST был ошибочно зачтён без проверки масштабирования одного вызова; для оставшихся восьми guard пока не доказывает все перечисленные каналы. Отсутствие меток не доказано.
+
+## API-методы
+
+Общая причина каждой строки: отсутствует полный успешный сценарий с требуемыми ролями, 1/N и всеми каналами; у некоторых есть частичные проверки. Подробные наблюдения по запуску и исправлениям — в `route-builder-development-state.md` и `route-builder-regression-matrix.md`.
+
+- `PATCH app/api/admin/accounts/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/accounts/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/audit/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/dev/migrate/route.ts` — полная проверка не завершена.
+- `POST app/api/admin/dev/migrate/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/dev/route.ts` — полная проверка не завершена.
+- `POST app/api/admin/impersonate/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/journal/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/overview/route.ts` — полная проверка не завершена.
+- `GET app/api/admin/return/route.ts` — полная проверка не завершена.
+- `POST app/api/admin/return/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/cache/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/cities/points/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/cities/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/connection/check/route.ts` — полная проверка не завершена.
+- `DELETE app/api/ati/connection/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/connection/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/connection/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/cron/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/cron/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/debug-dump/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/debug/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/geo/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/import/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/loads/call/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/loads/call/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/loads/contacts/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/loads/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/loads/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/oauth/callback/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/oauth/start/route.ts` — полная проверка не завершена.
+- `DELETE app/api/ati/sandbox/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/sandbox/route.ts` — полная проверка не завершена.
+- `GET app/api/ati/scan-config/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/scan-config/route.ts` — полная проверка не завершена.
+- `POST app/api/ati/scan/route.ts` — полная проверка не завершена.
+- `POST app/api/auth/change-password/route.ts` — полная проверка не завершена.
+- `GET app/api/auth/csrf/route.ts` — полная проверка не завершена.
+- `POST app/api/auth/forgot-password/route.ts` — полная проверка не завершена.
+- `POST app/api/auth/login/route.ts` — полная проверка не завершена.
+- `POST app/api/auth/logout/route.ts` — полная проверка не завершена.
+- `GET app/api/auth/profile/route.ts` — полная проверка не завершена.
+- `PATCH app/api/auth/profile/route.ts` — полная проверка не завершена.
+- `POST app/api/auth/register/route.ts` — полная проверка не завершена.
+- `GET app/api/auth/reset-password/route.ts` — полная проверка не завершена.
+- `POST app/api/auth/reset-password/route.ts` — полная проверка не завершена.
+- `DELETE app/api/auth/session/route.ts` — полная проверка не завершена.
+- `GET app/api/auth/session/route.ts` — полная проверка не завершена.
+- `PATCH app/api/auth/users/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/auth/users/route.ts` — полная проверка не завершена.
+- `POST app/api/cargomart/scan/route.ts` — полная проверка не завершена.
+- `GET app/api/chat/route.ts` — полная проверка не завершена.
+- `PATCH app/api/chat/route.ts` — полная проверка не завершена.
+- `POST app/api/chat/route.ts` — полная проверка не завершена.
+- `DELETE app/api/clients/[clientId]/route.ts` — полная проверка не завершена.
+- `GET app/api/clients/[clientId]/route.ts` — полная проверка не завершена.
+- `PATCH app/api/clients/[clientId]/route.ts` — полная проверка не завершена.
+- `GET app/api/clients/export/route.ts` — полная проверка не завершена.
+- `POST app/api/clients/import/route.ts` — полная проверка не завершена.
+- `GET app/api/clients/import/template/route.ts` — полная проверка не завершена.
+- `GET app/api/clients/route.ts` — полная проверка не завершена.
+- `POST app/api/clients/route.ts` — полная проверка не завершена.
+- `GET app/api/dashboard/routes/route.ts` — полная проверка не завершена.
+- `GET app/api/dashboard/stats/route.ts` — полная проверка не завершена.
+- `GET app/api/docs/route.ts` — полная проверка не завершена.
+- `GET app/api/document-dispatch/route.ts` — полная проверка не завершена.
+- `GET app/api/drivers/[id]/active-order/route.ts` — полная проверка не завершена.
+- `POST app/api/drivers/[id]/location/route.ts` — полная проверка не завершена.
+- `DELETE app/api/drivers/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/drivers/[id]/route.ts` — полная проверка не завершена.
+- `PATCH app/api/drivers/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/drivers/locations/route.ts` — полная проверка не завершена.
+- `GET app/api/drivers/route.ts` — полная проверка не завершена.
+- `POST app/api/drivers/route.ts` — полная проверка не завершена.
+- `POST app/api/eta/forecast/[id]/actual/route.ts` — полная проверка не завершена.
+- `GET app/api/eta/forecast/route.ts` — полная проверка не завершена.
+- `POST app/api/eta/forecast/route.ts` — полная проверка не завершена.
+- `GET app/api/eta/metrics/route.ts` — полная проверка не завершена.
+- `DELETE app/api/expenses/[expenseId]/route.ts` — полная проверка не завершена.
+- `DELETE app/api/fleet/assign/route.ts` — полная проверка не завершена.
+- `POST app/api/fleet/assign/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/card/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/drivers/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/insights/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/load/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/settings/route.ts` — полная проверка не завершена.
+- `POST app/api/fleet/settings/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/stats/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/vehicle-expenses/route.ts` — полная проверка не завершена.
+- `PATCH app/api/fleet/vehicle-expenses/route.ts` — полная проверка не завершена.
+- `POST app/api/fleet/vehicle-expenses/route.ts` — полная проверка не завершена.
+- `GET app/api/fleet/vehicles/route.ts` — полная проверка не завершена.
+- `GET app/api/fuel/route.ts` — полная проверка не завершена.
+- `GET app/api/geo/nearby/route.ts` — полная проверка не завершена.
+- `POST app/api/geo/route-shape/route.ts` — полная проверка не завершена.
+- `GET app/api/health/route.ts` — полная проверка не завершена.
+- `GET app/api/lm/chat-threads/route.ts` — полная проверка не завершена.
+- `GET app/api/lm/map/route.ts` — полная проверка не завершена.
+- `POST app/api/logist-mobile/assistant/compare/route.ts` — полная проверка не завершена.
+- `GET app/api/logist/duty/route.ts` — полная проверка не завершена.
+- `POST app/api/logist/duty/route.ts` — полная проверка не завершена.
+- `POST app/api/logist/routing/draft-loads/route.ts` — полная проверка не завершена.
+- `DELETE app/api/logist/routing/draft/route.ts` — полная проверка не завершена.
+- `GET app/api/logist/routing/draft/route.ts` — полная проверка не завершена.
+- `PUT app/api/logist/routing/draft/route.ts` — полная проверка не завершена.
+- `DELETE app/api/logist/routing/manual-import/route.ts` — полная проверка не завершена.
+- `GET app/api/logist/routing/manual-import/route.ts` — полная проверка не завершена.
+- `POST app/api/logist/routing/manual-import/route.ts` — полная проверка не завершена.
+- `POST app/api/logist/routing/plan/route.ts` — полная проверка не завершена.
+- `POST app/api/logist/routing/recalculate/route.ts` — полная проверка не завершена.
+- `POST app/api/logist/routing/start-point/route.ts` — полная проверка не завершена.
+- `POST app/api/m/base-route/route.ts` — полная проверка не завершена.
+- `GET app/api/m/chat-unread/route.ts` — полная проверка не завершена.
+- `DELETE app/api/m/expenses/[expenseId]/route.ts` — полная проверка не завершена.
+- `GET app/api/m/expenses/route.ts` — полная проверка не завершена.
+- `POST app/api/m/expenses/route.ts` — полная проверка не завершена.
+- `POST app/api/m/location/route.ts` — полная проверка не завершена.
+- `POST app/api/m/login/route.ts` — полная проверка не завершена.
+- `GET app/api/m/maintenance/route.ts` — полная проверка не завершена.
+- `PATCH app/api/m/maintenance/route.ts` — полная проверка не завершена.
+- `POST app/api/m/maintenance/route.ts` — полная проверка не завершена.
+- `GET app/api/m/me/route.ts` — полная проверка не завершена.
+- `GET app/api/m/notifications/route.ts` — полная проверка не завершена.
+- `POST app/api/m/notifications/route.ts` — полная проверка не завершена.
+- `GET app/api/m/orders/[id]/route.ts` — полная проверка не завершена.
+- `PATCH app/api/m/orders/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/m/orders/route.ts` — полная проверка не завершена.
+- `DELETE app/api/m/photos/route.ts` — полная проверка не завершена.
+- `GET app/api/m/photos/route.ts` — полная проверка не завершена.
+- `POST app/api/m/route/accept-load/route.ts` — полная проверка не завершена.
+- `POST app/api/m/route/events/route.ts` — полная проверка не завершена.
+- `GET app/api/m/route/route.ts` — полная проверка не завершена.
+- `POST app/api/m/route/stage/route.ts` — полная проверка не завершена.
+- `DELETE app/api/m/shift/route.ts` — полная проверка не завершена.
+- `GET app/api/m/shift/route.ts` — полная проверка не завершена.
+- `PATCH app/api/m/shift/route.ts` — полная проверка не завершена.
+- `POST app/api/m/shift/route.ts` — полная проверка не завершена.
+- `POST app/api/m/sos/route.ts` — полная проверка не завершена.
+- `GET app/api/m/vehicle-expenses/route.ts` — полная проверка не завершена.
+- `POST app/api/m/vehicle-expenses/route.ts` — полная проверка не завершена.
+- `GET app/api/m/vehicle/route.ts` — полная проверка не завершена.
+- `POST app/api/m/vehicle/route.ts` — полная проверка не завершена.
+- `POST app/api/mail/settings/check/route.ts` — полная проверка не завершена.
+- `DELETE app/api/mail/settings/route.ts` — полная проверка не завершена.
+- `GET app/api/mail/settings/route.ts` — полная проверка не завершена.
+- `PUT app/api/mail/settings/route.ts` — полная проверка не завершена.
+- `GET app/api/maintenance/route.ts` — полная проверка не завершена.
+- `PATCH app/api/maintenance/route.ts` — полная проверка не завершена.
+- `POST app/api/maintenance/route.ts` — полная проверка не завершена.
+- `GET app/api/notifications/route.ts` — полная проверка не завершена.
+- `POST app/api/notifications/route.ts` — полная проверка не завершена.
+- `GET app/api/onboarding/route.ts` — полная проверка не завершена.
+- `POST app/api/onboarding/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/[id]/client/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/[id]/document-dispatch/[entryId]/cancel/route.ts` — полная проверка не завершена.
+- `GET app/api/orders/[id]/document-dispatch/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/[id]/document-dispatch/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/[id]/email/route.ts` — полная проверка не завершена.
+- `GET app/api/orders/[id]/manual-contact/route.ts` — полная проверка не завершена.
+- `PUT app/api/orders/[id]/manual-contact/route.ts` — полная проверка не завершена.
+- `GET app/api/orders/[id]/negotiation/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/[id]/negotiation/route.ts` — полная проверка не завершена.
+- `DELETE app/api/orders/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/orders/[id]/route.ts` — полная проверка не завершена.
+- `PATCH app/api/orders/[id]/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/from-cache/route.ts` — полная проверка не завершена.
+- `GET app/api/orders/geo-points/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/parse-screenshot/route.ts` — полная проверка не завершена.
+- `GET app/api/orders/route.ts` — полная проверка не завершена.
+- `POST app/api/orders/route.ts` — полная проверка не завершена.
+- `DELETE app/api/organization/invites/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/organization/invites/route.ts` — полная проверка не завершена.
+- `POST app/api/organization/invites/route.ts` — полная проверка не завершена.
+- `GET app/api/organization/route.ts` — полная проверка не завершена.
+- `GET app/api/payments/export/route.ts` — полная проверка не завершена.
+- `GET app/api/payments/ledger/route.ts` — полная проверка не завершена.
+- `POST app/api/payments/ledger/route.ts` — полная проверка не завершена.
+- `GET app/api/payments/route.ts` — полная проверка не завершена.
+- `PATCH app/api/payments/route.ts` — полная проверка не завершена.
+- `POST app/api/payments/route.ts` — полная проверка не завершена.
+- `POST app/api/photos/[photoId]/ocr/route.ts` — полная проверка не завершена.
+- `GET app/api/photos/file/route.ts` — полная проверка не завершена.
+- `GET app/api/photos/route.ts` — полная проверка не завершена.
+- `POST app/api/photos/route.ts` — полная проверка не завершена.
+- `POST app/api/photos/upload/route.ts` — полная проверка не завершена.
+- `POST app/api/pricing/quote/route.ts` — полная проверка не завершена.
+- `DELETE app/api/push/route.ts` — полная проверка не завершена.
+- `GET app/api/push/route.ts` — полная проверка не завершена.
+- `POST app/api/push/route.ts` — полная проверка не завершена.
+- `GET app/api/reports/export/route.ts` — полная проверка не завершена.
+- `GET app/api/reports/route.ts` — полная проверка не завершена.
+- `GET app/api/reports/shift-time/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/[routeId]/add-load/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/backhaul/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/[routeId]/complete/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/documents/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/events/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/expenses/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/[routeId]/expenses/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/history/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/map/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/[routeId]/rebuild/route.ts` — полная проверка не завершена.
+- `DELETE app/api/routes/[routeId]/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/route.ts` — полная проверка не завершена.
+- `PATCH app/api/routes/[routeId]/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/[routeId]/trip/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/calculate-eta/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/calculate-eta/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/estimate/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/history/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/optimizer/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/prepare/route.ts` — полная проверка не завершена.
+- `GET app/api/routes/route.ts` — полная проверка не завершена.
+- `POST app/api/routes/route.ts` — полная проверка не завершена.
+- `GET app/api/sidebar-counts/route.ts` — полная проверка не завершена.
+- `GET app/api/sos/route.ts` — полная проверка не завершена.
+- `PATCH app/api/sos/route.ts` — полная проверка не завершена.
+- `POST app/api/traffic/batch/route.ts` — полная проверка не завершена.
+- `GET app/api/traffic/info/route.ts` — полная проверка не завершена.
+- `GET app/api/vehicle-receipt/file/route.ts` — полная проверка не завершена.
+- `POST app/api/vehicle-receipt/recognize/route.ts` — полная проверка не завершена.
+- `POST app/api/vehicles/[id]/refuel/route.ts` — полная проверка не завершена.
+- `DELETE app/api/vehicles/[id]/route.ts` — полная проверка не завершена.
+- `GET app/api/vehicles/[id]/route.ts` — полная проверка не завершена.
+- `PATCH app/api/vehicles/[id]/route.ts` — полная проверка не завершена.
+- `POST app/api/vehicles/demo/route.ts` — полная проверка не завершена.
+- `GET app/api/vehicles/route.ts` — полная проверка не завершена.
+- `POST app/api/vehicles/route.ts` — полная проверка не завершена.
+
+## Страницы
+
+Общая причина каждой строки: отсутствует ролевой рендер с маркерами и проверкой побочных каналов.
+
+- `app/audit/page.tsx` — не проверена.
+- `app/chat/page.tsx` — не проверена.
+- `app/clients/page.tsx` — не проверена.
+- `app/dashboard/page.tsx` — не проверена.
+- `app/docs/page.tsx` — не проверена.
+- `app/driver/page.tsx` — не проверена.
+- `app/drivers/page.tsx` — не проверена.
+- `app/fleet/page.tsx` — не проверена.
+- `app/forgot-password/page.tsx` — не проверена.
+- `app/fuel/page.tsx` — не проверена.
+- `app/lm/audit/page.tsx` — не проверена.
+- `app/lm/chat/[driverId]/page.tsx` — не проверена.
+- `app/lm/chat/page.tsx` — не проверена.
+- `app/lm/clients/[id]/page.tsx` — не проверена.
+- `app/lm/clients/page.tsx` — не проверена.
+- `app/lm/documents/page.tsx` — не проверена.
+- `app/lm/drivers/[id]/page.tsx` — не проверена.
+- `app/lm/drivers/page.tsx` — не проверена.
+- `app/lm/duty/page.tsx` — не проверена.
+- `app/lm/fleet/[id]/page.tsx` — не проверена.
+- `app/lm/fleet/page.tsx` — не проверена.
+- `app/lm/fuel/page.tsx` — не проверена.
+- `app/lm/history/page.tsx` — не проверена.
+- `app/lm/map/page.tsx` — не проверена.
+- `app/lm/more/page.tsx` — не проверена.
+- `app/lm/notifications/page.tsx` — не проверена.
+- `app/lm/orders/[id]/doc/page.tsx` — не проверена.
+- `app/lm/orders/[id]/page.tsx` — не проверена.
+- `app/lm/orders/new/page.tsx` — не проверена.
+- `app/lm/orders/page.tsx` — не проверена.
+- `app/lm/organization/page.tsx` — не проверена.
+- `app/lm/page.tsx` — не проверена.
+- `app/lm/payments/page.tsx` — не проверена.
+- `app/lm/photos/page.tsx` — не проверена.
+- `app/lm/reports/page.tsx` — не проверена.
+- `app/lm/routes/[id]/page.tsx` — не проверена.
+- `app/lm/routes/assistant/page.tsx` — не проверена.
+- `app/lm/routes/manual/page.tsx` — не проверена.
+- `app/lm/routes/page.tsx` — не проверена.
+- `app/lm/search/page.tsx` — не проверена.
+- `app/lm/settings/page.tsx` — не проверена.
+- `app/lm/users/page.tsx` — не проверена.
+- `app/login/page.tsx` — не проверена.
+- `app/m/chat/page.tsx` — не проверена.
+- `app/m/login/page.tsx` — не проверена.
+- `app/m/maintenance/page.tsx` — не проверена.
+- `app/m/nearby/page.tsx` — не проверена.
+- `app/m/notifications/page.tsx` — не проверена.
+- `app/m/orders/[id]/page.tsx` — не проверена.
+- `app/m/orders/page.tsx` — не проверена.
+- `app/m/page.tsx` — не проверена.
+- `app/m/photo/page.tsx` — не проверена.
+- `app/m/profile/page.tsx` — не проверена.
+- `app/m/vehicle-expenses/page.tsx` — не проверена.
+- `app/m/vehicle/page.tsx` — не проверена.
+- `app/maintenance/page.tsx` — не проверена.
+- `app/orders/[id]/page.tsx` — не проверена.
+- `app/orders/page.tsx` — не проверена.
+- `app/organization/page.tsx` — не проверена.
+- `app/owner/dev/page.tsx` — не проверена.
+- `app/owner/journal/page.tsx` — не проверена.
+- `app/owner/open-account/page.tsx` — не проверена.
+- `app/owner/org/[id]/page.tsx` — не проверена.
+- `app/owner/page.tsx` — не проверена.
+- `app/page.tsx` — не проверена.
+- `app/payments/page.tsx` — не проверена.
+- `app/photos/page.tsx` — не проверена.
+- `app/print/route/[routeId]/page.tsx` — не проверена.
+- `app/privacy/page.tsx` — не проверена.
+- `app/register/page.tsx` — не проверена.
+- `app/reports/page.tsx` — не проверена.
+- `app/reports/time/page.tsx` — не проверена.
+- `app/reset-password/page.tsx` — не проверена.
+- `app/routes/page.tsx` — не проверена.
+- `app/settings/page.tsx` — не проверена.
+- `app/terms/page.tsx` — не проверена.
+- `app/users/page.tsx` — не проверена.

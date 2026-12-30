@@ -11,6 +11,9 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { notify } from "@/lib/notifications/create"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -43,6 +46,8 @@ const REMINDER_TYPE = "payment_overdue"
 
 const ORDER_SELECT = {
   id: true,
+  organizationId: true,
+  atiCacheId: true,
   clientId: true,
   clientName: true,
   clientContact: true,
@@ -67,7 +72,20 @@ const ORDER_SELECT = {
   client: { select: { id: true, name: true, inn: true } },
 } as const
 
-type OrderRow = Parameters<typeof buildPaymentRow>[0]
+type OrderRow = Parameters<typeof buildPaymentRow>[0] & { organizationId: string | null; atiCacheId: string | null }
+
+async function paymentOrderContacts(organizationId: string, orders: OrderRow[]) {
+  const caches = await linkedOrderCaches(organizationId, orders)
+  const phones = await linkedOrderClientPhones(organizationId, orders)
+  return orders.map((order) => ({
+    ...order,
+    clientContact: baselineOrderContact(
+      order,
+      { organizationId, linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null },
+      phones.get(order.id)
+    ),
+  }))
+}
 
 /**
  * Напоминания, уже отправленные по заказам.
@@ -146,13 +164,14 @@ export async function GET(request: NextRequest) {
       createdAt.lte = DATE_KEY_PATTERN.test((to ?? "").trim()) ? endOfLocalDay(toDate) : toDate
     }
 
-    const orders = (await prisma.order.findMany({
+    const rawOrders = (await prisma.order.findMany({
       where: scopedWhere(org.organizationId, {
         ...(Object.keys(createdAt).length > 0 ? { createdAt } : {}),
       }),
       select: ORDER_SELECT,
       orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
     })) as OrderRow[]
+    const orders = await paymentOrderContacts(org.organizationId, rawOrders)
 
     const now = new Date()
     const reminders = await loadReminders(org.organizationId)
@@ -357,13 +376,15 @@ export async function PATCH(request: NextRequest) {
       select: ORDER_SELECT,
     })
 
+    const [safeUpdated] = await paymentOrderContacts(org.organizationId, [updated as OrderRow])
+
     // Клиентская база: платёжные условия, которые логист только что ввёл,
     // дозаполняют карточку клиента — если её там нет (владелец: «любую
     // информацию об организации — в базу, если её там нет»). Сбой не роняет.
     let clientWarning: string | undefined
     if ("paymentType" in data || "vatType" in data || "deferredDays" in data) {
       try {
-        const row = updated as unknown as {
+        const row = safeUpdated as unknown as {
           clientId?: string | null
           clientName?: string | null
           clientContact?: string | null
@@ -389,7 +410,7 @@ export async function PATCH(request: NextRequest) {
     const ledger = await loadLedgerForClassification(prisma, org.organizationId)
     const now = new Date()
     const row = withPaymentLedger(
-      buildPaymentRow(updated as OrderRow, now, reminders.get(orderId)),
+      buildPaymentRow(safeUpdated, now, reminders.get(orderId)),
       ledger?.get(orderId) ?? null,
       now,
       ledger !== null
@@ -427,11 +448,12 @@ export async function POST(request: NextRequest) {
 
     const now = new Date()
 
-    const orders = (await prisma.order.findMany({
+    const rawOrders = (await prisma.order.findMany({
       where: scopedWhere(org.organizationId, orderId ? { id: orderId } : { isPaid: false }),
       select: ORDER_SELECT,
     })) as OrderRow[]
 
+    const orders = await paymentOrderContacts(org.organizationId, rawOrders)
     if (orderId && orders.length === 0) {
       return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }

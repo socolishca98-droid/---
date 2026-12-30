@@ -1,17 +1,15 @@
 // app/api/m/orders/route.ts
 
-import { NextRequest, NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
+import { NextRequest, NextResponse } from "next/server"
+import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { NOT_ARCHIVED } from "@/lib/archive/filters"
-import {
-  CLOSED_ORDER_STATUSES,
-  LEGACY_ORDER_STATUS_MAP,
-  ORDER_STATUSES,
-  type OrderStatus,
-} from "@/lib/orders/stages"
+import { CLOSED_ORDER_STATUSES, LEGACY_ORDER_STATUS_MAP, ORDER_STATUSES, type OrderStatus } from "@/lib/orders/stages"
 
 /**
  * Значения для фильтра: канонические статусы плюс прежние, которые в них
@@ -34,9 +32,7 @@ function statusesFor(canon: readonly OrderStatus[]): string[] {
  * (delivered / cancelled / rejected / expired) уходят в историю.
  */
 const ACTIVE_STATUSES = statusesFor(
-  ORDER_STATUSES.filter(
-    (status) => !(CLOSED_ORDER_STATUSES as readonly string[]).includes(status),
-  ),
+  ORDER_STATUSES.filter((status) => !(CLOSED_ORDER_STATUSES as readonly string[]).includes(status))
 )
 const HISTORY_STATUSES = statusesFor(CLOSED_ORDER_STATUSES)
 
@@ -51,8 +47,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url)
-    const status = searchParams.get('status') // 'active' | 'history'
-
+    const status = searchParams.get("status") // 'active' | 'history'
 
     const orders = await prisma.order.findMany({
       where: scopedWhere(org.organizationId, {
@@ -61,11 +56,11 @@ export async function GET(request: NextRequest) {
         // Канон этапов заказа (lib/orders/stages.ts): «в работе» — заказ уже в
         // рейсе (in_route/documents/assigned/control + их прежние значения).
         status: {
-          in: status === 'history' ? HISTORY_STATUSES : ACTIVE_STATUSES,
+          in: status === "history" ? HISTORY_STATUSES : ACTIVE_STATUSES,
         },
       }),
       orderBy: {
-        createdAt: status === 'history' ? 'desc' : 'asc',
+        createdAt: status === "history" ? "desc" : "asc",
       },
       take: 50,
     })
@@ -75,7 +70,7 @@ export async function GET(request: NextRequest) {
       where: scopedWhere(org.organizationId, {
         ...NOT_ARCHIVED,
         assignedDriverId: driverId,
-        status: { in: statusesFor(['delivered']) },
+        status: { in: statusesFor(["delivered"]) },
       }),
       _count: true,
       _sum: {
@@ -84,9 +79,25 @@ export async function GET(request: NextRequest) {
       },
     })
 
+    const linkedCaches = await linkedOrderCaches(org.organizationId, orders)
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
+    const publicOrders = orders.map((order) => ({
+      ...order,
+      requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+      aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
+      clientContact:
+        baselineOrderContact(
+          order,
+          {
+            organizationId: org.organizationId,
+            linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+          },
+          linkedPhones.get(order.id)
+        ) ?? "",
+    }))
     return NextResponse.json({
       success: true,
-      orders,
+      orders: publicOrders,
       stats: {
         completedOrders: stats._count || 0,
         totalEarnings: stats._sum.price || 0,
@@ -94,10 +105,7 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error: unknown) {
-    console.error('GET /api/m/orders error:', error)
-    return NextResponse.json(
-      { success: false, error: "Внутренняя ошибка сервера" },
-      { status: 500 }
-    )
+    console.error("GET /api/m/orders error:", error)
+    return NextResponse.json({ success: false, error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }

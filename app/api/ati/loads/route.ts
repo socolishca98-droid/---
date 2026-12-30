@@ -80,27 +80,9 @@ export async function GET(request: NextRequest) {
       organizationId,
     })
 
-    // Точки погрузки/выгрузки: лежат в rawJson груза — помощник берёт по ним
-    // грузы «по пути». Сам rawJson наружу не отдаём (он может быть большим).
-    const items = (result.items ?? []).map((row: any) => {
-      let fromPoint = null
-      let toPoint = null
-      // Откуда груз: общая биржа или площадка организации. Лежит в rawJson,
-      // чтобы не требовать миграции базы.
-      let source: "boards" | "exchange" = "boards"
-      if (typeof row.rawJson === "string" && row.rawJson.startsWith("{")) {
-        try {
-          const parsed = JSON.parse(row.rawJson)
-          fromPoint = parsed.fromPoint ?? null
-          toPoint = parsed.toPoint ?? null
-          if (parsed.source === "exchange") source = "exchange"
-        } catch {
-          // битый rawJson — просто без точек, это не ошибка экрана
-        }
-      }
-      const { rawJson: _rawJson, ...rest } = row
-      return { ...rest, fromPoint, toPoint, source }
-    })
+    // getAtiCache already validates points and removes rawJson. Re-parsing
+    // the public projection would erase both coordinates and the source.
+    const items = result.items ?? []
 
     // Цена: где её нет — считаем ориентир по аналогам ОДНИМ проходом по базе.
     //
@@ -264,6 +246,7 @@ export async function POST(request: NextRequest) {
     const result = await scanAtiLoads({
       ...(profile ? scanParamsForProfile(profile, "normal") : { mode: "normal", source: "both" }),
       token: ati.token,
+      connectionGeneration: ati.connectionId,
       organizationId,
       cityIds: effectiveCityIds,
     })
@@ -287,6 +270,9 @@ export async function POST(request: NextRequest) {
       refreshed: !partial,
       partial,
       errors,
+      coverageLimited: "coverageLimited" in result && result.coverageLimited === true,
+      completeness: "completeness" in result ? result.completeness : undefined,
+      funnel: "funnel" in result ? result.funnel : undefined,
       found: result.found ?? 0,
       updated: result.updated ?? 0,
       ...cache,

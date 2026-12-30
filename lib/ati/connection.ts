@@ -24,6 +24,7 @@
 //     создание грузов 500/сутки на контакт. Свои лимиты каждая организация
 //     расходует сама — чужие не занимаем.
 
+import { randomUUID } from "node:crypto"
 import { prisma } from "@/lib/prisma"
 import { scopedWhere } from "@/lib/org"
 import { decryptSecret, encryptSecret } from "@/lib/ati/secrets"
@@ -72,26 +73,23 @@ export async function getActiveAtiToken(organizationId: string): Promise<AtiToke
   if (connection.status === "invalid") return INVALID
 
   let token = decryptSecret(connection.tokenEncrypted)
+  let connectionId = connection.id
   if (!token) return INVALID
 
   // OAuth: access_token живёт 2 часа — обновляем заранее по refresh_token
-  const expiresSoon =
-    connection.expiresAt !== null &&
-    connection.expiresAt.getTime() - Date.now() < 5 * 60 * 1000
+  const expiresSoon = connection.expiresAt !== null && connection.expiresAt.getTime() - Date.now() < 5 * 60 * 1000
   if (connection.kind === "oauth" && expiresSoon) {
     const refreshed = await refreshOAuthToken(connection.id, organizationId)
     if (!refreshed.ok) return refreshed
     token = refreshed.token
+    connectionId = refreshed.connectionId
   }
 
-  return { ok: true, token, connectionId: connection.id }
+  return { ok: true, token, connectionId }
 }
 
 /** Обмен refresh_token на новую пару токенов. */
-async function refreshOAuthToken(
-  connectionId: string,
-  organizationId: string,
-): Promise<AtiTokenResult> {
+async function refreshOAuthToken(connectionId: string, organizationId: string): Promise<AtiTokenResult> {
   const connection = await prisma.atiConnection.findFirst({
     where: scopedWhere(organizationId, { id: connectionId }),
   })
@@ -125,16 +123,21 @@ async function refreshOAuthToken(
         }),
         signal: AbortSignal.timeout(10_000),
       },
-      organizationId,
+      organizationId
     )
     if (!response.ok) throw new Error(`ATI ответил ${response.status}`)
     const data: any = await response.json()
     if (!data?.access_token) throw new Error("ATI не вернул access_token")
 
+    // The refresh response does not establish unchanged board permissions.
+    // When board observations are enabled, force reapproval rather than let
+    // a refreshed credential inherit an unverified historical grant.
+    const nextGeneration = process.env.ATI_BOARDS_OBSERVATIONS === "1" ? randomUUID() : connectionId
     await prisma.atiConnection.update({
       // org-audit: ok — подключение загружено scopedWhere этой организации выше
       where: { id: connectionId, organizationId },
       data: {
+        id: nextGeneration,
         tokenEncrypted: encryptSecret(String(data.access_token)),
         refreshTokenEncrypted: data.refresh_token
           ? encryptSecret(String(data.refresh_token))
@@ -147,7 +150,7 @@ async function refreshOAuthToken(
         lastCheckAt: new Date(),
       },
     })
-    return { ok: true, token: String(data.access_token), connectionId }
+    return { ok: true, token: String(data.access_token), connectionId: nextGeneration }
   } catch (error: any) {
     await prisma.atiConnection.update({
       // org-audit: ok — подключение загружено scopedWhere этой организации выше
@@ -179,9 +182,7 @@ export async function saveManualToken(organizationId: string, token: string) {
   const clean = token.trim()
   if (!clean) throw new Error("Пустой токен")
   if (!isAsciiToken(clean)) {
-    throw new Error(
-      "Токен ATI.SU состоит из латиницы, цифр и знаков — похоже, скопирован не токен",
-    )
+    throw new Error("Токен ATI.SU состоит из латиницы, цифр и знаков — похоже, скопирован не токен")
   }
   const data = {
     tokenEncrypted: encryptSecret(clean),
@@ -198,8 +199,14 @@ export async function saveManualToken(organizationId: string, token: string) {
   })
   if (existing) {
     // org-audit: ok — существование подключения проверено scopedWhere выше
-    await prisma.atiConnection.update({ where: { id: existing.id, organizationId }, data })
-    return existing.id
+    // Rotate the opaque connection generation on explicit replacement only.
+    // OAuth refresh and verification keep the existing id.
+    const id = randomUUID()
+    await prisma.atiConnection.update({
+      where: { id: existing.id, organizationId },
+      data: { ...data, id, firmId: null, firmName: null, contactId: null },
+    })
+    return id
   }
   const created = await prisma.atiConnection.create({
     data: { ...data, organizationId },
@@ -232,7 +239,7 @@ export async function verifyConnection(organizationId: string) {
         signal: AbortSignal.timeout(10_000),
         cache: "no-store",
       },
-      organizationId,
+      organizationId
     )
     if (!response.ok) {
       const message = atiHttpError(response.status, "Проверка подключения")
@@ -251,6 +258,9 @@ export async function verifyConnection(organizationId: string) {
     await prisma.atiConnection.update({
       where: { id: connection.id, organizationId },
       data: {
+        // Account verification does not prove that board permissions stayed
+        // the same. Existing grants cannot silently survive this recheck.
+        ...(process.env.ATI_BOARDS_OBSERVATIONS === "1" ? { id: randomUUID() } : {}),
         status: "active",
         firmId,
         firmName,
@@ -337,7 +347,7 @@ export async function exchangeOAuthCode(organizationId: string, code: string, re
         }),
         signal: AbortSignal.timeout(10_000),
       },
-      organizationId,
+      organizationId
     )
     const data: any = await response.json().catch(() => ({}))
     if (!response.ok || !data?.access_token) {
@@ -362,7 +372,10 @@ export async function exchangeOAuthCode(organizationId: string, code: string, re
     })
     if (existing) {
       // org-audit: ok — существование подключения проверено scopedWhere выше
-      await prisma.atiConnection.update({ where: { id: existing.id, organizationId }, data: values })
+      await prisma.atiConnection.update({
+        where: { id: existing.id, organizationId },
+        data: { ...values, id: randomUUID() },
+      })
     } else {
       await prisma.atiConnection.create({ data: { ...values, organizationId } })
     }

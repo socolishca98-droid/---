@@ -61,6 +61,8 @@ export type ExchangeSearchResult = {
   rootCount: number
   pages: number
   requests: number
+  /** Budget ended on a non-empty page; completeness is unknown, not proven incomplete. */
+  pageLimitReached: boolean
   /** Часть страниц не удалось прочитать. */
   warnings?: string[]
   /** Признаки, которые сайт возвращает вместе с выдачей */
@@ -111,6 +113,7 @@ export async function searchExchange(
   let rootCount = 0
   let pages = 0
   let requests = 0
+  let pageLimitReached = false
   const warnings: string[] = []
   const flags: ExchangeSearchResult["flags"] = {}
 
@@ -213,8 +216,9 @@ export async function searchExchange(
     // items_per_page, поэтому «неполная страница» ещё не значит «конец»:
     // идём дальше, пока страница не окажется пустой.
     if (rows.length === 0) break
+    if (page === pageStart + maxPages - 1) pageLimitReached = true
     if (page < pageStart + maxPages - 1) await sleep(PAUSE_BETWEEN_PAGES_MS)
   }
 
-  return { loads, totalItems, rootCount, pages, requests, flags, warnings }
+  return { loads, totalItems, rootCount, pages, requests, flags, warnings, pageLimitReached }
 }

@@ -114,6 +114,73 @@ model AtiCity {
 /// Собственный аккаунт ATI.SU организации: токен (постоянный или OAuth),
 /// фирма и контакт. Токен хранится зашифрованным (AES-256-GCM, ключ из
 /// AUTH_SECRET) и наружу — ни в UI, ни в логи — никогда не отдаётся.
+/// Server-authored provenance for a *specific observation*, never backfilled
+/// from organizationId, scannedAt or legacy rawJson. Not an access grant.
+/// No relation to AtiConnection: that row's opaque id rotates on replacement,
+/// and revocation must not erase the historical observation.
+model ExternalLoadObservation {
+  id                   String   @id @default(cuid())
+  organizationId       String
+  cacheId              String
+  source               String
+  externalId           String
+  connectionGeneration String
+  accessScope          String
+  observedAt           DateTime
+  state                String
+  boardId              String?
+  routeFrom            String?
+  routeFromKey         String?
+  routeTo              String?
+  routeToKey           String?
+  fromLat              Float?
+  fromLng              Float?
+  toLat                Float?
+  toLng                Float?
+  distance             Int?
+  weight               Int?
+  volume               Float?
+  cargoType            String?
+  truckType            String?
+  price                Int?
+  priceStatus          String?
+  loadingDate          DateTime?
+  expiresAt            DateTime?
+  @@index([organizationId, connectionGeneration, accessScope, state, observedAt], map: "elo_scope_state_observed_idx")
+  @@index([organizationId, cacheId])
+  @@index([organizationId, connectionGeneration, accessScope, routeFromKey, observedAt], map: "elo_scope_route_observed_idx")
+}
+
+/// Server-provisioned grant. Creating it requires verification outside the API;
+/// a successful request or a token does not establish permission to store data.
+model AtiBoardsAccessScope {
+  id                   String   @id @default(cuid())
+  organizationId       String
+  connectionGeneration String
+  /// Verified server-side account/contact identity for this grant.
+  firmId               String
+  contactId            String
+  status               String
+  validUntil           DateTime
+  createdAt            DateTime @default(now())
+  @@index([organizationId, connectionGeneration, status, validUntil])
+}
+
+/// Explicitly entered by staff, independent of the legacy ambiguous phone.
+model ManualOrderContact {
+  id             String   @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderId        String
+  order          Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  phone          String
+  enteredById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([organizationId, orderId])
+  @@index([organizationId])
+}
+
 model AtiConnection {
   id            String   @id @default(cuid())
   /// Одно подключение на организацию
@@ -524,6 +591,7 @@ model Order {
   negotiationStatus String    @default("new")
   nextFollowUpAt    DateTime?
   negotiations      OrderNegotiation[]
+  manualContacts    ManualOrderContact[]
 
   // Догруз
   isAdditionalLoad  Boolean   @default(false)
@@ -1216,6 +1284,7 @@ model Organization {
   vehicleExpenses  VehicleExpense[]
   clients           Client[]
   orderNegotiations OrderNegotiation[]
+  manualOrderContacts ManualOrderContact[]
   routes            Route[]
   routeStages       RouteStage[]
   routeEvents       RouteEvent[]
@@ -1541,4 +1610,31 @@ model AssistantDraft {
   updatedAt      DateTime     @updatedAt
 
   @@unique([organizationId, userId])
+}
+
+/// Request-scoped or explicitly persisted independent direct-customer import.
+/// Deployment requires an approved migration; the feature is default-off.
+model ManualImportedLoad {
+  id             String   @id @default(cuid())
+  organizationId String
+  source         String   @default("manual_import")
+  loadId         String
+  externalId     String?
+  routeFrom      String
+  routeTo        String
+  loadingDate    DateTime
+  loadingEnd     DateTime?
+  weight         Float?
+  volume         Float?
+  truckType      String?
+  price          Int?
+  customer       String?
+  comment        String?
+  payload        String
+  importedAt     DateTime
+  expiresAt      DateTime
+  enteredById    String
+  @@unique([organizationId, externalId])
+  @@index([organizationId, loadId])
+  @@index([organizationId, expiresAt])
 }

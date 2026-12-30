@@ -18,6 +18,8 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, historicalAtiContact, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { CALL_OUTCOMES, callHistory, recordPriceCall, type CallOutcome } from "@/lib/pricing/service"
@@ -39,7 +41,24 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: "Нужен refId" }, { status: 400 })
   }
   const calls = await callHistory(org.organizationId, refKind, refId)
-  return NextResponse.json({ success: true, calls, outcomes: CALL_OUTCOMES })
+  // A historical number is exposed only if it matches the currently linked
+  // tenant Client. Never replace a historical number with a different one.
+  const order =
+    refKind === "order"
+      ? await prisma.order.findFirst({
+          where: scopedWhere(org.organizationId, { id: refId }),
+          select: { client: { select: { organizationId: true, phone: true } } },
+        })
+      : null
+  const phone = linkedClientPhone(org.organizationId, order?.client)
+  return NextResponse.json({
+    success: true,
+    calls: calls.map((call: { contactPhone: string | null }) => ({
+      ...call,
+      contactPhone: phone && call.contactPhone === phone ? phone : null,
+    })),
+    outcomes: CALL_OUTCOMES,
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -66,7 +85,7 @@ export async function POST(request: NextRequest) {
   if (!OUTCOMES.has(outcome)) {
     return NextResponse.json(
       { success: false, error: "Неизвестный исход звонка", outcomes: CALL_OUTCOMES },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -89,7 +108,7 @@ export async function POST(request: NextRequest) {
             ? "Подтверждённая стоимость должна быть суммой больше нуля"
             : "Укажите сумму, которую предложил перевозчик",
       },
-      { status: 400 },
+      { status: 400 }
     )
   }
 
@@ -108,16 +127,31 @@ export async function POST(request: NextRequest) {
       if (!cache) {
         return NextResponse.json({ success: false, error: "Груз не найден" }, { status: 404 })
       }
-      contactPhone = cache.contactPhone ?? null
+      contactPhone = historicalAtiContact()
     } else {
       const order = await prisma.order.findFirst({
         where: scopedWhere(org.organizationId, { id: orderId }),
-        select: { id: true, clientContact: true },
+        select: {
+          id: true,
+          organizationId: true,
+          source: true,
+          atiCacheId: true,
+          clientContact: true,
+          client: { select: { organizationId: true, phone: true } },
+        },
       })
       if (!order) {
         return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
       }
-      contactPhone = order.clientContact || null
+      const linkedCaches = await linkedOrderCaches(org.organizationId, [order])
+      contactPhone = baselineOrderContact(
+        order,
+        {
+          organizationId: org.organizationId,
+          linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+        },
+        linkedClientPhone(org.organizationId, order.client)
+      )
     }
 
     const saved = await recordPriceCall({

@@ -12,6 +12,7 @@
 // никогда не возвращается — здесь только статус и название фирмы.
 
 import { useCallback, useEffect, useState } from "react"
+import { notifyAtiConnectionChanged } from "@/lib/ati/connection-events"
 import { CheckCircle2, ExternalLink, Loader2, PlugZap, ShieldAlert, Trash2 } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -38,8 +39,14 @@ interface StatusResponse {
 }
 
 const STATUS_META: Record<string, { label: string; className: string }> = {
-  active: { label: "Подключено", className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
-  unverified: { label: "Токен сохранён — нужна проверка", className: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400" },
+  active: {
+    label: "Подключено",
+    className: "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  },
+  unverified: {
+    label: "Токен сохранён — нужна проверка",
+    className: "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  },
   invalid: { label: "Токен недействителен", className: "border-destructive/40 bg-destructive/10 text-destructive" },
 }
 
@@ -74,6 +81,7 @@ export function AtiConnectionCard() {
     const params = new URLSearchParams(window.location.search)
     const ati = params.get("ati")
     if (ati === "connected") {
+      notifyAtiConnectionChanged()
       setMessage({ kind: "ok", text: "ATI.SU подключён через OAuth — токен сохранён и активен" })
     } else if (ati?.startsWith("error")) {
       const reason = params.get("reason")
@@ -99,6 +107,7 @@ export function AtiConnectionCard() {
         setMessage({ kind: "error", text: data?.error || "Не удалось сохранить токен" })
         return
       }
+      notifyAtiConnectionChanged()
       setToken("")
       setMessage({ kind: "ok", text: "Токен сохранён. Нажмите «Проверить», чтобы подтвердить подключение." })
       await load()
@@ -144,6 +153,7 @@ export function AtiConnectionCard() {
       if (!response.ok || !data?.success) {
         setMessage({ kind: "error", text: data?.error || "Не удалось отключить" })
       } else {
+        notifyAtiConnectionChanged()
         setMessage({ kind: "ok", text: "ATI.SU отключён" })
       }
       await load()
@@ -153,7 +163,7 @@ export function AtiConnectionCard() {
   }
 
   const connection = status?.connection ?? null
-  const meta = connection ? STATUS_META[connection.status] ?? null : null
+  const meta = connection ? (STATUS_META[connection.status] ?? null) : null
 
   return (
     <Card className="border-border/50">
@@ -168,8 +178,8 @@ export function AtiConnectionCard() {
           )}
         </CardTitle>
         <CardDescription>
-          У каждой организации свой аккаунт ATI.SU: свой токен, свои площадки, подписки и лимиты
-          запросов. Поиск грузов и контакты фирм работают от имени вашей организации.
+          У каждой организации свой аккаунт ATI.SU: свой токен, свои площадки, подписки и лимиты запросов. Поиск грузов
+          и контакты фирм работают от имени вашей организации.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -200,8 +210,7 @@ export function AtiConnectionCard() {
             <div className="rounded-lg border border-border/50 bg-muted/20 p-3 text-sm">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>
-                  Фирма в ATI:{" "}
-                  <strong>{connection.firmName ?? "не определена (нажмите «Проверить»)"}</strong>
+                  Фирма в ATI: <strong>{connection.firmName ?? "не определена (нажмите «Проверить»)"}</strong>
                 </span>
                 <span className="text-muted-foreground">
                   Способ: {connection.kind === "oauth" ? "OAuth 2.0" : "постоянный токен"}
@@ -212,9 +221,7 @@ export function AtiConnectionCard() {
                   </span>
                 )}
               </div>
-              {connection.lastError && (
-                <p className="mt-2 text-destructive">{connection.lastError}</p>
-              )}
+              {connection.lastError && <p className="mt-2 text-destructive">{connection.lastError}</p>}
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={check} disabled={busy !== null}>
@@ -269,8 +276,8 @@ export function AtiConnectionCard() {
                   >
                     ATI.SU <ExternalLink className="h-3 w-3" />
                   </a>{" "}
-                  и подтвердите аккаунт (для юрлиц — оплатить любую лицензию или пополнить
-                  виртуальный счёт с расчётного счёта фирмы).
+                  и подтвердите аккаунт (для юрлиц — оплатить любую лицензию или пополнить виртуальный счёт с расчётного
+                  счёта фирмы).
                 </span>
               </li>
               <li className="flex gap-2">
@@ -285,16 +292,16 @@ export function AtiConnectionCard() {
                   >
                     «Мои токены» <ExternalLink className="h-3 w-3" />
                   </a>{" "}
-                  создайте постоянный токен по client_id нашего продукта (client_id выдаёт
-                  администратор системы) — или нажмите «Подключить через ATI.SU» ниже.
+                  создайте постоянный токен по client_id нашего продукта (client_id выдаёт администратор системы) — или
+                  нажмите «Подключить через ATI.SU» ниже.
                 </span>
               </li>
               <li className="flex gap-2">
                 <span className="font-semibold text-primary">3.</span>
                 <span>
-                  Вставьте токен ниже и сохраните, затем нажмите «Проверить». После этого
-                  «Поиск грузов» будет искать по вашим площадкам ATI, а лимиты запросов
-                  (10/сек, 500 созданных грузов в сутки) расходуются вашим аккаунтом.
+                  Вставьте токен ниже и сохраните, затем нажмите «Проверить». После этого «Поиск грузов» будет искать по
+                  вашим площадкам ATI, а лимиты запросов (10/сек, 500 созданных грузов в сутки) расходуются вашим
+                  аккаунтом.
                 </span>
               </li>
             </ol>

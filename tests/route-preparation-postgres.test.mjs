@@ -50,7 +50,7 @@ function tableDDL(model) {
 test(
   "Prisma/PostgreSQL: подготовка пакета атомарна, повторяема и не переписывает чужие данные",
   { skip: !url, timeout: 120000 },
-  async () => {
+  async (t) => {
     const parsed = new URL(url)
     assert.ok(["127.0.0.1", "localhost", "::1", "[::1]"].includes(parsed.hostname), "Only local PostgreSQL is allowed")
     const schema = `prepare_test_${randomBytes(8).toString("hex")}`
@@ -321,8 +321,9 @@ test(
             volume: load.volume,
             truckType: "тент",
             price: load.price,
-            priceStatus: "ESTIMATED",
-            expiresAt: new Date(Date.now() + 86400000),
+            priceStatus: "CONFIRMED",
+            // Explicit cache lifetime for this multi-day fixture; production TTL is unchanged.
+            expiresAt: new Date(Date.now() + 8 * 86400000),
           },
         })
       async function cookie(userId, role, kind, driverId) {
@@ -343,6 +344,87 @@ test(
           headers: { cookie: authCookie, ...(body ? { "content-type": "application/json" } : {}) },
           ...(body ? { body: JSON.stringify(body) } : {}),
         })
+      await t.test("оценочные ставки остаются unpriced и не входят в основной план", async () => {
+        await client.atiCache.updateMany({
+          where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
+          data: { priceStatus: "ESTIMATED" },
+        })
+        try {
+          const response = await planPost(
+            request("/api/logist/routing/plan", {
+              source: "ati",
+              selectedIds: loads.map((load) => load.id),
+              poolLimit: 3,
+              horizonHours: 180,
+              vehicleId: vehicle,
+              start: { city: "Ярославль", point: { lat: 57.626, lng: 39.884 } },
+              startRadiusKm: 100,
+              detourKm: 150,
+            })
+          )
+          const result = await response.json()
+          assert.equal(response.status, 200, JSON.stringify(result))
+          assert.equal(result.ok, true, JSON.stringify(result))
+          assert.equal(result.perVehicle.length, 1)
+          const entry = result.perVehicle[0]
+          assert.deepEqual(
+            entry.unpriced.map((item) => [item.orderId, item.status]).sort(),
+            loads.map((load) => [load.id, "ESTIMATED"]).sort()
+          )
+          const plans = [...entry.variants, ...(entry.recommended ? [entry.recommended] : [])]
+          for (const plan of plans) for (const load of loads) assert.ok(!plan.orderIds.includes(load.id))
+        } finally {
+          await client.atiCache.updateMany({
+            where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
+            data: { priceStatus: "CONFIRMED" },
+          })
+        }
+      })
+      await t.test("при 24-часовом TTL обратка не в плане и требует перепроверки", async () => {
+        await client.atiCache.updateMany({
+          where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
+          data: { expiresAt: new Date(Date.now() + 86400000) },
+        })
+        const previousFlag = process.env.ROUTE_LOGIST_ACTIONS
+        try {
+          process.env.ROUTE_LOGIST_ACTIONS = "1"
+          const response = await planPost(
+            request("/api/logist/routing/plan", {
+              source: "ati",
+              selectedIds: loads.map((load) => load.id),
+              poolLimit: 3,
+              horizonHours: 180,
+              vehicleId: vehicle,
+              start: { city: "Ярославль", point: { lat: 57.626, lng: 39.884 } },
+              startRadiusKm: 100,
+              detourKm: 150,
+            })
+          )
+          const result = await response.json()
+          assert.equal(response.status, 200, JSON.stringify(result))
+          assert.equal(result.ok, true, JSON.stringify(result))
+          const entry = result.perVehicle[0]
+          for (const plan of [...entry.variants, ...(entry.recommended ? [entry.recommended] : [])])
+            assert.ok(!plan.orderIds.includes("api-home"))
+          assert.ok(
+            entry.rejected.some((item) => item.orderId === "api-home" && item.reason),
+            JSON.stringify(entry.rejected)
+          )
+          const action = result.actions.find(
+            (item) => item.orderId === "api-home" && /Перепроверить груз перед погрузкой/.test(item.what)
+          )
+          assert.ok(action, JSON.stringify(result.actions))
+          assert.match(action.what, /срок актуальности/)
+          assert.equal(action.netIfDone, null)
+        } finally {
+          if (previousFlag === undefined) delete process.env.ROUTE_LOGIST_ACTIONS
+          else process.env.ROUTE_LOGIST_ACTIONS = previousFlag
+          await client.atiCache.updateMany({
+            where: { organizationId: org, id: { in: loads.map((load) => load.id) } },
+            data: { expiresAt: new Date(Date.now() + 8 * 86400000) },
+          })
+        }
+      })
       const proposedResponse = await planPost(
         request("/api/logist/routing/plan", {
           source: "ati",
@@ -364,7 +446,21 @@ test(
             entry.orderIds.includes("api-home") &&
             entry.capacity.some((leg) => leg.items.includes("api-nn") && leg.items.includes("api-kzn"))
         )
-      assert.ok(plan, JSON.stringify(proposed.perVehicle))
+      assert.ok(
+        plan,
+        JSON.stringify(
+          proposed.perVehicle.map((entry) => ({
+            variants: entry.variants.map((variant) => ({
+              model: variant.model,
+              orderIds: variant.orderIds,
+              capacity: variant.capacity,
+            })),
+            rejected: entry.rejected,
+            unpriced: entry.unpriced,
+            stats: entry.stats,
+          }))
+        )
+      )
 
       const items = loads.map((load) => ({
         source: "cache",

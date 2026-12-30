@@ -1,0 +1,3784 @@
+{
+  "basis": "2f8e6ee; per-file audit before formatting. Documents have NO PROOF; comment changes informational. Parenthesis normalization is structural only, not a universal semantic equivalence guarantee.",
+  "batch_15b1568": [
+    {
+      "file": ".github/workflows/real-env-verify.yml",
+      "status": "BLOCKED: byte-sensitive test"
+    },
+    {
+      "file": "__tests__/ati/harvester.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/ati-contact-click.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/driver-route.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/isolation/orders-process.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/isolation/route-estimate.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/route-prepare.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/routing-assistant.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/isolation/v20-reproduction.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/routing/service-price.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/routing/v20-economics-details.test.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/routing/v21-checkbox-request.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/schema-constraint-names.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/ati/connection/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/ati/cron/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/debug-dump/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/call/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/ati/loads/contacts/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/ati/loads/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/scan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/cargomart/scan/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/logist/routing/draft-loads/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/manual-import/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/logist/routing/plan/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/logist/routing/recalculate/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/orders/[id]/manual-contact/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/orders/[id]/negotiation/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/orders/from-cache/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/routes/[routeId]/backhaul/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/routes/[routeId]/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/history/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/routes/prepare/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/routes/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/orders/[id]/manual-contact.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/orders/[id]/page.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/organization/page.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/commercial-card.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 446,
+      "before": [
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " · "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " ·"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/commercial-contact.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 2430,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт: "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/economic-strategy.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 138,
+      "before": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/economics-details.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 681,
+      "before": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км, "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км,"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/empty-reasons.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/manual-import.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 1660,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём. "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём."],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/page.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 32100,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxText", " Только грузы с подтверждённым доступным контактом"],
+        ["/JsxText", null],
+        ["JsxClosingElement", null],
+        ["Identifier", "label"]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/rate-estimate.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/recalculation.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 1922,
+      "before": [
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxText", " "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
+      ]
+    },
+    {
+      "file": "components/organization/ati-connection-card.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 1905,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI: "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
+      ]
+    },
+    {
+      "file": "docs/route-builder-additive-fields.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-additive-fields.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-coverage-reproduction.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-development-state.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-fixture-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-labour-diagnostics.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-manual-import.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-readiness.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-real-env-runbook.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-regression-matrix.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-smoke-checklist.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v19-contact-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v19-differences.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v20-contact-audit.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-v20-differences.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v22-ci-audit.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-v22-format-audit.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-v23-ci-audit.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/ati-client.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/ati/boards-mapping.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/boards-observation.ts",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 3158,
+      "before": [
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null],
+        ["/TypeQuery", null]
+      ],
+      "after": [
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null]
+      ]
+    },
+    {
+      "file": "lib/ati/connection-events.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/connection.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/ati/contact-policy.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/ati/contacts.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/ati/coverage-planner.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/duty-scan.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/exchange-client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/cache-date.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/cargomart/persist.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/clients/order-contacts.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/import/orders-csv.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/logist-mobile/duty.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/logist-mobile/route-builder.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/adapter.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/api.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/availability-adapters.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/availability-diagnostics.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/builder.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/candidate-classifier.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/candidate-discovery.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/client.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/commercial-scenario.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/commercial-seed-budget.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/commercial-seed-prefix.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/commercial-sequential-seeds.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/commercial-shortlist.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/commercial.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/confirmed-prefix.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/contactable.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/distance.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/economic-strategy.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/economics.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/empty-reasons.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/fixed-prefix.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/index.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/insertion-beam.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/labour-advisory.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/load-availability.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/logist-actions.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/manual-import-pool.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/prefix-chronology.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/preliminary-availability.ts",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 293,
+      "before": [
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"],
+        ["/Identifier", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"]
+      ]
+    },
+    {
+      "file": "lib/routing/preliminary-pool.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/prepare-orders.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/rate-estimate.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/recalculate-handler.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/recalculate-operation.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/recalculate-prefix.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/selection-priority.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/service.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/shared-continuations.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/time.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/trusted-prefix.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/trusted-recalculation.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "lib/routing/types.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/validator.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/view.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/check-plan.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/check-routing.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/check-schema-constraint-names.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/compare-builders.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/mass-check.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/publish-real-env-comment.mjs",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 116,
+      "before": [
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
+      ]
+    },
+    {
+      "file": "scripts/real-env-baseline-tests.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-buildprod-probe.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-ci-mirror.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-fixed-clock.cjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-observation-v18.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-oldschema-http.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-oldschema-seed.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-oldschema.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-verify.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/route-script-selection.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/run-node-tests-offline.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/verify-format-only.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/app-links.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-cache-lifecycle-11.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/ati-contact-paths.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/ati-contact-provenance.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/ati-coverage-offline.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/ati-pagination-synthetic.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-abc-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-abc-13a1.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-abc-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-abc-economic-paths-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-abc-plan-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-adapters-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-api-projection-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-attachment-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-benchmark-13a.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-benchmark-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-boundaries-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-boundaries-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-conflicts-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-contract-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-coordinates-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-diagnostics-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-evidence-factors-final-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-evidence-relations-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-external-cases-13a1.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-external-cases-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-found-pool-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-input-guards.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-isolated-load-matrix-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-market-13a1.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-market-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-pipeline-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/availability-shadow-13b.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/boards-connection-generation.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/boards-observation-scanner.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/cache-date-tz-111.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/candidate-scope-api.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/cargomart-mock-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/commercial-opportunities.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/commercial-seed-budget.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/commercial-segments.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/confirmed-prefix.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/contact-card-react.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/discovery-abc-chain.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/economic-strategy.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/empty-reasons.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/fixed-prefix.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/fixtures/commercial-off-before-shortlist.json",
+      "status": "BLOCKED: byte-sensitive test"
+    },
+    {
+      "file": "tests/fixtures/labour-chronologies.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/route-plan-baseline-2f8e6ee-fixed.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/v3-no-start-before.json",
+      "status": "BLOCKED: byte-sensitive test"
+    },
+    {
+      "file": "tests/fixtures/v5-recalc-no-prices-before.json",
+      "status": "BLOCKED: byte-sensitive test"
+    },
+    {
+      "file": "tests/helpers/ts-resolver.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/labour-advisory.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/leg-recalc-handler.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/load-availability-abc.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/load-availability.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/logist-actions.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/manual-contact-react.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/manual-import-api.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/manual-import-pipeline.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/manual-import-react.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/manual-order-contact.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/node-suite-timeout.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/null-date-consumers-111.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/old-schema-feature-gates-v16.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/orders-csv.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/preliminary-mode-api.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/preliminary-mutation-api.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/preliminary-prepare-guards.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/preliminary-server-availability.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/preliminary-service-chain.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/preliminary-working-path.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/pricing-estimate.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/pricing-offline-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/rate-estimate.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/real-env-ci-mirror.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/real-env-comment.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/real-env-offline-guard.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/real-env-oldschema-v16.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/real-env-verify.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/real-env-workflow.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/recalculate-handler.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/recalculation-flags.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/recalculation-react.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/route-contact-client-v13.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/route-crew-postgres.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-default-flags-audit.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/route-load-date-regression.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/route-preparation-memory-v14.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/route-preparation-postgres.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/route-script-selection.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/routing-logic-integrity.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-pickup-gate.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/routing-server-time-regression.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/selected-ids-13a.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/selected-ids-collisions-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/source-collision-111.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/strategy-service.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/a7-trace-loader.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/economics-abc-fixture.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/node-typescript-offline-111.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/offline-network-guard.cjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/production-build-trace.cjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/route-script-execution.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/v3-start-fixtures.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/support/v5-recalc-fixture.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/tenant-routing-111.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/trusted-recalculation.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/v3-start-state.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/verify-format-only.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/workplace-contacts.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/workplace-react.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    }
+  ],
+  "batch_e604090": {
+    "workflow": "NO PROOF; real-env-workflow tests passed",
+    "tests/fixtures/commercial-off-before-shortlist.json": "PASS parsed JSON",
+    "tests/fixtures/v3-no-start-before.json": "PASS parsed JSON",
+    "tests/fixtures/v5-recalc-no-prices-before.json": "PASS parsed JSON",
+    "tests/trusted-recalculation.test.mjs": "PASS AST"
+  },
+  "batch_97f2b3e": [
+    {
+      "file": ".github/workflows/real-env-verify.yml",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/ati/harvester.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/ati-contact-click.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/driver-route.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/orders-process.test.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "__tests__/isolation/route-estimate.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/route-prepare.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/routing-assistant.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/v20-reproduction.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/routing/service-price.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/routing/v20-economics-details.test.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/routing/v21-checkbox-request.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/schema-constraint-names.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/connection/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/cron/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/debug-dump/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/call/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/contacts/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/scan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/cargomart/scan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/draft-loads/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/manual-import/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/plan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/recalculate/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/manual-contact/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/negotiation/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/from-cache/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/orders/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/[routeId]/backhaul/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/[routeId]/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/history/route.ts",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/api/routes/prepare/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/orders/[id]/manual-contact.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/orders/[id]/page.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/organization/page.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/commercial-card.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 446,
+      "before": [
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " · "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/ConditionalExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " ·"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/commercial-contact.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 2430,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт: "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Контакт:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/economic-strategy.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 138,
+      "before": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", "); работа машины"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/economics-details.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 681,
+      "before": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км, "],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["ConditionalExpression", null]
+      ],
+      "after": [
+        ["/PropertyAccessExpression", null],
+        ["/JsxExpression", null],
+        ["JsxText", " км,"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/empty-reasons.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/manual-import.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 1660,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём. "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "CSV UTF-8: откуда, куда, начало погрузки, вес или объём."],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/page.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 32100,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxText", " Только грузы с подтверждённым доступным контактом"],
+        ["/JsxText", null],
+        ["JsxClosingElement", null],
+        ["Identifier", "label"]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxSelfClosingElement", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
+      ]
+    },
+    {
+      "file": "app/lm/routes/assistant/rate-estimate.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/recalculation.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 1922,
+      "before": [
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxText", " "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["/JsxExpression", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "],
+        ["/StringLiteral", null],
+        ["/JsxExpression", null]
+      ]
+    },
+    {
+      "file": "components/organization/ati-connection-card.tsx",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 1905,
+      "before": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI:"],
+        ["/JsxText", null],
+        ["JsxExpression", null],
+        ["StringLiteral", " "]
+      ],
+      "after": [
+        ["/JsxAttributes", null],
+        ["/JsxOpeningElement", null],
+        ["JsxText", "Фирма в ATI: "],
+        ["/JsxText", null],
+        ["JsxElement", null],
+        ["JsxOpeningElement", null]
+      ]
+    },
+    {
+      "file": "docs/route-builder-additive-fields.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-additive-fields.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-coverage-reproduction.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-development-state.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-fixture-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-labour-diagnostics.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-manual-import.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-readiness.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-real-env-runbook.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-regression-matrix.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-smoke-checklist.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v19-contact-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v19-differences.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v20-contact-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v20-differences.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v22-ci-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v22-format-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v23-ci-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati-client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/boards-mapping.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/boards-observation.ts",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 3158,
+      "before": [
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null],
+        ["/TypeQuery", null]
+      ],
+      "after": [
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null]
+      ]
+    },
+    {
+      "file": "lib/ati/connection-events.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/connection.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/contact-policy.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/contacts.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/coverage-planner.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/duty-scan.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/exchange-client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/cache-date.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/cargomart/persist.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/clients/order-contacts.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/import/orders-csv.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/logist-mobile/duty.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/logist-mobile/route-builder.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/adapter.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/api.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/availability-adapters.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/availability-diagnostics.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/builder.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/candidate-classifier.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/candidate-discovery.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-scenario.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-seed-budget.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-seed-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-sequential-seeds.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-shortlist.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/confirmed-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/contactable.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/distance.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/economic-strategy.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/economics.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/empty-reasons.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/fixed-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/index.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/insertion-beam.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/labour-advisory.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/load-availability.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/logist-actions.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/manual-import-pool.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/prefix-chronology.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/preliminary-availability.ts",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 293,
+      "before": [
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"],
+        ["/Identifier", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"]
+      ]
+    },
+    {
+      "file": "lib/routing/preliminary-pool.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/prepare-orders.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/rate-estimate.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/recalculate-handler.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/recalculate-operation.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/recalculate-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/selection-priority.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/service.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/shared-continuations.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/time.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/trusted-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/trusted-recalculation.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/types.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/validator.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/view.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/check-plan.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/check-routing.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/check-schema-constraint-names.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/compare-builders.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/mass-check.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/publish-real-env-comment.mjs",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 116,
+      "before": [
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
+      ]
+    },
+    {
+      "file": "scripts/real-env-baseline-tests.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-buildprod-probe.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-ci-mirror.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-fixed-clock.cjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-observation-v18.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-oldschema-http.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-oldschema-seed.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-oldschema.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-verify.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/route-script-selection.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/run-node-tests-offline.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/verify-format-only.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/app-links.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-cache-lifecycle-11.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-contact-paths.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-contact-provenance.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-coverage-offline.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-pagination-synthetic.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-13a1.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-economic-paths-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-plan-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-adapters-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-api-projection-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-attachment-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-benchmark-13a.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-benchmark-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-boundaries-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-boundaries-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-conflicts-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-contract-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-coordinates-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-diagnostics-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-evidence-factors-final-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-evidence-relations-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-external-cases-13a1.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-external-cases-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-found-pool-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-input-guards.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-isolated-load-matrix-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-market-13a1.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-market-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-pipeline-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-shadow-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/boards-connection-generation.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/boards-observation-scanner.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/cache-date-tz-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/candidate-scope-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/cargomart-mock-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/commercial-opportunities.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/commercial-seed-budget.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/commercial-segments.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/confirmed-prefix.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/contact-card-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/discovery-abc-chain.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/economic-strategy.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/empty-reasons.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixed-prefix.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/commercial-off-before-shortlist.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/labour-chronologies.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/route-plan-baseline-2f8e6ee-fixed.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/v3-no-start-before.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/v5-recalc-no-prices-before.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/helpers/ts-resolver.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/labour-advisory.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/leg-recalc-handler.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/load-availability-abc.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/load-availability.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/logist-actions.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-contact-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-import-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-import-pipeline.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-import-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-order-contact.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/node-suite-timeout.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/null-date-consumers-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/old-schema-feature-gates-v16.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/orders-csv.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-mode-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-mutation-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-prepare-guards.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-server-availability.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-service-chain.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-working-path.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/pricing-estimate.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/pricing-offline-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/rate-estimate.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-ci-mirror.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-comment.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-offline-guard.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-oldschema-v16.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-verify.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-workflow.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/recalculate-handler.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/recalculation-flags.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/recalculation-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-contact-client-v13.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-crew-postgres.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-default-flags-audit.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-load-date-regression.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-preparation-memory-v14.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-preparation-postgres.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-script-selection.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-logic-integrity.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-pickup-gate.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-server-time-regression.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/selected-ids-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/selected-ids-collisions-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/source-collision-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/strategy-service.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/a7-trace-loader.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/economics-abc-fixture.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/node-typescript-offline-111.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/offline-network-guard.cjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/production-build-trace.cjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/route-script-execution.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/v3-start-fixtures.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/v5-recalc-fixture.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/tenant-routing-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/trusted-recalculation.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/v3-start-state.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/verify-format-only.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/workplace-contacts.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/workplace-react.test.mjs",
+      "status": "already formatted"
+    }
+  ],
+  "batch_v24_jsx": [
+    {
+      "file": ".github/workflows/real-env-verify.yml",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/ati/harvester.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/ati-contact-click.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/driver-route.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/orders-process.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/route-estimate.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/route-prepare.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/routing-assistant.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/isolation/v20-reproduction.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/routing/service-price.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/routing/v20-economics-details.test.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/routing/v21-checkbox-request.test.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "__tests__/schema-constraint-names.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/connection/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/cron/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/debug-dump/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/call/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/contacts/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/loads/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/ati/scan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/cargomart/scan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/draft-loads/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/manual-import/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/plan/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/logist/routing/recalculate/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/manual-contact/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/negotiation/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/[id]/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/from-cache/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/orders/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/[routeId]/backhaul/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/[routeId]/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/history/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/prepare/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/api/routes/route.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/orders/[id]/manual-contact.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/orders/[id]/page.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/organization/page.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/commercial-card.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/commercial-contact.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/economic-strategy.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/economics-details.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/empty-reasons.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/manual-import.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/page.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "app/lm/routes/assistant/rate-estimate.tsx",
+      "status": "already formatted"
+    },
+    {
+      "file": "app/lm/routes/assistant/recalculation.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "components/organization/ati-connection-card.tsx",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-additive-fields.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-additive-fields.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-coverage-reproduction.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-development-state.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-fixture-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-labour-diagnostics.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-manual-import.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-readiness.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-real-env-runbook.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-regression-matrix.md",
+      "status": "NO PROOF: document/workflow",
+      "commentDifference": false
+    },
+    {
+      "file": "docs/route-builder-smoke-checklist.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v19-contact-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v19-differences.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v20-contact-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v20-differences.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v22-ci-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v22-format-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v23-ci-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v23-contact-audit.md",
+      "status": "already formatted"
+    },
+    {
+      "file": "docs/route-builder-v23-format-proof.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati-client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/boards-mapping.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/boards-observation.ts",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 3158,
+      "before": [
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null],
+        ["/TypeQuery", null]
+      ],
+      "after": [
+        ["/StringKeyword", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["Identifier", "previous"],
+        ["/Identifier", null]
+      ]
+    },
+    {
+      "file": "lib/ati/connection-events.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/connection.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/contact-policy.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/contacts.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/coverage-planner.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/duty-scan.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/ati/exchange-client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/cache-date.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/cargomart/persist.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/clients/order-contacts.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/import/orders-csv.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/logist-mobile/duty.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/logist-mobile/route-builder.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/adapter.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/api.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/availability-adapters.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/availability-diagnostics.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/builder.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/candidate-classifier.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/candidate-discovery.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/client.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-scenario.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-seed-budget.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-seed-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-sequential-seeds.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial-shortlist.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/commercial.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/confirmed-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/contactable.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/distance.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/economic-strategy.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/economics.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/empty-reasons.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/fixed-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/index.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/insertion-beam.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/labour-advisory.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/load-availability.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/logist-actions.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/manual-import-pool.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/prefix-chronology.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/preliminary-availability.ts",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 293,
+      "before": [
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"],
+        ["/Identifier", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["IndexedAccessType", null],
+        ["ParenthesizedType", null],
+        ["TypeQuery", null],
+        ["FirstNode", null],
+        ["Identifier", "assessment"]
+      ]
+    },
+    {
+      "file": "lib/routing/preliminary-pool.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/prepare-orders.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/rate-estimate.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/recalculate-handler.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/recalculate-operation.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/recalculate-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/selection-priority.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/service.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/shared-continuations.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/time.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/trusted-prefix.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/trusted-recalculation.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/types.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/validator.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "lib/routing/view.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/check-plan.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/check-routing.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/check-schema-constraint-names.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/compare-builders.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/mass-check.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/publish-real-env-comment.mjs",
+      "status": "BLOCKED: structural difference",
+      "same": false,
+      "index": 116,
+      "before": [
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gmi"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
+      ],
+      "after": [
+        ["/Identifier", null],
+        ["/PropertyAccessExpression", null],
+        ["RegularExpressionLiteral", "/^\\|\\s*\\d+[a-z]?\\.[^|]*\\|\\s*FAIL\\s*\\|/gim"],
+        ["/RegularExpressionLiteral", null],
+        ["/CallExpression", null],
+        ["/SpreadElement", null]
+      ]
+    },
+    {
+      "file": "scripts/real-env-baseline-tests.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-buildprod-probe.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-ci-mirror.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-fixed-clock.cjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-observation-v18.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "scripts/real-env-oldschema-http.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-oldschema-seed.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-oldschema.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/real-env-verify.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/route-script-selection.ts",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/run-node-tests-offline.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "scripts/verify-format-only.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/app-links.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-cache-lifecycle-11.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-contact-paths.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-contact-provenance.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-coverage-offline.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/ati-pagination-synthetic.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-13a1.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-economic-paths-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-abc-plan-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-adapters-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-api-projection-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-attachment-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-benchmark-13a.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-benchmark-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-boundaries-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-boundaries-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-conflicts-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-contract-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-coordinates-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-diagnostics-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-evidence-factors-final-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-evidence-relations-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-external-cases-13a1.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-external-cases-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-found-pool-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-input-guards.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-isolated-load-matrix-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-market-13a1.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-market-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-pipeline-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/availability-shadow-13b.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/boards-connection-generation.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/boards-observation-scanner.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/cache-date-tz-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/candidate-scope-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/cargomart-mock-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/commercial-opportunities.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/commercial-seed-budget.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/commercial-segments.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/confirmed-prefix.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/contact-card-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/discovery-abc-chain.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/economic-strategy.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/empty-reasons.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixed-prefix.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/commercial-off-before-shortlist.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/labour-chronologies.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/route-plan-baseline-2f8e6ee-fixed.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/v3-no-start-before.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/fixtures/v5-recalc-no-prices-before.json",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/helpers/ts-resolver.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/labour-advisory.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/leg-recalc-handler.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/load-availability-abc.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/load-availability.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/logist-actions.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-contact-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-import-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-import-pipeline.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-import-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/manual-order-contact.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/node-suite-timeout.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/null-date-consumers-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/old-schema-feature-gates-v16.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/orders-csv.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-mode-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-mutation-api.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-prepare-guards.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-server-availability.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-service-chain.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/preliminary-working-path.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/pricing-estimate.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/pricing-offline-13a1.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/rate-estimate.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-ci-mirror.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-comment.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-offline-guard.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-oldschema-v16.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-verify.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/real-env-workflow.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/recalculate-handler.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/recalculation-flags.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/recalculation-react.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-contact-client-v13.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-crew-postgres.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-default-flags-audit.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-load-date-regression.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-preparation-memory-v14.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-preparation-postgres.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/route-script-selection.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-logic-integrity.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-pickup-gate.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/routing-server-time-regression.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/selected-ids-13a.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/selected-ids-collisions-13a1.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/source-collision-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/strategy-service.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/a7-trace-loader.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/economics-abc-fixture.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/node-typescript-offline-111.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/offline-network-guard.cjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/production-build-trace.cjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/route-script-execution.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/v3-start-fixtures.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/support/v5-recalc-fixture.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/tenant-routing-111.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/trusted-recalculation.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/v3-start-state.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/verify-format-only.test.mjs",
+      "status": "PASS: AST",
+      "commentDifference": false
+    },
+    {
+      "file": "tests/workplace-contacts.test.mjs",
+      "status": "already formatted"
+    },
+    {
+      "file": "tests/workplace-react.test.mjs",
+      "status": "already formatted"
+    }
+  ],
+  "batch_v24_known_manual": {
+    "note": "Structural comparison blocked these known transformations, reviewed manually in docs/route-builder-v23-format-audit.md; otherwise canonical AST equal.",
+    "files": [
+      "lib/ati/boards-observation.ts",
+      "lib/routing/preliminary-availability.ts",
+      "scripts/publish-real-env-comment.mjs"
+    ]
+  }
+}

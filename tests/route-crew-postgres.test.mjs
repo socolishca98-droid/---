@@ -45,21 +45,26 @@ test(
       await first.query("BEGIN")
       await second.query("BEGIN")
       await first.query(`INSERT INTO "Route" VALUES ('a','da','v','planned')`)
-      const competingVehicle = second.query(`INSERT INTO "Route" VALUES ('b','db','v','active')`)
-      await first.query("COMMIT")
-      await assert.rejects(
-        competingVehicle,
+      // Attach the assertion before COMMIT: the competing insert can reject
+      // before the next await and must not become an unhandled rejection.
+      const competingVehicle = assert.rejects(
+        second.query(`INSERT INTO "Route" VALUES ('b','db','v','active')`),
         (err) => err.code === "23505" && err.constraint === "Route_one_open_vehicle"
       )
+      await first.query("COMMIT")
+      await competingVehicle
       await second.query("ROLLBACK")
 
       // Same driver, different vehicles, and conflict on reassigning an existing route.
       await first.query("BEGIN")
       await second.query("BEGIN")
       await first.query(`INSERT INTO "Route" VALUES ('c','dc','vc','active')`)
-      const competingDriver = second.query(`INSERT INTO "Route" VALUES ('d','dc','vd','planned')`)
+      const competingDriver = assert.rejects(
+        second.query(`INSERT INTO "Route" VALUES ('d','dc','vd','planned')`),
+        (err) => err.code === "23505" && err.constraint === "Route_one_open_driver"
+      )
       await first.query("COMMIT")
-      await assert.rejects(competingDriver, (err) => err.code === "23505" && err.constraint === "Route_one_open_driver")
+      await competingDriver
       await second.query("ROLLBACK")
       await admin.query(`INSERT INTO "Route" VALUES ('e','de','ve','planned')`)
       await assert.rejects(

@@ -10,27 +10,41 @@
 //   3) смена статуса своего заказа доступна только водителю этого заказа и
 //      только в этап «Контроль» (PATCH /api/m/orders/[id]).
 //
-// Всё — через настоящие роуты с настоящими сессиями: единственная заглушка —
-// in-memory хранилище вместо Prisma (__tests__/__mocks__/prisma-memory.ts).
+// Всё — через роуты с тестовыми сессиями, in-memory Prisma и автономными
+// заглушками геокодеров; внешние сетевые запросы запрещены.
 //
 // Запуск: npm run test:isolation
 
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const geo = vi.hoisted(() => ({
+  addresses: vi.fn(async () => ({ coords: new Map(), sources: new Map() })),
+  route: vi.fn(async () => new Map()),
+}))
+vi.mock("@/lib/geo/geocode", async (original) => ({
+  ...(await original<typeof import("@/lib/geo/geocode")>()),
+  geocodeAddressesWithSource: geo.addresses,
+}))
+vi.mock("@/lib/routing/geo/route-geocoder", async (original) => ({
+  ...(await original<typeof import("@/lib/routing/geo/route-geocoder")>()),
+  geocodeRoutePlaces: geo.route,
+}))
+let forbiddenFetch: ReturnType<typeof vi.fn>
+afterEach(() => {
+  try {
+    expect(forbiddenFetch).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  routeContext,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as mobileRouteGet } from "@/app/api/m/route/route"
 import { GET as mobileNotificationsGet, POST as mobileNotificationsPost } from "@/app/api/m/notifications/route"
-import { PATCH as mobileOrderPatch } from "@/app/api/m/orders/[id]/route"
+import { GET as mobileOrderGet, PATCH as mobileOrderPatch } from "@/app/api/m/orders/[id]/route"
+import { GET as mobileOrdersGet } from "@/app/api/m/orders/route"
 import { POST as routesPost } from "@/app/api/routes/route"
 import { PATCH as routePatch } from "@/app/api/routes/[routeId]/route"
 
@@ -41,10 +55,7 @@ let cookieDriverA: string
 let cookieDriverB: string
 
 /** Точка рейса: заказ, привязанный к рейсу и водителю. */
-function seedPoint(
-  slug: string,
-  overrides: Record<string, unknown> = {},
-): string {
+function seedPoint(slug: string, overrides: Record<string, unknown> = {}): string {
   const id = cid(slug)
   memoryDb.insert("order", {
     id,
@@ -71,9 +82,7 @@ function seedPoint(
 
 /** Уведомления водителя А (как их видит мобильное приложение). */
 async function driverNotifications(cookie = cookieDriverA) {
-  const response = await mobileNotificationsGet(
-    makeRequest("GET", "/api/m/notifications", { cookie }),
-  )
+  const response = await mobileNotificationsGet(makeRequest("GET", "/api/m/notifications", { cookie }))
   const data = await jsonOf(response)
   return { response, data }
 }
@@ -83,6 +92,12 @@ function notificationsOf(userId: string) {
 }
 
 beforeEach(async () => {
+  geo.addresses.mockClear()
+  geo.route.mockClear()
+  forbiddenFetch = vi.fn(async () => {
+    throw new Error("external fetch is forbidden")
+  })
+  vi.stubGlobal("fetch", forbiddenFetch)
   world = seedWorld()
 
   // Заказы seedWorld сразу привязаны к рейсам — тесты сами решают, что в рейсе
@@ -116,9 +131,7 @@ describe("рейс водителя в мобильном приложении (
     expect(anonymous.status).toBe(401)
 
     // водительский роут читает только водительскую cookie
-    const staff = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieA }),
-    )
+    const staff = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieA }))
     expect(staff.status).toBe(401)
   })
 
@@ -133,9 +146,7 @@ describe("рейс водителя в мобильном приложении (
       price: 20000,
     })
 
-    const response = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }),
-    )
+    const response = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }))
     const data = await jsonOf(response)
 
     expect(response.status).toBe(200)
@@ -145,6 +156,9 @@ describe("рейс водителя в мобильном приложении (
     expect(data.route.completedCount).toBe(1)
     expect(data.route.totalDistance).toBe(1200)
     expect(data.route.totalPrice).toBe(65000)
+    // ETA resolves these fixture addresses through the offline client, never Photon.
+    expect(geo.addresses).toHaveBeenCalled()
+    expect(forbiddenFetch).not.toHaveBeenCalled()
     expect(data.route.vehiclePlate).toBe("А001АА77")
 
     // порядок объезда — по routeSequence, а не по времени создания
@@ -160,9 +174,7 @@ describe("рейс водителя в мобильном приложении (
   it("водитель Б не видит ни рейс, ни точки организации А", async () => {
     seedPoint("mobForeign1")
 
-    const response = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieDriverB }),
-    )
+    const response = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverB }))
     const data = await jsonOf(response)
 
     expect(response.status).toBe(200)
@@ -201,9 +213,7 @@ describe("рейс водителя в мобильном приложении (
       clientContact: "",
     })
 
-    const response = await mobileRouteGet(
-      makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }),
-    )
+    const response = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }))
     const data = await jsonOf(response)
 
     expect(data.proposedLoads).toHaveLength(1)
@@ -214,7 +224,7 @@ describe("рейс водителя в мобильном приложении (
 
 describe("уведомление водителю о назначенном рейсе", () => {
   it("при сборке рейса с водителем — уведомление в его учётной записи", async () => {
-    const orderId = seedPoint("assign1")
+    const orderId = seedPoint("assign1", { assignedDriverId: null, assignedVehicleId: null })
     const row = memoryDb.find("order", orderId)
     if (row) {
       row.routeId = null
@@ -225,7 +235,7 @@ describe("уведомление водителю о назначенном ре
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId], driverId: world.driverA, vehicleId: world.vehicleA },
-      }),
+      })
     )
     const data = await jsonOf(response)
 
@@ -243,7 +253,7 @@ describe("уведомление водителю о назначенном ре
   })
 
   it("рейс без водителя уведомлений не создаёт", async () => {
-    const orderId = seedPoint("assign2")
+    const orderId = seedPoint("assign2", { assignedDriverId: null, assignedVehicleId: null })
     const row = memoryDb.find("order", orderId)
     if (row) {
       row.routeId = null
@@ -254,7 +264,7 @@ describe("уведомление водителю о назначенном ре
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId] },
-      }),
+      })
     )
 
     expect(response.status).toBe(200)
@@ -273,7 +283,7 @@ describe("уведомление водителю о назначенном ре
       makeRequest("POST", "/api/routes", {
         cookie: cookieA,
         body: { orderIds: [orderId], driverId: world.driverB },
-      }),
+      })
     )
 
     expect(response.status).toBe(404)
@@ -296,7 +306,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: world.driverA },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(first.status).toBe(200)
 
@@ -310,7 +320,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: world.driverA },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(second.status).toBe(200)
     expect(notificationsOf(world.driverUserA)).toHaveLength(1)
@@ -345,7 +355,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: another, vehicleId: null },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(third.status).toBe(200)
     expect(notificationsOf(anotherUser)).toHaveLength(1)
@@ -376,7 +386,7 @@ describe("уведомление водителю о назначенном ре
         cookie: cookieA,
         body: { driverId: noAccountDriver, vehicleId: null },
       }),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
 
     expect(response.status).toBe(200)
@@ -437,7 +447,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "read", id: foreign },
-      }),
+      })
     )
     expect(memoryDb.find("notification", foreign)?.isRead).toBe(false)
 
@@ -446,7 +456,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "read", id: mine },
-      }),
+      })
     )
     expect(await jsonOf(marked)).toEqual({ success: true })
     expect(memoryDb.find("notification", mine)?.isRead).toBe(true)
@@ -456,7 +466,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "remove", id: foreign },
-      }),
+      })
     )
     expect(memoryDb.find("notification", foreign)).toBeTruthy()
 
@@ -466,7 +476,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "clear" },
-      }),
+      })
     )
     expect(notificationsOf(world.driverUserA)).toHaveLength(0)
     expect(memoryDb.find("notification", foreign)).toBeTruthy()
@@ -483,7 +493,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "readAll" },
-      }),
+      })
     )
 
     expect(notificationsOf(world.driverUserA).every((row) => row.isRead === true)).toBe(true)
@@ -498,7 +508,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "launch" },
-      }),
+      })
     )
     expect(unknown.status).toBe(400)
 
@@ -506,7 +516,7 @@ describe("уведомления водителя (GET/POST /api/m/notifications
       makeRequest("POST", "/api/m/notifications", {
         cookie: cookieDriverA,
         body: { action: "read" },
-      }),
+      })
     )
     expect(withoutId.status).toBe(400)
   })
@@ -518,7 +528,7 @@ describe("смена статуса своего заказа водителем
 
     const anonymous = await mobileOrderPatch(
       makeRequest("PATCH", `/api/m/orders/${orderId}`, { body: { status: "control" } }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(anonymous.status).toBe(401)
 
@@ -528,7 +538,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(staff.status).toBe(401)
   })
@@ -541,7 +551,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverB,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(foreign.status).toBe(404)
 
@@ -555,7 +565,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     expect(closed.status).toBe(400)
   })
@@ -568,7 +578,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "delivered" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const data = await jsonOf(response)
 
@@ -585,7 +595,7 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const data = await jsonOf(response)
 
@@ -611,12 +621,128 @@ describe("смена статуса своего заказа водителем
         cookie: cookieDriverA,
         body: { status: "control" },
       }),
-      routeContext({ id: orderId }),
+      routeContext({ id: orderId })
     )
     const repeatData = await jsonOf(repeat)
 
     expect(repeatData).toMatchObject({ success: true, status: "control", changed: false })
     expect(memoryDb.rows("orderNegotiation")).toHaveLength(1)
     expect(memoryDb.rows("routeEvent").filter((row) => row.orderId === orderId)).toHaveLength(1)
+  })
+})
+
+describe("v25: driver contact provenance", () => {
+  it("mobile route, order list and detail expose own contacts only", async () => {
+    const cacheIds = Array.from({ length: 4 }, (_, i) => cid(`v25-driver-cache-${i}`))
+    const ownClient = cid("v25-driver-client")
+    const foreignClient = cid("v25-driver-foreign-client")
+    for (const [i, id] of cacheIds.entries())
+      memoryDb.insert("atiCache", {
+        id,
+        organizationId: world.orgA,
+        atiLoadId: `v25-driver-ati-${i}`,
+        status: "new",
+        contactPhone: "+70000000333",
+      })
+    memoryDb.insert("client", {
+      id: ownClient,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "v25driverown",
+      phone: "+70000000111",
+    })
+    memoryDb.insert("client", {
+      id: foreignClient,
+      organizationId: world.orgB,
+      name: "Foreign",
+      nameKey: "v25driverforeign",
+      phone: "+70000000666",
+    })
+    const own = seedPoint("v25-driver-client-order", {
+      clientId: ownClient,
+      atiCacheId: cacheIds[0],
+      clientContact: "+70000000111",
+      archivedAt: null,
+    })
+    const ownCopiedCache = cid("v26-driver-client-copy-cache")
+    memoryDb.insert("atiCache", {
+      id: ownCopiedCache,
+      organizationId: world.orgA,
+      atiLoadId: "v26-driver-client-copy",
+      status: "new",
+      contactPhone: "+70000000333",
+    })
+    const ownCopied = seedPoint("v26-driver-client-copy", {
+      clientId: ownClient,
+      atiCacheId: ownCopiedCache,
+      clientContact: "+70000000333",
+      archivedAt: null,
+    })
+    const ownEmpty = seedPoint("v26-driver-client-empty", { clientId: ownClient, clientContact: "", archivedAt: null })
+    const manual = seedPoint("v25-driver-manual", { clientContact: "+70000000444", archivedAt: null })
+    const same = seedPoint("v25-driver-copy", {
+      atiCacheId: cacheIds[1],
+      clientContact: "+70000000333",
+      archivedAt: null,
+    })
+    const different = seedPoint("v25-driver-different", {
+      atiCacheId: cacheIds[2],
+      clientContact: "+70000000555",
+      archivedAt: null,
+    })
+    const foreign = seedPoint("v25-driver-foreign-client-order", {
+      clientId: foreignClient,
+      atiCacheId: cacheIds[3],
+      clientContact: "+70000000333",
+      archivedAt: null,
+    })
+    const foreignOrder = seedPoint("v25-driver-foreign-order", {
+      organizationId: world.orgB,
+      clientContact: "+70000000777",
+      archivedAt: null,
+    })
+    const cases = [
+      [own, "+70000000111"],
+      [ownCopied, ""],
+      [ownEmpty, ""],
+      [manual, "+70000000444"],
+      [same, ""],
+      [different, "+70000000555"],
+      [foreign, ""],
+    ] as const
+    const route = await mobileRouteGet(makeRequest("GET", "/api/m/route", { cookie: cookieDriverA }))
+    const list = await mobileOrdersGet(makeRequest("GET", "/api/m/orders", { cookie: cookieDriverA }))
+    expect(route.status).toBe(200)
+    expect(list.status).toBe(200)
+    const routeBody = await jsonOf(route)
+    const listBody = await jsonOf(list)
+    for (const [body, rows] of [
+      [routeBody, routeBody.route.points],
+      [listBody, listBody.orders],
+    ]) {
+      const byId = new Map(rows.map((row: any) => [row.id, row])) as Map<string, any>
+      for (const [id, value] of cases) expect(byId.get(id).clientContact ?? "").toBe(value)
+      expect(byId.has(foreignOrder)).toBe(false)
+      const json = JSON.stringify(body)
+      expect(json).not.toContain("+70000000333")
+      expect(json).not.toContain("+70000000666")
+      expect(json).not.toContain("+70000000777")
+    }
+    for (const [id, value] of cases) {
+      const response = await mobileOrderGet(
+        makeRequest("GET", `/api/m/orders/${id}`, { cookie: cookieDriverA }),
+        routeContext({ id })
+      )
+      expect(response.status).toBe(200)
+      const body = await jsonOf(response)
+      expect(body.order.clientContact ?? "").toBe(value)
+      expect(JSON.stringify(body)).not.toContain("+70000000333")
+      expect(JSON.stringify(body)).not.toContain("+70000000666")
+    }
+    const unavailable = await mobileOrderGet(
+      makeRequest("GET", `/api/m/orders/${foreignOrder}`, { cookie: cookieDriverA }),
+      routeContext({ id: foreignOrder })
+    )
+    expect(unavailable.status).toBe(404)
   })
 })

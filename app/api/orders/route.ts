@@ -8,6 +8,7 @@ import { NOT_ARCHIVED } from "@/lib/archive/filters"
 import { createOrderSchema, zodErrorResponse } from "@/lib/validators"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { clientNameKey } from "@/lib/clients/normalize"
+import { baselineOrderContact, hideHistoricalContactText, linkedClientPhone } from "@/lib/ati/contact-policy"
 
 import { captureRouteError } from "@/lib/sentry"
 export async function GET(request: NextRequest) {
@@ -49,16 +50,44 @@ export async function GET(request: NextRequest) {
         skip: offset,
         // Телефон клиента нужен кнопке «позвонить и согласовать груз»: без него
         // логист ищет контакт в другом экране. Это один join, данных мало.
-        include: { client: { select: { id: true, name: true, phone: true } } },
+        include: { client: { select: { id: true, name: true, phone: true, organizationId: true } } },
       }),
       prisma.order.count({ where: scopedWhere(org.organizationId, where) }),
     ])
 
-    // Приводим к плоской форме, которую уже ждут экраны: телефон клиента —
-    // отдельное поле, чтобы не разбирать вложенность в каждом месте.
+    // Compare linked cache contacts only inside the tenant; do not expose the cache row.
+    const cacheIds = [...new Set(orders.flatMap((order) => (order.atiCacheId ? [order.atiCacheId] : [])))]
+    const cacheRows = cacheIds.length
+      ? await prisma.atiCache.findMany({
+          where: { organizationId: org.organizationId, id: { in: cacheIds } },
+          select: { id: true, organizationId: true, contactPhone: true },
+        })
+      : []
+    const caches = new Map(
+      cacheRows
+        .filter((row) => row.organizationId === org.organizationId && cacheIds.includes(row.id))
+        .map((row) => [row.id, row])
+    )
+
+    // The order and Client are tenant-scoped independently, including forged relations.
     const flatOrders = orders.map((order) => {
       const { client, ...rest } = order
-      return { ...rest, clientPhone: client?.phone ?? null }
+      const clientPhone = linkedClientPhone(org.organizationId, client)
+      const foreignClient = !!order.clientId && (!client || client.organizationId !== org.organizationId)
+      const contact = foreignClient
+        ? null
+        : baselineOrderContact(
+            order,
+            { organizationId: org.organizationId, linkedCache: order.atiCacheId ? caches.get(order.atiCacheId) : null },
+            clientPhone
+          )
+      return {
+        ...rest,
+        clientContact: contact ?? "",
+        clientPhone: clientPhone ?? null,
+        requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], caches),
+        aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], caches),
+      }
     })
 
     return NextResponse.json({

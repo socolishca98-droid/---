@@ -31,10 +31,13 @@ import {
 import { POST as takeFromCachePost } from "@/app/api/orders/from-cache/route"
 import { GET as sandboxGet, DELETE as sandboxDelete } from "@/app/api/ati/sandbox/route"
 import { GET as negotiationGet, POST as negotiationPost } from "@/app/api/orders/[id]/negotiation/route"
-import { PATCH as orderPatch } from "@/app/api/orders/[id]/route"
+import { GET as orderGet, PATCH as orderPatch } from "@/app/api/orders/[id]/route"
 import { POST as selectOrderClient } from "@/app/api/orders/[id]/client/route"
-import { POST as ordersPost } from "@/app/api/orders/route"
-import { POST as routesPost } from "@/app/api/routes/route"
+import { GET as ordersGet, POST as ordersPost } from "@/app/api/orders/route"
+import { GET as routesGet, POST as routesPost } from "@/app/api/routes/route"
+import { GET as routeGet, PATCH as routePatch } from "@/app/api/routes/[routeId]/route"
+import { GET as routesHistoryGet } from "@/app/api/routes/history/route"
+import { POST as preparePost } from "@/app/api/routes/prepare/route"
 
 let world: World
 let cookieA: string
@@ -786,23 +789,59 @@ describe("сборка рейса (POST /api/routes)", () => {
   it("груз без заказа создаётся в рейсе и связывается со строкой базы", async () => {
     const cacheId = seedCacheRow("cache7")
 
+    // The assistant's two-stage workflow explicitly confirms a rate before
+    // attaching an independent order to a route.
+    const direct = await routesPost(
+      makeRequest("POST", "/api/routes", {
+        cookie: cookieA,
+        body: {
+          orders: [
+            {
+              atiCacheId: cacheId,
+              routeFrom: "Москва",
+              routeTo: "Казань",
+              distance: 800,
+              weight: 5000,
+              price: 45000,
+              cargo: "Стройматериалы",
+            },
+          ],
+        },
+      })
+    )
+    expect(direct.status).toBe(409)
+    expect((await jsonOf(direct)).code).toBe("confirmation_required")
+    const cached = rowOf("atiCache", cacheId)
+    const prepared = await preparePost(
+      makeRequest("POST", "/api/routes/prepare", {
+        cookie: cookieA,
+        body: {
+          items: [
+            {
+              source: "cache",
+              id: cacheId,
+              agreedPrice: 45000,
+              expectedCargo: {
+                routeFrom: "Москва",
+                routeTo: "Казань",
+                weight: 5000,
+                volume: 20,
+                truckType: null,
+                loadingDate: (cached.loadingDate as Date).toISOString(),
+              },
+            },
+          ],
+        },
+      })
+    )
+    expect(prepared.status).toBe(200)
+    const created = await jsonOf(prepared)
+    expect(created.orders).toHaveLength(1)
     const data = await jsonOf(
       await routesPost(
         makeRequest("POST", "/api/routes", {
           cookie: cookieA,
-          body: {
-            orders: [
-              {
-                atiCacheId: cacheId,
-                routeFrom: "Москва",
-                routeTo: "Казань",
-                distance: 800,
-                weight: 5000,
-                price: 45000,
-                cargo: "Стройматериалы",
-              },
-            ],
-          },
+          body: { orderIds: [created.orders[0].id] },
         })
       )
     )
@@ -1020,5 +1059,487 @@ describe("заказ заводит карточку клиента (POST /api/o
     const b = memoryDb.rows("client").filter((row) => row.organizationId === world.orgB)
     expect(a).toHaveLength(0)
     expect(b).toHaveLength(1)
+  })
+})
+
+describe("контакт связанного клиента в списке заказов", () => {
+  it("показывает своего клиента, не раскрывая ATI и чужого клиента", async () => {
+    const own = cid("ownclientphone"),
+      foreign = cid("foreignclientphone")
+    memoryDb.insert("client", {
+      id: own,
+      organizationId: world.orgA,
+      name: "Свой",
+      nameKey: "свой",
+      phone: "+70000000111",
+    })
+    memoryDb.insert("client", {
+      id: foreign,
+      organizationId: world.orgB,
+      name: "Чужой",
+      nameKey: "чужой",
+      phone: "+70000000222",
+    })
+    const cacheId = seedCacheRow("cachePhoneOnly", { contactPhone: "+70000000333" })
+    const ownOrder = seedOrder("ownphone", world.orgA, {
+      clientId: own,
+      routeId: world.routeA,
+      clientContact: "+70000000111",
+    })
+    const ownEmptyOrder = seedOrder("ownphone-empty", world.orgA, {
+      clientId: own,
+      routeId: world.routeA,
+      clientContact: "",
+    })
+    const cacheOrder = seedOrder("cachephone", world.orgA, {
+      clientId: null,
+      atiCacheId: cacheId,
+      source: "ATI",
+      routeId: world.routeA,
+    })
+    const foreignOrder = seedOrder("foreignphone", world.orgA, { clientId: foreign, routeId: world.routeA })
+    const response = await ordersGet(makeRequest("GET", "/api/orders", { cookie: cookieA }))
+    expect(response.status).toBe(200)
+    const body = await jsonOf(response)
+    const byId = new Map(body.orders.map((order: any) => [order.id, order])) as Map<string, any>
+    expect(byId.get(ownOrder).clientPhone).toBe("+70000000111")
+    expect(byId.get(cacheOrder).clientPhone).toBeNull()
+    expect(byId.get(foreignOrder).clientPhone).toBeNull()
+    expect(JSON.stringify(body)).not.toContain("+70000000222")
+    expect(JSON.stringify(body)).not.toContain("+70000000333")
+    for (const [id, expected] of [
+      [ownOrder, "+70000000111"],
+      [ownEmptyOrder, ""],
+      [cacheOrder, ""],
+      [foreignOrder, ""],
+    ] as const) {
+      const detail = await orderGet(makeRequest("GET", `/api/orders/${id}`, { cookie: cookieA }), routeContext({ id }))
+      const negotiation = await negotiationGet(
+        makeRequest("GET", `/api/orders/${id}/negotiation`, { cookie: cookieA }),
+        routeContext({ id })
+      )
+      expect(detail.status).toBe(200)
+      expect(negotiation.status).toBe(200)
+      expect((await jsonOf(detail)).order.clientContact).toBe(expected)
+      expect((await jsonOf(negotiation)).order.clientContact).toBe(expected)
+    }
+    const list = await routesGet(makeRequest("GET", "/api/routes?includeClosed=1", { cookie: cookieA }))
+    const detail = await routeGet(
+      makeRequest("GET", `/api/routes/${world.routeA}`, { cookie: cookieA }),
+      routeContext({ routeId: world.routeA })
+    )
+    const patch = await routePatch(
+      makeRequest("PATCH", `/api/routes/${world.routeA}`, { cookie: cookieA, body: { notes: "тест" } }),
+      routeContext({ routeId: world.routeA })
+    )
+    const history = await routesHistoryGet(makeRequest("GET", "/api/routes/history?days=0", { cookie: cookieA }))
+    for (const response of [list, detail, patch, history]) expect(response.status).toBe(200)
+    const listRoute = (await jsonOf(list)).routes.find((route: any) => route.id === world.routeA)
+    const historyRoute = (await jsonOf(history)).routes.find((route: any) => route.id === world.routeA)
+    const historyById = new Map(historyRoute.orders.map((order: any) => [order.id, order])) as Map<string, any>
+    expect(historyById.get(ownOrder).client.phone).toBe("+70000000111")
+    expect(historyById.get(foreignOrder).client.phone).toBeNull()
+    for (const [id, expected] of [
+      [ownOrder, "+70000000111"],
+      [ownEmptyOrder, ""],
+      [foreignOrder, ""],
+    ] as const) {
+      const fromCache = await takeFromCachePost(
+        makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId: id } })
+      )
+      expect(fromCache.status).toBe(200)
+      expect((await jsonOf(fromCache)).order.clientContact).toBe(expected)
+    }
+    for (const orders of [
+      listRoute.orders,
+      (await jsonOf(detail)).route.orders,
+      (await jsonOf(patch)).route.orders,
+      historyRoute.orders,
+    ]) {
+      const byId = new Map(orders.map((order: any) => [order.id, order])) as Map<string, any>
+      expect(byId.get(ownOrder).clientContact).toBe("+70000000111")
+      expect(byId.get(ownEmptyOrder).clientContact ?? "").toBe("")
+      expect(byId.get(cacheOrder).clientContact ?? "").toBe("")
+      expect(byId.get(foreignOrder).clientContact ?? "").toBe("")
+      expect(JSON.stringify(orders)).not.toContain("+70000000222")
+      expect(JSON.stringify(orders)).not.toContain("+70000000333")
+    }
+  })
+})
+
+describe("v21: сравнение номера заказа с tenant-scoped ATI-кэшем в GET /api/orders", () => {
+  it("показывает свой Client и свой номер, скрывает совпадение и чужую организацию", async () => {
+    const client = cid("v21-own-client")
+    memoryDb.insert("client", {
+      id: client,
+      organizationId: world.orgA,
+      name: "Свой",
+      nameKey: "v21",
+      phone: "+7 901 555-11-22",
+    })
+    const cache = seedCacheRow("v21-cache", { contactPhone: "+7 (900) 111-22-33" })
+    const ownClient = seedOrder("v21-client", world.orgA, {
+      clientId: client,
+      atiCacheId: cache,
+      clientContact: "+7 901 555-11-22",
+    })
+    const noCache = seedOrder("v21-manual", world.orgA, { clientContact: "+7 902 111-22-33" })
+    const copied = seedOrder("v21-copy", world.orgA, { atiCacheId: cache, clientContact: "8 900 111-22-33" })
+    const different = seedOrder("v21-different", world.orgA, { atiCacheId: cache, clientContact: "+7 903 111-22-33" })
+    const other = seedOrder("v21-other", world.orgB, { clientContact: "+7 904 111-22-33" })
+    const response = await ordersGet(makeRequest("GET", "/api/orders", { cookie: cookieA }))
+    expect(response.status).toBe(200)
+    const body = await jsonOf(response)
+    const byId = new Map(body.orders.map((row: any) => [row.id, row])) as Map<string, any>
+    expect(byId.get(ownClient).clientPhone).toBe("+7 901 555-11-22")
+    expect(byId.get(noCache).clientContact).toBe("+7 902 111-22-33")
+    expect(byId.get(copied).clientContact).toBe("")
+    expect(byId.get(different).clientContact).toBe("+7 903 111-22-33")
+    expect(byId.has(other)).toBe(false)
+    expect(JSON.stringify(body)).not.toContain("8 900 111-22-33")
+    expect(JSON.stringify(body)).not.toContain("+7 (900) 111-22-33")
+    expect(JSON.stringify(body)).not.toContain("+7 904 111-22-33")
+
+    for (const [id, expected] of [
+      [ownClient, "+7 901 555-11-22"],
+      [noCache, "+7 902 111-22-33"],
+      [copied, ""],
+      [different, "+7 903 111-22-33"],
+    ] as const) {
+      const detail = await orderGet(makeRequest("GET", `/api/orders/${id}`, { cookie: cookieA }), routeContext({ id }))
+      expect(detail.status).toBe(200)
+      const payload = await jsonOf(detail)
+      expect(payload.order.clientContact).toBe(expected)
+      expect(JSON.stringify(payload)).not.toContain("8 900 111-22-33")
+      expect(JSON.stringify(payload)).not.toContain("+7 (900) 111-22-33")
+    }
+    const foreign = await orderGet(
+      makeRequest("GET", `/api/orders/${other}`, { cookie: cookieA }),
+      routeContext({ id: other })
+    )
+    expect(foreign.status).toBe(404)
+    expect(JSON.stringify(await jsonOf(foreign))).not.toContain("+7 904 111-22-33")
+  })
+})
+
+describe("history contact provenance", () => {
+  it("returns own Client and independent Order, but never a cache copy or foreign data", async () => {
+    const cacheId = seedCacheRow("history-contact-cache", { contactPhone: "+70000000333" })
+    const clientId = cid("history-own-client")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "own",
+      phone: "+70000000111",
+    })
+    const ownClient = seedOrder("history-client", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      clientContact: "+70000000111",
+    })
+    const emptyClient = seedOrder("history-client-empty", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      clientContact: "",
+    })
+    const manual = seedOrder("history-manual", world.orgA, { routeId: world.routeA, clientContact: "+70000000444" })
+    const different = seedOrder("history-different", world.orgA, {
+      routeId: world.routeA,
+      atiCacheId: cacheId,
+      clientContact: "+70000000555",
+    })
+    const same = seedOrder("history-same", world.orgA, {
+      routeId: world.routeA,
+      atiCacheId: cacheId,
+      clientContact: "+7 (000) 000-03-33",
+    })
+    const foreign = seedOrder("history-foreign", world.orgB, { routeId: world.routeA, clientContact: "+70000000666" })
+    const response = await routesHistoryGet(makeRequest("GET", "/api/routes/history?days=0", { cookie: cookieA }))
+    expect(response.status).toBe(200)
+    const body = await jsonOf(response)
+    const route = body.routes.find((value: any) => value.id === world.routeA)
+    const byId = new Map(route.orders.map((value: any) => [value.id, value])) as Map<string, any>
+    expect(byId.get(ownClient).clientContact).toBe("+70000000111")
+    expect(byId.get(emptyClient).clientContact).toBe("")
+    expect(byId.get(manual).clientContact).toBe("+70000000444")
+    expect(byId.get(different).clientContact).toBe("+70000000555")
+    expect(byId.get(same).clientContact).toBeNull()
+    expect(byId.has(foreign)).toBe(false)
+    expect(JSON.stringify(body)).not.toContain("+70000000333")
+    expect(JSON.stringify(body)).not.toContain("+70000000666")
+  })
+})
+
+describe("from-cache existing order contact provenance", () => {
+  it("returns own independent contact and Client, redacts cache copies and foreign orders", async () => {
+    const cacheId = seedCacheRow("take-provenance-cache", { contactPhone: "+70000000333" })
+    const clientId = cid("take-own-client")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "own",
+      phone: "+70000000111",
+    })
+    const client = seedOrder("take-client", world.orgA, { clientId, clientContact: "+70000000111" })
+    const emptyClient = seedOrder("take-client-empty", world.orgA, { clientId, clientContact: "" })
+    const manual = seedOrder("take-manual", world.orgA, { clientContact: "+70000000444" })
+    const different = seedOrder("take-different", world.orgA, { atiCacheId: cacheId, clientContact: "+70000000555" })
+    const same = seedOrder("take-same", world.orgA, { atiCacheId: cacheId, clientContact: "+7 (000) 000-03-33" })
+    const foreign = seedOrder("take-foreign", world.orgB, { clientContact: "+70000000666" })
+    for (const [id, expected] of [
+      [client, "+70000000111"],
+      [emptyClient, ""],
+      [manual, "+70000000444"],
+      [different, "+70000000555"],
+      [same, ""],
+    ] as const) {
+      const response = await takeFromCachePost(
+        makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId: id } })
+      )
+      expect(response.status).toBe(200)
+      const body = await jsonOf(response)
+      expect(body.order.clientContact).toBe(expected)
+      expect(JSON.stringify(body)).not.toContain("+70000000333")
+      expect(JSON.stringify(body)).not.toContain("+70000000666")
+    }
+    const response = await takeFromCachePost(
+      makeRequest("POST", "/api/orders/from-cache", { cookie: cookieA, body: { cacheId: foreign } })
+    )
+    expect(response.status).toBe(404)
+  })
+})
+
+describe("v25: tenant-scoped contact comparison across route and order surfaces", () => {
+  it("route list, route detail and route PATCH return only permitted contacts", async () => {
+    const cacheIds = Array.from({ length: 4 }, (_, i) =>
+      seedCacheRow(`v25-route-cache-${i}`, { contactPhone: "+70000000333" })
+    )
+    const clientId = cid("v25-route-client")
+    const foreignClientId = cid("v25-route-client-b")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "v25own",
+      phone: "+70000000111",
+    })
+    memoryDb.insert("client", {
+      id: foreignClientId,
+      organizationId: world.orgB,
+      name: "Foreign",
+      nameKey: "v25foreign",
+      phone: "+70000000666",
+    })
+    const own = seedOrder("v25-client", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      atiCacheId: cacheIds[0],
+      clientContact: "+70000000111",
+    })
+    const ownCopied = seedOrder("v25-own-copy", world.orgA, {
+      routeId: world.routeA,
+      clientId,
+      atiCacheId: seedCacheRow("v25-own-copy-cache", { contactPhone: "+70000000333" }),
+      clientContact: "+70000000333",
+    })
+    const ownEmpty = seedOrder("v25-own-empty", world.orgA, { routeId: world.routeA, clientId, clientContact: "" })
+    const manual = seedOrder("v25-manual", world.orgA, { routeId: world.routeA, clientContact: "+70000000444" })
+    const same = seedOrder("v25-copy", world.orgA, {
+      routeId: world.routeA,
+      atiCacheId: cacheIds[1],
+      clientContact: "+70000000333",
+    })
+    const different = seedOrder("v25-distinct", world.orgA, {
+      routeId: world.routeA,
+      atiCacheId: cacheIds[2],
+      clientContact: "+70000000555",
+    })
+    const foreignClient = seedOrder("v25-client-foreign", world.orgA, {
+      routeId: world.routeA,
+      clientId: foreignClientId,
+      atiCacheId: cacheIds[3],
+      clientContact: "+70000000333",
+    })
+    const foreign = seedOrder("v25-order-foreign", world.orgB, { routeId: world.routeA, clientContact: "+70000000777" })
+    const responses = [
+      await routesGet(makeRequest("GET", "/api/routes?includeClosed=1", { cookie: cookieA })),
+      await routeGet(
+        makeRequest("GET", `/api/routes/${world.routeA}`, { cookie: cookieA }),
+        routeContext({ routeId: world.routeA })
+      ),
+      await routePatch(
+        makeRequest("PATCH", `/api/routes/${world.routeA}`, { cookie: cookieA, body: { notes: "v25" } }),
+        routeContext({ routeId: world.routeA })
+      ),
+    ]
+    for (const [index, response] of responses.entries()) {
+      expect(response.status).toBe(200)
+      const body = await jsonOf(response)
+      const route = index === 0 ? body.routes.find((value: any) => value.id === world.routeA) : body.route
+      const orders = new Map(route.orders.map((value: any) => [value.id, value])) as Map<string, any>
+      expect(orders.get(own).clientContact).toBe("+70000000111")
+      expect(orders.get(ownCopied).clientContact).toBe("")
+      expect(orders.get(ownEmpty).clientContact).toBe("")
+      expect(orders.get(manual).clientContact).toBe("+70000000444")
+      expect(orders.get(same).clientContact).toBe("")
+      expect(orders.get(different).clientContact).toBe("+70000000555")
+      expect(orders.get(foreignClient).clientContact).toBe("")
+      expect(orders.has(foreign)).toBe(false)
+      const json = JSON.stringify(body)
+      expect(json).not.toContain("+70000000333")
+      expect(json).not.toContain("+70000000666")
+      expect(json).not.toContain("+70000000777")
+    }
+  })
+
+  it("order PATCH and negotiation GET apply the same contact rule", async () => {
+    const cacheIds = Array.from({ length: 4 }, (_, i) =>
+      seedCacheRow(`v25-order-cache-${i}`, { contactPhone: "+70000000333" })
+    )
+    const clientId = cid("v25-order-client")
+    const foreignClientId = cid("v25-order-client-b")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "v25orderown",
+      phone: "+70000000111",
+    })
+    memoryDb.insert("client", {
+      id: foreignClientId,
+      organizationId: world.orgB,
+      name: "Foreign",
+      nameKey: "v25orderforeign",
+      phone: "+70000000666",
+    })
+    const cases = [
+      [
+        seedOrder("v25-p-client", world.orgA, { clientId, atiCacheId: cacheIds[0], clientContact: "+70000000111" }),
+        "+70000000111",
+      ],
+      [
+        seedOrder("v26-p-client-copy", world.orgA, {
+          clientId,
+          atiCacheId: seedCacheRow("v26-p-client-copy-cache", { contactPhone: "+70000000333" }),
+          clientContact: "+70000000333",
+        }),
+        "",
+      ],
+      [seedOrder("v26-p-client-empty", world.orgA, { clientId, clientContact: "" }), ""],
+      [seedOrder("v25-p-manual", world.orgA, { clientContact: "+70000000444" }), "+70000000444"],
+      [seedOrder("v25-p-copy", world.orgA, { atiCacheId: cacheIds[1], clientContact: "+70000000333" }), ""],
+      [
+        seedOrder("v25-p-distinct", world.orgA, { atiCacheId: cacheIds[2], clientContact: "+70000000555" }),
+        "+70000000555",
+      ],
+      [
+        seedOrder("v25-p-foreign-client", world.orgA, {
+          clientId: foreignClientId,
+          atiCacheId: cacheIds[3],
+          clientContact: "+70000000333",
+        }),
+        "",
+      ],
+    ] as const
+    for (const [id, expected] of cases) {
+      const responses = [
+        await orderPatch(
+          makeRequest("PATCH", `/api/orders/${id}`, { cookie: cookieA, body: { cargoType: "synthetic" } }),
+          routeContext({ id })
+        ),
+        await negotiationGet(
+          makeRequest("GET", `/api/orders/${id}/negotiation`, { cookie: cookieA }),
+          routeContext({ id })
+        ),
+      ]
+      for (const response of responses) {
+        expect(response.status).toBe(200)
+        const body = await jsonOf(response)
+        expect(body.order.clientContact).toBe(expected)
+        expect(JSON.stringify(body)).not.toContain("+70000000333")
+        expect(JSON.stringify(body)).not.toContain("+70000000666")
+      }
+    }
+    const foreign = seedOrder("v25-p-foreign", world.orgB, { clientContact: "+70000000777" })
+    const patch = await orderPatch(
+      makeRequest("PATCH", `/api/orders/${foreign}`, { cookie: cookieA, body: { cargoType: "synthetic" } }),
+      routeContext({ id: foreign })
+    )
+    const negotiation = await negotiationGet(
+      makeRequest("GET", `/api/orders/${foreign}/negotiation`, { cookie: cookieA }),
+      routeContext({ id: foreign })
+    )
+    expect(patch.status).toBe(404)
+    expect(negotiation.status).toBe(404)
+    expect(JSON.stringify(await jsonOf(patch))).not.toContain("+70000000777")
+    expect(JSON.stringify(await jsonOf(negotiation))).not.toContain("+70000000777")
+  })
+})
+
+describe("v25: sandbox contact provenance", () => {
+  it("returns the tenant Client and independent order without historical or foreign phones", async () => {
+    const cacheIds = Array.from({ length: 4 }, (_, i) =>
+      seedCacheRow(`v25-sandbox-cache-${i}`, { contactPhone: "+70000000333" })
+    )
+    const clientId = cid("v25-sandbox-client")
+    const foreignClientId = cid("v25-sandbox-client-b")
+    memoryDb.insert("client", {
+      id: clientId,
+      organizationId: world.orgA,
+      name: "Own",
+      nameKey: "v25sandboxown",
+      phone: "+70000000111",
+    })
+    memoryDb.insert("client", {
+      id: foreignClientId,
+      organizationId: world.orgB,
+      name: "Foreign",
+      nameKey: "v25sandboxforeign",
+      phone: "+70000000666",
+    })
+    const own = seedOrder("v25-s-client", world.orgA, {
+      clientId,
+      atiCacheId: cacheIds[0],
+      clientContact: "+70000000111",
+    })
+    const ownCopied = seedOrder("v26-s-own-copy", world.orgA, {
+      clientId,
+      atiCacheId: seedCacheRow("v26-s-client-copy-cache", { contactPhone: "+70000000333" }),
+      clientContact: "+70000000333",
+    })
+    const manual = seedOrder("v25-s-manual", world.orgA, { clientContact: "+70000000444" })
+    const same = seedOrder("v25-s-copy", world.orgA, { atiCacheId: cacheIds[1], clientContact: "+70000000333" })
+    const different = seedOrder("v25-s-different", world.orgA, {
+      atiCacheId: cacheIds[2],
+      clientContact: "+70000000555",
+    })
+    const alienClient = seedOrder("v25-s-alien-client", world.orgA, {
+      clientId: foreignClientId,
+      atiCacheId: cacheIds[3],
+      clientContact: "+70000000333",
+    })
+    const alienOrder = seedOrder("v25-s-alien-order", world.orgB, { clientContact: "+70000000777" })
+    const response = await sandboxGet(makeRequest("GET", "/api/ati/sandbox", { cookie: cookieA }))
+    expect(response.status).toBe(200)
+    const body = await jsonOf(response)
+    const byId = new Map(body.map((row: any) => [row.id, row])) as Map<string, any>
+    for (const [id, expected] of [
+      [own, "+70000000111"],
+      [ownCopied, ""],
+      [manual, "+70000000444"],
+      [same, ""],
+      [different, "+70000000555"],
+      [alienClient, ""],
+    ] as const) {
+      expect(byId.get(id).phone).toBe(expected)
+      expect(byId.get(id).clientPhone).toBe(expected)
+    }
+    expect(byId.has(alienOrder)).toBe(false)
+    const json = JSON.stringify(body)
+    expect(json).not.toContain("+70000000333")
+    expect(json).not.toContain("+70000000666")
+    expect(json).not.toContain("+70000000777")
   })
 })

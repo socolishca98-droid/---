@@ -15,6 +15,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
+import { notifyAtiConnectionChanged } from "@/lib/ati/connection-events"
 import Link from "next/link"
 import { toast } from "sonner"
 import {
@@ -274,6 +275,7 @@ export default function MobileOrganizationPage() {
         toast.error(data?.error || "Не удалось сохранить токен")
         return
       }
+      notifyAtiConnectionChanged()
       toast.success("Токен сохранён")
       setToken("")
       await reloadAti()
@@ -409,6 +411,7 @@ export default function MobileOrganizationPage() {
         toast.error(data?.error || "Не удалось отключить")
         return
       }
+      notifyAtiConnectionChanged()
       toast.success("ATI.SU отключён")
       await reloadAti()
     } catch {

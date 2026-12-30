@@ -123,29 +123,25 @@ test("валидатор проверяет место операции и хр�
   assert.ok(R.validatePlan(wrongTime, orders, vehicle, settings).issues.some((issue) => issue.rule === "календарь"))
 })
 
-test("предупреждение о просрочке одного заказа не маскирует просрочку другого в том же городе", () => {
+test("предупреждения не разрешают просрочку ни одного заказа в том же городе", () => {
   const { context, orders, vehicle, settings, sequential } = fixture()
-  for (const order of orders) order.window.delivery.to = "2026-11-02T00:00:00Z"
   const plan = build(context, sequential).plan
   assert.ok(plan)
-  assert.equal(R.validatePlan(plan, orders, vehicle, settings).ok, true)
-  const broken = structuredClone(plan)
-  broken.warnings = broken.warnings.filter((warning) => !warning.includes(orders[1].id))
-  assert.ok(
-    R.validatePlan(broken, orders, vehicle, settings).issues.some(
-      (issue) => issue.rule === "окна" && issue.message.includes(orders[1].id)
-    )
-  )
+  for (const order of orders) order.window.delivery.to = "2026-11-02T00:00:00Z"
+  plan.warnings.push(...orders.map((order) => `выгрузка заказа ${order.id} в Ярославль позже окна на 5 ч`))
+  const check = R.validatePlan(plan, orders, vehicle, settings)
+  assert.equal(check.ok, false)
+  for (const order of orders)
+    assert.ok(check.issues.some((issue) => issue.rule === "окна" && issue.message.includes(order.id)))
+  assert.equal(build(context, sequential).plan, null)
 })
 
-test("небольшое опоздание не представляется как нулевое и отмечается в остановке", () => {
+test("небольшое опоздание не допускается даже если округлилось бы до нуля часов", () => {
   const { context, orders, sequential } = fixture()
   orders[0].window.pickup.to = "2026-11-02T04:59:00Z"
-  const plan = build(context, sequential).plan
-  assert.ok(plan)
-  const stop = plan.stops.find((stop) => stop.kind === "load" && stop.orderId === orders[0].id)
-  assert.equal(stop.lateByHours, 0)
-  assert.ok(plan.warnings.some((warning) => warning.includes(orders[0].id) && warning.includes("менее 0,1 ч")))
+  const result = build(context, sequential)
+  assert.equal(result.plan, null)
+  assert.match(result.infeasible, /окно|окна/)
 })
 
 test("валидатор не принимает ранний возврат с грузом или между операциями", () => {

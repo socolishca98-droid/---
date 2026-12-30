@@ -1023,8 +1023,10 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
   })
 
   it("старт помощника и сборные операции сохраняются в рейсе и этапах, без подмены GPS или базы", async () => {
-    const a = seedOrder("assistantA", { weight: 8000, volume: 20 })
-    const b = seedOrder("assistantB", { weight: 8000, volume: 20 })
+    // The selected Moscow start must be within the pickup radius. Keep it
+    // distinct from the Yaroslavl base while testing the same shared operations.
+    const a = seedOrder("assistantA", { routeFrom: "Москва", routeTo: "Ярославль", weight: 8000, volume: 20 })
+    const b = seedOrder("assistantB", { routeFrom: "Москва", routeTo: "Ярославль", weight: 8000, volume: 20 })
     const operations = [
       { kind: "load", orderId: a },
       { kind: "load", orderId: b },
@@ -1039,7 +1041,7 @@ describe("расчёт ручного маршрута (POST /api/routes/estimat
       })
     )
     const data = await jsonOf(res)
-    expect(res.status).toBe(200)
+    expect(res.status, JSON.stringify(data)).toBe(200)
     const saved = memoryDb.rows("manualRoutePlan").find((row) => row.routeId === data.route.id)!
     const snapshot = JSON.parse(saved.payload)
     expect(snapshot.operations).toEqual(operations)

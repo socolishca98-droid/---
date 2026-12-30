@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client"
 import { normalizeOrderStatus, orderStatusLabel } from "../orders/stages"
+import { baselineOrderContact, historicalAtiContact } from "../ati/contact-policy"
 
 export type PrepareItem = {
   source: "order" | "cache"
@@ -30,6 +31,9 @@ export class PreparationError extends Error {
 
 const selected = {
   id: true,
+  organizationId: true,
+  source: true,
+  atiCacheId: true,
   status: true,
   negotiationStatus: true,
   agreedPrice: true,
@@ -67,14 +71,29 @@ export async function prepareOrders(
     paymentType: string | null
     vatIncluded: boolean
   }> = []
+  const contactOrders: Array<{
+    id: string
+    organizationId: string | null
+    atiCacheId: string | null
+    clientId: string | null
+    clientContact: string
+  }> = []
   for (const item of items) {
     let cache: Awaited<ReturnType<typeof tx.atiCache.findFirst>> | null = null
     let order: Prisma.OrderGetPayload<{ select: typeof selected }> | null = null
     if (item.source === "cache") {
       cache = await tx.atiCache.findFirst({ where: { organizationId, id: item.id } })
       if (!cache) throw new PreparationError("load_unavailable", "Груз не найден в базе вашей организации")
-      if (["expired", "archived"].includes(cache.status))
-        throw new PreparationError("load_unavailable", "Груз снят или неактуален — обновите подбор")
+      if (cache.status !== "new")
+        throw new PreparationError("load_unavailable", "Груз недоступен для нового заказа — обновите подбор")
+      // Cache retention is not the shipper's withdrawal. A boundary value
+      // requires rechecking and cannot be turned into a confirmed order.
+      const expiresAt = cache.expiresAt instanceof Date ? cache.expiresAt.getTime() : NaN
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now())
+        throw new PreparationError(
+          "load_refresh_required",
+          "Срок хранения данных груза истёк или требует проверки — обновите подбор"
+        )
       const expected = item.expectedCargo
       if (
         !expected ||
@@ -87,6 +106,11 @@ export async function prepareOrders(
           (cache.loadingDate?.getTime() ?? null)
       )
         throw new PreparationError("load_changed", "Данные груза изменились после подбора. Обновите маршрут")
+      // Compare the snapshot first: a changed load must not be hidden by a
+      // missing confirmation. A client-provided cache/estimated price is never
+      // a substitute for an explicit rate in this preparation request.
+      if (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)
+        throw new PreparationError("confirmation_required", "Укажите согласованную логистом ставку")
       // Lock the source record until commit, conditional on everything used
       // to create the order and on the ETA/point/body data used downstream.
       const locked = await tx.atiCache.updateMany({
@@ -94,6 +118,7 @@ export async function prepareOrders(
           id: cache.id,
           organizationId,
           status: cache.status,
+          expiresAt: { gt: new Date() },
           routeFrom: cache.routeFrom,
           routeTo: cache.routeTo,
           weight: cache.weight,
@@ -157,7 +182,7 @@ export async function prepareOrders(
             priceNegotiable: !cache.price,
             paymentType: cache.paymentType || null,
             clientName: cache.firmName || null,
-            clientContact: cache.contactPhone || "",
+            clientContact: historicalAtiContact() ?? "",
             clientFirmId: cache.firmId || null,
             deadline: null,
             status: "search",
@@ -189,6 +214,8 @@ export async function prepareOrders(
         })
       }
     } else {
+      if (!Number.isSafeInteger(item.agreedPrice) || item.agreedPrice <= 0 || item.agreedPrice > 2147483647)
+        throw new PreparationError("confirmation_required", "Укажите согласованную логистом ставку")
       order = await tx.order.findFirst({ where: { organizationId, id: item.id }, select: selected })
       if (!order) throw new PreparationError("order_unavailable", "Заказ не найден")
       if (!item.expectedUpdatedAt || order.updatedAt.toISOString() !== item.expectedUpdatedAt)
@@ -253,16 +280,50 @@ export async function prepareOrders(
       order = await tx.order.findFirst({ where: { organizationId, id: order.id }, select: selected })
       if (!order) throw new PreparationError("order_changed", "Заказ недоступен")
     }
+    contactOrders.push(order)
     result.push({
       id: order.id,
       updatedAt: order.updatedAt.toISOString(),
       cacheId: cache?.id ?? null,
       clientId: order.clientId,
       clientName: order.clientName,
-      clientContact: order.clientContact,
+      clientContact: "",
       paymentType: cache?.paymentType ?? null,
       vatIncluded: cache?.vatIncluded ?? false,
     })
+  }
+  const cacheIds = [...new Set(contactOrders.flatMap((order) => (order.atiCacheId ? [order.atiCacheId] : [])))]
+  const clientIds = [...new Set(contactOrders.flatMap((order) => (order.clientId ? [order.clientId] : [])))]
+  const caches = cacheIds.length
+    ? await tx.atiCache.findMany({
+        where: { organizationId, id: { in: cacheIds } },
+        select: { id: true, organizationId: true, contactPhone: true },
+      })
+    : []
+  const clients = clientIds.length
+    ? await tx.client.findMany({
+        where: { organizationId, id: { in: clientIds } },
+        select: { id: true, organizationId: true, phone: true },
+      })
+    : []
+  const cacheMap = new Map(
+    caches
+      .filter((cache) => cache.organizationId === organizationId && cacheIds.includes(cache.id))
+      .map((cache) => [cache.id, cache])
+  )
+  const clientMap = new Map(
+    clients
+      .filter((client) => client.organizationId === organizationId && clientIds.includes(client.id))
+      .map((client) => [client.id, client.phone])
+  )
+  for (let index = 0; index < result.length; index++) {
+    const order = contactOrders[index]
+    result[index].clientContact =
+      baselineOrderContact(
+        order,
+        { organizationId, linkedCache: order.atiCacheId ? cacheMap.get(order.atiCacheId) : null },
+        order.clientId ? clientMap.get(order.clientId) : null
+      ) ?? ""
   }
   return result
 }

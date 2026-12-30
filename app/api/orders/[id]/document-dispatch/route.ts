@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { hideHistoricalContactText } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import {
@@ -20,13 +22,21 @@ export async function GET(request: NextRequest, { params }: Params) {
   if (!org.ok) return org.response
   const { id } = await params
   try {
-    const order = await prisma.order.findFirst({ where: scopedWhere(org.organizationId, { id }), select: { id: true } })
+    const order = await prisma.order.findFirst({
+      where: scopedWhere(org.organizationId, { id }),
+      select: { id: true, organizationId: true, atiCacheId: true },
+    })
     if (!order) return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     const rows = await prisma.orderNegotiation.findMany({
       where: scopedWhere(org.organizationId, { orderId: id, kind: { in: [DISPATCH_KIND, DISPATCH_CANCEL_KIND] } }),
       orderBy: { createdAt: "desc" },
     })
-    return NextResponse.json({ success: true, entries: dispatchHistory(rows) })
+    const caches = await linkedOrderCaches(org.organizationId, [order])
+    const entries = dispatchHistory(rows).map((entry) => ({
+      ...entry,
+      recipient: hideHistoricalContactText(entry.recipient, org.organizationId, [order], caches),
+    }))
+    return NextResponse.json({ success: true, entries })
   } catch (error) {
     console.error("[document-dispatch GET]", error)
     return NextResponse.json({ success: false, error: "Не удалось загрузить историю отправки" }, { status: 500 })
@@ -61,8 +71,12 @@ export async function POST(request: NextRequest, { params }: Params) {
       { status: 400 }
     )
   try {
-    const order = await prisma.order.findFirst({ where: scopedWhere(org.organizationId, { id }), select: { id: true } })
+    const order = await prisma.order.findFirst({
+      where: scopedWhere(org.organizationId, { id }),
+      select: { id: true, organizationId: true, atiCacheId: true },
+    })
     if (!order) return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
+    const caches = await linkedOrderCaches(org.organizationId, [order])
     const entry = await prisma.orderNegotiation.create({
       data: {
         organizationId: org.organizationId,
@@ -73,7 +87,14 @@ export async function POST(request: NextRequest, { params }: Params) {
         authorName: auth.value.user.name ?? auth.value.user.email ?? null,
       },
     })
-    return NextResponse.json({ success: true, entry: describeDispatch(entry) })
+    const described = describeDispatch(entry)
+    return NextResponse.json({
+      success: true,
+      entry: described && {
+        ...described,
+        recipient: hideHistoricalContactText(described.recipient, org.organizationId, [order], caches),
+      },
+    })
   } catch (error) {
     console.error("[document-dispatch POST]", error)
     return NextResponse.json({ success: false, error: "Не удалось сохранить отметку" }, { status: 500 })

@@ -15,14 +15,12 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireDriver } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
-import {
-  canChangeOrderStatus,
-  isOrderClosed,
-  normalizeOrderStatus,
-  orderStatusLabel,
-} from "@/lib/orders/stages"
+import { canChangeOrderStatus, isOrderClosed, normalizeOrderStatus, orderStatusLabel } from "@/lib/orders/stages"
 import { logRouteEvent } from "@/lib/routes/service"
 import { buildTripSummary } from "@/lib/trips/history"
 
@@ -66,6 +64,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         cargoType: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
+        atiCacheId: true,
+        organizationId: true,
         price: true,
         agreedPrice: true,
         isPaid: true,
@@ -132,11 +133,31 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     ])
 
     const expenseRows = expenses as { amount: number; type: string | null; liters: number | null }[]
+    const linkedCaches = await linkedOrderCaches(org.organizationId, [order])
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, [
+      order as { id: string; clientId?: string | null },
+    ])
+    const publicOrder: Record<string, any> = {
+      ...order,
+      requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+      clientContact:
+        baselineOrderContact(
+          order,
+          {
+            organizationId: org.organizationId,
+            linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+          },
+          linkedPhones.get(order.id)
+        ) ?? "",
+    }
+    delete publicOrder.organizationId
+    delete publicOrder.atiCacheId
+    delete publicOrder.clientId
 
     return NextResponse.json({
       success: true,
       order: {
-        ...order,
+        ...publicOrder,
         statusLabel: orderStatusLabel(order.status),
         routeName: route?.name ?? null,
       },
@@ -185,10 +206,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const requested = normalizeOrderStatus(body.status)
 
     if (!requested) {
-      return NextResponse.json(
-        { success: false, error: "Неизвестный статус заказа" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Неизвестный статус заказа" }, { status: 400 })
     }
 
     if (!(DRIVER_ALLOWED_STATUSES as readonly string[]).includes(requested)) {
@@ -198,7 +216,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           error: `Водитель может перевести заказ только в статус «${orderStatusLabel("control")}»`,
           allowed: [...DRIVER_ALLOWED_STATUSES],
         },
-        { status: 403 },
+        { status: 403 }
       )
     }
 
@@ -212,10 +230,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     if (isOrderClosed(order.status)) {
-      return NextResponse.json(
-        { success: false, error: "Заказ уже закрыт" },
-        { status: 400 },
-      )
+      return NextResponse.json({ success: false, error: "Заказ уже закрыт" }, { status: 400 })
     }
 
     const current = normalizeOrderStatus(order.status)
@@ -239,7 +254,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           code: "invalid_status_transition",
           allowed: DRIVER_ALLOWED_STATUSES,
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
 

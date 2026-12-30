@@ -12,17 +12,10 @@
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { memoryDb } from "../__mocks__/prisma-memory"
-import {
-  cid,
-  jsonOf,
-  makeRequest,
-  routeContext,
-  seedWorld,
-  sessionCookie,
-  type World,
-} from "./helpers"
+import { cid, jsonOf, makeRequest, routeContext, seedWorld, sessionCookie, type World } from "./helpers"
 
 import { GET as documentsGet } from "@/app/api/routes/[routeId]/documents/route"
+import { extractPhones } from "@/lib/clients/normalize"
 
 let world: World
 let cookieA: string
@@ -83,7 +76,7 @@ async function callDocuments(routeId: string, cookie: string, types?: string) {
   const query = types === undefined ? "" : `?types=${encodeURIComponent(types)}`
   const response = await documentsGet(
     makeRequest("GET", `/api/routes/${routeId}/documents${query}`, { cookie }),
-    routeContext({ routeId }),
+    routeContext({ routeId })
   )
   return { response, data: await jsonOf(response) }
 }
@@ -114,7 +107,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
   it("без сессии — 401, водительская сессия штабной роут не открывает", async () => {
     const anonymous = await documentsGet(
       makeRequest("GET", `/api/routes/${world.routeA}/documents`),
-      routeContext({ routeId: world.routeA }),
+      routeContext({ routeId: world.routeA })
     )
     expect(anonymous.status).toBe(401)
 
@@ -149,13 +142,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     expect(data.kinds).toEqual(["ttn", "waybill", "contract"])
     expect(data.route.id).toBe(world.routeA)
     expect(data.route.ordersCount).toBe(2)
-    expect(data.documents.map((doc: any) => doc.kind)).toEqual([
-      "ttn",
-      "ttn",
-      "waybill",
-      "contract",
-      "contract",
-    ])
+    expect(data.documents.map((doc: any) => doc.kind)).toEqual(["ttn", "ttn", "waybill", "contract", "contract"])
   })
 
   it("в документах — реквизиты своей организации, машина и водитель своего рейса", async () => {
@@ -178,7 +165,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     const carrierFields = Object.fromEntries(
       ttn.blocks
         .find((block: any) => block.title === "Перевозчик")
-        .fields.map((field: any) => [field.label, field.value]),
+        .fields.map((field: any) => [field.label, field.value])
     )
     expect(carrierFields["Наименование"]).toBe("ИП Фролов Иван Александрович")
     expect(carrierFields["ИНН"]).toBe("760100000000")
@@ -192,7 +179,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     const crewFields = Object.fromEntries(
       waybill.blocks
         .find((block: any) => block.title === "Транспорт и водитель")
-        .fields.map((field: any) => [field.label, field.value]),
+        .fields.map((field: any) => [field.label, field.value])
     )
     expect(crewFields["Госномер"]).toBe("А001АА77")
     expect(crewFields["Марка, модель"]).toBe("Volvo FH")
@@ -248,10 +235,7 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     expect(waybillOnly.data.documents[0].kind).toBe("waybill")
 
     const contractsOnly = await callDocuments(world.routeA, cookieA, "contract")
-    expect(contractsOnly.data.documents.map((doc: any) => doc.kind)).toEqual([
-      "contract",
-      "contract",
-    ])
+    expect(contractsOnly.data.documents.map((doc: any) => doc.kind)).toEqual(["contract", "contract"])
   })
 
   it("неизвестный вид документа — 400 со списком допустимых", async () => {
@@ -280,4 +264,54 @@ describe("документы по маршруту (GET /api/routes/[routeId]/do
     expect(payload).toContain("ООО Чужая Фирма")
     expect(payload).not.toContain("ИП Фролов Иван Александрович")
   })
+})
+
+describe("v26: contact provenance in printed documents", () => {
+  for (const kind of ["ttn", "waybill", "contract", "invoice", "act"]) {
+    it(`${kind} does not disclose a linked historical cache phone`, async () => {
+      const cacheId = cid(`v26-doc-cache-${kind}`)
+      memoryDb.insert("atiCache", {
+        id: cacheId,
+        organizationId: world.orgA,
+        atiLoadId: `v26-doc-load-${kind}`,
+        status: "new",
+        contactPhone: "+7 (912) 345-67-89",
+      })
+      const clientId = cid(`v26-doc-client-${kind}`)
+      memoryDb.insert("client", {
+        id: clientId,
+        organizationId: world.orgA,
+        name: "V26 Doc Client",
+        nameKey: `v26docclient${kind}`,
+        phone: "+7 913 456-78-90",
+      })
+      seedOrder(`v26-doc-copied-${kind}`, { atiCacheId: cacheId, clientContact: "8 912 345-67-89 доб. 12" })
+      seedOrder(`v26-doc-manual-${kind}`, { clientContact: "+7 914 567-89-01" })
+      seedOrder(`v26-doc-own-${kind}`, { clientId, clientName: "V26 Doc Client", clientContact: "+7 913 456-78-90" })
+      memoryDb.insert("order", {
+        id: cid(`v26-doc-foreign-${kind}`),
+        organizationId: world.orgB,
+        routeId: world.routeA,
+        clientContact: "+7 915 678-90-12",
+        routeFrom: "Чужой город",
+        routeTo: "Чужой город",
+        status: "in_route",
+      })
+      const { response, data } = await callDocuments(world.routeA, cookieA, kind)
+      expect(response.status).toBe(200)
+      const json = JSON.stringify(data)
+      expect(json).not.toContain("8 912 345-67-89")
+      expect(json).not.toContain("+7 (912) 345-67-89")
+      expect(extractPhones(json)).not.toContain("+79123456789")
+      expect(json).not.toContain("+7 915 678-90-12")
+      expect(data.documents.every((doc: { kind: string }) => doc.kind === kind)).toBe(true)
+      if (kind !== "waybill") {
+        expect(json).toContain("+7 914 567-89-01")
+        expect(json).toContain("+7 913 456-78-90")
+      }
+      const foreign = await callDocuments(world.routeA, cookieB, kind)
+      expect(foreign.response.status).toBe(404)
+      expect(JSON.stringify(foreign.data)).not.toContain("+7 914 567-89-01")
+    })
+  }
 })

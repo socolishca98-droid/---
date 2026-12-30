@@ -8,6 +8,9 @@ import { routeCrewConflict, routeCrewConflictMessage } from "@/lib/routes/crew-c
 
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, hideHistoricalContactText } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
@@ -215,15 +218,45 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           }
         : calculatedEconomics
 
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, route.orders)
+    const linkedCaches = await linkedOrderCaches(org.organizationId, route.orders)
     return NextResponse.json({
       success: true,
       route: {
         ...serializeRoute(route),
+        notes: hideHistoricalContactText(route.notes, org.organizationId, route.orders, linkedCaches),
         statusLabel: routeStatusLabel(route.status),
         driver: route.driver,
         vehicle: route.vehicle,
-        orders: route.orders,
-        manualWaypoints,
+        orders: route.orders.map(
+          (order: {
+            id: string
+            source?: string | null
+            atiCacheId?: string | null
+            clientContact?: string | null
+            organizationId?: string | null
+            requirements?: string | null
+            aiReason?: string | null
+          }) => ({
+            ...order,
+            requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+            aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
+            clientContact:
+              baselineOrderContact(
+                order,
+                {
+                  organizationId: org.organizationId,
+                  linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+                },
+                linkedPhones.get(order.id)
+              ) ?? "",
+          })
+        ),
+        manualWaypoints:
+          manualWaypoints?.map((waypoint) => ({
+            ...waypoint,
+            label: hideHistoricalContactText(waypoint.label, org.organizationId, route.orders, linkedCaches) ?? "",
+          })) ?? null,
         manualReturnBy: plan?.returnBy ?? null,
         stats,
         economics,
@@ -467,14 +500,40 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!updated) {
       return NextResponse.json({ success: false, error: "Маршрут не найден" }, { status: 404 })
     }
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, updated.orders)
+    const linkedCaches = await linkedOrderCaches(org.organizationId, updated.orders)
 
     return NextResponse.json({
       success: true,
       updated: hasOrderSequence ? (orderSequence?.length ?? 0) : 0,
       route: {
         ...serializeRoute(updated),
+        notes: hideHistoricalContactText(updated.notes, org.organizationId, updated.orders, linkedCaches),
         statusLabel: routeStatusLabel(updated.status),
-        orders: updated.orders,
+        orders: updated.orders.map(
+          (order: {
+            id: string
+            source?: string | null
+            atiCacheId?: string | null
+            clientContact?: string | null
+            organizationId?: string | null
+            requirements?: string | null
+            aiReason?: string | null
+          }) => ({
+            ...order,
+            requirements: hideHistoricalContactText(order.requirements, org.organizationId, [order], linkedCaches),
+            aiReason: hideHistoricalContactText(order.aiReason, org.organizationId, [order], linkedCaches),
+            clientContact:
+              baselineOrderContact(
+                order,
+                {
+                  organizationId: org.organizationId,
+                  linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+                },
+                linkedPhones.get(order.id)
+              ) ?? "",
+          })
+        ),
         stats: buildStats(updated.orders),
       },
       summary,

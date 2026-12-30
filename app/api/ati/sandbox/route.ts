@@ -19,16 +19,14 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { logAudit } from "@/lib/audit"
 import { getClientIp } from "@/lib/rate-limiter"
-import {
-  isOrderClosed,
-  normalizeOrderStatus,
-  orderStageOf,
-  orderStatusLabel,
-} from "@/lib/orders/stages"
+import { isOrderClosed, normalizeOrderStatus, orderStageOf, orderStatusLabel } from "@/lib/orders/stages"
 
 export const dynamic = "force-dynamic"
 
@@ -52,7 +50,18 @@ export async function GET(request: NextRequest) {
       take: 200,
     })
 
+    const linkedCaches = await linkedOrderCaches(org.organizationId, orders)
+    const linkedPhones = await linkedOrderClientPhones(org.organizationId, orders)
     const loads = orders.map((order: any) => {
+      const contact =
+        baselineOrderContact(
+          order,
+          {
+            organizationId: org.organizationId,
+            linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+          },
+          linkedPhones.get(order.id)
+        ) ?? ""
       const status = normalizeOrderStatus(order.status) ?? "search"
       return {
         // ── прежняя форма ответа (экран песочницы читает эти ключи) ──
@@ -66,7 +75,7 @@ export async function GET(request: NextRequest) {
         volume: order.volume ?? null,
         cargo: order.cargoType || "Груз",
         company: order.clientName || "Частник",
-        phone: order.clientContact,
+        phone: contact,
         contactName: order.clientName,
         firmId: order.clientFirmId,
         loadingDate: order.deadline ? new Date(order.deadline).toISOString() : null,
@@ -76,7 +85,7 @@ export async function GET(request: NextRequest) {
         routeFrom: order.routeFrom,
         routeTo: order.routeTo,
         clientCompany: order.clientName,
-        clientPhone: order.clientContact,
+        clientPhone: contact,
         requirements: order.requirements,
         priceNegotiable: order.priceNegotiable,
         // ── процесс заказа ──
@@ -85,9 +94,7 @@ export async function GET(request: NextRequest) {
         statusLabel: orderStatusLabel(status),
         negotiationStatus: order.negotiationStatus,
         agreedPrice: order.agreedPrice,
-        nextFollowUpAt: order.nextFollowUpAt
-          ? new Date(order.nextFollowUpAt).toISOString()
-          : null,
+        nextFollowUpAt: order.nextFollowUpAt ? new Date(order.nextFollowUpAt).toISOString() : null,
         source: order.source,
         createdAt: order.createdAt ? new Date(order.createdAt).toISOString() : null,
       }
@@ -96,10 +103,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(loads)
   } catch (error) {
     console.error("[ATI Sandbox GET] Error:", error)
-    return NextResponse.json(
-      { success: false, error: "Failed to load orders" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Failed to load orders" }, { status: 500 })
   }
 }
 
@@ -133,35 +137,28 @@ export async function DELETE(request: NextRequest) {
     })
 
     if (!order) {
-      return NextResponse.json(
-        { success: false, error: "Заказ не найден" },
-        { status: 404 },
-      )
+      return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
 
     if (order.routeId) {
       return NextResponse.json(
         { success: false, error: "Заказ уже в рейсе — сначала уберите его из рейса" },
-        { status: 409 },
+        { status: 409 }
       )
     }
 
     if (isOrderClosed(order.status)) {
-      return NextResponse.json(
-        { success: false, error: "Заказ закрыт — вернуть его в базу нельзя" },
-        { status: 409 },
-      )
+      return NextResponse.json({ success: false, error: "Заказ закрыт — вернуть его в базу нельзя" }, { status: 409 })
     }
 
     if (!order.atiCacheId) {
       return NextResponse.json(
         {
           success: false,
-          error:
-            "Заказ создан вручную, а не взят из базы ATI. Удалить его можно в карточке заказа.",
+          error: "Заказ создан вручную, а не взят из базы ATI. Удалить его можно в карточке заказа.",
           code: "not_from_cache",
         },
-        { status: 400 },
+        { status: 400 }
       )
     }
 
@@ -171,10 +168,7 @@ export async function DELETE(request: NextRequest) {
       where: scopedWhere(org.organizationId, { id: order.id }),
     })
     if (deleted.count === 0) {
-      return NextResponse.json(
-        { success: false, error: "Заказ не найден" },
-        { status: 404 },
-      )
+      return NextResponse.json({ success: false, error: "Заказ не найден" }, { status: 404 })
     }
 
     await logAudit({
@@ -195,9 +189,6 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ success: true, id: order.id })
   } catch (error) {
     console.error("[ATI Sandbox DELETE] Error:", error)
-    return NextResponse.json(
-      { success: false, error: "Не удалось вернуть груз в базу" },
-      { status: 500 },
-    )
+    return NextResponse.json({ success: false, error: "Не удалось вернуть груз в базу" }, { status: 500 })
   }
 }

@@ -18,6 +18,8 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { DISPATCH_KIND, DISPATCH_CANCEL_KIND } from "@/lib/documents/dispatch"
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, hideHistoricalContactText, linkedClientPhone } from "@/lib/ati/contact-policy"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { NEGOTIATION_KIND_LABELS, isNegotiationKind, type NegotiationKind } from "@/lib/orders/stages"
@@ -34,6 +36,9 @@ type RouteParams = { params: Promise<{ id: string }> }
 /** Поля заказа, нужные в ленте согласования. */
 const ORDER_SELECT = {
   id: true,
+  organizationId: true,
+  source: true,
+  atiCacheId: true,
   status: true,
   negotiationStatus: true,
   price: true,
@@ -42,6 +47,7 @@ const ORDER_SELECT = {
   routeTo: true,
   clientName: true,
   clientContact: true,
+  client: { select: { organizationId: true, phone: true } },
   nextFollowUpAt: true,
 } as const
 
@@ -87,6 +93,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       take: 500,
     })
 
+    const linkedCaches = await linkedOrderCaches(org.organizationId, [order])
     return NextResponse.json({
       success: true,
       order: {
@@ -98,10 +105,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         routeFrom: order.routeFrom,
         routeTo: order.routeTo,
         clientName: order.clientName,
-        clientContact: order.clientContact,
+        clientContact:
+          baselineOrderContact(
+            order,
+            {
+              organizationId: org.organizationId,
+              linkedCache: order.atiCacheId ? linkedCaches.get(order.atiCacheId) : null,
+            },
+            linkedClientPhone(org.organizationId, order.client)
+          ) ?? "",
         nextFollowUpAt: order.nextFollowUpAt ? new Date(order.nextFollowUpAt).toISOString() : null,
       },
-      entries: entries.map(describeEntry),
+      entries: entries.map((entry) => {
+        const described = describeEntry(entry)
+        return {
+          ...described,
+          text: hideHistoricalContactText(described.text, org.organizationId, [order], linkedCaches),
+        }
+      }),
     })
   } catch (error) {
     console.error("[orders/negotiation GET] error:", error)

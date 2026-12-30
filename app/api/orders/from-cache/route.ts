@@ -19,6 +19,8 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
+import { baselineOrderContact, historicalAtiContact } from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
 import { requireStaff } from "@/lib/auth/session"
 import { requireOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
@@ -32,26 +34,36 @@ export const dynamic = "force-dynamic"
 /** Груз можно взять в работу, пока он не помечен снятым/неактуальным. */
 const UNAVAILABLE_CACHE_STATUSES = ["expired", "archived"] as const
 
-function publicOrder(order: {
-  id: string
-  status: string
-  atiCacheId: string | null
-  routeFrom: string
-  routeTo: string
-  distance: number
-  weight: number
-  price: number | null
-  agreedPrice: number | null
-  negotiationStatus: string
-  cargoType: string
-  clientName: string | null
-  clientContact: string
-  deadline: Date | null
-  createdAt: Date
-}) {
+function publicOrder(
+  order: {
+    id: string
+    organizationId: string | null
+    status: string
+    source?: string | null
+    atiCacheId: string | null
+    routeFrom: string
+    routeTo: string
+    distance: number
+    weight: number
+    price: number | null
+    agreedPrice: number | null
+    negotiationStatus: string
+    cargoType: string
+    clientName: string | null
+    clientContact: string
+    clientId?: string | null
+    deadline: Date | null
+    createdAt: Date
+  },
+  linkedPhone: string | undefined,
+  organizationId: string,
+  linkedCache: { id: string; organizationId: string | null; contactPhone: string | null } | null | undefined
+) {
   const status = normalizeOrderStatus(order.status) ?? "search"
+  const { clientId: _clientId, organizationId: _organizationId, ...publicFields } = order
   return {
-    ...order,
+    ...publicFields,
+    clientContact: baselineOrderContact(order, { organizationId, linkedCache }, linkedPhone) ?? "",
     status,
     stage: orderStageOf(status),
     statusLabel: orderStatusLabel(status),
@@ -97,7 +109,9 @@ export async function POST(request: NextRequest) {
         where: scopedWhere(org.organizationId, { id: cacheId }),
         select: {
           id: true,
+          organizationId: true,
           status: true,
+          source: true,
           atiCacheId: true,
           routeFrom: true,
           routeTo: true,
@@ -109,14 +123,29 @@ export async function POST(request: NextRequest) {
           cargoType: true,
           clientName: true,
           clientContact: true,
+          clientId: true,
           deadline: true,
           createdAt: true,
         },
       })
       if (ownOrder) {
+        const linkedCaches = ownOrder.atiCacheId
+          ? await prisma.atiCache.findMany({
+              where: { organizationId: org.organizationId, id: { in: [ownOrder.atiCacheId] } },
+              select: { id: true, organizationId: true, contactPhone: true },
+            })
+          : []
+        const linkedCache = linkedCaches.find(
+          (row) => row.organizationId === org.organizationId && row.id === ownOrder.atiCacheId
+        )
         return NextResponse.json({
           success: true,
-          order: publicOrder(ownOrder),
+          order: publicOrder(
+            ownOrder,
+            (await linkedOrderClientPhones(org.organizationId, [ownOrder])).get(ownOrder.id),
+            org.organizationId,
+            linkedCache
+          ),
           message: "Это уже заказ вашей организации — рейс собирается из него",
         })
       }
@@ -135,7 +164,9 @@ export async function POST(request: NextRequest) {
       where: scopedWhere(org.organizationId, { atiCacheId: cache.id }),
       select: {
         id: true,
+        organizationId: true,
         status: true,
+        source: true,
         atiCacheId: true,
         routeFrom: true,
         routeTo: true,
@@ -147,6 +178,7 @@ export async function POST(request: NextRequest) {
         cargoType: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
         deadline: true,
         createdAt: true,
       },
@@ -157,7 +189,12 @@ export async function POST(request: NextRequest) {
           success: false,
           error: "Этот груз уже взят в работу вашей организацией",
           code: "already_taken",
-          order: publicOrder(existing),
+          order: publicOrder(
+            existing,
+            (await linkedOrderClientPhones(org.organizationId, [existing])).get(existing.id),
+            org.organizationId,
+            cache
+          ),
         },
         { status: 409 }
       )
@@ -168,8 +205,8 @@ export async function POST(request: NextRequest) {
     // 404), а за автоматический сбор контактов ATI.SU делает замечания.
     // Телефон фрахтователя логист смотрит в «Паспорте фирмы» на самом ATI —
     // ссылка на него есть в карточке груза (firmUrl).
-    const contactPhone: string | null = cache.contactPhone || null
-    const contactName: string | null = cache.contactName || null
+    const contactPhone: string | null = historicalAtiContact()
+    const contactName: string | null = null
     const contactEmail: string | null = null
 
     const created = await prisma.order.create({
@@ -206,7 +243,9 @@ export async function POST(request: NextRequest) {
       },
       select: {
         id: true,
+        organizationId: true,
         status: true,
+        source: true,
         atiCacheId: true,
         routeFrom: true,
         routeTo: true,
@@ -218,6 +257,7 @@ export async function POST(request: NextRequest) {
         cargoType: true,
         clientName: true,
         clientContact: true,
+        clientId: true,
         deadline: true,
         createdAt: true,
       },
@@ -226,6 +266,7 @@ export async function POST(request: NextRequest) {
     // Клиентская база: заказ из общей базы тоже заводит недостающую карточку
     // (владелец: «создаётся заказ — создаётся карточка клиента»). Сбой не роняет.
     let clientWarning: string | undefined
+    let linkedClientId: string | null = created.clientId ?? null
     if (created.clientName) {
       try {
         const linked = await ensureOrderClient({
@@ -237,6 +278,7 @@ export async function POST(request: NextRequest) {
           paymentType: cache.paymentType || null,
           vatType: cache.vatIncluded ? "included" : null,
         })
+        linkedClientId = linked
         if (!linked) clientWarning = "Заказ сохранён без привязки к клиенту. Проверьте карточку клиента."
       } catch (clientError) {
         console.error("[orders/from-cache] не удалось привязать клиента к заказу:", clientError)
@@ -263,7 +305,14 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      order: publicOrder(created),
+      order: publicOrder(
+        created,
+        (await linkedOrderClientPhones(org.organizationId, [{ id: created.id, clientId: linkedClientId }])).get(
+          created.id
+        ),
+        org.organizationId,
+        cache
+      ),
       ...(clientWarning ? { warning: clientWarning } : {}),
       contacts: {
         name: contactName,

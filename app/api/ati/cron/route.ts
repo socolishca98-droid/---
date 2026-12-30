@@ -161,6 +161,7 @@ async function runScheduledScan(mode: string) {
         const result = await scanAtiLoads({
           ...params,
           token: ati.token,
+          connectionGeneration: ati.connectionId,
           organizationId,
         })
         if (result.success && !("partial" in result && result.partial))

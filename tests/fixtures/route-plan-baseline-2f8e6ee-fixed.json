@@ -1,0 +1,953 @@
+{
+  "readiness": {
+    "ok": true,
+    "blockers": [],
+    "warnings": []
+  },
+  "summary": {
+    "ordersInPool": 1,
+    "ordersUsable": 1,
+    "ordersExcluded": 0,
+    "skipped": [],
+    "unpriced": [],
+    "geocoded": [],
+    "geoStats": {
+      "total": 2,
+      "fromReference": 2,
+      "fromCache": 0,
+      "fromGeocoder": 0,
+      "ambiguous": 0,
+      "noCoordinates": 0,
+      "missing": 0
+    },
+    "vehicles": 1,
+    "horizonHours": 72,
+    "now": "2026-12-28T10:00:00.000Z",
+    "elapsedMs": 0,
+    "router": {
+      "providers": [],
+      "measuredSegments": 2,
+      "estimatedSegments": 1
+    }
+  },
+  "ok": true,
+  "organisationId": "v16-org",
+  "stats": {
+    "consideredStates": 1,
+    "prunedStates": 0,
+    "distanceCalls": 7,
+    "distanceCacheHits": 3,
+    "elapsedMs": 0,
+    "exact": false,
+    "exactSequential": false,
+    "exactConsolidated": false,
+    "exactLimit": 12,
+    "truncations": []
+  },
+  "perVehicle": [
+    {
+      "vehicleId": "v16-vehicle",
+      "organisationId": "v16-org",
+      "recommended": {
+        "id": "plan:v16-vehicle:sequential:return:load-v16-cache.unload-v16-cache",
+        "organisationId": "v16-org",
+        "vehicleId": "v16-vehicle",
+        "model": "sequential",
+        "orderIds": ["v16-cache"],
+        "orderRevenues": [
+          {
+            "orderId": "v16-cache",
+            "amount": 75000
+          }
+        ],
+        "stops": [
+          {
+            "kind": "load",
+            "orderId": "v16-cache",
+            "place": {
+              "id": "point:57.626000,39.884000",
+              "city": "Ярославль",
+              "region": "Ярославская область",
+              "point": {
+                "lat": 57.626,
+                "lng": 39.884
+              },
+              "timeZone": "Europe/Moscow",
+              "precision": "city"
+            },
+            "arriveAt": "2026-12-28T12:00:00.000Z",
+            "startAt": "2026-12-28T12:00:00.000Z",
+            "endAt": "2026-12-28T13:30:00.000Z",
+            "lateByHours": null,
+            "waitingHours": 0,
+            "handlingHours": 1.5
+          },
+          {
+            "kind": "unload",
+            "orderId": "v16-cache",
+            "place": {
+              "id": "point:56.326900,44.005900",
+              "city": "Нижний Новгород",
+              "region": "Нижегородская область",
+              "point": {
+                "lat": 56.3269,
+                "lng": 44.0059
+              },
+              "timeZone": "Europe/Moscow",
+              "precision": "city"
+            },
+            "arriveAt": "2026-12-28T20:02:43.636Z",
+            "startAt": "2026-12-28T20:02:43.636Z",
+            "endAt": "2026-12-28T21:32:43.636Z",
+            "lateByHours": null,
+            "waitingHours": 0,
+            "handlingHours": 1.5
+          },
+          {
+            "kind": "return",
+            "orderId": null,
+            "place": {
+              "id": "point:57.626000,39.884000",
+              "city": "Ярославль",
+              "point": {
+                "lat": 57.626,
+                "lng": 39.884
+              },
+              "region": "Ярославская область",
+              "timeZone": "Europe/Moscow"
+            },
+            "arriveAt": "2026-12-29T14:18:43.636Z",
+            "startAt": "2026-12-29T14:18:43.636Z",
+            "endAt": "2026-12-29T14:18:43.636Z",
+            "waitingHours": 0,
+            "handlingHours": 0
+          }
+        ],
+        "segments": [
+          {
+            "from": {
+              "id": "point:57.626000,39.884000",
+              "city": "Ярославль",
+              "region": "Ярославская область",
+              "point": {
+                "lat": 57.626,
+                "lng": 39.884
+              },
+              "timeZone": "Europe/Moscow",
+              "precision": "city"
+            },
+            "to": {
+              "id": "point:56.326900,44.005900",
+              "city": "Нижний Новгород",
+              "region": "Нижегородская область",
+              "point": {
+                "lat": 56.3269,
+                "lng": 44.0059
+              },
+              "timeZone": "Europe/Moscow",
+              "precision": "city"
+            },
+            "kind": "loaded",
+            "orderId": "v16-cache",
+            "km": 360,
+            "hours": 6.55,
+            "source": "exchange",
+            "tollsRub": null
+          },
+          {
+            "from": {
+              "id": "point:56.326900,44.005900",
+              "city": "Нижний Новгород",
+              "region": "Нижегородская область",
+              "point": {
+                "lat": 56.3269,
+                "lng": 44.0059
+              },
+              "timeZone": "Europe/Moscow",
+              "precision": "city"
+            },
+            "to": {
+              "id": "point:57.626000,39.884000",
+              "city": "Ярославль",
+              "point": {
+                "lat": 57.626,
+                "lng": 39.884
+              },
+              "region": "Ярославская область",
+              "timeZone": "Europe/Moscow"
+            },
+            "kind": "deadhead",
+            "orderId": null,
+            "km": 346,
+            "hours": 5.77,
+            "source": "estimate",
+            "tollsRub": null
+          }
+        ],
+        "schedule": {
+          "events": [
+            {
+              "at": "2026-12-28T12:00:00.000Z",
+              "kind": "depart",
+              "label": "Выезд с базы"
+            },
+            {
+              "at": "2026-12-28T12:00:00.000Z",
+              "kind": "arrive",
+              "label": "Приехали: Ярославль",
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "region": "Ярославская область",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "timeZone": "Europe/Moscow"
+            },
+            {
+              "at": "2026-12-28T12:00:00.000Z",
+              "kind": "load",
+              "label": "Погрузка 1.5 ч",
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "region": "Ярославская область",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "timeZone": "Europe/Moscow"
+            },
+            {
+              "at": "2026-12-28T20:02:43.636Z",
+              "kind": "arrive",
+              "label": "Приехали: Нижний Новгород",
+              "place": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "timeZone": "Europe/Moscow"
+            },
+            {
+              "at": "2026-12-28T20:02:43.636Z",
+              "kind": "unload",
+              "label": "Выгрузка 1.5 ч",
+              "place": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "timeZone": "Europe/Moscow"
+            },
+            {
+              "at": "2026-12-29T14:18:43.636Z",
+              "kind": "arrive",
+              "label": "Приехали: Ярославль",
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "region": "Ярославская область",
+                "timeZone": "Europe/Moscow"
+              },
+              "timeZone": "Europe/Moscow"
+            },
+            {
+              "at": "2026-12-29T14:18:43.636Z",
+              "kind": "arriveBase",
+              "label": "Возврат на базу",
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "region": "Ярославская область",
+                "timeZone": "Europe/Moscow"
+              },
+              "timeZone": "Europe/Moscow"
+            }
+          ],
+          "startAt": "2026-12-28T12:00:00.000Z",
+          "endAt": "2026-12-29T14:18:43.636Z",
+          "drivingHours": 12.3,
+          "restHours": 11,
+          "waitingHours": 0,
+          "handlingHours": 3,
+          "shifts": 2,
+          "timeZoneBreaks": []
+        },
+        "capacity": [
+          {
+            "index": 0,
+            "kg": 4000,
+            "m3": 15,
+            "items": ["v16-cache"]
+          },
+          {
+            "index": 1,
+            "kg": 0,
+            "m3": 0,
+            "items": []
+          }
+        ],
+        "economics": {
+          "revenue": 75000,
+          "fuelRub": 12993,
+          "driverRub": 0,
+          "maintenanceRub": 14120,
+          "tiresRub": 0,
+          "tollsRub": null,
+          "otherRub": 0,
+          "fixedContributionRub": 0,
+          "netRub": 47887,
+          "netCommittedRub": 47887,
+          "netPerKm": 68,
+          "netPerHour": 1820,
+          "totalKm": 706,
+          "loadedKm": 360,
+          "emptyKm": 346,
+          "emptyShare": 0.49,
+          "unknown": [],
+          "knownCostRub": 27113,
+          "gaps": [],
+          "status": "complete",
+          "revenueConfirmed": 75000,
+          "revenueEstimated": 0,
+          "revenueStatus": "confirmed",
+          "profitDependsOnEstimate": false
+        },
+        "returned": {
+          "kind": "empty",
+          "deadheadKm": 346,
+          "costRub": 13099,
+          "satisfiesMode": true
+        },
+        "optimality": "best-of-checked",
+        "exact": false,
+        "confidence": "estimated",
+        "assumptions": [
+          "часть расстояний оценена без маршрутизатора — возможна погрешность",
+          "перебор полный, но часть расстояний оценена — оптимум считается только по измеренным"
+        ],
+        "warnings": ["обратно порожним: 346 км"],
+        "reasons": [
+          "Одно плечо: Ярославль → Нижний Новгород",
+          "В пути 26 ч, порожним 49 %",
+          "Возврат в Ярославль порожним: 346 км"
+        ]
+      },
+      "variants": [
+        {
+          "id": "plan:v16-vehicle:sequential:return:load-v16-cache.unload-v16-cache",
+          "organisationId": "v16-org",
+          "vehicleId": "v16-vehicle",
+          "model": "sequential",
+          "orderIds": ["v16-cache"],
+          "orderRevenues": [
+            {
+              "orderId": "v16-cache",
+              "amount": 75000
+            }
+          ],
+          "stops": [
+            {
+              "kind": "load",
+              "orderId": "v16-cache",
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "region": "Ярославская область",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "arriveAt": "2026-12-28T12:00:00.000Z",
+              "startAt": "2026-12-28T12:00:00.000Z",
+              "endAt": "2026-12-28T13:30:00.000Z",
+              "lateByHours": null,
+              "waitingHours": 0,
+              "handlingHours": 1.5
+            },
+            {
+              "kind": "unload",
+              "orderId": "v16-cache",
+              "place": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "arriveAt": "2026-12-28T20:02:43.636Z",
+              "startAt": "2026-12-28T20:02:43.636Z",
+              "endAt": "2026-12-28T21:32:43.636Z",
+              "lateByHours": null,
+              "waitingHours": 0,
+              "handlingHours": 1.5
+            },
+            {
+              "kind": "return",
+              "orderId": null,
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "region": "Ярославская область",
+                "timeZone": "Europe/Moscow"
+              },
+              "arriveAt": "2026-12-29T14:18:43.636Z",
+              "startAt": "2026-12-29T14:18:43.636Z",
+              "endAt": "2026-12-29T14:18:43.636Z",
+              "waitingHours": 0,
+              "handlingHours": 0
+            }
+          ],
+          "segments": [
+            {
+              "from": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "region": "Ярославская область",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "to": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "kind": "loaded",
+              "orderId": "v16-cache",
+              "km": 360,
+              "hours": 6.55,
+              "source": "exchange",
+              "tollsRub": null
+            },
+            {
+              "from": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "to": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "region": "Ярославская область",
+                "timeZone": "Europe/Moscow"
+              },
+              "kind": "deadhead",
+              "orderId": null,
+              "km": 346,
+              "hours": 5.77,
+              "source": "estimate",
+              "tollsRub": null
+            }
+          ],
+          "schedule": {
+            "events": [
+              {
+                "at": "2026-12-28T12:00:00.000Z",
+                "kind": "depart",
+                "label": "Выезд с базы"
+              },
+              {
+                "at": "2026-12-28T12:00:00.000Z",
+                "kind": "arrive",
+                "label": "Приехали: Ярославль",
+                "place": {
+                  "id": "point:57.626000,39.884000",
+                  "city": "Ярославль",
+                  "region": "Ярославская область",
+                  "point": {
+                    "lat": 57.626,
+                    "lng": 39.884
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-28T12:00:00.000Z",
+                "kind": "load",
+                "label": "Погрузка 1.5 ч",
+                "place": {
+                  "id": "point:57.626000,39.884000",
+                  "city": "Ярославль",
+                  "region": "Ярославская область",
+                  "point": {
+                    "lat": 57.626,
+                    "lng": 39.884
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-28T20:02:43.636Z",
+                "kind": "arrive",
+                "label": "Приехали: Нижний Новгород",
+                "place": {
+                  "id": "point:56.326900,44.005900",
+                  "city": "Нижний Новгород",
+                  "region": "Нижегородская область",
+                  "point": {
+                    "lat": 56.3269,
+                    "lng": 44.0059
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-28T20:02:43.636Z",
+                "kind": "unload",
+                "label": "Выгрузка 1.5 ч",
+                "place": {
+                  "id": "point:56.326900,44.005900",
+                  "city": "Нижний Новгород",
+                  "region": "Нижегородская область",
+                  "point": {
+                    "lat": 56.3269,
+                    "lng": 44.0059
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-29T14:18:43.636Z",
+                "kind": "arrive",
+                "label": "Приехали: Ярославль",
+                "place": {
+                  "id": "point:57.626000,39.884000",
+                  "city": "Ярославль",
+                  "point": {
+                    "lat": 57.626,
+                    "lng": 39.884
+                  },
+                  "region": "Ярославская область",
+                  "timeZone": "Europe/Moscow"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-29T14:18:43.636Z",
+                "kind": "arriveBase",
+                "label": "Возврат на базу",
+                "place": {
+                  "id": "point:57.626000,39.884000",
+                  "city": "Ярославль",
+                  "point": {
+                    "lat": 57.626,
+                    "lng": 39.884
+                  },
+                  "region": "Ярославская область",
+                  "timeZone": "Europe/Moscow"
+                },
+                "timeZone": "Europe/Moscow"
+              }
+            ],
+            "startAt": "2026-12-28T12:00:00.000Z",
+            "endAt": "2026-12-29T14:18:43.636Z",
+            "drivingHours": 12.3,
+            "restHours": 11,
+            "waitingHours": 0,
+            "handlingHours": 3,
+            "shifts": 2,
+            "timeZoneBreaks": []
+          },
+          "capacity": [
+            {
+              "index": 0,
+              "kg": 4000,
+              "m3": 15,
+              "items": ["v16-cache"]
+            },
+            {
+              "index": 1,
+              "kg": 0,
+              "m3": 0,
+              "items": []
+            }
+          ],
+          "economics": {
+            "revenue": 75000,
+            "fuelRub": 12993,
+            "driverRub": 0,
+            "maintenanceRub": 14120,
+            "tiresRub": 0,
+            "tollsRub": null,
+            "otherRub": 0,
+            "fixedContributionRub": 0,
+            "netRub": 47887,
+            "netCommittedRub": 47887,
+            "netPerKm": 68,
+            "netPerHour": 1820,
+            "totalKm": 706,
+            "loadedKm": 360,
+            "emptyKm": 346,
+            "emptyShare": 0.49,
+            "unknown": [],
+            "knownCostRub": 27113,
+            "gaps": [],
+            "status": "complete",
+            "revenueConfirmed": 75000,
+            "revenueEstimated": 0,
+            "revenueStatus": "confirmed",
+            "profitDependsOnEstimate": false
+          },
+          "returned": {
+            "kind": "empty",
+            "deadheadKm": 346,
+            "costRub": 13099,
+            "satisfiesMode": true
+          },
+          "optimality": "best-of-checked",
+          "exact": false,
+          "confidence": "estimated",
+          "assumptions": [
+            "часть расстояний оценена без маршрутизатора — возможна погрешность",
+            "перебор полный, но часть расстояний оценена — оптимум считается только по измеренным"
+          ],
+          "warnings": ["обратно порожним: 346 км"],
+          "reasons": [
+            "Одно плечо: Ярославль → Нижний Новгород",
+            "В пути 26 ч, порожним 49 %",
+            "Возврат в Ярославль порожним: 346 км"
+          ]
+        },
+        {
+          "id": "plan:v16-vehicle:sequential:open:load-v16-cache.unload-v16-cache",
+          "organisationId": "v16-org",
+          "vehicleId": "v16-vehicle",
+          "model": "sequential",
+          "orderIds": ["v16-cache"],
+          "orderRevenues": [
+            {
+              "orderId": "v16-cache",
+              "amount": 75000
+            }
+          ],
+          "stops": [
+            {
+              "kind": "load",
+              "orderId": "v16-cache",
+              "place": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "region": "Ярославская область",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "arriveAt": "2026-12-28T12:00:00.000Z",
+              "startAt": "2026-12-28T12:00:00.000Z",
+              "endAt": "2026-12-28T13:30:00.000Z",
+              "lateByHours": null,
+              "waitingHours": 0,
+              "handlingHours": 1.5
+            },
+            {
+              "kind": "unload",
+              "orderId": "v16-cache",
+              "place": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "arriveAt": "2026-12-28T20:02:43.636Z",
+              "startAt": "2026-12-28T20:02:43.636Z",
+              "endAt": "2026-12-28T21:32:43.636Z",
+              "lateByHours": null,
+              "waitingHours": 0,
+              "handlingHours": 1.5
+            }
+          ],
+          "segments": [
+            {
+              "from": {
+                "id": "point:57.626000,39.884000",
+                "city": "Ярославль",
+                "region": "Ярославская область",
+                "point": {
+                  "lat": 57.626,
+                  "lng": 39.884
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "to": {
+                "id": "point:56.326900,44.005900",
+                "city": "Нижний Новгород",
+                "region": "Нижегородская область",
+                "point": {
+                  "lat": 56.3269,
+                  "lng": 44.0059
+                },
+                "timeZone": "Europe/Moscow",
+                "precision": "city"
+              },
+              "kind": "loaded",
+              "orderId": "v16-cache",
+              "km": 360,
+              "hours": 6.55,
+              "source": "exchange",
+              "tollsRub": null
+            }
+          ],
+          "schedule": {
+            "events": [
+              {
+                "at": "2026-12-28T12:00:00.000Z",
+                "kind": "depart",
+                "label": "Выезд с базы"
+              },
+              {
+                "at": "2026-12-28T12:00:00.000Z",
+                "kind": "arrive",
+                "label": "Приехали: Ярославль",
+                "place": {
+                  "id": "point:57.626000,39.884000",
+                  "city": "Ярославль",
+                  "region": "Ярославская область",
+                  "point": {
+                    "lat": 57.626,
+                    "lng": 39.884
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-28T12:00:00.000Z",
+                "kind": "load",
+                "label": "Погрузка 1.5 ч",
+                "place": {
+                  "id": "point:57.626000,39.884000",
+                  "city": "Ярославль",
+                  "region": "Ярославская область",
+                  "point": {
+                    "lat": 57.626,
+                    "lng": 39.884
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-28T20:02:43.636Z",
+                "kind": "arrive",
+                "label": "Приехали: Нижний Новгород",
+                "place": {
+                  "id": "point:56.326900,44.005900",
+                  "city": "Нижний Новгород",
+                  "region": "Нижегородская область",
+                  "point": {
+                    "lat": 56.3269,
+                    "lng": 44.0059
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              },
+              {
+                "at": "2026-12-28T20:02:43.636Z",
+                "kind": "unload",
+                "label": "Выгрузка 1.5 ч",
+                "place": {
+                  "id": "point:56.326900,44.005900",
+                  "city": "Нижний Новгород",
+                  "region": "Нижегородская область",
+                  "point": {
+                    "lat": 56.3269,
+                    "lng": 44.0059
+                  },
+                  "timeZone": "Europe/Moscow",
+                  "precision": "city"
+                },
+                "timeZone": "Europe/Moscow"
+              }
+            ],
+            "startAt": "2026-12-28T12:00:00.000Z",
+            "endAt": "2026-12-28T21:32:43.636Z",
+            "drivingHours": 6.5,
+            "restHours": 0,
+            "waitingHours": 0,
+            "handlingHours": 3,
+            "shifts": 1,
+            "timeZoneBreaks": []
+          },
+          "capacity": [
+            {
+              "index": 0,
+              "kg": 4000,
+              "m3": 15,
+              "items": ["v16-cache"]
+            },
+            {
+              "index": 1,
+              "kg": 0,
+              "m3": 0,
+              "items": []
+            }
+          ],
+          "economics": {
+            "revenue": 75000,
+            "fuelRub": 6814,
+            "driverRub": 0,
+            "maintenanceRub": 7200,
+            "tiresRub": 0,
+            "tollsRub": null,
+            "otherRub": 0,
+            "fixedContributionRub": 0,
+            "netRub": 60986,
+            "netCommittedRub": 47887,
+            "netPerKm": 133,
+            "netPerHour": 5017,
+            "totalKm": 360,
+            "loadedKm": 360,
+            "emptyKm": 0,
+            "emptyShare": 0,
+            "unknown": [],
+            "knownCostRub": 14014,
+            "gaps": [],
+            "status": "complete",
+            "revenueConfirmed": 75000,
+            "revenueEstimated": 0,
+            "revenueStatus": "confirmed",
+            "profitDependsOnEstimate": false
+          },
+          "returned": {
+            "kind": "none",
+            "deadheadKm": 346,
+            "costRub": 13099,
+            "satisfiesMode": true
+          },
+          "optimality": "feasible",
+          "exact": false,
+          "confidence": "estimated",
+          "assumptions": [
+            "часть расстояний оценена без маршрутизатора — возможна погрешность",
+            "перебор полный, но часть расстояний оценена — оптимум считается только по измеренным"
+          ],
+          "warnings": [],
+          "reasons": [
+            "Одно плечо: Ярославль → Нижний Новгород",
+            "В пути 10 ч, порожним 0 %",
+            "Возврат в Ярославль не включён (346 км обошлись бы в 13099 ₽)"
+          ]
+        }
+      ],
+      "variantsTotal": 2,
+      "rejected": [],
+      "unpriced": [],
+      "stats": {
+        "consideredStates": 1,
+        "prunedStates": 0,
+        "distanceCalls": 7,
+        "distanceCacheHits": 3,
+        "elapsedMs": 0,
+        "exact": false,
+        "exactSequential": false,
+        "exactConsolidated": false,
+        "exactLimit": 12,
+        "truncations": [
+          "модель Б: отобрано 0 грузов из 1",
+          "модель Б: отобрано 0 грузов из 1",
+          "модель Б: оптимум с предпочтительным возвратом не доказан для обоих режимов",
+          "модель Б перебрана не полностью — рекомендация может быть не лучшей из возможных"
+        ],
+        "consideredGroups": 0,
+        "router": {
+          "providers": [],
+          "storeHits": 0,
+          "measuredSegments": 2,
+          "estimatedSegments": 1
+        }
+      }
+    }
+  ],
+  "validations": [
+    {
+      "planId": "plan:v16-vehicle:sequential:return:load-v16-cache.unload-v16-cache",
+      "ok": true,
+      "issues": []
+    },
+    {
+      "planId": "plan:v16-vehicle:sequential:open:load-v16-cache.unload-v16-cache",
+      "ok": true,
+      "issues": []
+    }
+  ]
+}

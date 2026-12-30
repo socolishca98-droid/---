@@ -20,6 +20,7 @@
 
 import { planForOrganisation } from "@/lib/routing/service"
 import { prisma } from "@/lib/prisma"
+import { selectedScriptIds } from "./route-script-selection"
 
 const argv = process.argv.slice(2)
 const flag = (name: string): string | undefined => {
@@ -31,8 +32,7 @@ const positional = argv.filter((item) => !item.startsWith("--") && item !== flag
 const money = (value: number) => Math.round(value).toLocaleString("ru-RU")
 
 async function main(): Promise<void> {
-  const organisationId =
-    positional[0] || (await prisma.organization.findFirst({ select: { id: true } }))?.id
+  const organisationId = positional[0] || (await prisma.organization.findFirst({ select: { id: true } }))?.id
   if (!organisationId) {
     console.log("в базе нет ни одной организации")
     return
@@ -41,7 +41,23 @@ async function main(): Promise<void> {
   // Горизонт и размер пула — как у эндпоинта по умолчанию (72 ч, 120 грузов),
   // иначе проверка меряет не то, что увидит логист.
   const poolLimit = Number(flag("--pool") ?? 120) || 120
+  const [ati, orders] = await Promise.all([
+    prisma.atiCache.findMany({
+      where: { organizationId: organisationId },
+      select: { id: true, atiLoadId: true, price: true, priceStatus: true, contactPhone: true },
+      orderBy: { scannedAt: "desc" },
+      take: 400,
+    }),
+    prisma.order.findMany({
+      where: { organizationId: organisationId },
+      select: { id: true, price: true, agreedPrice: true, priceStatus: true, clientContact: true },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+  ])
+  const selectedIds = selectedScriptIds(ati, orders)
   const result = await planForOrganisation({
+    selectedIds,
     organisationId,
     vehicleId: flag("--vehicle"),
     poolLimit,
@@ -55,7 +71,7 @@ async function main(): Promise<void> {
   console.log(
     `пул: ${summary.ordersUsable} пригодных из ${summary.ordersInPool}, ` +
       `снято логистом ${summary.ordersExcluded}, машин ${summary.vehicles}, ` +
-      `горизонт ${summary.horizonHours} ч, расчёт ${summary.elapsedMs} мс`,
+      `горизонт ${summary.horizonHours} ч, расчёт ${summary.elapsedMs} мс`
   )
   if (summary.geocoded.length > 0) {
     console.log(`координаты добраны геокодером: ${summary.geocoded.join(", ")}`)
@@ -96,26 +112,29 @@ async function main(): Promise<void> {
         `грузов ${plan.orderIds.length}, ${Math.round(plan.economics.totalKm)} км ` +
         `(порожним ${Math.round(plan.economics.emptyKm)}, ${Math.round(plan.economics.emptyShare * 100)} %), ` +
         `календарь ${Math.round((plan.schedule.endAt.getTime() - plan.schedule.startAt.getTime()) / 3600000)} ч, ` +
-        `выручка ${money(plan.economics.revenue)} ₽, остаток ${money(plan.economics.netCommittedRub)} ₽`,
+        `выручка ${money(plan.economics.revenue)} ₽, остаток ${money(plan.economics.netCommittedRub)} ₽`
     )
     // Остановка «домой» — не груз, у неё нет заказа: пишем словом, а не «null».
     const order = (id: string | null | undefined) => id ?? "домой"
     console.log(
       `    порядок: ${plan.stops
-        .map((stop) => `${stop.kind === "load" ? "+" : stop.kind === "unload" ? "-" : "⟲"}${order(stop.orderId)}@${stop.place.city}`)
-        .join(" ")}`,
+        .map(
+          (stop) =>
+            `${stop.kind === "load" ? "+" : stop.kind === "unload" ? "-" : "⟲"}${order(stop.orderId)}@${stop.place.city}`
+        )
+        .join(" ")}`
     )
     console.log(
       `    оптимум: ${plan.exact ? "доказан" : "не доказан (перебор ограничен)"}, ` +
         `достоверность: ${plan.confidence}, проверка: ` +
-        `${check ? (check.result.ok ? "без нарушений" : check.result.issues.map((i) => i.message).join("; ")) : "не выполнялась"}`,
+        `${check ? (check.result.ok ? "без нарушений" : check.result.issues.map((i) => i.message).join("; ")) : "не выполнялась"}`
     )
     if (plan.reasons.length > 0) console.log(`    почему так: ${plan.reasons.slice(0, 3).join(" | ")}`)
     if (plan.warnings.length > 0) console.log(`    предупреждения: ${plan.warnings.slice(0, 3).join(" | ")}`)
   }
   console.log(
     `\nитог: маршрутов ${built}, нарушений независимого валидатора ${invalid}` +
-      (built === 0 ? " — плана нет, причины выше" : ""),
+      (built === 0 ? " — плана нет, причины выше" : "")
   )
 }
 

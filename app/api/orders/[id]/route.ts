@@ -5,6 +5,14 @@ import { requireStaffAuth } from "@/lib/api-auth"
 import { requireStaffOrganization, scopedWhere } from "@/lib/org"
 import { ensureOrderClient } from "@/lib/clients/service"
 import { NextRequest, NextResponse } from "next/server"
+import {
+  baselineOrderContact,
+  hideHistoricalContactText,
+  independentOrderContact,
+  linkedClientPhone,
+} from "@/lib/ati/contact-policy"
+import { linkedOrderClientPhones } from "@/lib/clients/order-contacts"
+import { linkedOrderCaches } from "@/lib/ati/linked-order-caches"
 import { prisma } from "@/lib/prisma"
 import { decideOrderDeletion } from "@/lib/orders/archive-policy"
 import { canAssignToDriver, needsOwnRoute } from "@/lib/orders/route-link"
@@ -109,7 +117,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     // чужой заказ не отличим от несуществующего: ищем внутри своей организации
     const order = await prisma.order.findFirst({
       where: scopedWhere(__org.organizationId, { id }),
-      include: { client: { select: { clientKind: true } } },
+      include: { client: { select: { clientKind: true, organizationId: true, phone: true } } },
     })
 
     if (!order) {
@@ -117,7 +125,39 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     const { client, ...rest } = order
-    return NextResponse.json({ success: true, order: { ...rest, clientKind: client?.clientKind ?? null } })
+    // A related cache row is consulted only inside the same organisation; it
+    // is never added to the response. An inaccessible row fails closed.
+    const linkedCache = order.atiCacheId
+      ? await prisma.atiCache.findFirst({
+          where: { id: order.atiCacheId, organizationId: __org.organizationId },
+          select: { id: true, organizationId: true, contactPhone: true },
+        })
+      : null
+    const ownClient = linkedClientPhone(__org.organizationId, client)
+    const foreignClient = !!order.clientId && (!client || client.organizationId !== __org.organizationId)
+    const contact = foreignClient
+      ? null
+      : baselineOrderContact(order, { organizationId: __org.organizationId, linkedCache }, ownClient)
+    return NextResponse.json({
+      success: true,
+      order: {
+        ...rest,
+        clientContact: contact ?? "",
+        requirements: hideHistoricalContactText(
+          order.requirements,
+          __org.organizationId,
+          [order],
+          new Map(linkedCache ? [[linkedCache.id, linkedCache]] : [])
+        ),
+        aiReason: hideHistoricalContactText(
+          order.aiReason,
+          __org.organizationId,
+          [order],
+          new Map(linkedCache ? [[linkedCache.id, linkedCache]] : [])
+        ),
+        clientKind: client?.organizationId === __org.organizationId ? client.clientKind : null,
+      },
+    })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Order GET error"
     console.error("[Order API] GET Error:", message)
@@ -593,6 +633,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // дозаполняет карточку клиента, если её там нет. Платёжные условия через
     // этот роут не меняются (они принадлежат /api/payments) — там та же
     // синхронизация. Существующие значения не трогаем. Сбой не роняет заказ.
+    const linkedCaches = await linkedOrderCaches(__org.organizationId, [updatedOrder])
+    const contactContext = {
+      organizationId: __org.organizationId,
+      linkedCache: updatedOrder.atiCacheId ? linkedCaches.get(updatedOrder.atiCacheId) : null,
+    }
     let clientWarning: string | undefined
     if (["clientName", "clientContact"].some((key) => Object.prototype.hasOwnProperty.call(otherFields, key))) {
       try {
@@ -606,7 +651,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           orderId: id,
           clientId: row.clientId ?? null,
           clientName: row.clientName ?? null,
-          clientContact: row.clientContact ?? null,
+          // Only a newly entered contact may be propagated from an ATI-linked order.
+          clientContact: Object.prototype.hasOwnProperty.call(otherFields, "clientContact")
+            ? (row.clientContact ?? null)
+            : independentOrderContact(updatedOrder, contactContext),
         })
         if (!linked && row.clientName)
           clientWarning = "Заказ сохранён, но клиент не привязан. Проверьте карточку клиента."
@@ -690,9 +738,20 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const linkedPhones = await linkedOrderClientPhones(__org.organizationId, [updatedOrder])
     return NextResponse.json({
       success: true,
-      order: updatedOrder,
+      order: {
+        ...updatedOrder,
+        clientContact: baselineOrderContact(updatedOrder, contactContext, linkedPhones.get(updatedOrder.id)) ?? "",
+        requirements: hideHistoricalContactText(
+          updatedOrder.requirements,
+          __org.organizationId,
+          [updatedOrder],
+          linkedCaches
+        ),
+        aiReason: hideHistoricalContactText(updatedOrder.aiReason, __org.organizationId, [updatedOrder], linkedCaches),
+      },
       ...(clientWarning ? { warning: clientWarning } : {}),
     })
   } catch (error) {
