@@ -613,16 +613,16 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 860,
+      "unknownCount": 862,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter((row) => Number(row?.CountryId) === 1 && Numbe",
         "call target not proven: (address ?? \"\").replace",
         "call target not proven: (address ?? \"\").trim",
-        "call target not proven: (beforeStreet || firstPart)\n    .replace"
+        "call target not proven: (await fetchBoardInfo(ati.token, organizationId)).map"
       ],
-      "modules": 38,
+      "modules": 39,
       "disposition": "test"
     },
     {
@@ -649,16 +649,16 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 860,
+      "unknownCount": 862,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter((row) => Number(row?.CountryId) === 1 && Numbe",
         "call target not proven: (address ?? \"\").replace",
         "call target not proven: (address ?? \"\").trim",
-        "call target not proven: (beforeStreet || firstPart)\n    .replace"
+        "call target not proven: (await fetchBoardInfo(ati.token, organizationId)).map"
       ],
-      "modules": 38,
+      "modules": 39,
       "disposition": "test"
     },
     {
@@ -1285,7 +1285,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2297,
+      "unknownCount": 2303,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -1537,7 +1537,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2319,
+      "unknownCount": 2325,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -1575,7 +1575,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2319,
+      "unknownCount": 2325,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2175,7 +2175,7 @@
         "Vehicle"
       ],
       "externalCalls": ["file/storage", "notification"],
-      "unknownCount": 1819,
+      "unknownCount": 1825,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2211,7 +2211,7 @@
         "Vehicle"
       ],
       "externalCalls": ["file/storage", "notification"],
-      "unknownCount": 1819,
+      "unknownCount": 1825,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2247,7 +2247,7 @@
         "Vehicle"
       ],
       "externalCalls": ["file/storage", "notification"],
-      "unknownCount": 1819,
+      "unknownCount": 1825,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2283,7 +2283,7 @@
         "Vehicle"
       ],
       "externalCalls": ["file/storage", "notification"],
-      "unknownCount": 1821,
+      "unknownCount": 1827,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2318,7 +2318,7 @@
         "Vehicle"
       ],
       "externalCalls": ["file/storage", "notification"],
-      "unknownCount": 1899,
+      "unknownCount": 1905,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2791,7 +2791,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2280,
+      "unknownCount": 2286,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2829,7 +2829,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2355,
+      "unknownCount": 2361,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -2872,7 +2872,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2461,
+      "unknownCount": 2467,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -4285,7 +4285,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2378,
+      "unknownCount": 2384,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -4456,7 +4456,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2242,
+      "unknownCount": 2248,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -4606,7 +4606,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2260,
+      "unknownCount": 2266,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -4675,7 +4675,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2058,
+      "unknownCount": 2064,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -4792,7 +4792,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2327,
+      "unknownCount": 2333,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -4833,7 +4833,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "notification"],
-      "unknownCount": 2327,
+      "unknownCount": 2333,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n        try {\n          new Intl.DateTimeFormat(\"en\", { timeZone: p.timeZone }).f",
@@ -5706,7 +5706,7 @@
       "file": "app/lm/routes/assistant/page.tsx",
       "models": ["AssistantDraft", "Driver", "Order", "Organization", "Route", "Session", "User", "Vehicle"],
       "externalCalls": ["AI", "fetch/network", "file/storage", "mail", "notification"],
-      "unknownCount": 2303,
+      "unknownCount": 2310,
       "unknownExamples": [
         "AST parse diagnostics",
         "call target not proven: (\n                [\n                  [\"both\", \"Всё\"],\n                  [\"boards\", \"Площа",
