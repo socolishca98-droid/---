@@ -33,7 +33,7 @@ export const dynamic = "force-dynamic"
  */
 export const maxDuration = 60
 
-const ACTIONS = ["all", "scan", "clean", "duty"] as const
+const ACTIONS = ["all", "scan", "scan_boards", "clean", "duty"] as const
 type Action = (typeof ACTIONS)[number]
 
 function secretMatches(provided: string | null | undefined): boolean {
@@ -112,7 +112,30 @@ async function runScheduledDuty() {
  * Профили без интервала (autoScanInterval = 0) сами не запускаются — только
  * вручную из интерфейса. Без активного профиля плановый обход не запускается.
  */
-async function runScheduledScan(mode: string) {
+// Keep the boards-only clock separate: lastScanAt means a complete profile scan
+// including the configured sources, and must not be advanced by boards alone.
+const BOARDS_CLOCK_ACTION = "ati_scheduled_boards_success"
+async function boardsDue(organizationId: string, profileId: string, intervalMinutes: number): Promise<boolean> {
+  const last = await prisma.auditLog.findFirst({
+    where: { organizationId, action: BOARDS_CLOCK_ACTION, targetId: profileId },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  })
+  return !last || Date.now() - last.createdAt.getTime() >= intervalMinutes * 60_000
+}
+async function markBoardsScan(organizationId: string, profileId: string): Promise<void> {
+  await prisma.auditLog.create({
+    data: {
+      organizationId,
+      actorId: "system",
+      action: BOARDS_CLOCK_ACTION,
+      targetType: "ati_scan_profile",
+      targetId: profileId,
+    },
+  })
+}
+
+async function runScheduledScan(mode: string, boardsOnly = false) {
   // org-audit: manual — cron легально обходит подключения ВСЕХ организаций:
   // для каждой используется только её собственный токен и её профили
   const connections = await prisma.atiConnection.findMany({
@@ -144,11 +167,55 @@ async function runScheduledScan(mode: string) {
 
     const { active, due } = await getDueScanProfiles(organizationId)
 
-    // Нет активного профиля — это не разрешение опрашивать всю страну.
-    if (active.length === 0) continue
+    // Новый путь по расписанию никогда не запускает webapi и не ищет по всей стране.
+    // Явный ручной профиль (интервал 0) остаётся ручным.
+    if (active.length === 0) {
+      if (boardsOnly) {
+        try {
+          if (!(await boardsDue(organizationId, "default", 15))) continue
+          const settings = await prisma.fleetSettings.findFirst({
+            where: { organizationId },
+            select: { baseAddress: true },
+          })
+          const region = await regionOfBaseAddress(settings?.baseAddress)
+          if (!region) {
+            organizations.push({
+              organizationId,
+              result: { success: false, error: "Укажите регион базы для автоматического сбора." },
+            })
+          } else {
+            const result = await scanAtiLoads({
+              mode,
+              source: "boards",
+              cityIds: [region.id],
+              token: ati.token,
+              connectionGeneration: ati.connectionId,
+              organizationId,
+            })
+            if (result.success && !("partial" in result && result.partial))
+              await markBoardsScan(organizationId, "default")
+            organizations.push({ organizationId, result })
+          }
+        } catch {
+          organizations.push({
+            organizationId,
+            result: { success: false, error: "Автоматический сбор площадок не выполнен." },
+          })
+        }
+      }
+      continue
+    }
 
-    for (const profile of due) {
+    for (const profile of boardsOnly ? active.filter((item) => item.autoScanInterval > 0) : due) {
       try {
+        // A recent full scan already covered boards; don't add an extra scan.
+        if (
+          boardsOnly &&
+          profile.lastScanAt &&
+          Date.now() - new Date(profile.lastScanAt).getTime() < profile.autoScanInterval * 60_000
+        )
+          continue
+        if (boardsOnly && !(await boardsDue(organizationId, profile.id, profile.autoScanInterval))) continue
         const params = scanParamsForProfile(profile, mode)
         if (params.cityIds.length === 0) {
           const settings = await prisma.fleetSettings.findFirst({
@@ -158,14 +225,25 @@ async function runScheduledScan(mode: string) {
           const region = await regionOfBaseAddress(settings?.baseAddress)
           if (region) params.cityIds = [region.id]
         }
+        if (boardsOnly && params.cityIds.length === 0) {
+          organizations.push({
+            organizationId,
+            profile: profile.name,
+            result: { success: false, error: "Укажите регион базы для автоматического сбора." },
+          })
+          continue
+        }
         const result = await scanAtiLoads({
           ...params,
+          ...(boardsOnly ? { source: "boards" } : {}),
           token: ati.token,
           connectionGeneration: ati.connectionId,
           organizationId,
         })
-        if (result.success && !("partial" in result && result.partial))
-          await markProfileScanned(profile.id, organizationId)
+        if (result.success && !("partial" in result && result.partial)) {
+          if (boardsOnly) await markBoardsScan(organizationId, profile.id)
+          else await markProfileScanned(profile.id, organizationId)
+        }
         organizations.push({ organizationId, profile: profile.name, result })
       } catch (error) {
         // один сломанный профиль не должен останавливать остальные
@@ -208,9 +286,9 @@ async function runActions(action: Action, mode: string) {
     results.passwordResetTokens = await cleanupPasswordResetTokens()
   }
 
-  if (action === "scan" || action === "all") {
+  if (action === "scan" || action === "scan_boards" || action === "all") {
     console.log("[CRON] Starting scan...")
-    const scan = await runScheduledScan(mode)
+    const scan = await runScheduledScan(mode, action === "scan_boards")
     results.scan = scan
     if (
       scan.mode === "organizations" &&

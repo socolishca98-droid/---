@@ -64,7 +64,7 @@ test("A: four pages within invented 8-page contract and 2000-market", async () =
   assert.equal(all.requests, 9)
   assert.equal(all.pageLimitReached, false)
 })
-test("intermediate errors, repeats, empty middle and changed ordering show limits", async () => {
+test("intermediate errors, repeats, empty middle and changed ordering show limits", async (t) => {
   prepare()
   state.pages[1][0] = state.pages[0][0]
   state.failure = 3
@@ -73,6 +73,10 @@ test("intermediate errors, repeats, empty middle and changed ordering show limit
   assert.equal(partial.pages, 2)
   assert.equal(partial.requests, 3)
   assert.ok(partial.warnings.length)
+  // A 429 now pauses this organization's source; the remaining assertions are
+  // still performed after the full safety pause, not bypassed by a new org.
+  const now = Date.now()
+  t.mock.method(Date, "now", () => now + 16 * 60 * 1000)
   prepare()
   state.empty = 2
   const empty = await searchExchange("synthetic", "A", { fromCityId: 1, maxPages: 4 })

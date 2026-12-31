@@ -32,6 +32,12 @@ import { fetchAtiRegions, findRegionByName } from "./regions"
 
 /** Пауза между страницами, мс: правила ATI — не чаще 10 запросов в секунду. */
 const PAUSE_BETWEEN_PAGES_MS = 350
+// Per-instance safety brake. Serverless instances do not share this state.
+const BLOCK_COOLDOWN_MS = 15 * 60 * 1000
+const blockedUntil = new Map<string, number>()
+export function exchangeEnabled(): boolean {
+  return process.env.ATI_WEBAPI_ENABLED !== "0"
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -63,6 +69,7 @@ export type ExchangeSearchResult = {
   requests: number
   /** Budget ended on a non-empty page; completeness is unknown, not proven incomplete. */
   pageLimitReached: boolean
+  blocked?: "disabled" | "cooldown" | "auth" | "rate" | "captcha"
   /** Часть страниц не удалось прочитать. */
   warnings?: string[]
   /** Признаки, которые сайт возвращает вместе с выдачей */
@@ -84,6 +91,21 @@ export async function searchExchange(
   organizationId: string,
   params: ExchangeSearchParams
 ): Promise<ExchangeSearchResult> {
+  const stopped = (blocked: NonNullable<ExchangeSearchResult["blocked"]>, warning: string): ExchangeSearchResult => ({
+    loads: [],
+    totalItems: 0,
+    rootCount: 0,
+    pages: 0,
+    requests: 0,
+    pageLimitReached: false,
+    flags: {},
+    blocked,
+    warnings: [warning],
+  })
+  if (!exchangeEnabled()) return stopped("disabled", "Поиск сайта ATI отключён администратором.")
+  if ((blockedUntil.get(organizationId) ?? 0) > Date.now())
+    return stopped("cooldown", "Поиск сайта ATI приостановлен после ограничения; повторите позже.")
+  blockedUntil.delete(organizationId)
   let fromCityId = Number(params.fromCityId) || 0
 
   // Город задан названием — резолвим в РЕГИОН через официальный словарь ATI.
@@ -116,12 +138,18 @@ export async function searchExchange(
   let pageLimitReached = false
   const warnings: string[] = []
   const flags: ExchangeSearchResult["flags"] = {}
+  let blocked: ExchangeSearchResult["blocked"]
+  const stop = (reason: NonNullable<ExchangeSearchResult["blocked"]>, message: string) => {
+    blocked = reason
+    blockedUntil.set(organizationId, Date.now() + BLOCK_COOLDOWN_MS)
+    warnings.push(message)
+  }
 
   const pageStart = Math.max(1, Number(params.pageStart) || 1)
   for (let page = pageStart; page < pageStart + maxPages; page += 1) {
     // Заголовки — как у браузера на loads.ati.su: токен и в Authorization, и
     // в cookie sid (сайт присылает оба). Темп запросов держит atiFetch:
-    // ~8 rps на организацию с ретраем на 429 — потолок ATI 10 rps.
+    // При 429 повторов нет: поиск прекращается и включается пауза.
     let res: Response
     try {
       res = await atiFetch(
@@ -146,7 +174,8 @@ export async function searchExchange(
           cache: "no-store",
           signal: AbortSignal.timeout(25_000),
         },
-        organizationId
+        organizationId,
+        { retry429: false }
       )
     } catch (error) {
       if (pages === 0) throw error
@@ -155,6 +184,15 @@ export async function searchExchange(
     }
     requests += 1
 
+    if (res.status === 401 || res.status === 403 || res.status === 429) {
+      stop(
+        res.status === 429 ? "rate" : "auth",
+        res.status === 429
+          ? "Поиск сайта ATI ограничил запросы (429); повторите позже."
+          : `Поиск сайта ATI отклонил доступ (${res.status}); проверьте подключение.`
+      )
+      break
+    }
     if (!res.ok) {
       // Конец выборки, а не сбой: когда запрошена страница за последней,
       // ATI отвечает 404 (а не пустым списком). Раньше это бросало ошибку и
@@ -185,7 +223,27 @@ export async function searchExchange(
       )
     }
 
+    if (res.headers?.get("content-type")?.toLowerCase().includes("text/html")) {
+      const html = await res.text().catch(() => "")
+      if (/captcha|капч|challenge-platform/i.test(html)) {
+        stop("captcha", "Поиск сайта ATI запросил проверку; автоматический сбор приостановлен.")
+        break
+      }
+      if (pages === 0) throw new Error("Биржа ATI вернула некорректный ответ.")
+      warnings.push("Ответ одной из страниц биржи не прочитан: сбор неполный.")
+      break
+    }
     const data: any = await res.json().catch(() => null)
+    const challenge =
+      data &&
+      typeof data === "object" &&
+      (data.captcha === true ||
+        typeof data.captcha === "string" ||
+        (typeof data.error === "string" && /captcha|капч/i.test(data.error)))
+    if (challenge) {
+      stop("captcha", "Поиск сайта ATI запросил проверку; автоматический сбор приостановлен.")
+      break
+    }
     if (!data || !Array.isArray(data.loads)) {
       if (pages === 0) throw new Error("Биржа ATI вернула некорректный ответ.")
       warnings.push("Ответ одной из страниц биржи не прочитан: сбор неполный.")
@@ -220,5 +278,15 @@ export async function searchExchange(
     if (page < pageStart + maxPages - 1) await sleep(PAUSE_BETWEEN_PAGES_MS)
   }
 
-  return { loads, totalItems, rootCount, pages, requests, flags, warnings, pageLimitReached }
+  return {
+    loads,
+    totalItems,
+    rootCount,
+    pages,
+    requests,
+    flags,
+    warnings,
+    pageLimitReached,
+    ...(blocked ? { blocked } : {}),
+  }
 }

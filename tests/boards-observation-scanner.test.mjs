@@ -16,10 +16,27 @@ const state = {
   boards: [],
   exchange: [],
   queries: [],
+  audit: [],
+  exchangeCalls: 0,
+  exchangeBlocked: false,
   defer: null,
 }
 globalThis.__obs = state
 const db = {
+  auditLog: {
+    findFirst: async ({ where }) =>
+      state.audit.find(
+        (row) =>
+          row.organizationId === where.organizationId &&
+          row.action === where.action &&
+          row.createdAt >= where.createdAt.gte
+      ) ?? null,
+    create: async ({ data }) => {
+      const row = { ...data, id: `audit-${state.audit.length}`, createdAt: new Date() }
+      state.audit.push(row)
+      return row
+    },
+  },
   $queryRaw: async () => [{ locked: "" }],
   atiConnection: {
     updateMany: async ({ where }) => ({
@@ -68,7 +85,7 @@ const mocks = {
   "./ati/http": `export const ATI_API_BASE='https://example.invalid';export const atiHeaders=()=>({});export const atiHttpError=()=> 'stub';export async function atiFetch(url){const s=globalThis.__obs;s.queries.push(url.includes('canView')?'boards':'loads');if(url.includes('canView'))return {ok:true,json:async()=>[{id:'board'}]};if(s.defer)await s.defer;return {ok:true,json:async()=>s.boards}}`,
   "./ati/ati-city-resolver": `export const resolveAtiCities=async()=>new Map([[1,{name:'Москва',region:''}],[2,{name:'Рязань',region:''}],[3,{name:'Нижний Новгород',region:''}]])`,
   "./geo/geocode": `export const geocodeAddresses=async()=>new Map()`,
-  "./ati/exchange-client": `export async function searchExchange(){if(globalThis.__obs.exchangeDeferred)await globalThis.__obs.exchangeDeferred;return {loads:globalThis.__obs.exchange,warnings:[],pageLimitReached:false}}`,
+  "./ati/exchange-client": `export async function searchExchange(){const s=globalThis.__obs;s.exchangeCalls++;if(s.exchangeDeferred)await s.exchangeDeferred;if(s.exchangeBlocked)return {loads:[],pages:0,requests:1,blocked:'rate',warnings:['Поиск сайта ATI ограничил запросы (429)'],pageLimitReached:false};return {loads:s.exchange,pages:1,warnings:[],pageLimitReached:false}}`,
   "./ati/base-region": `export const regionFromText=()=>null`,
 }
 registerHooks({
@@ -357,4 +374,34 @@ test("retry at the same observation time is idempotent; changed payload fails cl
     /boards_observation_conflict/
   )
   assert.equal(state.observations.length, 1)
+})
+
+test("blocked webapi stops remaining regions and persists a tenant-scoped cooldown", async () => {
+  state.audit = []
+  state.exchangeCalls = 0
+  state.exchangeBlocked = true
+  state.boards = []
+  const params = {
+    token: "synthetic",
+    organizationId: "org-a",
+    connectionGeneration: "gen-a",
+    source: "both",
+    cityIds: [151, 78, 88],
+    filters: {},
+  }
+  const first = await scanAtiLoads(params)
+  assert.equal(first.partial, true)
+  assert.equal(state.exchangeCalls, 1)
+  assert.ok(state.audit.some((row) => row.action === "ati_webapi_blocked" && row.organizationId === "org-a"))
+  state.exchangeBlocked = false
+  const second = await scanAtiLoads(params)
+  assert.equal(second.partial, true)
+  assert.equal(state.exchangeCalls, 1)
+  state.audit
+    .filter((row) => row.action === "ati_webapi_blocked")
+    .forEach((row) => {
+      row.createdAt = new Date(Date.now() - 16 * 60_000)
+    })
+  await scanAtiLoads(params)
+  assert.equal(state.exchangeCalls, 4)
 })

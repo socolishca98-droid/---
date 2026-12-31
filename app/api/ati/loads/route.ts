@@ -1,3 +1,4 @@
+import { lastScanSummary } from "@/lib/ati/scan-diagnostics"
 import { decodeBoardName } from "@/lib/ati/board-name"
 // app/api/ati/loads/route.ts
 //
@@ -161,6 +162,13 @@ export async function GET(request: NextRequest) {
     }
 
     const freshScannedAt = refreshed ? new Date() : scannedAt
+    let scanDiagnostics: Awaited<ReturnType<typeof lastScanSummary>> = null
+    let diagnosticsAvailable = true
+    try {
+      scanDiagnostics = await lastScanSummary(organizationId)
+    } catch {
+      diagnosticsAvailable = false
+    }
 
     // Регион базы организации — помощник отфильтровывает по нему грузы, иначе
     // компания из Тулуна увидит груз из Новосибирска. Раньше регион искали в
@@ -183,6 +191,9 @@ export async function GET(request: NextRequest) {
       ...result,
       items: itemsWithPrice,
       lastScanAt: freshScannedAt,
+      scanDiagnostics,
+      diagnosticsAvailable,
+      webapiEnabled: process.env.ATI_WEBAPI_ENABLED !== "0",
       refreshed,
       refreshError,
       /** Кэш устарел — клиент обновит биржу в фоне (POST на этот же путь) */
@@ -197,9 +208,11 @@ export async function GET(request: NextRequest) {
       source: {
         boards: sourceBoards,
         note:
-          sourceBoards.length > 0
-            ? `Грузы берём из двух мест. Площадки ATI, к которым подключена организация (${sourceBoards.map((b) => b.name || b.id).join(", ")}) — официальный API. Также используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Источник виден у каждого груза, искать можно по одному или по обоим сразу.`
-            : "К организации не подключена ни одна площадка ATI, поэтому используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Чтобы появились и грузы площадок, попросите грузовладельца добавить вас на его площадку.",
+          process.env.ATI_WEBAPI_ENABLED === "0"
+            ? "Поиск сайта loads.ati.su отключён. Грузы можно получать с подключённых площадок ATI; проверьте результат последнего обновления."
+            : sourceBoards.length > 0
+              ? `Грузы берём из двух мест. Площадки ATI, к которым подключена организация (${sourceBoards.map((b) => b.name || b.id).join(", ")}) — официальный API. Также используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Источник виден у каждого груза, искать можно по одному или по обоим сразу.`
+              : "К организации не подключена ни одна площадка ATI, поэтому используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Чтобы появились и грузы площадок, попросите грузовладельца добавить вас на его площадку.",
       },
       /** Регион базы: по нему помощник оставляет только свои грузы */
       baseRegion,
@@ -280,6 +293,7 @@ export async function POST(request: NextRequest) {
       funnel: "funnel" in result ? result.funnel : undefined,
       found: result.found ?? 0,
       updated: result.updated ?? 0,
+      diagnosticsSaved: result.diagnosticsSaved,
       ...cache,
     })
   } catch (error) {

@@ -41,6 +41,7 @@ export interface ServerPlanOutcome {
   commercial?: CommercialReport
   actions?: import("./logist-actions").LogistAction[]
   reasons?: import("./empty-reasons").EmptyReasons
+  selection?: { eligible: number; selected: number }
 }
 
 interface ServerPlanResponse {
@@ -530,6 +531,7 @@ export async function requestServerPlan(
       variants: [],
       origin: "server",
       note: reason,
+      selection: { eligible: eligibleLoads.length, selected: orderedLoads.length },
       ...(payload.reasons ? { reasons: payload.reasons } : {}),
       ...(commercial ? { commercial } : {}),
     }
@@ -586,8 +588,12 @@ export async function requestServerPlan(
     return {
       variants: [],
       origin: "server",
+      selection: { eligible: eligibleLoads.length, selected: orderedLoads.length },
       note: payload.reasons
-        ? `На сервере цепочка не собралась. ${emptyReasonHeadline(payload.reasons)}`
+        ? `На сервере цепочка не собралась. ${emptyReasonHeadline(
+            payload.reasons,
+            (payload.perVehicle ?? []).flatMap((item) => item.rejected)
+          )}`
         : "На сервере цепочка не собралась. Проверьте согласованные грузы, даты и ограничения.",
       ...(commercial ? { commercial } : {}),
       ...(payload.reasons ? { reasons: payload.reasons } : {}),
@@ -663,6 +669,7 @@ export async function requestServerPlan(
     variants,
     origin: "server",
     note: SERVER_NOTE,
+    selection: { eligible: eligibleLoads.length, selected: orderedLoads.length },
     ...(commercial ? { commercial } : {}),
     ...(Array.isArray(payload.actions) ? { actions: payload.actions } : {}),
   }

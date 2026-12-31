@@ -83,7 +83,7 @@ export function formatEmptyReasons(reasons: EmptyReasons): string {
 }
 
 /** Largest observed category, not a claim about exclusions outside this sample. */
-export function emptyReasonHeadline(reasons: EmptyReasons): string {
+export function emptyReasonHeadline(reasons: EmptyReasons, rejected: readonly { reason: string }[] = []): string {
   const actions: Record<ExclusionKind, string> = {
     beforeAccounting: "Проверьте выбранные грузы и обновите поиск.",
     noContact: "Проверьте контакты или снимите фильтр контактов.",
@@ -94,7 +94,7 @@ export function emptyReasonHeadline(reasons: EmptyReasons): string {
     radius: "Проверьте радиус подачи машины.",
     body: "Проверьте тип кузова машины и требования груза.",
     price: "Согласуйте ставку с грузовладельцем.",
-    horizon: "Проверьте срок маршрута и даты погрузки.",
+    horizon: "Попробуйте увеличить срок маршрута и проверить даты погрузки.",
     other: "Проверьте ограничения маршрута и выбранные грузы.",
   }
   const labels: Record<ExclusionKind, string> = {
@@ -114,5 +114,16 @@ export function emptyReasonHeadline(reasons: EmptyReasons): string {
   const max = Math.max(...keys.map((key) => reasons.counts[key] ?? 0))
   if (max === 0) return "Причина по имеющимся данным не определена. Проверьте даты и ограничения маршрута."
   const leaders = keys.filter((key) => (reasons.counts[key] ?? 0) === max)
-  return `Среди учтённых отказов чаще: ${leaders.map((key) => `${labels[key]} — ${max}`).join(", ")}. ${leaders.map((key) => actions[key]).join(" ")}${reasons.incomplete ? " Данные неполные, общая причина может отличаться." : ""}`
+  const example = leaders.includes("horizon")
+    ? rejected.flatMap(({ reason }) => {
+        const match = /лимит\s+([\d.,]+)\s*ч\s*:\s*получилось\s+([\d.,]+)\s*ч/i.exec(reason)
+        if (!match) return []
+        const limit = Number(match[1].replace(",", ".")),
+          actual = Number(match[2].replace(",", "."))
+        const excess = Math.round((actual - limit) * 10) / 10
+        return Number.isFinite(excess) && excess > 0 ? [excess] : []
+      })[0]
+    : undefined
+  const detail = example ? ` Например, одному грузу не хватило ${String(example).replace(".", ",")} ч.` : ""
+  return `Среди учтённых отказов чаще: ${leaders.map((key) => `${labels[key]} — ${max}`).join(", ")}.${detail} ${actions[leaders[0]]}${reasons.incomplete ? " Данные неполные, общая причина может отличаться." : ""}`
 }

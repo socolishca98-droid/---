@@ -1,3 +1,4 @@
+import { saveScanSummary, summarizeScan } from "./ati/scan-diagnostics"
 import { parseCacheDate } from "./cache-date"
 import { keepCachePoint } from "./ati/cache-points"
 import { cacheContactIdentity } from "./ati/cache-contact-identity"
@@ -257,7 +258,58 @@ async function fetchLoadsByBoards(token: string, organizationId: string): Promis
 // СКАНИРОВАНИЕ
 // =============================================================================
 
-export async function scanAtiLoads(params?: any) {
+/** Shared durable pause for website search across serverless instances.
+ * A storage read failure fails closed; the official boards path is independent.
+ * Concurrent requests already in flight at the moment of a block cannot be recalled.
+ */
+async function guardedExchangeSearch(
+  token: string,
+  organizationId: string,
+  params: Parameters<typeof searchExchange>[2]
+): ReturnType<typeof searchExchange> {
+  const empty = (message: string) => ({
+    loads: [],
+    totalItems: 0,
+    rootCount: 0,
+    pages: 0,
+    requests: 0,
+    flags: {},
+    pageLimitReached: false,
+    blocked: "cooldown" as const,
+    warnings: [message],
+  })
+  if (process.env.ATI_WEBAPI_ENABLED === "0") return searchExchange(token, organizationId, params)
+  try {
+    const recent = await prisma.auditLog.findFirst({
+      where: { organizationId, action: "ati_webapi_blocked", createdAt: { gte: new Date(Date.now() - 15 * 60_000) } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    })
+    if (recent) return empty("Поиск сайта ATI приостановлен на 15 минут после ограничения.")
+  } catch {
+    return empty("Поиск сайта ATI приостановлен: невозможно проверить безопасную паузу.")
+  }
+  const result = await searchExchange(token, organizationId, params)
+  if (result.blocked === "auth" || result.blocked === "rate" || result.blocked === "captcha") {
+    try {
+      await prisma.auditLog.create({
+        data: {
+          organizationId,
+          actorId: "system",
+          action: "ati_webapi_blocked",
+          targetType: "ati_webapi",
+          metadata: JSON.stringify({ reason: result.blocked }),
+        },
+      })
+    } catch {
+      // The process-local brake still applies, but cross-instance persistence is unknown.
+      result.warnings = [...(result.warnings ?? []), "Не удалось сохранить паузу для других серверов."]
+    }
+  }
+  return result
+}
+
+async function performAtiScan(params?: any) {
   const token: string | null = params?.token ?? null
   const organizationId: string | null = params?.organizationId ?? null
   if (!token || !organizationId) {
@@ -379,6 +431,7 @@ export async function scanAtiLoads(params?: any) {
     let boardLoads: any[] = []
     let boardOk = false
     let exchangeOk = false
+    let exchangeDisabled = false
     let exchangeFound = 0
     let exchangePageLimitReached = false
     let exchangeLoads: any[] = []
@@ -403,16 +456,18 @@ export async function scanAtiLoads(params?: any) {
         if (profileCityIds.length > targets.length) errors.push("Проверены только первые три региона профиля.")
         for (const cityId of targets) {
           try {
-            const exchange = await searchExchange(token, organizationId, {
+            const exchange = await guardedExchangeSearch(token, organizationId, {
               fromCityId: cityId,
               fromRadiusKm: Number(params?.radius) || 300,
               maxPages: pagesForMode(params?.mode),
             })
-            exchangeOk = true
+            exchangeOk ||= !exchange.blocked || exchange.pages > 0
             exchangeFound += exchange.loads.length
             exchangePageLimitReached ||= exchange.pageLimitReached === true
             exchangeLoads = exchangeLoads.concat(exchange.loads)
-            if (exchange.warnings?.length) errors.push(...exchange.warnings)
+            if (exchange.blocked === "disabled") exchangeDisabled = true
+            else if (exchange.warnings?.length) errors.push(...exchange.warnings)
+            if (exchange.blocked) break
           } catch (error) {
             console.error("[scanAtiLoads] общая биржа не ответила:", error)
             errors.push("Общая биржа ATI не ответила для одного из регионов.")
@@ -422,7 +477,12 @@ export async function scanAtiLoads(params?: any) {
     }
 
     if (!boardOk && !exchangeOk) {
-      return { success: false, error: errors.join(" ") || "Источники ATI не ответили.", errors }
+      return {
+        success: false,
+        error: errors.join(" ") || (exchangeDisabled ? "Поиск сайта ATI отключён." : "Источники ATI не ответили."),
+        errors,
+        exchangeDisabled,
+      }
     }
 
     // Биржа уже отфильтровала результаты на сервере по региону/радиусу. Для
@@ -494,11 +554,15 @@ export async function scanAtiLoads(params?: any) {
       errors,
       boards: boards.length,
       exchangeFound,
+      exchangeDisabled,
       // Counts are scoped to this execution, not a claim about ATI's total.
       // Updated counts writes, not distinct changed records.
       funnel: { ...funnel, created, updated },
       coverageLimited: exchangePageLimitReached,
-      completeness: { boards: boardOk ? "unknown" : "unavailable", exchange: exchangeOk ? "unknown" : "unavailable" },
+      completeness: {
+        boards: boardOk ? "unknown" : "unavailable",
+        exchange: exchangeDisabled ? "disabled" : exchangeOk ? "unknown" : "unavailable",
+      },
     }
   } catch (e: any) {
     console.error("[scanAtiLoads] Fatal error:", e)
@@ -642,7 +706,7 @@ async function exchangeManualSearch(
     }
   }
 
-  const exchange = await searchExchange(token, organizationId, {
+  const exchange = await guardedExchangeSearch(token, organizationId, {
     fromCityId,
     // Название — запасной путь: если id города не нашлось в старом списке,
     // поиск резолвит город в РЕГИОН через официальный словарь ATI. Так
@@ -655,6 +719,13 @@ async function exchangeManualSearch(
     pageStart: Number(params?.pageStart) || 1,
   })
 
+  if (exchange.blocked && exchange.pages === 0) {
+    return {
+      success: false,
+      error: exchange.warnings?.[0] ?? "Поиск сайта ATI приостановлен.",
+      blocked: exchange.blocked,
+    }
+  }
   const picked: any[] = []
   for (const load of exchange.loads) {
     if (addIfNew(load, filters, seenIds)) picked.push(load)
@@ -703,6 +774,23 @@ function findCityIdByName(name: unknown): number | null {
     return cityName === first || cityName === text || cityName.startsWith(`${first} `)
   })
   return hit ? hit.atiId : null
+}
+
+/** Record only allowlisted aggregate diagnostics; a failed audit write never
+ * converts a failed scan into success or prevents the underlying scan. */
+export async function scanAtiLoads(params?: any) {
+  const result = await performAtiScan(params)
+  const organizationId = typeof params?.organizationId === "string" ? params.organizationId : ""
+  const source =
+    params?.source === "exchange" || params?.source === "both"
+      ? params.source
+      : params?.manualMode
+        ? "boards"
+        : params?.source === "boards"
+          ? "boards"
+          : "both"
+  const diagnosticsSaved = organizationId ? await saveScanSummary(organizationId, summarizeScan(result, source)) : false
+  return { ...result, diagnosticsSaved }
 }
 
 // =============================================================================

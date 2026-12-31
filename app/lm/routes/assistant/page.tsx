@@ -65,6 +65,8 @@ import { useStaffSession } from "@/hooks/use-staff-session"
 import { findRegionByNameLocal } from "@/lib/ati/regions"
 import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
+import { routeDiagnosticReport, type BuildDiagnostics } from "@/lib/routing/diagnostic-report"
+import type { ScanSummary } from "@/lib/ati/scan-diagnostics"
 import { routeFromRecalculatedPlan, type ServerPlan } from "@/lib/routing/view"
 import type { CommercialReport } from "@/lib/routing/commercial"
 import type { LogistAction } from "@/lib/routing/logist-actions"
@@ -239,6 +241,10 @@ type ApiLoadRow = {
 type LoadsResponse = {
   items: ApiLoadRow[]
   refreshError: string | null
+  lastScanAt?: string | null
+  scanDiagnostics?: { at: string; summary: ScanSummary } | null
+  diagnosticsAvailable?: boolean
+  webapiEnabled?: boolean
   stale: boolean
   /** Сколько грузов всего в кэше организации — список отдаём частями */
   total: number
@@ -399,6 +405,13 @@ export default function RouteAssistantPage() {
   const [contactableFilter, setContactableFilter] = useState(false)
   const [emptyReasons, setEmptyReasons] = useState<EmptyReasons | null>(null)
   const [buildFailure, setBuildFailure] = useState<string | null>(null)
+  const [buildDiagnostics, setBuildDiagnostics] = useState<BuildDiagnostics | null>(null)
+  const [refreshMessage, setRefreshMessage] = useState<string | null>(null)
+  const [refreshBusy, setRefreshBusy] = useState(false)
+  useEffect(() => {
+    setBuildDiagnostics(null)
+    setRefreshMessage(null)
+  }, [organization?.id, user?.id])
   const [variantIndex, setVariantIndex] = useState(0)
   const route = variants[variantIndex]?.route ?? null
   // Маршрут «до пересборки» — чтобы после отказа сказать, что именно поменялось
@@ -1714,6 +1727,7 @@ export default function RouteAssistantPage() {
 
     cancelBuild()
     setEmptyReasons(null)
+    setBuildDiagnostics(null)
     const generation = buildGeneration.current
     const isCurrent = () => buildGeneration.current === generation
     const build = async () => {
@@ -1944,6 +1958,19 @@ export default function RouteAssistantPage() {
       const built = oneWay
         ? outcome.variants
         : outcome.variants.filter((variant) => variant.route.returnToStart !== false)
+      setBuildDiagnostics({
+        cache: loadsState.data?.total ?? null,
+        loaded: loads.length,
+        pool: planOptions.loads.length,
+        eligible: outcome.selection?.eligible ?? null,
+        selected: outcome.selection?.selected ?? null,
+        variants: built.length,
+        origin: outcome.origin,
+        reasons: outcome.reasons ?? null,
+        maxHours: planOptions.maxHours ?? 72,
+        radius: planOptions.startRadiusKm ?? 300,
+        detour: planOptions.detourKm ?? 150,
+      })
       const buildNote =
         built.length === 0 && outcome.variants.length > 0
           ? "Полный круг не найден. Можно отдельно рассмотреть рейс без возврата."
@@ -2696,6 +2723,47 @@ export default function RouteAssistantPage() {
     setVariantIndex(index)
   }
 
+  async function refreshLoadsNow() {
+    if (refreshBusy) return
+    setRefreshBusy(true)
+    setRefreshMessage("Обновляем грузы…")
+    const response = await apiSend<{
+      found?: number
+      count?: number
+      updated?: number
+      partial?: boolean
+      errors?: string[]
+      diagnosticsSaved?: boolean
+      funnel?: { boardsReceived?: number; exchangeMapped?: number }
+    }>("/api/ati/loads", "POST")
+    if (!response.ok) setRefreshMessage(`Обновление не выполнено: ${response.error ?? "неизвестная ошибка"}`)
+    else {
+      const d = response.data
+      const number = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? String(x) : "нет сведений")
+      setRefreshMessage(
+        `${d?.partial ? "Сбор неполный." : "Сбор завершён."} Площадки: ${number(d?.funnel?.boardsReceived)}; поиск сайта: ${number(d?.funnel?.exchangeMapped)}; отобрано: ${number(d?.found)}; добавлено: ${number(d?.count)}; обновлено: ${number(d?.updated)}.${d?.errors?.length ? ` ${d.errors.join(" ")}` : ""}${d?.diagnosticsSaved === false ? " Историю обновления сохранить не удалось." : ""}`
+      )
+    }
+    loadsState.reload()
+    wideLoadsState.reload()
+    setRefreshBusy(false)
+  }
+
+  async function copyDiagnostics() {
+    try {
+      await navigator.clipboard.writeText(
+        routeDiagnosticReport({
+          buildHash: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? "",
+          scan: loadsState.data?.scanDiagnostics ?? null,
+          build: buildDiagnostics,
+        })
+      )
+      toast.success("Отчёт скопирован без контактов и названий клиентов")
+    } catch {
+      toast.error("Не удалось скопировать отчёт. Разрешите браузеру доступ к буферу обмена.")
+    }
+  }
+
   function refreshAll() {
     // These reload the organisation's saved lists; they do not query ATI.
     // Never rebuild on a timer: the responses can still be in flight.
@@ -3157,6 +3225,67 @@ export default function RouteAssistantPage() {
   // ═══════════════ Экран ═══════════════
   return (
     <>
+      <section aria-label="Обновление и диагностика грузов" className="m-3 rounded-lg border p-3 text-sm">
+        <h2 className="font-semibold">Обновление грузов и проверка маршрута</h2>
+        {loadsState.data?.scanDiagnostics ? (
+          <p>
+            Последняя попытка: {new Date(loadsState.data.scanDiagnostics.at).toLocaleString("ru-RU")} —{" "}
+            {
+              { complete: "завершена", partial: "неполная", failed: "ошибка" }[
+                loadsState.data.scanDiagnostics.summary.status
+              ]
+            }
+            . Площадки: {loadsState.data.scanDiagnostics.summary.boards ?? "нет сведений"} (
+            {
+              {
+                responded: "ответили",
+                unavailable: "недоступны",
+                not_checked: "не опрашивались",
+                unknown: "нет сведений",
+              }[loadsState.data.scanDiagnostics.summary.boardsState]
+            }
+            ); поиск сайта: {loadsState.data.scanDiagnostics.summary.exchange ?? "нет сведений"} (
+            {
+              {
+                responded: "ответил",
+                unavailable: "недоступен",
+                not_checked: "не опрашивался",
+                unknown: "нет сведений",
+              }[loadsState.data.scanDiagnostics.summary.exchangeState]
+            }
+            ); добавлено: {loadsState.data.scanDiagnostics.summary.added ?? "нет сведений"}; обновлено:{" "}
+            {loadsState.data.scanDiagnostics.summary.updated ?? "нет сведений"}.
+            {loadsState.data.scanDiagnostics.summary.reason &&
+              ` Причина: ${{ auth: "доступ отклонён", rate: "ограничение запросов", captcha: "требуется проверка", disabled: "источник отключён", other: "ошибка сбора" }[loadsState.data.scanDiagnostics.summary.reason]}.`}
+          </p>
+        ) : (
+          <p>
+            {loadsState.data?.diagnosticsAvailable === false
+              ? "История обновления недоступна."
+              : "Истории обновлений пока нет."}
+          </p>
+        )}
+        {loadsState.data?.webapiEnabled === false && (
+          <p>Поиск сайта ATI отключён; официальные площадки доступны отдельно.</p>
+        )}
+        <p className="text-xs">
+          Поиск сайта ATI не имеет подтверждённого ATI статуса доступа. Источники могут отвечать неполно.
+        </p>
+        <button type="button" className="mr-3 underline" disabled={refreshBusy} onClick={() => void refreshLoadsNow()}>
+          {refreshBusy ? "Обновляем…" : "Обновить грузы"}
+        </button>
+        <button type="button" className="underline" onClick={() => void copyDiagnostics()}>
+          Скопировать отчёт
+        </button>
+        {refreshMessage && <p role="status">{refreshMessage}</p>}
+        {buildDiagnostics && (
+          <p>
+            Последняя сборка: в кеше {buildDiagnostics.cache ?? "неизвестно"}, загружено {buildDiagnostics.loaded}, пул{" "}
+            {buildDiagnostics.pool}, отправлено {buildDiagnostics.selected ?? "неизвестно"}, вариантов{" "}
+            {buildDiagnostics.variants}. Причины ниже могут быть неполными.
+          </p>
+        )}
+      </section>
       <ManualImportPanel
         scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""}
         onChange={setManualImports}
@@ -3586,7 +3715,7 @@ export default function RouteAssistantPage() {
               cancelBuild()
               setPhase("setup")
             }}
-            onRefresh={refreshAll}
+            onRefresh={() => void refreshLoadsNow()}
             expiredCount={expiredLoads}
             onAllowBody={allowBodyMismatch}
             vehicleId={vehicleId}

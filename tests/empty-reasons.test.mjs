@@ -196,3 +196,15 @@ test("v31 client shows the dominant observed category for a no-plan response", a
   assert.match(result.note, /Данные неполные/)
   assert.deepEqual(result.reasons, reasons)
 })
+
+test("v32 explains a measured horizon shortfall without promising a route", async () => {
+  const { emptyReasonHeadline } = await import("../lib/routing/empty-reasons.ts")
+  const rejected = [
+    { orderId: "synthetic", reason: "не вошёл в цепочку: не влезает в лимит 168 ч: получилось 168.7 ч" },
+  ]
+  const reasons = emptyReasons({ withoutContact: [], skipped: [], rejected, incomplete: true })
+  const text = emptyReasonHeadline(reasons, rejected)
+  assert.match(text, /не хватило 0,7 ч/)
+  assert.match(text, /Попробуйте увеличить срок/)
+  assert.doesNotMatch(text, /маршрут точно|гарантированно/)
+})
