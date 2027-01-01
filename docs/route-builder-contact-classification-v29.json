@@ -215,7 +215,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 734,
+      "unknownCount": 737,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
@@ -265,7 +265,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 732,
+      "unknownCount": 735,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
@@ -371,7 +371,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 1795,
+      "unknownCount": 1798,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
@@ -409,7 +409,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 1795,
+      "unknownCount": 1798,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
@@ -476,7 +476,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 788,
+      "unknownCount": 791,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
@@ -619,7 +619,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 893,
+      "unknownCount": 896,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
@@ -656,7 +656,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 893,
+      "unknownCount": 896,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
@@ -813,7 +813,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 799,
+      "unknownCount": 802,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter",
@@ -2044,7 +2044,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 1750,
+      "unknownCount": 1753,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
@@ -2081,7 +2081,7 @@
         "Vehicle"
       ],
       "externalCalls": ["fetch/network", "file/storage", "notification"],
-      "unknownCount": 1750,
+      "unknownCount": 1753,
       "unknownExamples": [
         "call target not proven: \"=\".repeat",
         "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
@@ -5726,14 +5726,14 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "mail", "notification"],
-      "unknownCount": 2351,
+      "unknownCount": 2356,
       "unknownExamples": [
         "AST parse diagnostics",
         "call target not proven: (\n                [\n                  [\"both\", \"Всё\"],\n                  [\"boards\", \"Площа",
+        "call target not proven: (\n              [\n                [\"Площадки\", loadsState.data.scanDiagnostics.summary.sou",
         "call target not proven: (() => {\n          const detail = route.economicsDetails\n          const e = detail.econom",
         "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
-        "call target not proven: (() => {\n    if (options.openRouteNoReturnCommitment || !(returned.kind === \"none\" && opti",
-        "call target not proven: (Array.isArray(raw) ? raw : [])\n    .filter"
+        "call target not proven: (() => {\n    if (options.openRouteNoReturnCommitment || !(returned.kind === \"none\" && opti"
       ],
       "modules": 102,
       "disposition": "test"

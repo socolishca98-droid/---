@@ -1,6 +1,17 @@
 import { prisma } from "@/lib/prisma"
 
 const ACTION = "ati_scan_result_v32"
+export type SourceStats = {
+  calls: number | null
+  received: number | null
+  outsideRegion: number | null
+  missingIdentity: number | null
+  repeatedIdentity: number | null
+  filtered: number | null
+  selected: number | null
+  written: number | null
+  errorCode: "auth" | "rate" | "captcha" | "cooldown" | "disabled" | "other" | null
+}
 export type ScanSummary = {
   status: "complete" | "partial" | "failed"
   source: "boards" | "exchange" | "both"
@@ -12,9 +23,36 @@ export type ScanSummary = {
   added: number | null
   updated: number | null
   reason: "auth" | "rate" | "captcha" | "disabled" | "other" | null
+  sourceStats?: { boards: SourceStats; exchange: SourceStats }
 }
 const count = (value: unknown): number | null =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null
+
+function safeSourceStats(value: unknown): ScanSummary["sourceStats"] {
+  if (!value || typeof value !== "object") return undefined
+  const record = value as Record<string, unknown>
+  function read(raw: unknown): SourceStats | null {
+    if (!raw || typeof raw !== "object") return null
+    const r = raw as Record<string, unknown>
+    const errorCode = ["auth", "rate", "captcha", "cooldown", "disabled", "other"].includes(String(r.errorCode))
+      ? (r.errorCode as SourceStats["errorCode"])
+      : null
+    return {
+      calls: count(r.calls),
+      received: count(r.received),
+      outsideRegion: count(r.outsideRegion),
+      missingIdentity: count(r.missingIdentity),
+      repeatedIdentity: count(r.repeatedIdentity),
+      filtered: count(r.filtered),
+      selected: count(r.selected),
+      written: count(r.written),
+      errorCode,
+    }
+  }
+  const boards = read(record.boards),
+    exchange = read(record.exchange)
+  return boards && exchange ? { boards, exchange } : undefined
+}
 
 /** Never persist provider payloads, contacts, user-provided text or credentials. */
 export function summarizeScan(result: Record<string, unknown>, source: ScanSummary["source"]): ScanSummary {
@@ -72,6 +110,7 @@ export function summarizeScan(result: Record<string, unknown>, source: ScanSumma
     added: count(result.count),
     updated: count(result.updated),
     reason,
+    ...(safeSourceStats(result.sourceStats) ? { sourceStats: safeSourceStats(result.sourceStats) } : {}),
   }
 }
 export async function saveScanSummary(organizationId: string, summary: ScanSummary): Promise<boolean> {
@@ -124,6 +163,7 @@ export async function lastScanSummary(organizationId: string): Promise<{ at: str
         added: count(value.added),
         updated: count(value.updated),
         reason,
+        ...(safeSourceStats(value.sourceStats) ? { sourceStats: safeSourceStats(value.sourceStats) } : {}),
       },
     }
   } catch {

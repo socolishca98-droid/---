@@ -350,7 +350,11 @@ async function performAtiScan(params?: any) {
   // по региону базы отдаёт тысячи. Ручной поиск по умолчанию остаётся на
   // площадках: его запускает человек кнопкой, и источник он выбирает сам.
   const source: "boards" | "exchange" | "both" =
-    params?.source === "exchange" || params?.source === "both" ? params.source : params?.manualMode ? "boards" : "both"
+    params?.source === "boards" || params?.source === "exchange" || params?.source === "both"
+      ? params.source
+      : params?.manualMode
+        ? "boards"
+        : "both"
 
   try {
     // Ручной поиск
@@ -432,12 +436,18 @@ async function performAtiScan(params?: any) {
     let boardOk = false
     let exchangeOk = false
     let exchangeDisabled = false
+    let boardsCalls = 0
+    let exchangeRequests = 0
+    let exchangeRequestCountKnown = true
+    let exchangeErrorCode: string | null = null
     let exchangeFound = 0
     let exchangePageLimitReached = false
     let exchangeLoads: any[] = []
     if (source === "boards" || source === "both") {
       try {
+        boardsCalls += 1
         boards = await fetchBoardIds(token, organizationId)
+        boardsCalls += 1
         const rawLoads = await fetchLoadsByBoards(token, organizationId)
         const cities = await resolveAtiCities(collectCityIds(rawLoads))
         boardLoads = rawLoads.map((load) => mapBoardsLoad(load, cities))
@@ -461,6 +471,9 @@ async function performAtiScan(params?: any) {
               fromRadiusKm: Number(params?.radius) || 300,
               maxPages: pagesForMode(params?.mode),
             })
+            if (typeof exchange.requests === "number") exchangeRequests += exchange.requests
+            else exchangeRequestCountKnown = false
+            if (exchange.blocked) exchangeErrorCode = exchange.blocked
             exchangeOk ||= !exchange.blocked || exchange.pages > 0
             exchangeFound += exchange.loads.length
             exchangePageLimitReached ||= exchange.pageLimitReached === true
@@ -470,6 +483,8 @@ async function performAtiScan(params?: any) {
             if (exchange.blocked) break
           } catch (error) {
             console.error("[scanAtiLoads] общая биржа не ответила:", error)
+            exchangeRequestCountKnown = false
+            exchangeErrorCode = "other"
             errors.push("Общая биржа ATI не ответила для одного из регионов.")
           }
         }
@@ -509,29 +524,38 @@ async function performAtiScan(params?: any) {
       filtered: 0,
       selected: 0,
     }
+    const counters = {
+      boards: { missingIdentity: 0, repeatedIdentity: 0, filtered: 0 },
+      exchange: { missingIdentity: 0, repeatedIdentity: 0, filtered: 0 },
+    }
     const picked: any[] = []
     const boardPicked: any[] = []
     const exchangePicked: any[] = []
     // Source is assigned by the server's response path, not by item fields.
     // Select each source before the legacy merge/deduplication.
-    for (const [sourceRows, target] of [
-      [boardCandidates, boardPicked],
-      [exchangeLoads, exchangePicked],
+    for (const [sourceRows, target, detail] of [
+      [boardCandidates, boardPicked, counters.boards],
+      [exchangeLoads, exchangePicked, counters.exchange],
     ] as const) {
       for (const load of sourceRows) {
         const id = typeof load?.id === "string" && load.id.trim() ? load.id : ""
         if (!id) {
           funnel.missingIdentity += 1
+          detail.missingIdentity += 1
           continue
         }
         if (seenIds.has(id)) {
           funnel.repeatedIdentity += 1
+          detail.repeatedIdentity += 1
           continue
         }
         if (addIfNew(load, customFilters, seenIds)) {
           picked.push(load)
           target.push(load)
-        } else funnel.filtered += 1
+        } else {
+          funnel.filtered += 1
+          detail.filtered += 1
+        }
       }
     }
     funnel.selected = picked.length
@@ -558,6 +582,26 @@ async function performAtiScan(params?: any) {
       // Counts are scoped to this execution, not a claim about ATI's total.
       // Updated counts writes, not distinct changed records.
       funnel: { ...funnel, created, updated },
+      sourceStats: {
+        boards: {
+          calls: source === "exchange" ? 0 : boardsCalls,
+          received: boardOk ? boardLoads.length : null,
+          outsideRegion: funnel.boardsOutsideProfile,
+          ...counters.boards,
+          selected: boardPicked.length,
+          written: source === "boards" ? created + updated : null,
+          errorCode: source === "exchange" || boardOk ? null : "other",
+        },
+        exchange: {
+          calls: source === "boards" ? 0 : exchangeRequestCountKnown ? exchangeRequests : null,
+          received: exchangeOk ? exchangeLoads.length : null,
+          outsideRegion: 0,
+          ...counters.exchange,
+          selected: exchangePicked.length,
+          written: source === "exchange" ? created + updated : null,
+          errorCode: exchangeErrorCode,
+        },
+      },
       coverageLimited: exchangePageLimitReached,
       completeness: {
         boards: boardOk ? "unknown" : "unavailable",

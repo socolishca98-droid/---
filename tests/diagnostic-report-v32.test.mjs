@@ -9,7 +9,7 @@ registerHooks({
   },
 })
 const { summarizeScan } = await import("../lib/ati/scan-diagnostics.ts")
-const { routeDiagnosticReport } = await import("../lib/routing/diagnostic-report.ts")
+const { routeDiagnosticReport, copyReportToClipboard } = await import("../lib/routing/diagnostic-report.ts")
 
 test("scan summaries and copied report never include phone marker or provider text", () => {
   const marker = "+7 999 111-22-33"
@@ -21,6 +21,31 @@ test("scan summaries and copied report never include phone marker or provider te
     count: 0,
     updated: 0,
     funnel: { boardsReceived: 3, exchangeMapped: 0 },
+    sourceStats: {
+      boards: {
+        calls: 2,
+        received: 3,
+        outsideRegion: 0,
+        missingIdentity: 0,
+        repeatedIdentity: 0,
+        filtered: 1,
+        selected: 2,
+        written: 2,
+        errorCode: marker,
+        leak: marker,
+      },
+      exchange: {
+        calls: 1,
+        received: 0,
+        outsideRegion: 0,
+        missingIdentity: 0,
+        repeatedIdentity: 0,
+        filtered: 0,
+        selected: 0,
+        written: null,
+        errorCode: "auth",
+      },
+    },
   }
   const summary = summarizeScan(raw, "both")
   assert.equal(summary.reason, "auth")
@@ -49,4 +74,26 @@ test("scan summaries and copied report never include phone marker or provider te
   assert.doesNotMatch(report, /999|111-22-33|secret-token|ООО/)
   assert.match(report, /официальный API: 3/)
   assert.match(report, /срок 168 ч/)
+  assert.match(report, /Площадки: вызовов 2/)
+  assert.match(report, /код auth/)
+})
+
+test("clipboard is invoked immediately and denial allows a manual fallback", async () => {
+  let invoked = false
+  const pending = copyReportToClipboard("synthetic", {
+    writeText: async (text) => {
+      invoked = text === "synthetic"
+    },
+  })
+  assert.equal(invoked, true)
+  assert.equal(await pending, true)
+  assert.equal(
+    await copyReportToClipboard("synthetic", {
+      writeText: async () => {
+        throw Error("denied")
+      },
+    }),
+    false
+  )
+  assert.equal(await copyReportToClipboard("synthetic", undefined), false)
 })

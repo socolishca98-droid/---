@@ -405,3 +405,46 @@ test("blocked webapi stops remaining regions and persists a tenant-scoped cooldo
   await scanAtiLoads(params)
   assert.equal(state.exchangeCalls, 4)
 })
+
+test("v33 source-level scan counters reconcile observed board rows before cache", async () => {
+  process.env.ATI_BOARDS_OBSERVATIONS = "0"
+  state.cache = []
+  state.audit = []
+  state.boards = [item("first"), item("first"), item(""), item("light", { Cargo: { Weight: 2 } })]
+  const before = state.exchangeCalls
+  const result = await scanAtiLoads({
+    token: "synthetic",
+    organizationId: "org-a",
+    connectionGeneration: "gen-a",
+    source: "boards",
+    cityIds: [],
+    filters: { minWeight: 5000 },
+  })
+  assert.equal(result.success, true)
+  assert.equal(state.exchangeCalls, before)
+  const b = result.sourceStats.boards
+  assert.equal(b.received, 4)
+  assert.equal(b.received, b.outsideRegion + b.missingIdentity + b.repeatedIdentity + b.filtered + b.selected)
+  assert.deepEqual(
+    [b.outsideRegion, b.missingIdentity, b.repeatedIdentity, b.filtered, b.selected, b.written],
+    [0, 1, 1, 1, 1, 1]
+  )
+  assert.equal(result.sourceStats.exchange.received, null)
+})
+
+test("explicit boards never reaches webapi even with a configured region", async () => {
+  process.env.ATI_BOARDS_OBSERVATIONS = "0"
+  state.boards = []
+  state.audit = []
+  const before = state.exchangeCalls
+  const result = await scanAtiLoads({
+    token: "synthetic",
+    organizationId: "org-a",
+    source: "boards",
+    cityIds: [151],
+    filters: {},
+  })
+  assert.equal(result.success, true)
+  assert.equal(state.exchangeCalls, before)
+  assert.equal(result.sourceStats.exchange.calls, 0)
+})

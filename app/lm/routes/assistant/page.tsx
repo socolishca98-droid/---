@@ -65,7 +65,7 @@ import { useStaffSession } from "@/hooks/use-staff-session"
 import { findRegionByNameLocal } from "@/lib/ati/regions"
 import { fuelPriceForRegion, fuelPriceNote } from "@/lib/fleet/fuel-price"
 import { requestServerPlan } from "@/lib/routing/client"
-import { routeDiagnosticReport, type BuildDiagnostics } from "@/lib/routing/diagnostic-report"
+import { copyReportToClipboard, routeDiagnosticReport, type BuildDiagnostics } from "@/lib/routing/diagnostic-report"
 import type { ScanSummary } from "@/lib/ati/scan-diagnostics"
 import { routeFromRecalculatedPlan, type ServerPlan } from "@/lib/routing/view"
 import type { CommercialReport } from "@/lib/routing/commercial"
@@ -2772,13 +2772,11 @@ export default function RouteAssistantPage() {
       scan: loadsState.data?.scanDiagnostics ?? null,
       build: buildDiagnostics,
     })
-    try {
-      // Called directly from the click, preserving mobile Safari's user gesture.
-      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable")
-      await navigator.clipboard.writeText(text)
+    // Invoke writeText before yielding to retain the mobile Safari gesture.
+    if (await copyReportToClipboard(text, navigator.clipboard)) {
       setManualReport(null)
       toast.success("Отчёт скопирован без контактов и названий клиентов")
-    } catch {
+    } else {
       setManualReport(text)
       toast.message("Не удалось скопировать. Выделите текст отчёта вручную ниже.")
     }
@@ -3284,6 +3282,27 @@ export default function RouteAssistantPage() {
               ? "История обновления недоступна."
               : "Истории обновлений пока нет."}
           </p>
+        )}
+        {loadsState.data?.scanDiagnostics?.summary.sourceStats && (
+          <div>
+            {(
+              [
+                ["Площадки", loadsState.data.scanDiagnostics.summary.sourceStats.boards],
+                ["Поиск сайта", loadsState.data.scanDiagnostics.summary.sourceStats.exchange],
+              ] as const
+            ).map(([label, stat]) => (
+              <p key={label}>
+                {label}: вызовов {stat.calls ?? "неизвестно"}; получено после разбора {stat.received ?? "неизвестно"};
+                вне региона {stat.outsideRegion ?? "неизвестно"}; без ID {stat.missingIdentity ?? "неизвестно"}; повторы{" "}
+                {stat.repeatedIdentity ?? "неизвестно"}; фильтр {stat.filtered ?? "неизвестно"}; записано{" "}
+                {stat.written ?? "неизвестно"}; ошибка {stat.errorCode ?? "не указана"}.
+              </p>
+            ))}
+            <p className="text-xs">
+              Вызовы площадок показаны без внутренних повторов. Поиск сайта — после разбора страниц; неизвестные
+              значения не равны нулю.
+            </p>
+          </div>
         )}
         <p>
           {loadsState.data?.scheduledBoardsAt
