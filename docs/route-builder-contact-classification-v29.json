@@ -5726,7 +5726,7 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "mail", "notification"],
-      "unknownCount": 2348,
+      "unknownCount": 2351,
       "unknownExamples": [
         "AST parse diagnostics",
         "call target not proven: (\n                [\n                  [\"both\", \"Всё\"],\n                  [\"boards\", \"Площа",

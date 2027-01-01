@@ -162,6 +162,19 @@ export async function GET(request: NextRequest) {
     }
 
     const freshScannedAt = refreshed ? new Date() : scannedAt
+    // A successful scheduled run is evidence of a run, not proof that the
+    // external GitHub scheduler is currently configured or will run again.
+    let scheduledBoardsAt: Date | null = null
+    try {
+      const lastScheduled = await prisma.auditLog.findFirst({
+        where: { organizationId, action: "ati_scheduled_boards_success" },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      })
+      scheduledBoardsAt = lastScheduled?.createdAt ?? null
+    } catch {
+      /* unknown is not a successful run */
+    }
     let scanDiagnostics: Awaited<ReturnType<typeof lastScanSummary>> = null
     let diagnosticsAvailable = true
     try {
@@ -192,6 +205,7 @@ export async function GET(request: NextRequest) {
       items: itemsWithPrice,
       lastScanAt: freshScannedAt,
       scanDiagnostics,
+      scheduledBoardsAt,
       diagnosticsAvailable,
       webapiEnabled: process.env.ATI_WEBAPI_ENABLED !== "0",
       refreshed,

@@ -385,6 +385,10 @@
     {
       "request": "GET /lm/routes/assistant",
       "kind": "contactable-checkbox-unchecked-v1"
+    },
+    {
+      "request": "GET /lm/routes/assistant",
+      "kind": "scan-diagnostic-section-v33"
     }
   ]
 }

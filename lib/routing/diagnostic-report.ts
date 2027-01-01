@@ -13,6 +13,7 @@ export interface BuildDiagnostics {
   maxHours: number
   radius: number
   detour: number
+  error?: "execution"
 }
 const n = (x: unknown): string =>
   typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 100000000 ? String(x) : "неизвестно"
@@ -56,6 +57,7 @@ export function routeDiagnosticReport(input: {
   } else lines.push("Последний сбор: нет сведений.")
   if (!input.build) return [...lines, "Сборка маршрута ещё не выполнена."].join("\n")
   const b = input.build
+  if (b.error === "execution") lines.push("Ошибка: сборка прервана; подробности не получены.")
   lines.push(`Параметры: срок ${n(b.maxHours)} ч, радиус ${n(b.radius)} км, отклонение ${n(b.detour)} км.`)
   lines.push(
     `Воронка: в кеше ${n(b.cache)}, загружено на экран ${n(b.loaded)}, пул ${n(b.pool)}, допущено клиентом ${n(b.eligible)}, отправлено ${n(b.selected)}, вариантов ${n(b.variants)}.`

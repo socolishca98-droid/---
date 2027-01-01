@@ -405,10 +405,23 @@ function approvedAddition(value, path, allows) {
 const CHECKBOX_LABEL =
   '<label class="m-3 block text-sm"><input type="checkbox"/> Только грузы с подтверждённым доступным контактом</label>'
 function approvedHtml(branch, baseline, request, entries) {
-  if (!entries.some((entry) => entry?.request === request && entry.kind === "contactable-checkbox-unchecked-v1"))
-    return branch
-  if (branch.split(CHECKBOX_LABEL).length !== 2 || baseline.includes(CHECKBOX_LABEL)) return branch
-  return branch.replace(CHECKBOX_LABEL, "")
+  let result = branch
+  if (entries.some((entry) => entry?.request === request && entry.kind === "contactable-checkbox-unchecked-v1")) {
+    if (result.split(CHECKBOX_LABEL).length === 2 && !baseline.includes(CHECKBOX_LABEL))
+      result = result.replace(CHECKBOX_LABEL, "")
+  }
+  // Only the single explicitly marked diagnostic section on this exact page.
+  // Never span nested sections or erase a second copy / baseline content.
+  if (entries.some((entry) => entry?.request === request && entry.kind === "scan-diagnostic-section-v33")) {
+    const opening = '<section aria-label="Обновление и диагностика грузов" class="m-3 rounded-lg border p-3 text-sm">'
+    if (result.split(opening).length === 2 && !baseline.includes(opening)) {
+      const at = result.indexOf(opening),
+        end = result.indexOf("</section>", at + opening.length)
+      if (end !== -1 && !result.slice(at + opening.length, end).includes("<section"))
+        result = result.slice(0, at) + result.slice(end + "</section>".length)
+    }
+  }
+  return result
 }
 
 function jsonDifferences(branch, baseline, redact, allows = () => false) {

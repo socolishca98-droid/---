@@ -244,6 +244,7 @@ type LoadsResponse = {
   lastScanAt?: string | null
   scanDiagnostics?: { at: string; summary: ScanSummary } | null
   diagnosticsAvailable?: boolean
+  scheduledBoardsAt?: string | null
   webapiEnabled?: boolean
   stale: boolean
   /** Сколько грузов всего в кэше организации — список отдаём частями */
@@ -408,9 +409,11 @@ export default function RouteAssistantPage() {
   const [buildDiagnostics, setBuildDiagnostics] = useState<BuildDiagnostics | null>(null)
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null)
   const [refreshBusy, setRefreshBusy] = useState(false)
+  const [manualReport, setManualReport] = useState<string | null>(null)
   useEffect(() => {
     setBuildDiagnostics(null)
     setRefreshMessage(null)
+    setManualReport(null)
   }, [organization?.id, user?.id])
   const [variantIndex, setVariantIndex] = useState(0)
   const route = variants[variantIndex]?.route ?? null
@@ -1877,6 +1880,20 @@ export default function RouteAssistantPage() {
       if (!isCurrent()) return
       if (!targetPoint) {
         setRebuilding(false)
+        setBuildDiagnostics({
+          cache: loadsState.data?.total ?? null,
+          loaded: loads.length,
+          pool: 0,
+          eligible: null,
+          selected: null,
+          variants: 0,
+          origin: "local",
+          reasons: null,
+          maxHours,
+          radius: startRadiusKm,
+          detour: detourKm,
+          error: "execution",
+        })
         if (!instant) setPhase("setup")
         buildError("Не удалось определить точку возврата. Проверьте город или полный адрес с номером дома.")
         return
@@ -2750,17 +2767,20 @@ export default function RouteAssistantPage() {
   }
 
   async function copyDiagnostics() {
+    const text = routeDiagnosticReport({
+      buildHash: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? "",
+      scan: loadsState.data?.scanDiagnostics ?? null,
+      build: buildDiagnostics,
+    })
     try {
-      await navigator.clipboard.writeText(
-        routeDiagnosticReport({
-          buildHash: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA ?? "",
-          scan: loadsState.data?.scanDiagnostics ?? null,
-          build: buildDiagnostics,
-        })
-      )
+      // Called directly from the click, preserving mobile Safari's user gesture.
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable")
+      await navigator.clipboard.writeText(text)
+      setManualReport(null)
       toast.success("Отчёт скопирован без контактов и названий клиентов")
     } catch {
-      toast.error("Не удалось скопировать отчёт. Разрешите браузеру доступ к буферу обмена.")
+      setManualReport(text)
+      toast.message("Не удалось скопировать. Выделите текст отчёта вручную ниже.")
     }
   }
 
@@ -3265,6 +3285,11 @@ export default function RouteAssistantPage() {
               : "Истории обновлений пока нет."}
           </p>
         )}
+        <p>
+          {loadsState.data?.scheduledBoardsAt
+            ? `Последний подтверждённый плановый сбор площадок: ${new Date(loadsState.data.scheduledBoardsAt).toLocaleString("ru-RU")}. Будущие запуски не подтверждены.`
+            : "Нет подтверждения планового сбора: он мог ещё не запускаться или быть не настроен."}
+        </p>
         {loadsState.data?.webapiEnabled === false && (
           <p>Поиск сайта ATI отключён; официальные площадки доступны отдельно.</p>
         )}
@@ -3277,6 +3302,19 @@ export default function RouteAssistantPage() {
         <button type="button" className="underline" onClick={() => void copyDiagnostics()}>
           Скопировать отчёт
         </button>
+        {manualReport !== null && (
+          <label className="block mt-2">
+            Отчёт для ручного выделения
+            <textarea
+              aria-label="Текст отчёта для ручного копирования"
+              className="w-full border p-2"
+              rows={8}
+              readOnly
+              value={manualReport}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
+        )}
         {refreshMessage && <p role="status">{refreshMessage}</p>}
         {buildDiagnostics && (
           <p>
@@ -3935,7 +3973,9 @@ function SourceNoteCard({ note, loadsCount }: { note: string | null; loadsCount:
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-foreground">Откуда берём грузы</p>
           <p className="mt-1 text-[12px] leading-snug text-muted-foreground">{note}</p>
-          <p className="mt-1.5 text-[12px] text-muted-foreground">Сейчас в бирже помощника грузов: {loadsCount}.</p>
+          <p className="mt-1.5 text-[12px] text-muted-foreground">
+            Доступно в загруженном списке помощника: {loadsCount} грузов. Это не все грузы ATI.
+          </p>
         </div>
       </div>
     </Card>
@@ -5253,10 +5293,10 @@ function FailedPhase({
                   expiredCount,
                   PRELIMINARY_MODE
                     ? "требует обновления данных или исключён"
-                    : "уже неактуален: дата загрузки прошла — обновите биржу",
+                    : "со статусом «новый» в регионе базы не прошёл проверку даты начала загрузки (старше 12 часов)",
                   PRELIMINARY_MODE
                     ? "требуют обновления данных или исключены"
-                    : "уже неактуальны: дата загрузки прошла — обновите биржу"
+                    : "со статусом «новый» в регионе базы не прошли проверку даты начала загрузки (старше 12 часов)"
                 )}
               </li>
             ) : null}
