@@ -519,3 +519,26 @@ test("v20 exact unchecked contact control is the only approved HTML addition", a
   assert.equal(cmp(branch.replace("Текст", "Иной текст"), base), 1)
   assert.equal(cmp(branch + label, base), 1)
 })
+
+test("v33 excludes only the one marked diagnostics section on the assistant page", async () => {
+  const { compareHttpBodies } = await import("../scripts/real-env-oldschema-http.mjs")
+  const row = (html, path = "/lm/routes/assistant") => ({
+    method: "GET",
+    path,
+    status: 200,
+    response: { kind: "html", value: html },
+  })
+  const section =
+    '<section aria-label="Обновление и диагностика грузов" class="m-3 rounded-lg border p-3 text-sm"><h2>Диагностика</h2><p>Текст</p></section>'
+  const base = "<main><p>Другой текст</p></main>"
+  const html = base.replace("<p>", section + "<p>")
+  const allowlist = { json: [], html: [{ request: "GET /lm/routes/assistant", kind: "scan-diagnostic-section-v33" }] }
+  const count = (a, b = base, path = "/lm/routes/assistant") =>
+    compareHttpBodies([row(a, path)], [row(b, path)], { allowlist }).different.length
+  assert.equal(count(html), 0)
+  assert.equal(count(html.replace("Другой текст", "Изменён")), 1)
+  assert.equal(count(html + section), 1)
+  assert.equal(count(html, base, "/other"), 1)
+  assert.equal(count(html.replace("m-3", "m-4")), 1)
+  assert.equal(count(html.replace("<h2>", "<section><h2>")), 1)
+})

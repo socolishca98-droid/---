@@ -6,14 +6,16 @@ import path from "node:path"
 function routes(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(dir, entry.name)
-    return entry.isDirectory() ? routes(file) : entry.name === "route.ts" ? [file] : []
+    return entry.isDirectory() ? routes(file) : /^route\.(?:ts|tsx|js|jsx)$/.test(entry.name) ? [file] : []
   })
 }
 
 test("v27 contact inventory records each route file and its directly exported HTTP methods", () => {
   const inventory = readFileSync("docs/route-builder-contact-inventory-v27.md", "utf8")
   const documented = [
-    ...inventory.matchAll(/^\| `(app\/api\/[^`]+\/route\.ts)`\s*\|\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\|/gm),
+    ...inventory.matchAll(
+      /^\| `(app\/api\/[^`]+\/route\.(?:ts|tsx|js|jsx))`\s*\|\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*\|/gm
+    ),
   ].map((match) => `${match[1]} ${match[2]}`)
   const actual = routes("app/api").flatMap((file) => {
     const text = readFileSync(file, "utf8")

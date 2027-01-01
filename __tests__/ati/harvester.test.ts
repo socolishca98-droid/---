@@ -10,6 +10,7 @@ vi.mock("@/lib/ati/http", () => ({
 vi.mock("@/lib/ati/exchange-client", () => ({ searchExchange: m.search }))
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    auditLog: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})) },
     atiCache: {
       findMany: vi.fn(async ({ where }: any) =>
         m.rows.filter(

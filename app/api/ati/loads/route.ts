@@ -1,3 +1,5 @@
+import { lastScanSummary } from "@/lib/ati/scan-diagnostics"
+import { decodeBoardName } from "@/lib/ati/board-name"
 // app/api/ati/loads/route.ts
 //
 // Список из кэша организации. GET не делает сбор: возвращает stale, когда
@@ -149,13 +151,37 @@ export async function GET(request: NextRequest) {
     try {
       const ati = await getActiveAtiToken(organizationId)
       if (ati.ok) {
-        sourceBoards = await fetchBoardInfo(ati.token, organizationId)
+        sourceBoards = (await fetchBoardInfo(ati.token, organizationId)).map((board) => ({
+          ...board,
+          // Display text only: React still renders it as text, never as HTML.
+          name: decodeBoardName(board.name),
+        }))
       }
     } catch {
       sourceBoards = []
     }
 
     const freshScannedAt = refreshed ? new Date() : scannedAt
+    // A successful scheduled run is evidence of a run, not proof that the
+    // external GitHub scheduler is currently configured or will run again.
+    let scheduledBoardsAt: Date | null = null
+    try {
+      const lastScheduled = await prisma.auditLog.findFirst({
+        where: { organizationId, action: "ati_scheduled_boards_success" },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      })
+      scheduledBoardsAt = lastScheduled?.createdAt ?? null
+    } catch {
+      /* unknown is not a successful run */
+    }
+    let scanDiagnostics: Awaited<ReturnType<typeof lastScanSummary>> = null
+    let diagnosticsAvailable = true
+    try {
+      scanDiagnostics = await lastScanSummary(organizationId)
+    } catch {
+      diagnosticsAvailable = false
+    }
 
     // Регион базы организации — помощник отфильтровывает по нему грузы, иначе
     // компания из Тулуна увидит груз из Новосибирска. Раньше регион искали в
@@ -178,6 +204,10 @@ export async function GET(request: NextRequest) {
       ...result,
       items: itemsWithPrice,
       lastScanAt: freshScannedAt,
+      scanDiagnostics,
+      scheduledBoardsAt,
+      diagnosticsAvailable,
+      webapiEnabled: process.env.ATI_WEBAPI_ENABLED !== "0",
       refreshed,
       refreshError,
       /** Кэш устарел — клиент обновит биржу в фоне (POST на этот же путь) */
@@ -192,9 +222,11 @@ export async function GET(request: NextRequest) {
       source: {
         boards: sourceBoards,
         note:
-          sourceBoards.length > 0
-            ? `Грузы берём из двух мест. Площадки ATI, к которым подключена организация (${sourceBoards.map((b) => b.name || b.id).join(", ")}) — официальный API. Также используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Источник виден у каждого груза, искать можно по одному или по обоим сразу.`
-            : "К организации не подключена ни одна площадка ATI, поэтому используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Чтобы появились и грузы площадок, попросите грузовладельца добавить вас на его площадку.",
+          process.env.ATI_WEBAPI_ENABLED === "0"
+            ? "Поиск сайта loads.ati.su отключён. Грузы можно получать с подключённых площадок ATI; проверьте результат последнего обновления."
+            : sourceBoards.length > 0
+              ? `Грузы берём из двух мест. Площадки ATI, к которым подключена организация (${sourceBoards.map((b) => b.name || b.id).join(", ")}) — официальный API. Также используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Источник виден у каждого груза, искать можно по одному или по обоим сразу.`
+              : "К организации не подключена ни одна площадка ATI, поэтому используется поиск сайта loads.ati.su; полнота и текущая доступность грузов не гарантируются. Чтобы появились и грузы площадок, попросите грузовладельца добавить вас на его площадку.",
       },
       /** Регион базы: по нему помощник оставляет только свои грузы */
       baseRegion,
@@ -275,6 +307,7 @@ export async function POST(request: NextRequest) {
       funnel: "funnel" in result ? result.funnel : undefined,
       found: result.found ?? 0,
       updated: result.updated ?? 0,
+      diagnosticsSaved: result.diagnosticsSaved,
       ...cache,
     })
   } catch (error) {

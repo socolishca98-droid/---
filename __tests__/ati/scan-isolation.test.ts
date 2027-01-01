@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ search: vi.fn(), findMany: vi.fn(), createMany: vi.fn(), rows: [] as any[] }))
 vi.mock("@/lib/ati/exchange-client", () => ({ searchExchange: mocks.search }))
-vi.mock("@/lib/prisma", () => ({ prisma: { atiCache: { findMany: mocks.findMany, createMany: mocks.createMany } } }))
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    auditLog: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})) },
+    atiCache: { findMany: mocks.findMany, createMany: mocks.createMany },
+  },
+}))
 import { scanAtiLoads } from "@/lib/ati-client"
 
 describe("изоляция параллельных сборов ATI", () => {

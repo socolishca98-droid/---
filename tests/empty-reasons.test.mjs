@@ -137,3 +137,74 @@ test("aggregation converges on explicitly supplied 1000 and 20000 synthetic iden
     assert.equal(result.counts.beforeAccounting, size / 4)
   }
 })
+
+test("v31 headline uses category counts, not most frequent exact rejection", async () => {
+  const { emptyReasonHeadline, exclusionKind } = await import("../lib/routing/empty-reasons.ts")
+  const reasons = emptyReasons({
+    withoutContact: [],
+    skipped: [],
+    incomplete: true,
+    rejected: [
+      { orderId: "1", reason: "нужен кузов «рефрижератор», у машины tent" },
+      { orderId: "2", reason: "нужен кузов «рефрижератор», у машины tent" },
+      { orderId: "3", reason: "не вошёл в цепочку: не влезает в лимит 168 ч: получилось 168.7 ч" },
+      { orderId: "4", reason: "не вошёл в цепочку: не влезает в лимит 168 ч: получилось 170 ч" },
+      { orderId: "5", reason: "не вошёл в цепочку: не влезает в лимит 168 ч: получилось 171 ч" },
+      { orderId: "6", reason: "цена не указана — согласуйте ставку с фрахтователем" },
+    ],
+  })
+  assert.equal(exclusionKind("не влезает в лимит 168 ч: получилось 168.7 ч"), "horizon")
+  assert.equal(reasons.counts.horizon, 3)
+  assert.equal(reasons.counts.body, 2)
+  assert.equal(reasons.counts.price, 1)
+  const headline = emptyReasonHeadline(reasons)
+  assert.match(headline, /срок маршрута — 3/)
+  assert.match(headline, /Данные неполные/)
+  assert.doesNotMatch(headline, /тип кузова/)
+  assert.match(
+    (await import("../lib/routing/empty-reasons.ts")).formatEmptyReasons(reasons),
+    /1 — нет подтверждённой ставки/
+  )
+})
+
+test("v31 board names decode quotes but not arbitrary HTML", async () => {
+  const { decodeBoardName } = await import("../lib/ati/board-name.ts")
+  assert.equal(decodeBoardName("Площадка &quot;Тест&quot; &#34;A&#x22;"), 'Площадка "Тест" "A"')
+  assert.equal(decodeBoardName("&lt;script&gt; &amp;quot;"), "&lt;script&gt; &amp;quot;")
+})
+
+test("v31 client shows the dominant observed category for a no-plan response", async () => {
+  const { requestServerPlan } = await import("../lib/routing/client.ts")
+  const reasons = emptyReasons({
+    withoutContact: [],
+    skipped: [],
+    incomplete: true,
+    rejected: [
+      { orderId: "a", reason: "нужен кузов «рефрижератор»" },
+      { orderId: "b", reason: "нужен кузов «рефрижератор»" },
+      { orderId: "c", reason: "не влезает в лимит 168 ч: получилось 169 ч" },
+      { orderId: "d", reason: "не влезает в лимит 168 ч: получилось 170 ч" },
+      { orderId: "e", reason: "не влезает в лимит 168 ч: получилось 171 ч" },
+    ],
+  })
+  const result = await requestServerPlan(
+    { loads: [], vehicles: [], startCity: "Тест", startPoint: { lat: 55, lng: 38 }, maxHours: 168 },
+    async () => new Response(JSON.stringify({ ok: true, perVehicle: [], reasons }), { status: 200 })
+  )
+  assert.equal(result.variants.length, 0)
+  assert.match(result.note, /срок маршрута — 3/)
+  assert.match(result.note, /Данные неполные/)
+  assert.deepEqual(result.reasons, reasons)
+})
+
+test("v32 explains a measured horizon shortfall without promising a route", async () => {
+  const { emptyReasonHeadline } = await import("../lib/routing/empty-reasons.ts")
+  const rejected = [
+    { orderId: "synthetic", reason: "не вошёл в цепочку: не влезает в лимит 168 ч: получилось 168.7 ч" },
+  ]
+  const reasons = emptyReasons({ withoutContact: [], skipped: [], rejected, incomplete: true })
+  const text = emptyReasonHeadline(reasons, rejected)
+  assert.match(text, /не хватило 0,7 ч/)
+  assert.match(text, /Попробуйте увеличить срок/)
+  assert.doesNotMatch(text, /маршрут точно|гарантированно/)
+})

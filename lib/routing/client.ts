@@ -28,7 +28,8 @@ import type { CommercialOpportunity, CommercialReport } from "./commercial"
 import { parseAddress } from "./geo/address"
 import { extractPhones } from "../clients/normalize"
 import { hasExplicitHouse } from "./geo/house"
-import { serverFailureReason, variantsFromServer, type ServerVehiclePlan } from "./view"
+import { variantsFromServer, type ServerVehiclePlan } from "./view"
+import { emptyReasonHeadline } from "./empty-reasons"
 import { diagnosticRecord, isAvailabilityShadowEnabled } from "./availability-diagnostics"
 
 export interface ServerPlanOutcome {
@@ -40,6 +41,7 @@ export interface ServerPlanOutcome {
   commercial?: CommercialReport
   actions?: import("./logist-actions").LogistAction[]
   reasons?: import("./empty-reasons").EmptyReasons
+  selection?: { eligible: number; selected: number }
 }
 
 interface ServerPlanResponse {
@@ -529,6 +531,7 @@ export async function requestServerPlan(
       variants: [],
       origin: "server",
       note: reason,
+      selection: { eligible: eligibleLoads.length, selected: orderedLoads.length },
       ...(payload.reasons ? { reasons: payload.reasons } : {}),
       ...(commercial ? { commercial } : {}),
     }
@@ -582,11 +585,16 @@ export async function requestServerPlan(
   ).filter((variant) => (options.keepIds ?? []).every((id) => variant.route.legs.some((leg) => leg.load.id === id)))
 
   if (variants.length === 0) {
-    const reason = serverFailureReason(payload.perVehicle ?? [])
     return {
       variants: [],
       origin: "server",
-      note: `На сервере цепочка не собралась${reason ? ` (${reason})` : ""}. Проверьте согласованные грузы и ограничения.`,
+      selection: { eligible: eligibleLoads.length, selected: orderedLoads.length },
+      note: payload.reasons
+        ? `На сервере цепочка не собралась. ${emptyReasonHeadline(
+            payload.reasons,
+            (payload.perVehicle ?? []).flatMap((item) => item.rejected)
+          )}`
+        : "На сервере цепочка не собралась. Проверьте согласованные грузы, даты и ограничения.",
       ...(commercial ? { commercial } : {}),
       ...(payload.reasons ? { reasons: payload.reasons } : {}),
     }
@@ -661,6 +669,7 @@ export async function requestServerPlan(
     variants,
     origin: "server",
     note: SERVER_NOTE,
+    selection: { eligible: eligibleLoads.length, selected: orderedLoads.length },
     ...(commercial ? { commercial } : {}),
     ...(Array.isArray(payload.actions) ? { actions: payload.actions } : {}),
   }

@@ -18,6 +18,12 @@ on:
     - cron: "*/15 * * * *"
   workflow_dispatch:
 
+# Не допускаем одновременных запусков этого workflow самим GitHub.
+# Внешние планировщики и ручные запросы этим не блокируются.
+concurrency:
+  group: duty-cron
+  cancel-in-progress: false
+
 jobs:
   duty:
     runs-on: ubuntu-latest
@@ -37,4 +43,19 @@ jobs:
           cat /tmp/duty.json
           # 500 — реальная поломка, о ней должен узнать человек.
           # 503 (не задан CRON_SECRET на сервере) и 401 — тоже.
+          if [ "$code" -ge 400 ]; then exit 1; fi
+
+      - name: Обновить официальные площадки по профилям
+        if: always()
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Плановый сбор отключён: секрет не задан"
+            exit 1
+          fi
+          code=$(curl -sS -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://loginex-ochre.vercel.app/api/ati/cron?action=scan_boards")
+          echo "Плановый сбор площадок: HTTP $code"
           if [ "$code" -ge 400 ]; then exit 1; fi

@@ -1,3 +1,4 @@
+import { saveScanSummary, summarizeScan } from "./ati/scan-diagnostics"
 import { parseCacheDate } from "./cache-date"
 import { keepCachePoint } from "./ati/cache-points"
 import { cacheContactIdentity } from "./ati/cache-contact-identity"
@@ -257,7 +258,58 @@ async function fetchLoadsByBoards(token: string, organizationId: string): Promis
 // СКАНИРОВАНИЕ
 // =============================================================================
 
-export async function scanAtiLoads(params?: any) {
+/** Shared durable pause for website search across serverless instances.
+ * A storage read failure fails closed; the official boards path is independent.
+ * Concurrent requests already in flight at the moment of a block cannot be recalled.
+ */
+async function guardedExchangeSearch(
+  token: string,
+  organizationId: string,
+  params: Parameters<typeof searchExchange>[2]
+): ReturnType<typeof searchExchange> {
+  const empty = (message: string) => ({
+    loads: [],
+    totalItems: 0,
+    rootCount: 0,
+    pages: 0,
+    requests: 0,
+    flags: {},
+    pageLimitReached: false,
+    blocked: "cooldown" as const,
+    warnings: [message],
+  })
+  if (process.env.ATI_WEBAPI_ENABLED === "0") return searchExchange(token, organizationId, params)
+  try {
+    const recent = await prisma.auditLog.findFirst({
+      where: { organizationId, action: "ati_webapi_blocked", createdAt: { gte: new Date(Date.now() - 15 * 60_000) } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    })
+    if (recent) return empty("Поиск сайта ATI приостановлен на 15 минут после ограничения.")
+  } catch {
+    return empty("Поиск сайта ATI приостановлен: невозможно проверить безопасную паузу.")
+  }
+  const result = await searchExchange(token, organizationId, params)
+  if (result.blocked === "auth" || result.blocked === "rate" || result.blocked === "captcha") {
+    try {
+      await prisma.auditLog.create({
+        data: {
+          organizationId,
+          actorId: "system",
+          action: "ati_webapi_blocked",
+          targetType: "ati_webapi",
+          metadata: JSON.stringify({ reason: result.blocked }),
+        },
+      })
+    } catch {
+      // The process-local brake still applies, but cross-instance persistence is unknown.
+      result.warnings = [...(result.warnings ?? []), "Не удалось сохранить паузу для других серверов."]
+    }
+  }
+  return result
+}
+
+async function performAtiScan(params?: any) {
   const token: string | null = params?.token ?? null
   const organizationId: string | null = params?.organizationId ?? null
   if (!token || !organizationId) {
@@ -298,7 +350,11 @@ export async function scanAtiLoads(params?: any) {
   // по региону базы отдаёт тысячи. Ручной поиск по умолчанию остаётся на
   // площадках: его запускает человек кнопкой, и источник он выбирает сам.
   const source: "boards" | "exchange" | "both" =
-    params?.source === "exchange" || params?.source === "both" ? params.source : params?.manualMode ? "boards" : "both"
+    params?.source === "boards" || params?.source === "exchange" || params?.source === "both"
+      ? params.source
+      : params?.manualMode
+        ? "boards"
+        : "both"
 
   try {
     // Ручной поиск
@@ -379,18 +435,28 @@ export async function scanAtiLoads(params?: any) {
     let boardLoads: any[] = []
     let boardOk = false
     let exchangeOk = false
+    let exchangeDisabled = false
+    let boardsCalls = 0
+    let boardsErrorCode: string | null = null
+    let exchangeRequests = 0
+    let exchangeRequestCountKnown = true
+    let exchangeErrorCode: string | null = null
     let exchangeFound = 0
     let exchangePageLimitReached = false
     let exchangeLoads: any[] = []
     if (source === "boards" || source === "both") {
       try {
+        boardsCalls += 1
         boards = await fetchBoardIds(token, organizationId)
+        boardsCalls += 1
         const rawLoads = await fetchLoadsByBoards(token, organizationId)
         const cities = await resolveAtiCities(collectCityIds(rawLoads))
         boardLoads = rawLoads.map((load) => mapBoardsLoad(load, cities))
         boardOk = true
       } catch (error) {
         console.error("[scanAtiLoads] площадки не ответили:", error)
+        const status = error instanceof Error ? /(?:^|\D)(401|403|429)(?:\D|$)/.exec(error.message)?.[1] : null
+        boardsErrorCode = status ? `http_${status}` : "other"
         errors.push("Площадки ATI не ответили. Их грузы могли не обновиться.")
       }
     }
@@ -403,18 +469,26 @@ export async function scanAtiLoads(params?: any) {
         if (profileCityIds.length > targets.length) errors.push("Проверены только первые три региона профиля.")
         for (const cityId of targets) {
           try {
-            const exchange = await searchExchange(token, organizationId, {
+            const exchange = await guardedExchangeSearch(token, organizationId, {
               fromCityId: cityId,
               fromRadiusKm: Number(params?.radius) || 300,
               maxPages: pagesForMode(params?.mode),
             })
-            exchangeOk = true
+            if (typeof exchange.requests === "number") exchangeRequests += exchange.requests
+            else exchangeRequestCountKnown = false
+            if (exchange.blocked)
+              exchangeErrorCode = exchange.httpStatus ? `http_${exchange.httpStatus}` : exchange.blocked
+            exchangeOk ||= !exchange.blocked || exchange.pages > 0
             exchangeFound += exchange.loads.length
             exchangePageLimitReached ||= exchange.pageLimitReached === true
             exchangeLoads = exchangeLoads.concat(exchange.loads)
-            if (exchange.warnings?.length) errors.push(...exchange.warnings)
+            if (exchange.blocked === "disabled") exchangeDisabled = true
+            else if (exchange.warnings?.length) errors.push(...exchange.warnings)
+            if (exchange.blocked) break
           } catch (error) {
             console.error("[scanAtiLoads] общая биржа не ответила:", error)
+            exchangeRequestCountKnown = false
+            exchangeErrorCode = "other"
             errors.push("Общая биржа ATI не ответила для одного из регионов.")
           }
         }
@@ -422,7 +496,36 @@ export async function scanAtiLoads(params?: any) {
     }
 
     if (!boardOk && !exchangeOk) {
-      return { success: false, error: errors.join(" ") || "Источники ATI не ответили.", errors }
+      return {
+        success: false,
+        error: errors.join(" ") || (exchangeDisabled ? "Поиск сайта ATI отключён." : "Источники ATI не ответили."),
+        errors,
+        exchangeDisabled,
+        sourceStats: {
+          boards: {
+            calls: source === "exchange" ? 0 : boardsCalls,
+            received: null,
+            outsideRegion: null,
+            missingIdentity: null,
+            repeatedIdentity: null,
+            filtered: null,
+            selected: null,
+            written: null,
+            errorCode: boardsErrorCode,
+          },
+          exchange: {
+            calls: source === "boards" ? 0 : exchangeRequestCountKnown ? exchangeRequests : null,
+            received: null,
+            outsideRegion: null,
+            missingIdentity: null,
+            repeatedIdentity: null,
+            filtered: null,
+            selected: null,
+            written: null,
+            errorCode: exchangeErrorCode,
+          },
+        },
+      }
     }
 
     // Биржа уже отфильтровала результаты на сервере по региону/радиусу. Для
@@ -449,29 +552,38 @@ export async function scanAtiLoads(params?: any) {
       filtered: 0,
       selected: 0,
     }
+    const counters = {
+      boards: { missingIdentity: 0, repeatedIdentity: 0, filtered: 0 },
+      exchange: { missingIdentity: 0, repeatedIdentity: 0, filtered: 0 },
+    }
     const picked: any[] = []
     const boardPicked: any[] = []
     const exchangePicked: any[] = []
     // Source is assigned by the server's response path, not by item fields.
     // Select each source before the legacy merge/deduplication.
-    for (const [sourceRows, target] of [
-      [boardCandidates, boardPicked],
-      [exchangeLoads, exchangePicked],
+    for (const [sourceRows, target, detail] of [
+      [boardCandidates, boardPicked, counters.boards],
+      [exchangeLoads, exchangePicked, counters.exchange],
     ] as const) {
       for (const load of sourceRows) {
         const id = typeof load?.id === "string" && load.id.trim() ? load.id : ""
         if (!id) {
           funnel.missingIdentity += 1
+          detail.missingIdentity += 1
           continue
         }
         if (seenIds.has(id)) {
           funnel.repeatedIdentity += 1
+          detail.repeatedIdentity += 1
           continue
         }
         if (addIfNew(load, customFilters, seenIds)) {
           picked.push(load)
           target.push(load)
-        } else funnel.filtered += 1
+        } else {
+          funnel.filtered += 1
+          detail.filtered += 1
+        }
       }
     }
     funnel.selected = picked.length
@@ -494,11 +606,35 @@ export async function scanAtiLoads(params?: any) {
       errors,
       boards: boards.length,
       exchangeFound,
+      exchangeDisabled,
       // Counts are scoped to this execution, not a claim about ATI's total.
       // Updated counts writes, not distinct changed records.
       funnel: { ...funnel, created, updated },
+      sourceStats: {
+        boards: {
+          calls: source === "exchange" ? 0 : boardsCalls,
+          received: boardOk ? boardLoads.length : null,
+          outsideRegion: funnel.boardsOutsideProfile,
+          ...counters.boards,
+          selected: boardPicked.length,
+          written: source === "boards" ? created + updated : null,
+          errorCode: source === "exchange" || boardOk ? null : boardsErrorCode,
+        },
+        exchange: {
+          calls: source === "boards" ? 0 : exchangeRequestCountKnown ? exchangeRequests : null,
+          received: exchangeOk ? exchangeLoads.length : null,
+          outsideRegion: 0,
+          ...counters.exchange,
+          selected: exchangePicked.length,
+          written: source === "exchange" ? created + updated : null,
+          errorCode: exchangeErrorCode,
+        },
+      },
       coverageLimited: exchangePageLimitReached,
-      completeness: { boards: boardOk ? "unknown" : "unavailable", exchange: exchangeOk ? "unknown" : "unavailable" },
+      completeness: {
+        boards: boardOk ? "unknown" : "unavailable",
+        exchange: exchangeDisabled ? "disabled" : exchangeOk ? "unknown" : "unavailable",
+      },
     }
   } catch (e: any) {
     console.error("[scanAtiLoads] Fatal error:", e)
@@ -642,7 +778,7 @@ async function exchangeManualSearch(
     }
   }
 
-  const exchange = await searchExchange(token, organizationId, {
+  const exchange = await guardedExchangeSearch(token, organizationId, {
     fromCityId,
     // Название — запасной путь: если id города не нашлось в старом списке,
     // поиск резолвит город в РЕГИОН через официальный словарь ATI. Так
@@ -655,6 +791,13 @@ async function exchangeManualSearch(
     pageStart: Number(params?.pageStart) || 1,
   })
 
+  if (exchange.blocked && exchange.pages === 0) {
+    return {
+      success: false,
+      error: exchange.warnings?.[0] ?? "Поиск сайта ATI приостановлен.",
+      blocked: exchange.blocked,
+    }
+  }
   const picked: any[] = []
   for (const load of exchange.loads) {
     if (addIfNew(load, filters, seenIds)) picked.push(load)
@@ -703,6 +846,23 @@ function findCityIdByName(name: unknown): number | null {
     return cityName === first || cityName === text || cityName.startsWith(`${first} `)
   })
   return hit ? hit.atiId : null
+}
+
+/** Record only allowlisted aggregate diagnostics; a failed audit write never
+ * converts a failed scan into success or prevents the underlying scan. */
+export async function scanAtiLoads(params?: any) {
+  const result = await performAtiScan(params)
+  const organizationId = typeof params?.organizationId === "string" ? params.organizationId : ""
+  const source =
+    params?.source === "exchange" || params?.source === "both"
+      ? params.source
+      : params?.manualMode
+        ? "boards"
+        : params?.source === "boards"
+          ? "boards"
+          : "both"
+  const diagnosticsSaved = organizationId ? await saveScanSummary(organizationId, summarizeScan(result, source)) : false
+  return { ...result, diagnosticsSaved }
 }
 
 // =============================================================================
