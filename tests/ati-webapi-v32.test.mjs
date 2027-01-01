@@ -31,6 +31,7 @@ test("webapi switch and 401/403/429/captcha stop retries and enforce the local p
     const before = calls
     const result = await searchExchange("synthetic", org, { fromCityId: 88, maxPages: 3 })
     assert.equal(result.blocked, status === 429 ? "rate" : "auth")
+    assert.equal(result.httpStatus, status)
     assert.equal(calls, before + 1, `no retry for ${status}`)
     assert.equal((await searchExchange("synthetic", org, { fromCityId: 88 })).blocked, "cooldown")
     assert.equal(calls, before + 1)

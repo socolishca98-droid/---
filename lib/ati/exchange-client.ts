@@ -70,6 +70,7 @@ export type ExchangeSearchResult = {
   /** Budget ended on a non-empty page; completeness is unknown, not proven incomplete. */
   pageLimitReached: boolean
   blocked?: "disabled" | "cooldown" | "auth" | "rate" | "captcha"
+  httpStatus?: 401 | 403 | 429
   /** Часть страниц не удалось прочитать. */
   warnings?: string[]
   /** Признаки, которые сайт возвращает вместе с выдачей */
@@ -139,6 +140,7 @@ export async function searchExchange(
   const warnings: string[] = []
   const flags: ExchangeSearchResult["flags"] = {}
   let blocked: ExchangeSearchResult["blocked"]
+  let httpStatus: ExchangeSearchResult["httpStatus"]
   const stop = (reason: NonNullable<ExchangeSearchResult["blocked"]>, message: string) => {
     blocked = reason
     blockedUntil.set(organizationId, Date.now() + BLOCK_COOLDOWN_MS)
@@ -185,6 +187,7 @@ export async function searchExchange(
     requests += 1
 
     if (res.status === 401 || res.status === 403 || res.status === 429) {
+      httpStatus = res.status
       stop(
         res.status === 429 ? "rate" : "auth",
         res.status === 429
@@ -288,5 +291,6 @@ export async function searchExchange(
     warnings,
     pageLimitReached,
     ...(blocked ? { blocked } : {}),
+    ...(httpStatus ? { httpStatus } : {}),
   }
 }

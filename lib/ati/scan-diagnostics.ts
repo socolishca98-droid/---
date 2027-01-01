@@ -10,7 +10,8 @@ export type SourceStats = {
   filtered: number | null
   selected: number | null
   written: number | null
-  errorCode: "auth" | "rate" | "captcha" | "cooldown" | "disabled" | "other" | null
+  errorCode:
+    "auth" | "rate" | "captcha" | "cooldown" | "disabled" | "other" | "http_401" | "http_403" | "http_429" | null
 }
 export type ScanSummary = {
   status: "complete" | "partial" | "failed"
@@ -34,7 +35,17 @@ function safeSourceStats(value: unknown): ScanSummary["sourceStats"] {
   function read(raw: unknown): SourceStats | null {
     if (!raw || typeof raw !== "object") return null
     const r = raw as Record<string, unknown>
-    const errorCode = ["auth", "rate", "captcha", "cooldown", "disabled", "other"].includes(String(r.errorCode))
+    const errorCode = [
+      "auth",
+      "rate",
+      "captcha",
+      "cooldown",
+      "disabled",
+      "other",
+      "http_401",
+      "http_403",
+      "http_429",
+    ].includes(String(r.errorCode))
       ? (r.errorCode as SourceStats["errorCode"])
       : null
     return {

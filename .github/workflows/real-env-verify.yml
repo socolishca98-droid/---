@@ -162,9 +162,15 @@ jobs:
             if test "$marker_status" -ne 0; then exit "$marker_status"; fi
             # Real handlers + synthetic ATI transport on the same disposable database.
             # The guard blocks all non-loopback TCP, including actual ATI/OSRM.
+            set +e
             env V33_CHAIN_DB=1 DATABASE_URL="postgresql://postgres:${password}@127.0.0.1:5432/scratch_test" \
               NODE_OPTIONS="--require=$GITHUB_WORKSPACE/tests/support/offline-network-guard.cjs" \
-              node node_modules/vitest/vitest.mjs run __tests__/v33-postgres-chain.test.ts
+              node node_modules/vitest/vitest.mjs run __tests__/v33-postgres-chain.test.ts \
+                --reporter=json --outputFile="$RUNNER_TEMP/v33-chain.json" > "$RUNNER_TEMP/v33-chain.log" 2>&1
+            chain_status=$?
+            set -e
+            node scripts/v33-chain-summary.mjs "$RUNNER_TEMP/v33-chain.json" "$chain_status"
+            if test "$chain_status" -ne 0; then exit "$chain_status"; fi
           else
             printf '\n## 7b/8b: SKIP\nШаг 6f не достигнут; SQL-наборы не запускались.\n' >> artifacts/real-env-report.md
           fi

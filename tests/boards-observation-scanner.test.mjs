@@ -85,7 +85,7 @@ const mocks = {
   "./ati/http": `export const ATI_API_BASE='https://example.invalid';export const atiHeaders=()=>({});export const atiHttpError=()=> 'stub';export async function atiFetch(url){const s=globalThis.__obs;s.queries.push(url.includes('canView')?'boards':'loads');if(url.includes('canView'))return {ok:true,json:async()=>[{id:'board'}]};if(s.defer)await s.defer;return {ok:true,json:async()=>s.boards}}`,
   "./ati/ati-city-resolver": `export const resolveAtiCities=async()=>new Map([[1,{name:'Москва',region:''}],[2,{name:'Рязань',region:''}],[3,{name:'Нижний Новгород',region:''}]])`,
   "./geo/geocode": `export const geocodeAddresses=async()=>new Map()`,
-  "./ati/exchange-client": `export async function searchExchange(){const s=globalThis.__obs;s.exchangeCalls++;if(s.exchangeDeferred)await s.exchangeDeferred;if(s.exchangeBlocked)return {loads:[],pages:0,requests:1,blocked:'rate',warnings:['Поиск сайта ATI ограничил запросы (429)'],pageLimitReached:false};return {loads:s.exchange,pages:1,warnings:[],pageLimitReached:false}}`,
+  "./ati/exchange-client": `export async function searchExchange(){const s=globalThis.__obs;s.exchangeCalls++;if(s.exchangeDeferred)await s.exchangeDeferred;if(s.exchangeBlocked)return {loads:[],pages:0,requests:1,blocked:'rate',httpStatus:429,warnings:['Поиск сайта ATI ограничил запросы (429)'],pageLimitReached:false};return {loads:s.exchange,pages:1,warnings:[],pageLimitReached:false}}`,
   "./ati/base-region": `export const regionFromText=()=>null`,
 }
 registerHooks({
@@ -391,6 +391,7 @@ test("blocked webapi stops remaining regions and persists a tenant-scoped cooldo
   }
   const first = await scanAtiLoads(params)
   assert.equal(first.partial, true)
+  assert.equal(first.sourceStats.exchange.errorCode, "http_429")
   assert.equal(state.exchangeCalls, 1)
   assert.ok(state.audit.some((row) => row.action === "ati_webapi_blocked" && row.organizationId === "org-a"))
   state.exchangeBlocked = false

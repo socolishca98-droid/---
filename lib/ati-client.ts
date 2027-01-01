@@ -437,6 +437,7 @@ async function performAtiScan(params?: any) {
     let exchangeOk = false
     let exchangeDisabled = false
     let boardsCalls = 0
+    let boardsErrorCode: string | null = null
     let exchangeRequests = 0
     let exchangeRequestCountKnown = true
     let exchangeErrorCode: string | null = null
@@ -454,6 +455,8 @@ async function performAtiScan(params?: any) {
         boardOk = true
       } catch (error) {
         console.error("[scanAtiLoads] площадки не ответили:", error)
+        const status = error instanceof Error ? /(?:^|\D)(401|403|429)(?:\D|$)/.exec(error.message)?.[1] : null
+        boardsErrorCode = status ? `http_${status}` : "other"
         errors.push("Площадки ATI не ответили. Их грузы могли не обновиться.")
       }
     }
@@ -473,7 +476,8 @@ async function performAtiScan(params?: any) {
             })
             if (typeof exchange.requests === "number") exchangeRequests += exchange.requests
             else exchangeRequestCountKnown = false
-            if (exchange.blocked) exchangeErrorCode = exchange.blocked
+            if (exchange.blocked)
+              exchangeErrorCode = exchange.httpStatus ? `http_${exchange.httpStatus}` : exchange.blocked
             exchangeOk ||= !exchange.blocked || exchange.pages > 0
             exchangeFound += exchange.loads.length
             exchangePageLimitReached ||= exchange.pageLimitReached === true
@@ -497,6 +501,30 @@ async function performAtiScan(params?: any) {
         error: errors.join(" ") || (exchangeDisabled ? "Поиск сайта ATI отключён." : "Источники ATI не ответили."),
         errors,
         exchangeDisabled,
+        sourceStats: {
+          boards: {
+            calls: source === "exchange" ? 0 : boardsCalls,
+            received: null,
+            outsideRegion: null,
+            missingIdentity: null,
+            repeatedIdentity: null,
+            filtered: null,
+            selected: null,
+            written: null,
+            errorCode: boardsErrorCode,
+          },
+          exchange: {
+            calls: source === "boards" ? 0 : exchangeRequestCountKnown ? exchangeRequests : null,
+            received: null,
+            outsideRegion: null,
+            missingIdentity: null,
+            repeatedIdentity: null,
+            filtered: null,
+            selected: null,
+            written: null,
+            errorCode: exchangeErrorCode,
+          },
+        },
       }
     }
 
@@ -590,7 +618,7 @@ async function performAtiScan(params?: any) {
           ...counters.boards,
           selected: boardPicked.length,
           written: source === "boards" ? created + updated : null,
-          errorCode: source === "exchange" || boardOk ? null : "other",
+          errorCode: source === "exchange" || boardOk ? null : boardsErrorCode,
         },
         exchange: {
           calls: source === "boards" ? 0 : exchangeRequestCountKnown ? exchangeRequests : null,
