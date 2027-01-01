@@ -278,7 +278,7 @@ async function guardedExchangeSearch(
     blocked: "cooldown" as const,
     warnings: [message],
   })
-  if (process.env.ATI_WEBAPI_ENABLED === "0") return searchExchange(token, organizationId, params)
+  if (process.env.ATI_WEBAPI_ENABLED !== "1") return searchExchange(token, organizationId, params)
   try {
     const recent = await prisma.auditLog.findFirst({
       where: { organizationId, action: "ati_webapi_blocked", createdAt: { gte: new Date(Date.now() - 15 * 60_000) } },

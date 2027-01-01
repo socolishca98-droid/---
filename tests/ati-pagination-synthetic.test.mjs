@@ -4,6 +4,8 @@ import "./helpers/ts-resolver.mjs"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { registerHooks } from "node:module"
+// Explicit opt-in exercises the existing parser, with synthetic transport only.
+process.env.ATI_WEBAPI_ENABLED = "1"
 const state = { pages: [], failure: null, empty: null, requests: [] }
 globalThis.__syntheticPages = state
 globalThis.fetch = async () => {

@@ -30,9 +30,21 @@ export function EconomicsDetails({ route }: { route: BuiltRoute }) {
                 Экономика маршрута <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
               </summary>
               <div className="space-y-2 pb-3 text-sm">
-                <p>
-                  Сумма указанных ставок: {formatMoney(e.revenue)} · известные расходы: {formatMoney(e.knownCostRub)}
-                </p>
+                <div aria-label="Расчёт остатка">
+                  <p>Ставки: {formatMoney(e.revenue)}</p>
+                  <p>− Топливо: {formatMoney(e.fuelRub)}</p>
+                  <p>
+                    − Прочие известные расходы:{" "}
+                    {Number.isFinite(e.knownCostRub) && Number.isFinite(e.fuelRub)
+                      ? formatMoney(e.knownCostRub - e.fuelRub)
+                      : "неизвестно"}
+                  </p>
+                  {e.netRub !== e.netCommittedRub && (
+                    <p>− Обязательство возврата: {formatMoney(e.netRub - e.netCommittedRub)}</p>
+                  )}
+                  <p>= Остаток, не прибыль: {formatMoney(e.netCommittedRub)}</p>
+                  <p>Неизвестные расходы в остаток не включены.</p>
+                </div>
                 <p>
                   Остаток рейса: {formatMoney(e.netRub)} · с обязательством возврата: {formatMoney(e.netCommittedRub)}
                 </p>

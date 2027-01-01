@@ -67,6 +67,7 @@ suite("v33 disposable PostgreSQL: refresh and scheduled scan to actual planner",
     vi.setSystemTime(new Date("2026-12-30T07:27:00.000Z"))
     process.env.AUTH_SECRET = randomBytes(32).toString("hex")
     process.env.CRON_SECRET = randomBytes(32).toString("hex")
+    vi.stubEnv("ATI_WEBAPI_ENABLED", "1") // test both synthetic sources, no real network
     process.env.OSRM_PUBLIC = "off"
     delete process.env.OSRM_URL
     delete process.env.OSRM_FALLBACK_URLS
@@ -164,6 +165,7 @@ suite("v33 disposable PostgreSQL: refresh and scheduled scan to actual planner",
     ;({ POST: plan } = await import("@/app/api/logist/routing/plan/route"))
   }, 60000)
   afterAll(async () => {
+    vi.unstubAllEnvs()
     if (db) {
       await db.organization.deleteMany({ where: { id: org } })
       await db.atiCity.deleteMany({ where: { cityId: { in: cityIds } } })

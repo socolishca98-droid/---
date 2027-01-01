@@ -36,7 +36,7 @@ const PAUSE_BETWEEN_PAGES_MS = 350
 const BLOCK_COOLDOWN_MS = 15 * 60 * 1000
 const blockedUntil = new Map<string, number>()
 export function exchangeEnabled(): boolean {
-  return process.env.ATI_WEBAPI_ENABLED !== "0"
+  return process.env.ATI_WEBAPI_ENABLED === "1"
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

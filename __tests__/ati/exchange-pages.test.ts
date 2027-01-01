@@ -9,6 +9,7 @@ const page = (status: number, data: unknown) => ({
   text: async () => "",
 })
 beforeEach(() => {
+  vi.stubEnv("ATI_WEBAPI_ENABLED", "1")
   vi.useFakeTimers()
   m.fetch.mockReset()
 })

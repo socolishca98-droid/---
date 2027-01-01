@@ -343,6 +343,16 @@ export default function RouteAssistantPage() {
   const wideLoadsState = useJsonApi<{ items: ApiLoadRow[] }>(user ? "/api/ati/loads?status=new&limit=300" : null)
 
   const loadsState = useJsonApi<LoadsResponse>(loadsUrl)
+  const [freshnessMinutes, setFreshnessMinutes] = useState<number | null>(null)
+  useEffect(() => {
+    const update = () => {
+      const timestamp = loadsState.data?.lastScanAt ? Date.parse(loadsState.data.lastScanAt) : NaN
+      setFreshnessMinutes(Number.isFinite(timestamp) ? Math.max(0, Math.floor((Date.now() - timestamp) / 60000)) : null)
+    }
+    update()
+    const timer = window.setInterval(update, 60000)
+    return () => window.clearInterval(timer)
+  }, [loadsState.data?.lastScanAt])
   const ownOrdersState = useJsonApi<{
     orders: Array<{
       id: string
@@ -3243,106 +3253,22 @@ export default function RouteAssistantPage() {
   // ═══════════════ Экран ═══════════════
   return (
     <>
-      <section aria-label="Обновление и диагностика грузов" className="m-3 rounded-lg border p-3 text-sm">
-        <h2 className="font-semibold">Обновление грузов и проверка маршрута</h2>
-        {loadsState.data?.scanDiagnostics ? (
-          <p>
-            Последняя попытка: {new Date(loadsState.data.scanDiagnostics.at).toLocaleString("ru-RU")} —{" "}
-            {
-              { complete: "завершена", partial: "неполная", failed: "ошибка" }[
-                loadsState.data.scanDiagnostics.summary.status
-              ]
-            }
-            . Площадки: {loadsState.data.scanDiagnostics.summary.boards ?? "нет сведений"} (
-            {
-              {
-                responded: "ответили",
-                unavailable: "недоступны",
-                not_checked: "не опрашивались",
-                unknown: "нет сведений",
-              }[loadsState.data.scanDiagnostics.summary.boardsState]
-            }
-            ); поиск сайта: {loadsState.data.scanDiagnostics.summary.exchange ?? "нет сведений"} (
-            {
-              {
-                responded: "ответил",
-                unavailable: "недоступен",
-                not_checked: "не опрашивался",
-                unknown: "нет сведений",
-              }[loadsState.data.scanDiagnostics.summary.exchangeState]
-            }
-            ); добавлено: {loadsState.data.scanDiagnostics.summary.added ?? "нет сведений"}; обновлено:{" "}
-            {loadsState.data.scanDiagnostics.summary.updated ?? "нет сведений"}.
-            {loadsState.data.scanDiagnostics.summary.reason &&
-              ` Причина: ${{ auth: "доступ отклонён", rate: "ограничение запросов", captcha: "требуется проверка", disabled: "источник отключён", other: "ошибка сбора" }[loadsState.data.scanDiagnostics.summary.reason]}.`}
-          </p>
-        ) : (
-          <p>
-            {loadsState.data?.diagnosticsAvailable === false
-              ? "История обновления недоступна."
-              : "Истории обновлений пока нет."}
-          </p>
-        )}
-        {loadsState.data?.scanDiagnostics?.summary.sourceStats && (
-          <div>
-            {(
-              [
-                ["Площадки", loadsState.data.scanDiagnostics.summary.sourceStats.boards],
-                ["Поиск сайта", loadsState.data.scanDiagnostics.summary.sourceStats.exchange],
-              ] as const
-            ).map(([label, stat]) => (
-              <p key={label}>
-                {label}: вызовов {stat.calls ?? "неизвестно"}; получено после разбора {stat.received ?? "неизвестно"};
-                вне региона {stat.outsideRegion ?? "неизвестно"}; без ID {stat.missingIdentity ?? "неизвестно"}; повторы{" "}
-                {stat.repeatedIdentity ?? "неизвестно"}; фильтр {stat.filtered ?? "неизвестно"}; записано{" "}
-                {stat.written ?? "неизвестно"}; ошибка {stat.errorCode ?? "не указана"}.
-              </p>
-            ))}
-            <p className="text-xs">
-              Вызовы площадок показаны без внутренних повторов. Поиск сайта — после разбора страниц; неизвестные
-              значения не равны нулю.
-            </p>
-          </div>
-        )}
-        <p>
-          {loadsState.data?.scheduledBoardsAt
-            ? `Последний подтверждённый плановый сбор площадок: ${new Date(loadsState.data.scheduledBoardsAt).toLocaleString("ru-RU")}. Будущие запуски не подтверждены.`
-            : "Нет подтверждения планового сбора: он мог ещё не запускаться или быть не настроен."}
-        </p>
-        {loadsState.data?.webapiEnabled === false && (
-          <p>Поиск сайта ATI отключён; официальные площадки доступны отдельно.</p>
-        )}
-        <p className="text-xs">
-          Поиск сайта ATI не имеет подтверждённого ATI статуса доступа. Источники могут отвечать неполно.
-        </p>
-        <button type="button" className="mr-3 underline" disabled={refreshBusy} onClick={() => void refreshLoadsNow()}>
-          {refreshBusy ? "Обновляем…" : "Обновить грузы"}
-        </button>
-        <button type="button" className="underline" onClick={() => void copyDiagnostics()}>
-          Скопировать отчёт
-        </button>
-        {manualReport !== null && (
-          <label className="block mt-2">
-            Отчёт для ручного выделения
-            <textarea
-              aria-label="Текст отчёта для ручного копирования"
-              className="w-full border p-2"
-              rows={8}
-              readOnly
-              value={manualReport}
-              onFocus={(event) => event.currentTarget.select()}
-            />
-          </label>
-        )}
-        {refreshMessage && <p role="status">{refreshMessage}</p>}
-        {buildDiagnostics && (
-          <p>
-            Последняя сборка: в кеше {buildDiagnostics.cache ?? "неизвестно"}, загружено {buildDiagnostics.loaded}, пул{" "}
-            {buildDiagnostics.pool}, отправлено {buildDiagnostics.selected ?? "неизвестно"}, вариантов{" "}
-            {buildDiagnostics.variants}. Причины ниже могут быть неполными.
-          </p>
-        )}
-      </section>
+      <LogistHeader
+        title="Сборка маршрута"
+        subtitle="Грузы биржи → маршрут"
+        back
+        userName={user?.name}
+        action={
+          <button
+            type="button"
+            onClick={refreshAll}
+            aria-label="Обновить"
+            className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 active:bg-secondary/60 disabled:opacity-50"
+          >
+            <RefreshCw className="h-5 w-5" />
+          </button>
+        }
+      />
       <ManualImportPanel
         scope={user?.id && organization?.id ? `${user.id}:${organization.id}` : ""}
         onChange={setManualImports}
@@ -3441,22 +3367,6 @@ export default function RouteAssistantPage() {
           </button>
         </DialogContent>
       </Dialog>
-      <LogistHeader
-        title="Сборка маршрута"
-        subtitle="Грузы биржи → маршрут"
-        back
-        userName={user?.name}
-        action={
-          <button
-            type="button"
-            onClick={refreshAll}
-            aria-label="Обновить"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 active:bg-secondary/60 disabled:opacity-50"
-          >
-            <RefreshCw className="h-5 w-5" />
-          </button>
-        }
-      />
 
       <div className="lm-builder px-4 pt-4 pb-8 lg:px-6 lg:pt-5">
         <div className="mb-4">
@@ -3795,6 +3705,121 @@ export default function RouteAssistantPage() {
           </Card>
         ) : null}
         {!route && phase === "route" ? unpricedBlock : null}
+        <section aria-label="Обновление и диагностика грузов" className="m-3 rounded-lg border p-3 text-sm">
+          <p>
+            {freshnessMinutes === null ? "Время обновления неизвестно" : `Обновлено ${freshnessMinutes} мин. назад`}
+            {" · "}
+            <button type="button" className="underline" disabled={refreshBusy} onClick={() => void refreshLoadsNow()}>
+              {refreshBusy ? "Обновляем…" : "Обновить"}
+            </button>
+          </p>
+          <details className="mt-2">
+            <summary className="cursor-pointer font-semibold">Служебное</summary>
+            {loadsState.data?.scanDiagnostics ? (
+              <p>
+                Последняя попытка: {new Date(loadsState.data.scanDiagnostics.at).toLocaleString("ru-RU")} —{" "}
+                {
+                  { complete: "завершена", partial: "неполная", failed: "ошибка" }[
+                    loadsState.data.scanDiagnostics.summary.status
+                  ]
+                }
+                . Площадки: {loadsState.data.scanDiagnostics.summary.boards ?? "нет сведений"} (
+                {
+                  {
+                    responded: "ответили",
+                    unavailable: "недоступны",
+                    not_checked: "не опрашивались",
+                    unknown: "нет сведений",
+                  }[loadsState.data.scanDiagnostics.summary.boardsState]
+                }
+                ); поиск сайта: {loadsState.data.scanDiagnostics.summary.exchange ?? "нет сведений"} (
+                {
+                  {
+                    responded: "ответил",
+                    unavailable: "недоступен",
+                    not_checked: "не опрашивался",
+                    unknown: "нет сведений",
+                  }[loadsState.data.scanDiagnostics.summary.exchangeState]
+                }
+                ); добавлено: {loadsState.data.scanDiagnostics.summary.added ?? "нет сведений"}; обновлено:{" "}
+                {loadsState.data.scanDiagnostics.summary.updated ?? "нет сведений"}.
+                {loadsState.data.scanDiagnostics.summary.reason &&
+                  ` Причина: ${{ auth: "доступ отклонён", rate: "ограничение запросов", captcha: "требуется проверка", disabled: "источник отключён", other: "ошибка сбора" }[loadsState.data.scanDiagnostics.summary.reason]}.`}
+              </p>
+            ) : (
+              <p>
+                {loadsState.data?.diagnosticsAvailable === false
+                  ? "История обновления недоступна."
+                  : "Истории обновлений пока нет."}
+              </p>
+            )}
+            {loadsState.data?.scanDiagnostics?.summary.sourceStats && (
+              <div>
+                {(
+                  [
+                    ["Площадки", loadsState.data.scanDiagnostics.summary.sourceStats.boards],
+                    ["Поиск сайта", loadsState.data.scanDiagnostics.summary.sourceStats.exchange],
+                  ] as const
+                ).map(([label, stat]) => (
+                  <p key={label}>
+                    {label}: вызовов {stat.calls ?? "неизвестно"}; получено после разбора{" "}
+                    {stat.received ?? "неизвестно"}; вне региона {stat.outsideRegion ?? "неизвестно"}; без ID{" "}
+                    {stat.missingIdentity ?? "неизвестно"}; повторы {stat.repeatedIdentity ?? "неизвестно"}; фильтр{" "}
+                    {stat.filtered ?? "неизвестно"}; записано {stat.written ?? "неизвестно"}; ошибка{" "}
+                    {stat.errorCode ?? "не указана"}.
+                  </p>
+                ))}
+                <p className="text-xs">
+                  Вызовы площадок показаны без внутренних повторов. Поиск сайта — после разбора страниц; неизвестные
+                  значения не равны нулю.
+                </p>
+              </div>
+            )}
+            <p>
+              {loadsState.data?.scheduledBoardsAt
+                ? `Последний подтверждённый плановый сбор площадок: ${new Date(loadsState.data.scheduledBoardsAt).toLocaleString("ru-RU")}. Будущие запуски не подтверждены.`
+                : "Нет подтверждения планового сбора: он мог ещё не запускаться или быть не настроен."}
+            </p>
+            {loadsState.data?.webapiEnabled === false && (
+              <p>Поиск сайта ATI отключён; официальные площадки доступны отдельно.</p>
+            )}
+            <p className="text-xs">
+              Поиск сайта ATI не имеет подтверждённого ATI статуса доступа. Источники могут отвечать неполно.
+            </p>
+            <button
+              type="button"
+              className="mr-3 underline"
+              disabled={refreshBusy}
+              onClick={() => void refreshLoadsNow()}
+            >
+              {refreshBusy ? "Обновляем…" : "Обновить грузы"}
+            </button>
+            <button type="button" className="underline" onClick={() => void copyDiagnostics()}>
+              Скопировать отчёт
+            </button>
+            {manualReport !== null && (
+              <label className="block mt-2">
+                Отчёт для ручного выделения
+                <textarea
+                  aria-label="Текст отчёта для ручного копирования"
+                  className="w-full border p-2"
+                  rows={8}
+                  readOnly
+                  value={manualReport}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+              </label>
+            )}
+            {refreshMessage && <p role="status">{refreshMessage}</p>}
+            {buildDiagnostics && (
+              <p>
+                Последняя сборка: в кеше {buildDiagnostics.cache ?? "неизвестно"}, загружено {buildDiagnostics.loaded},
+                пул {buildDiagnostics.pool}, отправлено {buildDiagnostics.selected ?? "неизвестно"}, вариантов{" "}
+                {buildDiagnostics.variants}. Причины ниже могут быть неполными.
+              </p>
+            )}
+          </details>
+        </section>
       </div>
     </>
   )
@@ -5816,11 +5841,7 @@ function RoutePhase({
               расчёт неполный — это пока не прибыль
             </p>
           ) : null}
-          <p className="mt-3 text-xs font-medium text-muted-foreground">
-            {incompleteCosts && route.netProfitRub !== null
-              ? "Остаток после известных расходов"
-              : "Предварительный финансовый результат"}
-          </p>
+          <p className="mt-3 text-xs font-medium text-muted-foreground">Остаток после известных расходов, не прибыль</p>
           <p className="mt-1 text-[clamp(1.5rem,7vw,2.25rem)] font-bold leading-tight tracking-tight text-foreground [overflow-wrap:anywhere]">
             {route.netProfitRub !== null ? (
               <>

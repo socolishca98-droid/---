@@ -5726,11 +5726,11 @@
         "Vehicle"
       ],
       "externalCalls": ["AI", "fetch/network", "file/storage", "mail", "notification"],
-      "unknownCount": 2356,
+      "unknownCount": 2357,
       "unknownExamples": [
         "AST parse diagnostics",
+        "call target not proven: (\n                  [\n                    [\"Площадки\", loadsState.data.scanDiagnostics.sum",
         "call target not proven: (\n                [\n                  [\"both\", \"Всё\"],\n                  [\"boards\", \"Площа",
-        "call target not proven: (\n              [\n                [\"Площадки\", loadsState.data.scanDiagnostics.summary.sou",
         "call target not proven: (() => {\n          const detail = route.economicsDetails\n          const e = detail.econom",
         "call target not proven: (() => {\n      const whole = Math.round(input.totalKm)\n      const loaded = Math.min(Math.",
         "call target not proven: (() => {\n    if (options.openRouteNoReturnCommitment || !(returned.kind === \"none\" && opti"
