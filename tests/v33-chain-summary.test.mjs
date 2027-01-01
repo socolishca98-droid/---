@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -20,7 +20,22 @@ test("v33 reporting fails closed for skipped/missing cases and hides raw failure
     const ok = run(names.map((title) => ({ title, status: "passed" })))
     assert.equal(ok.status, 0)
     assert.match(ok.stdout, /manual-refresh: PASS/)
+    const reportFile = join(dir, "gate.md")
+    writeFileSync(reportFile, "| 9. Итог | PASS | 0 |\n")
+    const withReport = spawnSync(process.execPath, ["scripts/v33-chain-summary.mjs", file, "0", reportFile], {
+      encoding: "utf8",
+    })
+    assert.equal(withReport.status, 0)
+    assert.match(readFileSync(reportFile, "utf8"), /\| 7d\. PostgreSQL v33 refresh and schedule \| PASS \|/)
+    assert.notEqual(spawnSync(process.execPath, ["scripts/v33-chain-summary.mjs", file, "0", reportFile]).status, 0)
     assert.notEqual(run([{ title: names[0], status: "passed" }]).status, 0)
+    assert.notEqual(
+      run([
+        { title: names[0], status: "passed" },
+        { title: names[0], status: "passed" },
+      ]).status,
+      0
+    )
     assert.notEqual(run(names.map((title) => ({ title, status: "pending" }))).status, 0)
     const fail = run(
       [
