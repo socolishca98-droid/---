@@ -1,0 +1,46 @@
+name: Assistant v36 synthetic screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUTH_SECRET: local-interface-test-secret-0123456789abcdef
+      DATABASE_URL: file:./v36-synthetic.db
+      ASSISTANT_BROWSER_URL: http://127.0.0.1:3000
+      ASSISTANT_CAPTURE_DIR: docs/design/v36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/prisma-schema.mjs generate && npm run test:build
+      - name: Install browser for this workflow only
+        run: npx playwright install --with-deps chromium
+      - name: Capture local mocked interface
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM_EXECUTABLE_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
+          npm run dev:webpack > "$RUNNER_TEMP/v36-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          node -e 'const http=require("http");let n=0;function wait(){http.get("http://127.0.0.1:3000/login",r=>{r.resume();process.exit(0)}).on("error",()=>{if(++n>120)process.exit(1);setTimeout(wait,1000)})}wait()'
+          node --test tests/assistant-browser.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assistant-v36-screenshots
+          path: docs/design/v36/*.png
+          if-no-files-found: warn
+          retention-days: 7

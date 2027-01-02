@@ -5,6 +5,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 import { createRequire } from "node:module"
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
 import { chromium } from "playwright"
 const require = createRequire(import.meta.url)
 const url = process.env.ASSISTANT_BROWSER_URL
@@ -209,6 +211,14 @@ test(
     await context.addCookies([
       { name: "loginex_staff_session", value: testToken(), domain: parsed.hostname, path: "/", httpOnly: true },
     ])
+    if (process.env.ASSISTANT_CAPTURE_DIR) {
+      // No maps, telemetry, ATI or other internet requests during capture.
+      await context.route("**/*", async (route) => {
+        const target = new URL(route.request().url())
+        if (target.origin === parsed.origin) await route.continue()
+        else await route.abort()
+      })
+    }
     await context.route("**/api/**", async (request) => {
       const path = new URL(request.request().url()).pathname
       const method = request.request().method()
@@ -374,6 +384,45 @@ test(
       await request.fulfill({ status: responseStatus, contentType: "application/json", body: JSON.stringify(body) })
     })
     try {
+      if (process.env.ASSISTANT_CAPTURE_DIR) {
+        const directory = process.env.ASSISTANT_CAPTURE_DIR
+        mkdirSync(directory, { recursive: true })
+        const capture = (name) =>
+          page.screenshot({ path: join(directory, `${name}.png`), fullPage: true, animations: "disabled" })
+        await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+        await page.getByRole("button", { name: "Построить маршрут" }).waitFor({ timeout: 90000 })
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll("input")].some((input) => input.value === "Ярославль")
+        )
+        await page.locator(".welcome-splash").waitFor({ state: "hidden", timeout: 10000 })
+        await capture("01-setup")
+        await page.getByRole("button", { name: "Построить маршрут" }).click()
+        await page.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
+        await capture("02-result")
+        const breakdown = page.locator("details.assistant-breakdown")
+        await breakdown.locator("summary").click()
+        await breakdown.getByText(/километры: дорожные/).waitFor()
+        await capture("03-details")
+        await breakdown.locator("summary").click()
+        const legs = page.locator("section").filter({ hasText: "Маршрут по плечам" })
+        await legs.getByRole("button", { name: "Отказ", exact: true }).nth(2).click()
+        await page
+          .getByText(/Не удалось подобрать замену/)
+          .first()
+          .waitFor({ timeout: 30000 })
+        await capture("04-declined")
+        rows.length = 0
+        serverDraft = null
+        serverRevision = null
+        const empty = await context.newPage()
+        await empty.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+        await empty.getByText(/Нет свежих грузов со ставкой/).waitFor({ timeout: 90000 })
+        await empty.locator(".welcome-splash").waitFor({ state: "hidden", timeout: 10000 })
+        await empty.screenshot({ path: join(directory, "05-empty.png"), fullPage: true, animations: "disabled" })
+        await empty.close()
+        assert.deepEqual(errors, [])
+        return
+      }
       // An unpriced listing stays visible before a route exists. It becomes a
       // planning input only after an explicit agreement, never an automatic quote.
       rows.push({

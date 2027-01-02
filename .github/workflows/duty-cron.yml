@@ -36,14 +36,21 @@ jobs:
             echo "CRON_SECRET не задан в секретах репозитория — дежурный не запустится"
             exit 1
           fi
-          code=$(curl -sS -o /tmp/duty.json -w "%{http_code}" \
+          # Do not publish response bodies: they can contain organisation data.
+          # An allowlisted explanation is safe even for an unexpected response.
+          code=$(curl -sS -o /dev/null -w "%{http_code}" \
             -H "Authorization: Bearer $CRON_SECRET" \
-            "https://loginex-ochre.vercel.app/api/ati/cron?action=duty")
-          echo "HTTP $code"
-          cat /tmp/duty.json
-          # 500 — реальная поломка, о ней должен узнать человек.
-          # 503 (не задан CRON_SECRET на сервере) и 401 — тоже.
-          if [ "$code" -ge 400 ]; then exit 1; fi
+            "https://loginex-ochre.vercel.app/api/ati/cron?action=duty" 2>/dev/null) || {
+            echo "HTTP 000 — не удалось связаться с сервером"
+            exit 1
+          }
+          case "$code" in
+            2??) echo "HTTP $code — запрос выполнен" ;;
+            401|403) echo "HTTP $code — авторизация отклонена"; exit 1 ;;
+            503) echo "HTTP $code — сервис или настройка cron недоступны"; exit 1 ;;
+            5??) echo "HTTP $code — внутренняя ошибка сервера"; exit 1 ;;
+            *) echo "HTTP $code — неожиданный ответ сервера"; exit 1 ;;
+          esac
 
       - name: Обновить официальные площадки по профилям
         if: always()
@@ -56,6 +63,14 @@ jobs:
           fi
           code=$(curl -sS -o /dev/null -w "%{http_code}" \
             -H "Authorization: Bearer $CRON_SECRET" \
-            "https://loginex-ochre.vercel.app/api/ati/cron?action=scan_boards")
-          echo "Плановый сбор площадок: HTTP $code"
-          if [ "$code" -ge 400 ]; then exit 1; fi
+            "https://loginex-ochre.vercel.app/api/ati/cron?action=scan_boards" 2>/dev/null) || {
+            echo "Плановый сбор: HTTP 000 — не удалось связаться с сервером"
+            exit 1
+          }
+          case "$code" in
+            2??) echo "Плановый сбор: HTTP $code — запрос выполнен" ;;
+            401|403) echo "Плановый сбор: HTTP $code — авторизация отклонена"; exit 1 ;;
+            503) echo "Плановый сбор: HTTP $code — сервис или настройка cron недоступны"; exit 1 ;;
+            5??) echo "Плановый сбор: HTTP $code — внутренняя ошибка сервера"; exit 1 ;;
+            *) echo "Плановый сбор: HTTP $code — неожиданный ответ сервера"; exit 1 ;;
+          esac
