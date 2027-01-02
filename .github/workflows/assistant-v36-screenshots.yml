@@ -40,7 +40,7 @@ jobs:
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           if ! node -e 'const http=require("http");let n=0;function wait(){http.get("http://127.0.0.1:3000/login",r=>{r.resume();process.exit(0)}).on("error",()=>{if(++n>120)process.exit(1);setTimeout(wait,1000)})}wait()'; then
-            echo "::error::Local synthetic server did not start"
+            node -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(s=>/error|failed|ready|warn|started|invalid|EADDR|cannot|next dev/i.test(s)).slice(-10).join(" | ").slice(0,1400); console.log("::error::Local synthetic server did not start: "+(t||"no diagnostic output"))' "$RUNNER_TEMP/v36-next.log"
             exit 1
           fi
           set +e
