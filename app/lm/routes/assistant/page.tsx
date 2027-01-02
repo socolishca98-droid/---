@@ -4618,78 +4618,6 @@ function SetupPhase({
             </p>
           </details>
         </Card>
-
-        {/* Тонкая настройка: логист заходит сюда редко, поэтому свёрнуто */}
-        <Card className="assistant-setup-advanced">
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((value) => !value)}
-            className="flex min-h-[40px] w-full items-center justify-between gap-2 text-left active:opacity-70"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-medium text-foreground">Тонкая настройка</span>
-              <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                радиус первого груза {startRadiusKm} км · грузы «по пути» {detourKm} км
-              </span>
-            </span>
-            {advancedOpen ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-            )}
-          </button>
-
-          {advancedOpen ? (
-            <div className="mt-3 space-y-4 border-t border-border pt-3">
-              <div>
-                <p className="text-[13px] font-medium text-foreground">Радиус поиска от старта</p>
-                <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-                  Насколько километров от начала маршрута ищем первый груз. Грузов из вашего города нет — помощник
-                  возьмёт ближайший в этом радиусе. Порожний выезд уже учтён в прибыли.
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {[100, 200, 300, 500, 800, 1200].map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setStartRadiusKm(value)}
-                      className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
-                        startRadiusKm === value
-                          ? "border-primary/40 bg-primary/15 text-amber-400"
-                          : "border-border text-foreground/90"
-                      }`}
-                    >
-                      {value} км
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[13px] font-medium text-foreground">Грузы «по пути»</p>
-                <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
-                  Насколько в стороне от маршрута берём следующие грузы — так цепочка не обрывается на одном плече.
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {[50, 100, 150, 300].map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setDetourKm(value)}
-                      className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
-                        detourKm === value
-                          ? "border-primary/40 bg-primary/15 text-amber-400"
-                          : "border-border text-foreground/90"
-                      }`}
-                    >
-                      {value} км
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </Card>
       </div>
       <aside className="assistant-setup-aside">
         {/* Действие доступно сразу после основных настроек. */}
@@ -4709,7 +4637,7 @@ function SetupPhase({
             className="mt-3 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[16px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-40"
           >
             <RouteIcon className="h-5 w-5" />
-            Построить маршрут
+            Собрать маршрут
           </button>
           {usableLoadsCount === 0 ? (
             <p className="mt-2 text-[12.5px] leading-snug text-muted-foreground">
@@ -4724,97 +4652,172 @@ function SetupPhase({
             Открыть биржу грузов
           </Link>
         </Card>
-        <div className="assistant-setup-unpriced">{unpricedBlock}</div>
-        {/* Грузы на бирже — те самые «заказы». Без этого списка пользователь
+        <details className="assistant-setup-extra">
+          <summary>Дополнительно</summary>
+          {/* Тонкая настройка: логист заходит сюда редко, поэтому свёрнуто */}
+          <Card className="assistant-setup-advanced">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((value) => !value)}
+              className="flex min-h-[40px] w-full items-center justify-between gap-2 text-left active:opacity-70"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-medium text-foreground">Тонкая настройка</span>
+                <span className="mt-0.5 block text-[12px] text-muted-foreground">
+                  радиус первого груза {startRadiusKm} км · грузы «по пути» {detourKm} км
+                </span>
+              </span>
+              {advancedOpen ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+              )}
+            </button>
+
+            {advancedOpen ? (
+              <div className="mt-3 space-y-4 border-t border-border pt-3">
+                <div>
+                  <p className="text-[13px] font-medium text-foreground">Радиус поиска от старта</p>
+                  <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+                    Насколько километров от начала маршрута ищем первый груз. Грузов из вашего города нет — помощник
+                    возьмёт ближайший в этом радиусе. Порожний выезд уже учтён в прибыли.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {[100, 200, 300, 500, 800, 1200].map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setStartRadiusKm(value)}
+                        className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
+                          startRadiusKm === value
+                            ? "border-primary/40 bg-primary/15 text-amber-400"
+                            : "border-border text-foreground/90"
+                        }`}
+                      >
+                        {value} км
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-[13px] font-medium text-foreground">Грузы «по пути»</p>
+                  <p className="mt-1 text-[12px] leading-snug text-muted-foreground">
+                    Насколько в стороне от маршрута берём следующие грузы — так цепочка не обрывается на одном плече.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {[50, 100, 150, 300].map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setDetourKm(value)}
+                        className={`min-h-[34px] rounded-md border px-3 text-[12.5px] active:opacity-70 ${
+                          detourKm === value
+                            ? "border-primary/40 bg-primary/15 text-amber-400"
+                            : "border-border text-foreground/90"
+                        }`}
+                      >
+                        {value} км
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </Card>
+          <div className="assistant-setup-unpriced">{unpricedBlock}</div>
+          {/* Грузы на бирже — те самые «заказы». Без этого списка пользователь
           видит только названия городов и спрашивает «где заказы?». */}
-        {nearestLoads.length > 0 ? (
-          <Card className="assistant-setup-loads">
-            <p className="text-[13px] font-medium text-foreground">Грузы рядом со стартом</p>
-            <div className="mt-2 divide-y divide-border">
-              {/* Строка груза — нажимаемая. Логист видел «Ярославль →
+          {nearestLoads.length > 0 ? (
+            <Card className="assistant-setup-loads">
+              <p className="text-[13px] font-medium text-foreground">Грузы рядом со стартом</p>
+              <div className="mt-2 divide-y divide-border">
+                {/* Строка груза — нажимаемая. Логист видел «Ярославль →
                 Санкт-Петербург, 59 266 ₽» и не мог узнать, что внутри: ни
                 объёма, ни кузова, ни даты, ни денег после топлива. И не мог
                 ничего сделать сам — только попросить помощника собрать всё
                 сразу. Теперь нажатие открывает карточку груза. */}
-              {nearestLoads.map(({ load, km }) => (
-                <button
-                  key={load.id}
-                  type="button"
-                  onClick={() => setSheetLoad({ load, km })}
-                  className="-mx-1 flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left transition-colors active:bg-secondary/60"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-medium text-foreground">
-                      {shortCity(load.fromCity)} → {shortCity(load.toCity)}
+                {nearestLoads.map(({ load, km }) => (
+                  <button
+                    key={load.id}
+                    type="button"
+                    onClick={() => setSheetLoad({ load, km })}
+                    className="-mx-1 flex w-full items-center gap-2 rounded-lg px-1 py-2 text-left transition-colors active:bg-secondary/60"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-medium text-foreground">
+                        {shortCity(load.fromCity)} → {shortCity(load.toCity)}
+                      </p>
+                      <p className="truncate text-[11.5px] text-muted-foreground">
+                        {[
+                          km !== null ? `≈ ${Math.round(km)} км от старта по прямой` : null,
+                          load.weightKg ? `${Math.round(load.weightKg / 1000)} т` : null,
+                          load.loadingDate ? `с ${formatDateShort(load.loadingDate)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <p className="shrink-0 text-[13px] font-semibold text-success">
+                      {loadPrice(load) > 0 ? formatMoney(loadPrice(load)) : "ставка не указана"}
                     </p>
-                    <p className="truncate text-[11.5px] text-muted-foreground">
-                      {[
-                        km !== null ? `≈ ${Math.round(km)} км от старта по прямой` : null,
-                        load.weightKg ? `${Math.round(load.weightKg / 1000)} т` : null,
-                        load.loadingDate ? `с ${formatDateShort(load.loadingDate)}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  <p className="shrink-0 text-[13px] font-semibold text-success">
-                    {loadPrice(load) > 0 ? formatMoney(loadPrice(load)) : "ставка не указана"}
-                  </p>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
-              Откройте груз, чтобы посмотреть его условия или начать подбор с него.
-            </p>
-          </Card>
-        ) : null}
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[11.5px] leading-snug text-muted-foreground">
+                Откройте груз, чтобы посмотреть его условия или начать подбор с него.
+              </p>
+            </Card>
+          ) : null}
 
-        {/* В своём регионе грузов нет — не тупик, а кнопка «собрать регион» */}
-        {regionEmpty ? (
-          <Card className="assistant-setup-region border-amber-500/25 bg-amber-500/[0.07]">
-            <p className="text-[13px] font-medium text-foreground">
-              В {baseRegionName ?? "вашем регионе"} грузов в базе пока нет
-            </p>
-            <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
-              В сохранённых данных региона базы грузов не найдено. Можно запросить биржу вокруг указанного места машины.
-            </p>
-            <button
-              type="button"
-              onClick={onHarvestRegion}
-              disabled={harvestBusy}
-              className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-50"
-            >
-              {harvestBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />}
-              {harvestBusy ? "Собираю биржу региона…" : "Собрать биржу вокруг машины"}
-            </button>
-          </Card>
-        ) : null}
+          {/* В своём регионе грузов нет — не тупик, а кнопка «собрать регион» */}
+          {regionEmpty ? (
+            <Card className="assistant-setup-region border-amber-500/25 bg-amber-500/[0.07]">
+              <p className="text-[13px] font-medium text-foreground">
+                В {baseRegionName ?? "вашем регионе"} грузов в базе пока нет
+              </p>
+              <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
+                В сохранённых данных региона базы грузов не найдено. Можно запросить биржу вокруг указанного места
+                машины.
+              </p>
+              <button
+                type="button"
+                onClick={onHarvestRegion}
+                disabled={harvestBusy}
+                className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-[14px] font-semibold text-zinc-950 active:opacity-70 disabled:opacity-50"
+              >
+                {harvestBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />}
+                {harvestBusy ? "Собираю биржу региона…" : "Собрать биржу вокруг машины"}
+              </button>
+            </Card>
+          ) : null}
 
-        {/* Откуда берём грузы — честно, без преувеличений */}
-        <div className="assistant-setup-source">
-          <SourceNoteCard note={sourceNote} loadsCount={usableLoadsCount} />
-        </div>
+          {/* Откуда берём грузы — честно, без преувеличений */}
+          <div className="assistant-setup-source">
+            <SourceNoteCard note={sourceNote} loadsCount={usableLoadsCount} />
+          </div>
 
-        {/* Живой поиск по бирже: когда из своего города грузов нет */}
-        <div className="assistant-setup-search">
-          <LiveSearchCard
-            from={searchProps.from}
-            setFrom={searchProps.setFrom}
-            to={searchProps.to}
-            setTo={searchProps.setTo}
-            radius={searchProps.radius}
-            setRadius={searchProps.setRadius}
-            busy={searchProps.busy}
-            result={searchProps.result}
-            onSearch={searchProps.onSearch}
-            defaultFrom={startCity}
-            source={searchProps.source}
-            setSource={searchProps.setSource}
-            onHarvest={searchProps.onHarvest}
-            baseCity={searchProps.baseCity}
-          />
-        </div>
+          {/* Живой поиск по бирже: когда из своего города грузов нет */}
+          <div className="assistant-setup-search">
+            <LiveSearchCard
+              from={searchProps.from}
+              setFrom={searchProps.setFrom}
+              to={searchProps.to}
+              setTo={searchProps.setTo}
+              radius={searchProps.radius}
+              setRadius={searchProps.setRadius}
+              busy={searchProps.busy}
+              result={searchProps.result}
+              onSearch={searchProps.onSearch}
+              defaultFrom={startCity}
+              source={searchProps.source}
+              setSource={searchProps.setSource}
+              onHarvest={searchProps.onHarvest}
+              baseCity={searchProps.baseCity}
+            />
+          </div>
+        </details>
       </aside>
     </div>
   )

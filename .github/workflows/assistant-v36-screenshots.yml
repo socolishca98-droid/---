@@ -2,6 +2,9 @@ name: Assistant v36 synthetic screenshots
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - arena/4d5059c1-repo
 
 permissions:
   contents: read
@@ -11,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      NEXT_TELEMETRY_DISABLED: "1"
       AUTH_SECRET: local-interface-test-secret-0123456789abcdef
       DATABASE_URL: file:./v36-synthetic.db
       ASSISTANT_BROWSER_URL: http://127.0.0.1:3000
