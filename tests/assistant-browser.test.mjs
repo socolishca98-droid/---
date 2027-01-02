@@ -391,9 +391,9 @@ test(
           page.screenshot({ path: join(directory, `${name}.png`), fullPage: true, animations: "disabled" })
         await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
         await page.getByRole("button", { name: "Собрать маршрут" }).waitFor({ timeout: 90000 })
-        await page.waitForFunction(() =>
-          [...document.querySelectorAll("input")].some((input) => input.value === "Ярославль")
-        )
+        // Explicit synthetic start: do not depend on the base-settings request
+        // completing before a still-hydrating page exposes its button.
+        await page.getByLabel("Адрес или город старта").fill("Ярославль")
         await page.locator(".welcome-splash").waitFor({ state: "hidden", timeout: 10000 })
         await capture("01-setup")
         await page.getByRole("button", { name: "Собрать маршрут" }).click()
