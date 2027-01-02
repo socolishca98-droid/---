@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           export CHROMIUM_EXECUTABLE_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
-          npm run dev:webpack > "$RUNNER_TEMP/v36-next.log" 2>&1 &
+          ./node_modules/.bin/next dev --webpack -p 3000 -H 127.0.0.1 > "$RUNNER_TEMP/v36-next.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           if ! node -e 'const http=require("http");let n=0;function wait(){http.get("http://127.0.0.1:3000/login",r=>{r.resume();process.exit(0)}).on("error",()=>{if(++n>120)process.exit(1);setTimeout(wait,1000)})}wait()'; then
