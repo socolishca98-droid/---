@@ -39,8 +39,20 @@ jobs:
           npm run dev:webpack > "$RUNNER_TEMP/v36-next.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          node -e 'const http=require("http");let n=0;function wait(){http.get("http://127.0.0.1:3000/login",r=>{r.resume();process.exit(0)}).on("error",()=>{if(++n>120)process.exit(1);setTimeout(wait,1000)})}wait()'
-          node --test tests/assistant-browser.test.mjs
+          if ! node -e 'const http=require("http");let n=0;function wait(){http.get("http://127.0.0.1:3000/login",r=>{r.resume();process.exit(0)}).on("error",()=>{if(++n>120)process.exit(1);setTimeout(wait,1000)})}wait()'; then
+            echo "::error::Local synthetic server did not start"
+            exit 1
+          fi
+          set +e
+          node --test tests/assistant-browser.test.mjs 2>&1 | tee "$RUNNER_TEMP/v36-test.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # Test output contains synthetic data only. Publish bounded error lines
+            # so the failure is readable without downloading GitHub's logs.
+            node -e 'const fs=require("fs"); const t=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(s=>/not ok|error:|failureType|ERR_|Timeout|Error:|Expected|actual|waiting for|waitFor/i.test(s)).slice(0,12).join(" | ").slice(0,1400); console.log("::error::"+(t||"Synthetic browser test failed"))' "$RUNNER_TEMP/v36-test.log"
+            exit "$status"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
