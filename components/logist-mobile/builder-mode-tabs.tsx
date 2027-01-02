@@ -11,6 +11,24 @@ export function BuilderModeTabs({
   active: "manual" | "assistant"
   confirmLeave?: boolean
 }) {
+  if (active === "assistant") {
+    return (
+      <nav aria-label="Режим сборки маршрута">
+        <Link
+          href="/lm/routes/manual"
+          onClick={(event) => {
+            if (confirmLeave && !window.confirm("Перейти в другой режим? Текущий результат сборки не сохранится.")) {
+              event.preventDefault()
+            }
+          }}
+          className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-amber-400 underline"
+        >
+          <Wrench className="h-4 w-4" aria-hidden="true" />
+          Ручная сборка
+        </Link>
+      </nav>
+    )
+  }
   const modes = [
     { id: "manual", href: "/lm/routes/manual", label: "Ручной", Icon: Wrench },
     { id: "assistant", href: "/lm/routes/assistant", label: "Авто", Icon: Sparkles },

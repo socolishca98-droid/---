@@ -38,4 +38,7 @@ it("renders full baseline plan without the new breakdown fields", () => {
   expect(html).toContain("литры неизвестны")
   expect(html).toContain("Водитель: неизвестно")
   expect(html).toContain("Подробнее о ставках")
+  expect(html).toContain("Ставки:")
+  expect(html).toContain("Прочие известные расходы:")
+  expect(html).toContain("Остаток, не прибыль:")
 })

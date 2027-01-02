@@ -130,10 +130,10 @@ nav[data-lm-bottom-nav].assistant-dock {
   display: contents;
 }
 .assistant-setup-route {
-  order: 1;
+  order: 2;
 }
 .assistant-setup-vehicle {
-  order: 2;
+  order: 1;
 }
 .assistant-setup-time {
   order: 3;
@@ -350,4 +350,20 @@ nav[data-lm-bottom-nav].assistant-dock {
   .assistant-result-aside > * + * {
     margin-top: 16px;
   }
+}
+
+.assistant-setup-extra {
+  order: 5;
+  min-width: 0;
+}
+.assistant-setup-extra > summary {
+  cursor: pointer;
+  padding: 14px 16px;
+  border: 1px solid var(--assistant-line);
+  border-radius: 14px;
+  color: var(--foreground);
+  font-weight: 600;
+}
+.assistant-setup-extra > * + * {
+  margin-top: 14px;
 }

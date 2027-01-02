@@ -376,7 +376,13 @@ test("retry at the same observation time is idempotent; changed payload fails cl
   assert.equal(state.observations.length, 1)
 })
 
-test("blocked webapi stops remaining regions and persists a tenant-scoped cooldown", async () => {
+test("blocked webapi stops remaining regions and persists a tenant-scoped cooldown", async (t) => {
+  const previous = process.env.ATI_WEBAPI_ENABLED
+  process.env.ATI_WEBAPI_ENABLED = "1"
+  t.after(() => {
+    if (previous === undefined) delete process.env.ATI_WEBAPI_ENABLED
+    else process.env.ATI_WEBAPI_ENABLED = previous
+  })
   state.audit = []
   state.exchangeCalls = 0
   state.exchangeBlocked = true

@@ -5,6 +5,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 import { createRequire } from "node:module"
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
 import { chromium } from "playwright"
 const require = createRequire(import.meta.url)
 const url = process.env.ASSISTANT_BROWSER_URL
@@ -209,6 +211,14 @@ test(
     await context.addCookies([
       { name: "loginex_staff_session", value: testToken(), domain: parsed.hostname, path: "/", httpOnly: true },
     ])
+    if (process.env.ASSISTANT_CAPTURE_DIR) {
+      // No maps, telemetry, ATI or other internet requests during capture.
+      await context.route("**/*", async (route) => {
+        const target = new URL(route.request().url())
+        if (target.origin === parsed.origin) await route.continue()
+        else await route.abort()
+      })
+    }
     await context.route("**/api/**", async (request) => {
       const path = new URL(request.request().url()).pathname
       const method = request.request().method()
@@ -374,6 +384,47 @@ test(
       await request.fulfill({ status: responseStatus, contentType: "application/json", body: JSON.stringify(body) })
     })
     try {
+      if (process.env.ASSISTANT_CAPTURE_DIR) {
+        const directory = process.env.ASSISTANT_CAPTURE_DIR
+        mkdirSync(directory, { recursive: true })
+        const capture = (name) =>
+          page.screenshot({ path: join(directory, `${name}.png`), fullPage: true, animations: "disabled" })
+        await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+        await page.getByRole("button", { name: "Собрать маршрут" }).waitFor({ timeout: 90000 })
+        // Explicit synthetic start: do not depend on the base-settings request
+        // completing before a still-hydrating page exposes its button.
+        await page.getByLabel("Адрес или город старта").fill("Ярославль")
+        await page.locator(".welcome-splash").waitFor({ state: "hidden", timeout: 10000 })
+        await capture("01-setup")
+        await page.getByRole("button", { name: "Собрать маршрут" }).click()
+        await page.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
+        await capture("02-result")
+        const breakdown = page
+          .locator("details.assistant-breakdown")
+          .filter({ hasText: "Доход, расходы и точность расчёта" })
+        await breakdown.locator("summary").click()
+        await breakdown.getByText(/километры: дорожные/).waitFor()
+        await capture("03-details")
+        await breakdown.locator("summary").click()
+        const legs = page.locator("section").filter({ hasText: "Маршрут по плечам" })
+        await legs.getByRole("button", { name: "Отказ", exact: true }).nth(2).click()
+        await page
+          .getByText(/Не удалось подобрать замену/)
+          .first()
+          .waitFor({ timeout: 30000 })
+        await capture("04-declined")
+        rows.length = 0
+        serverDraft = null
+        serverRevision = null
+        const empty = await context.newPage()
+        await empty.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
+        await empty.getByText(/Нет свежих грузов со ставкой/).waitFor({ timeout: 90000 })
+        await empty.locator(".welcome-splash").waitFor({ state: "hidden", timeout: 10000 })
+        await empty.screenshot({ path: join(directory, "05-empty.png"), fullPage: true, animations: "disabled" })
+        await empty.close()
+        assert.deepEqual(errors, [])
+        return
+      }
       // An unpriced listing stays visible before a route exists. It becomes a
       // planning input only after an explicit agreement, never an automatic quote.
       rows.push({
@@ -394,9 +445,12 @@ test(
       })
       const unpriced = await context.newPage()
       await unpriced.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
-      await unpriced.getByRole("button", { name: "Построить маршрут" }).waitFor({ timeout: 90000 })
-      const unpricedPanel = unpriced.locator("details").filter({ hasText: "Грузы без ставки" })
-      const unpricedActionBox = await unpriced.getByRole("button", { name: "Построить маршрут" }).boundingBox()
+      await unpriced.getByRole("button", { name: "Собрать маршрут" }).waitFor({ timeout: 90000 })
+      await unpriced.locator(".assistant-setup-extra > summary").click()
+      const unpricedPanel = unpriced
+        .locator(".assistant-setup-unpriced details")
+        .filter({ hasText: "Грузы без ставки" })
+      const unpricedActionBox = await unpriced.getByRole("button", { name: "Собрать маршрут" }).boundingBox()
       const unpricedBox = await unpricedPanel.boundingBox()
       assert.ok(unpricedBox.y > unpricedActionBox.y, "грузы без ставки не перекрывают настройки и основное действие")
       await unpricedPanel.locator(":scope > summary").click()
@@ -426,7 +480,7 @@ test(
       const busyFleet = await context.newPage()
       await busyFleet.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
       await busyFleet.getByText(/Все машины заняты или на ТО/).waitFor({ timeout: 90000 })
-      assert.equal(await busyFleet.getByRole("button", { name: "Построить маршрут" }).isDisabled(), true)
+      assert.equal(await busyFleet.getByRole("button", { name: "Собрать маршрут" }).isDisabled(), true)
       await busyFleet.close()
       fleetStatus = "available"
 
@@ -435,11 +489,11 @@ test(
       forceOpen = true
       const open = await context.newPage()
       await open.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
-      await open.getByRole("button", { name: "Построить маршрут" }).waitFor({ timeout: 90000 })
+      await open.getByRole("button", { name: "Собрать маршрут" }).waitFor({ timeout: 90000 })
       await open.waitForFunction(() =>
         Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
       )
-      await open.getByRole("button", { name: "Построить маршрут" }).click()
+      await open.getByRole("button", { name: "Собрать маршрут" }).click()
       await open.getByRole("button", { name: "Рассмотреть рейс без возврата" }).click({ timeout: 30000 })
       await open.getByText(/Открытый рейс: возврат машины не включён/).waitFor({ timeout: 30000 })
       assert.equal(planRequests.at(-1).allowOneWay, true)
@@ -458,10 +512,11 @@ test(
       // fixture API does not itself prove the destination calculation.
       const preview = await context.newPage()
       await preview.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
-      await preview.getByRole("button", { name: "Построить маршрут" }).waitFor({ state: "visible", timeout: 90000 })
+      await preview.getByRole("button", { name: "Собрать маршрут" }).waitFor({ state: "visible", timeout: 90000 })
       await preview.waitForFunction(() =>
         Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
       )
+      await preview.locator(".assistant-setup-extra > summary").click()
       const nearby = preview.locator(".assistant-setup-loads")
       await nearby.locator("button").first().click()
       const loadSheet = preview.getByRole("dialog")
@@ -469,12 +524,12 @@ test(
       assert.equal(await loadSheet.getByText(/Останется после топлива/).count(), 0)
       await loadSheet.getByRole("button", { name: "Закрыть", exact: true }).click()
       const deadlineBox = await preview.getByLabel("Вернуть машину не позднее (необязательно)").boundingBox()
-      const actionBox = await preview.getByRole("button", { name: "Построить маршрут" }).boundingBox()
+      const actionBox = await preview.getByRole("button", { name: "Собрать маршрут" }).boundingBox()
       const listBox = await preview.getByText("Грузы рядом со стартом").boundingBox()
       assert.ok(actionBox.y > deadlineBox.y && listBox.y > actionBox.y, "на телефоне действие следует за настройками")
       await preview.setViewportSize({ width: 1440, height: 900 })
       const wideDeadline = await preview.getByLabel("Вернуть машину не позднее (необязательно)").boundingBox()
-      const wideAction = await preview.getByRole("button", { name: "Построить маршрут" }).boundingBox()
+      const wideAction = await preview.getByRole("button", { name: "Собрать маршрут" }).boundingBox()
       assert.ok(
         wideAction.x >= wideDeadline.x + wideDeadline.width,
         "на компьютере действие расположено рядом с настройками"
@@ -482,7 +537,7 @@ test(
       await preview.setViewportSize({ width: 390, height: 844 })
       await preview.getByLabel("Куда вернуть машину").fill("Казань")
       delayPlan = true
-      await preview.getByRole("button", { name: "Построить маршрут" }).click()
+      await preview.getByRole("button", { name: "Собрать маршрут" }).click()
       await preview.getByText("Строим маршрут", { exact: true }).waitFor()
       const dock = preview.locator("[data-lm-bottom-nav]")
       const firstDock = await dock.boundingBox()
@@ -536,7 +591,7 @@ test(
       await preview.close()
       planRequests.length = 0
       await page.goto(`${url}/lm/routes/assistant`, { waitUntil: "domcontentloaded" })
-      await page.getByRole("button", { name: "Построить маршрут" }).waitFor({ state: "visible", timeout: 90000 })
+      await page.getByRole("button", { name: "Собрать маршрут" }).waitFor({ state: "visible", timeout: 90000 })
       await page.waitForFunction(() =>
         Array.from(document.querySelectorAll("input")).some((input) => input.value === "Ярославль")
       )
@@ -547,7 +602,7 @@ test(
       })
       await page.getByLabel("Вернуть машину не позднее (необязательно)").fill(deadlineLocal)
       const deadlineIso = await page.evaluate((value) => new Date(value).toISOString(), deadlineLocal)
-      await page.getByRole("button", { name: "Построить маршрут" }).click()
+      await page.getByRole("button", { name: "Собрать маршрут" }).click()
       await page.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
       assert.equal(contactRequests.length, 0, "подбор не открывает контакты автоматически")
       assert.equal(planRequests[0].returnBy, deadlineIso)
@@ -682,7 +737,7 @@ test(
       await page.getByRole("button", { name: "Восстановить черновик" }).click()
       await page.getByText(/Черновик восстановлен\./).waitFor()
       assert.equal(await page.getByLabel("Вернуть машину не позднее (необязательно)").inputValue(), deadlineLocal)
-      await page.getByRole("button", { name: "Построить маршрут" }).click()
+      await page.getByRole("button", { name: "Собрать маршрут" }).click()
       await page.getByText("Маршрут по плечам").waitFor({ timeout: 30000 })
       const recoveredRequest = planRequests.at(-1)
       assert.deepEqual(new Set(recoveredRequest.keepIds), new Set(["nn", "kzn"]))
@@ -909,7 +964,7 @@ test(
       page.once("dialog", (dialog) => dialog.accept())
       await page.getByRole("button", { name: "Восстановить черновик" }).click()
       await page.getByText(/Черновик восстановлен\./).waitFor()
-      await page.getByRole("button", { name: "Построить маршрут" }).click()
+      await page.getByRole("button", { name: "Собрать маршрут" }).click()
       await page.getByText("Компания replacement").first().waitFor({ timeout: 30000 })
       assert.deepEqual(
         planRequests.at(-1).excludeIds,

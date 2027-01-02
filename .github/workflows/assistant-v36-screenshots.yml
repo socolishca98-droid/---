@@ -1,0 +1,62 @@
+name: Assistant v36 synthetic screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - arena/4d5059c1-repo
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      AUTH_SECRET: local-interface-test-secret-0123456789abcdef
+      DATABASE_URL: file:./v36-synthetic.db
+      ASSISTANT_BROWSER_URL: http://127.0.0.1:3000
+      ASSISTANT_CAPTURE_DIR: docs/design/v36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node scripts/prisma-schema.mjs generate && npm run test:build
+      - name: Install browser for this workflow only
+        run: npx playwright install --with-deps chromium
+      - name: Capture local mocked interface
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM_EXECUTABLE_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
+          ./node_modules/.bin/next dev --webpack -p 3000 -H 127.0.0.1 > "$RUNNER_TEMP/v36-next.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          if ! node -e 'const http=require("http");let n=0;function wait(){http.get("http://127.0.0.1:3000/login",r=>{r.resume();process.exit(0)}).on("error",()=>{if(++n>120)process.exit(1);setTimeout(wait,1000)})}wait()'; then
+            node -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(s=>/error|failed|ready|warn|started|invalid|EADDR|cannot|next dev/i.test(s)).slice(-10).join(" | ").slice(0,1400); console.log("::error::Local synthetic server did not start: "+(t||"no diagnostic output"))' "$RUNNER_TEMP/v36-next.log"
+            exit 1
+          fi
+          set +e
+          node --test tests/assistant-browser.test.mjs 2>&1 | tee "$RUNNER_TEMP/v36-test.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # Test output contains synthetic data only. Publish bounded error lines
+            # so the failure is readable without downloading GitHub's logs.
+            node -e 'const fs=require("fs"); const t=fs.readFileSync(process.argv[1],"utf8").split("\n").filter(s=>/not ok|error:|failureType|ERR_|Timeout|Error:|Expected|actual|waiting for|waitFor|assistant-browser\.test\.mjs:/i.test(s)).slice(0,12).join(" | ").slice(0,1400); console.log("::error::"+(t||"Synthetic browser test failed"))' "$RUNNER_TEMP/v36-test.log"
+            exit "$status"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assistant-v36-screenshots
+          path: docs/design/v36/*.png
+          if-no-files-found: warn
+          retention-days: 7

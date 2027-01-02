@@ -18,6 +18,10 @@ test("webapi switch and 401/403/429/captcha stop retries and enforce the local p
     calls++
     return response.clone()
   })
+  delete process.env.ATI_WEBAPI_ENABLED
+  const defaultOff = await searchExchange("synthetic", "default-off", { fromCityId: 88 })
+  assert.equal(defaultOff.blocked, "disabled")
+  assert.equal(calls, 0)
   process.env.ATI_WEBAPI_ENABLED = "0"
   const off = await searchExchange("synthetic", "off", { fromCityId: 88, maxPages: 3 })
   assert.equal(off.blocked, "disabled")
